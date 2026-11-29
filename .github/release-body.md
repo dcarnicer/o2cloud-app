@@ -4,18 +4,33 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **Big uploads no longer cut and repeated:** after sending a 4 GB part, the
-  app stopped an upload that showed no progress for 3 minutes while O2 was
-  still storing that part, and the retry sent the part again, leaving it
-  twice in O2. The CLI now watches dead connections itself (2 minutes) and
-  waits up to 10 minutes for O2's answer, and the app lets it.
-- A connection that went dead mid-transfer is retried, and the message for
-  parts that don't match the file (another version, or a part there twice)
-  says so.
-- **o2cloud CLI 1.5.1** bundled and required: also safer session renewal when
-  several requests find it expired, and `download-dir` fixes.
-- Includes everything from 0.3.1 (retry failed transfers), 0.3.0 (previews,
-  Música by album) and 0.2.x.
+- **The transfer queue survives closing the app.** Every upload and download
+  is saved as a job and, on the next start, the queue carries on by itself
+  where it was: a big file resumes from the parts already in O2, a folder
+  skips what's already there, a folder download continues. Uploads run one at
+  a time and downloads one at a time, side by side, in the order they were
+  added.
+- **Manage it from Transferencias:** «Pausar»/«Reanudar» everything,
+  «Cancelar» what is running, «Quitar» anything still queued, «Reintentar» a
+  failed job (also after a restart) or all of them, and see the whole queue,
+  not just the next three.
+- **Nothing left half-uploaded:** cancelling or removing an upload of a big
+  file in parts takes the parts it had already sent to O2's trash. Parts that
+  were there before, parts another job may resume from and a file that did
+  finish are never touched.
+- An upload from a disk that isn't connected waits for it instead of failing;
+  an O2 session that ends pauses the queue until you log in again.
+- Updating the app no longer waits for transfers to end: the queue pauses for
+  the restart and carries on after it.
+- A folder that can't be read to the end (a disk that went away mid-upload)
+  now says how many files were never tried, and «Reintentar» uploads them.
+- **o2cloud CLI 1.6.0** bundled and required: a big file with a part in
+  O2 twice (a cut upload sent it again) resumes from the oldest copy and the
+  extra copy goes to the trash, instead of refusing to go on; a folder O2
+  keeps with no name (made with only emoji) no longer breaks every listing
+  and shows as «(sin nombre)».
+- Includes everything from 0.3.x (retry failed transfers, previews, Música by
+  album, CLI 1.5.1) and 0.2.x.
 
 ## Downloads
 
@@ -24,7 +39,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.4.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.6.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 

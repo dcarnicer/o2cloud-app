@@ -26,7 +26,7 @@ const CLI_SPLIT_MIN_FIRST_PART: u64 = 3_900 * 1024 * 1024;
 /// layout to write the manifest that turns a CLI split into a verified
 /// logical file. Keep this in sync with `o2cloud-cli`'s `DEFAULT_PART_SIZE`.
 const CLI_PART_SIZE: u64 = 4000 * 1024 * 1024;
-const CLI_SPLIT_THRESHOLD: u64 = CLI_PART_SIZE;
+pub(crate) const CLI_SPLIT_THRESHOLD: u64 = CLI_PART_SIZE;
 const CLI_MAX_PARTS: u64 = 999;
 
 /// Fallback part size for the app's own `.o2part` chunking if
@@ -437,10 +437,35 @@ fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, Str
 /// the row shows) says it in Spanish with how to fix it by hand; the CLI's
 /// text stays below it, shown on hover.
 fn explain_rejection(message: &str) -> String {
-    match wrong_extension(message) {
+    match wrong_extension(message).or_else(|| parts_mismatch(message)) {
         Some(notice) => format!("{notice}\n{message}"),
         None => message.to_string(),
     }
+}
+
+/// The CLI won't resume a file in parts when the parts of its name in the
+/// folder aren't this file's: "the parts of NAME already in this folder
+/// don't match this file (PART differs); delete them first", or since
+/// 1.6.0, for a part there more than once, "PART is in this folder N times
+/// (IDs A, B), and not all of them match this file; move the ones that
+/// don't to the trash (`o2cloud rm <id>`)". Said in Spanish, with no CLI to
+/// run.
+fn parts_mismatch(message: &str) -> Option<String> {
+    if let Some((_, rest)) = message.split_once("the parts of ")
+        && let Some((name, rest)) = rest.split_once(" already in this folder don't match this file (")
+        && let Some((part, _)) = rest.split_once(" differs)")
+    {
+        return Some(format!(
+            "En esta carpeta ya hay partes de {name} que no son de este archivo ({part} es de otra versión); bórralas o cambia el nombre antes de subir este."
+        ));
+    }
+    let (before, rest) = message.split_once(" is in this folder ")?;
+    let (times, rest) = rest.split_once(" times (IDs ")?;
+    let (ids, _) = rest.split_once("), and not all of them match this file")?;
+    let part = before.rsplit(": ").next().unwrap_or(before).trim();
+    Some(format!(
+        "{part} está {times} veces en esta carpeta (IDs {ids}) y no todas son de este archivo; mueve a la papelera las que no lo sean y vuelve a subirlo."
+    ))
 }
 
 fn wrong_extension(message: &str) -> Option<String> {
@@ -1447,7 +1472,15 @@ async fn upload_cli_split(
             total: total_parts,
             bytes_done: size,
             bytes_total: size,
-            message: format!("Subido en {total_parts} fragmentos (manifiesto incluido)"),
+            message: match output.duplicates_trashed.len() {
+                0 => format!("Subido en {total_parts} fragmentos (manifiesto incluido)"),
+                1 => format!(
+                    "Subido en {total_parts} fragmentos (manifiesto incluido); una parte que estaba repetida, a la papelera"
+                ),
+                n => format!(
+                    "Subido en {total_parts} fragmentos (manifiesto incluido); {n} partes que estaban repetidas, a la papelera"
+                ),
+            },
         },
     );
     Ok(UploadReceipt {
@@ -2437,6 +2470,22 @@ pub fn app_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_when_the_parts_there_are_not_this_files() {
+        let differs = "Error: the parts of big.iso already in this folder don't match this file (big.iso.002 differs); delete them first";
+        assert!(explain_rejection(differs).starts_with(
+            "En esta carpeta ya hay partes de big.iso que no son de este archivo (big.iso.002 es de otra versión)"
+        ));
+        let twice = "big.iso.001 is in this folder 2 times (IDs 11, 12), and not all of them match this file; move the ones that don't to the trash (`o2cloud rm <id>`)";
+        let shown = explain_rejection(twice);
+        assert!(shown.starts_with(
+            "big.iso.001 está 2 veces en esta carpeta (IDs 11, 12) y no todas son de este archivo"
+        ));
+        // The CLI's text stays below, shown on hover.
+        assert!(shown.ends_with(twice));
+        assert_eq!(explain_rejection("network down"), "network down");
+    }
 
     fn output(stdout: &str, stderr: &str) -> cli::CliOutput {
         cli::CliOutput {

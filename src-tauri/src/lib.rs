@@ -5,6 +5,7 @@ mod commands;
 mod download_dir;
 mod library;
 mod photos;
+mod queue;
 mod transfer;
 mod types;
 
@@ -41,6 +42,10 @@ pub fn run() {
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
             app.manage(state);
+            // The transfer queue carries on where it was, by itself.
+            for lane in [queue::Lane::Upload, queue::Lane::Download] {
+                tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -54,14 +59,12 @@ pub fn run() {
             commands::label_slides,
             commands::music_tracks,
             commands::create_folder,
-            commands::upload_paths,
             commands::photos_access_status,
             commands::photos_request_access,
             commands::photos_list,
             commands::photos_albums,
             commands::photos_thumbnail,
             commands::photos_cancel_export,
-            commands::upload_photos,
             commands::library_status,
             commands::library_sync,
             commands::library_reconcile,
@@ -69,14 +72,28 @@ pub fn run() {
             commands::library_index_manifests,
             commands::library_match_photos,
             commands::library_check_paths,
-            commands::download_entry,
-            commands::download_folder,
             commands::file_thumbnails,
+            commands::queue_view,
+            commands::queue_add,
+            commands::queue_pause,
+            commands::queue_resume,
+            commands::queue_retry,
+            commands::queue_clear_finished,
+            commands::queue_remove,
+            commands::queue_conflicts_answered,
             commands::delete_entries,
             commands::get_quota,
             commands::check_cli_update,
             commands::install_cli_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            // Quitting stops the CLI's transfers: the queue starts them again
+            // on the next launch, and two at once would send a file twice.
+            if let tauri::RunEvent::Exit = event {
+                queue::shut_down();
+                cli::stop_children();
+            }
+        });
 }

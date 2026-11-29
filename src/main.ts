@@ -322,7 +322,6 @@ const state = {
   pendingRelease: null as CliRelease | null,
   loading: false,
   visibleLimit: PAGE,
-  uploadsInFlight: 0,
   sort: loadSort(),
   filter: "",
   selected: new Set<string>(),
@@ -2636,39 +2635,33 @@ function createQueueRow(): QueueRow {
   name.className = "queue-name";
   const message = document.createElement("span");
   message.className = "queue-message";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "link-btn queue-cancel hidden";
-  cancel.textContent = "Cancelar";
-  cancel.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const id = cancel.dataset.id;
-    if (!id) return;
-    cancel.dataset.cancelling = "1";
-    cancel.disabled = true;
-    cancel.textContent = "Cancelando…";
-    void invoke<boolean>("photos_cancel_export", { transferId: id })
-      .then((cancelled) => {
-        if (cancelled) return;
-        delete cancel.dataset.cancelling;
-        cancel.disabled = false;
-        cancel.textContent = "Cancelar";
-      })
-      .catch(() => {
-        delete cancel.dataset.cancelling;
-        cancel.disabled = false;
-        cancel.textContent = "Cancelar";
-      });
-  });
   const retry = document.createElement("button");
   retry.type = "button";
   retry.className = "link-btn queue-retry hidden";
   retry.textContent = "Reintentar";
   retry.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (retry.dataset.id) retryTransfers([retry.dataset.id]);
+    const id = retry.dataset.id;
+    if (!id) return;
+    if (retry.dataset.action === "choose") {
+      const job = queueJobs.get(id);
+      if (job && !askingConflicts.has(id)) answerConflicts([job]);
+    } else {
+      retryJobs([id]);
+    }
   });
-  top.append(name, message, cancel, retry);
+  // Cancels a running job, or takes a waiting or failed one out of the queue.
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "link-btn queue-cancel hidden";
+  cancel.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (cancel.dataset.id) void removeJob(cancel.dataset.id);
+  });
+  const actions = document.createElement("span");
+  actions.className = "queue-actions";
+  actions.append(retry, cancel);
+  top.append(name, message, actions);
 
   const bar = document.createElement("div");
   bar.className = "progress";
@@ -2710,25 +2703,36 @@ function updateQueueRow(view: QueueRow, item: TransferProgress) {
   view.detail.textContent = detail;
   view.detail.classList.toggle("hidden", !detail);
 
-  const canRetry = item.phase === "error" && retryFor(item.id) !== undefined;
-  view.retry.classList.toggle("hidden", !canRetry);
-  view.retry.dataset.id = canRetry ? item.id : "";
-  view.retry.title = canRetry && item.id.includes("/")
-    ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
-    : "";
+  // A folder's file retries its folder, once that has finished.
+  const canRetry = item.phase === "error" && jobOf(item.id)?.state === "failed";
+  // Or, for an upload with files O2 has in another version, what to do.
+  const canChoose = !!queueJobs.get(item.id)?.conflicts?.length && !canRetry;
+  view.retry.classList.toggle("hidden", !canRetry && !canChoose);
+  view.retry.dataset.id = canRetry || canChoose ? item.id : "";
+  view.retry.dataset.action = canChoose ? "choose" : "retry";
+  view.retry.textContent = canChoose ? "Elegir…" : "Reintentar";
+  view.retry.title = canChoose
+    ? "Qué hacer con los archivos que O2 tiene en otra versión"
+    : canRetry && folderOf(item.id) !== null
+      ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
+      : "";
 
-  const canCancel = item.kind === "upload" && item.phase === "export";
-  view.cancel.classList.toggle("hidden", !canCancel);
-  if (!canCancel) {
-    view.cancel.dataset.id = "";
-    delete view.cancel.dataset.cancelling;
+  const job = queueJobs.get(item.id);
+  const canRemove = job !== undefined && (job.state !== "done" || !!job.conflicts?.length);
+  view.cancel.classList.toggle("hidden", !canRemove);
+  const label = job?.state === "running" ? "Cancelar" : "Quitar";
+  if (view.cancel.dataset.id !== (canRemove ? item.id : "") || view.cancel.dataset.label !== label) {
+    view.cancel.dataset.id = canRemove ? item.id : "";
+    view.cancel.dataset.label = label;
     view.cancel.disabled = false;
-    view.cancel.textContent = "Cancelar";
-  } else if (view.cancel.dataset.cancelling !== "1") {
-    view.cancel.dataset.id = item.id;
-    view.cancel.disabled = false;
-    view.cancel.textContent = "Cancelar";
+    view.cancel.textContent = label;
   }
+  view.cancel.title =
+    job?.state === "running"
+      ? "Para la transferencia y la quita de la cola"
+      : canRemove
+        ? "La quita de la cola"
+        : "";
 }
 
 /** The toolbar button: how many files are left, and how far the transfers are overall. */
@@ -2750,8 +2754,10 @@ function renderTransfersButton(filesLeft: number) {
 const MAX_FINISHED = 100;
 /** Rows the transfers popover shows at once. */
 const MAX_TRANSFER_ROWS = 50;
-/** Queued transfers listed before the rest are summed up in one line. */
+/** Queued transfers listed before the rest are summed up in one line,
+ * unless the whole queue is asked for. */
 const QUEUED_ROWS = 3;
+let showWholeQueue = false;
 
 /**
  * Keep the queue bounded during long uploads by forgetting the oldest
@@ -2763,7 +2769,8 @@ function forgetOldTransfers() {
   for (const phase of ["done", "error"]) {
     for (const [id, item] of state.queue) {
       if (finished <= MAX_FINISHED) return;
-      if (item.phase === phase) {
+      // The backend keeps the queue's jobs within bounds itself.
+      if (item.phase === phase && !queueJobs.has(id)) {
         state.queue.delete(id);
         transferRates.delete(id);
         finished--;
@@ -2825,8 +2832,9 @@ function queueLines(top: TransferProgress[], files: Map<string, TransferProgress
   };
   const queued = top.filter((item) => item.phase === "queued");
   top.filter((item) => !isFinished(item) && item.phase !== "queued").forEach(add);
-  queued.slice(0, QUEUED_ROWS).forEach(add);
-  if (queued.length > QUEUED_ROWS) lines.push({ queued: queued.length - QUEUED_ROWS });
+  const listed = showWholeQueue ? MAX_TRANSFER_ROWS : QUEUED_ROWS;
+  queued.slice(0, listed).forEach(add);
+  if (queued.length > QUEUED_ROWS) lines.push({ queued: Math.max(0, queued.length - listed) });
   top.filter((item) => item.phase === "error").reverse().forEach(add);
   top.filter((item) => item.phase === "done").reverse().forEach(add);
   return lines.slice(0, MAX_TRANSFER_ROWS);
@@ -2836,7 +2844,15 @@ const queueEmpty = Object.assign(document.createElement("div"), {
   className: "queue-empty",
   textContent: "No hay transferencias ni operaciones.",
 });
-const queueMore = Object.assign(document.createElement("div"), { className: "queue-more" });
+const queueMore = Object.assign(document.createElement("button"), {
+  type: "button",
+  className: "queue-more",
+});
+queueMore.addEventListener("click", (event) => {
+  event.stopPropagation();
+  showWholeQueue = !showWholeQueue;
+  renderQueue();
+});
 
 function renderQueue() {
   const list = $("#queue-list");
@@ -2853,17 +2869,31 @@ function renderQueue() {
   ($("#transfers-clear") as HTMLButtonElement).disabled = !lines.some(
     (line) => "item" in line && isFinished(line.item),
   );
-  const retryable = [...state.queue.values()].filter(
-    (item) => item.phase === "error" && retryFor(item.id) !== undefined,
-  ).length;
+  const retryable = [...queueJobs.values()].filter((job) => job.state === "failed").length;
   const retryAll = $("#transfers-retry") as HTMLButtonElement;
   retryAll.classList.toggle("hidden", retryable < 2);
   retryAll.textContent = `Reintentar fallidos (${retryable})`;
+  const pause = $("#transfers-pause") as HTMLButtonElement;
+  const pending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
+  pause.classList.toggle("hidden", !pending && !queuePaused);
+  pause.textContent =
+    queuePaused === "session" ? "Iniciar sesión" : queuePaused ? "Reanudar" : "Pausar";
+  pause.title =
+    queuePaused === "session"
+      ? "La cola sigue al iniciar sesión"
+      : queuePaused
+        ? "Sigue con la cola donde se quedó"
+        : "Para lo que está en curso; seguirá donde se quedó al reanudar";
+  $("#transfers-paused").classList.toggle("hidden", !queuePaused);
   renderTransfersButton(countFilesLeft(top, files));
 
   const elements = lines.map((line) => {
     if (!("item" in line)) {
-      queueMore.textContent = `Y ${line.queued} más en cola`;
+      queueMore.textContent = showWholeQueue
+        ? line.queued
+          ? `Y ${line.queued} más en cola · Ver menos`
+          : "Ver menos"
+        : `Y ${line.queued} más en cola · Ver todas`;
       return queueMore;
     }
     let view = queueRows.get(line.item.id);
@@ -2883,134 +2913,536 @@ function renderQueue() {
   while (list.children.length > elements.length) list.lastElementChild?.remove();
 }
 
-function clearFinishedTransfers() {
+async function clearFinishedTransfers() {
+  // Failed uploads cut half-way take what they sent to the trash.
+  const halfway = [...queueJobs.values()].filter(
+    (job) => job.state === "failed" && job.partials?.length,
+  ).length;
+  if (
+    halfway &&
+    !(await confirm(
+      halfway === 1
+        ? "Una subida fallida dejó partes de un archivo en O2. Al limpiarla irán a la papelera de O2; «Reintentar» seguiría desde ellas."
+        : `${halfway} subidas fallidas dejaron partes de archivos en O2. Al limpiarlas irán a la papelera de O2; «Reintentar» seguiría desde ellas.`,
+      { title: "Limpiar terminadas", kind: "warning", okLabel: "Limpiar", cancelLabel: "Cancelar" },
+    ))
+  ) {
+    return;
+  }
   for (const [id, item] of state.queue) {
-    if (isFinished(item)) {
+    // Those with a conflict to answer stay.
+    if (isFinished(item) && !jobOf(id)?.conflicts?.length) {
       state.queue.delete(id);
       transferRates.delete(id);
-      retries.delete(id);
     }
   }
   renderQueue();
+  try {
+    const cleanup = await invoke<Cleanup>("queue_clear_finished");
+    if (halfway) reportCleanup(cleanup);
+  } catch (error) {
+    reportError(error);
+  }
 }
 
-// ---------- Retrying failed transfers ----------
+// ---------- The transfer queue ----------
+//
+// The backend keeps the queue, saved to disk so it outlives the app, and
+// runs it: uploads one at a time and downloads one at a time, each in the
+// order they were added. Here every job is a row of the transfers list.
 
-/** What a transfer was, to send it again the same way if it fails. */
-type Retry =
-  | { kind: "upload"; path: string; hash: string | null; onConflict?: "overwrite"; crumb: Crumb }
-  | { kind: "photo"; assetId: string; name: string; size: number; crumb: Crumb }
-  | { kind: "download"; name: string; size: number; args: Record<string, unknown> }
-  | { kind: "folder-download"; id: number; name: string; size: number; dest: string };
-
-/** By transfer ID. A file of a folder upload has none of its own. */
-const retries = new Map<string, Retry>();
-
-/** The transfer a row is retried as: itself, or for a file of a folder
- * upload (`<folder>/<file>`), the folder, whose files already in O2 are
- * skipped. */
-function retryOwner(id: string): string {
-  return retries.has(id) ? id : id.split("/")[0];
-}
-
-function retryFor(id: string): Retry | undefined {
-  return retries.get(retryOwner(id));
-}
-
-/** Send the transfers of these rows again; their failed rows go, and the
- * new attempts show as rows of their own. */
-function retryTransfers(ids: string[]) {
-  const runs: Retry[] = [];
-  for (const id of ids) {
-    const owner = retryOwner(id);
-    const retry = retries.get(owner);
-    if (!retry) continue;
-    retries.delete(owner);
-    for (const key of [...state.queue.keys()]) {
-      if (key === owner || key.startsWith(`${owner}/`)) {
-        state.queue.delete(key);
-        transferRates.delete(key);
-      }
+type JobSpec =
+  | {
+      kind: "upload_path";
+      path: string;
+      folder_id: number | null;
+      folder_path: string;
+      on_conflict?: "overwrite" | null;
+      known_sha256?: string | null;
     }
-    runs.push(retry);
+  | { kind: "upload_photo"; asset_id: string; folder_id: number | null; folder_path: string }
+  | { kind: "download"; args: Record<string, unknown> }
+  | { kind: "download_folder"; id: number; name: string; dest: string };
+
+interface QueueJob {
+  id: string;
+  spec: JobSpec;
+  name: string;
+  size: number;
+  state: "queued" | "running" | "waiting" | "done" | "failed";
+  message: string;
+  /** Files in parts it began to send and didn't finish: their parts go
+   * to the trash if it's removed. */
+  partials?: { name: string }[];
+  /** Files O2 has in another version, until the user says what to do. */
+  conflicts?: UploadConflict[];
+}
+
+interface QueueState {
+  jobs: QueueJob[];
+  paused: "user" | "session" | null;
+}
+
+interface JobFinished {
+  id: string;
+  spec: JobSpec;
+  ok: boolean;
+  message: string;
+  session_expired: boolean;
+  missing: boolean;
+  /** An upload's summary, or a folder download's. */
+  detail: unknown;
+}
+
+/** The queue's jobs by ID (their rows' IDs), as the backend last said. */
+const queueJobs = new Map<string, QueueJob>();
+let queuePaused: QueueState["paused"] = null;
+/** The view each job added here was asked from, to refresh it when done. */
+const jobViews = new Map<string, string>();
+/** Set before restarting for an update, to carry on with the queue after it. */
+const RESUME_AFTER_UPDATE = "o2cloud.resumeQueueAfterUpdate";
+
+function isUploadSpec(spec: JobSpec): spec is Extract<JobSpec, { folder_path: string }> {
+  return spec.kind === "upload_path" || spec.kind === "upload_photo";
+}
+
+function jobPending(job: QueueJob): boolean {
+  return job.state === "queued" || job.state === "running";
+}
+
+/** The job a row belongs to: its own, or for a file of a folder upload, the folder's. */
+function jobOf(rowId: string): QueueJob | undefined {
+  return queueJobs.get(rowId) ?? queueJobs.get(folderOf(rowId) ?? "");
+}
+
+/** A job's row, from what the backend says of it and what its transfer showed. */
+function jobRow(job: QueueJob, row?: TransferProgress): TransferProgress {
+  const base: TransferProgress = {
+    id: job.id,
+    kind: isUploadSpec(job.spec) ? "upload" : "download",
+    name: job.name,
+    phase: "queued",
+    current: 0,
+    total: 0,
+    bytes_done: 0,
+    bytes_total: job.size,
+    message: "",
+  };
+  switch (job.state) {
+    case "running":
+      // Its transfer says how it goes; until it does, it is starting.
+      return row && row.phase !== "queued" ? row : { ...base, phase: "starting", message: "Empezando…" };
+    case "queued":
+    case "waiting":
+      return { ...base, message: job.message || (queuePaused ? "En pausa" : "En cola") };
+    case "done":
+      // One with conflicts says so, and asks (see askPendingConflicts).
+      if (job.conflicts?.length) return { ...(row ?? base), phase: "done", message: job.message };
+      return row && isFinished(row)
+        ? { ...row, phase: "done" }
+        : { ...base, phase: "done", bytes_done: job.size, message: job.message || "Hecho" };
+    case "failed":
+      return row && isFinished(row)
+        ? { ...row, phase: "error" }
+        : { ...base, phase: "error", message: job.message || "No se ha podido" };
+  }
+}
+
+/** Jobs taken out of the queue lately: what their transfer still says
+ * (a Photos export finishing, say) is dropped. */
+const goneJobs = new Set<string>();
+
+function forgetJob(id: string) {
+  goneJobs.add(id);
+  if (goneJobs.size > 500) goneJobs.delete(goneJobs.values().next().value!);
+  jobViews.delete(id);
+}
+
+/** Show the queue as the backend has it now. */
+function applyQueueView(view: QueueState) {
+  const wasSession = queuePaused === "session";
+  queuePaused = view.paused ?? null;
+  const now = new Map(view.jobs.map((job) => [job.id, job]));
+  let pendingGone = false;
+  for (const [id, job] of queueJobs) {
+    if (now.has(id)) continue;
+    forgetJob(id);
+    pendingGone ||= jobPending(job) || job.state === "waiting";
+  }
+  // Waiting again (paused, retried, back from a login): what its files
+  // showed is over, and a retry goes to the end of the list, as of the queue.
+  const restarted = new Set(
+    view.jobs.filter((job) => job.state === "queued" || job.state === "waiting").map((job) => job.id),
+  );
+  for (const id of [...state.queue.keys()]) {
+    const owner = folderOf(id) ?? id;
+    const gone = queueJobs.has(owner) && !now.has(owner);
+    if (gone || (owner !== id && restarted.has(owner))) {
+      state.queue.delete(id);
+      transferRates.delete(id);
+    }
+  }
+  queueJobs.clear();
+  for (const job of view.jobs) {
+    queueJobs.set(job.id, job);
+    const row = state.queue.get(job.id);
+    if (restarted.has(job.id)) {
+      transferRates.delete(job.id);
+      if (row && isFinished(row)) state.queue.delete(job.id);
+    }
+    const next = jobRow(job, row);
+    if (next !== row) state.queue.set(job.id, next);
   }
   renderQueue();
-  if (runs.length) void runRetries(runs);
+  // The last job of a lane taken out: what the others did is told now.
+  if (pendingGone) reportTallies();
+  askPendingConflicts();
+  if (queuePaused === "session" && !wasSession) {
+    // Not a status check: the CLI may say the session is fine while the
+    // transfers are refused, and that would go round and round.
+    showLoginModal();
+    setLoginStatus("La sesión de O2 ha terminado: inicia sesión y la cola seguirá donde estaba.");
+  }
+}
+
+/** After logging in, the queue goes on if it stopped for the session. */
+function resumeQueueAfterLogin() {
+  if (queuePaused === "session" && !updatingApp) void invoke("queue_resume").catch(reportError);
+}
+
+/** Add jobs at the end of the queue; their rows show at once. */
+async function addJobs(list: { spec: JobSpec; name: string; size?: number }[], view?: string) {
+  if (!list.length) return;
+  const jobs = list.map((item) => ({
+    // randomUUID only exists in secure contexts.
+    id: crypto.randomUUID?.() ?? `t-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    spec: item.spec,
+    name: item.name,
+    size: item.size ?? 0,
+  }));
+  for (const job of jobs) {
+    state.queue.set(job.id, jobRow({ ...job, state: "queued", message: "" }));
+    if (view) jobViews.set(job.id, view);
+  }
+  renderQueue();
+  openTransfers();
+  try {
+    await invoke("queue_add", { jobs });
+  } catch (error) {
+    for (const job of jobs) {
+      const row = state.queue.get(job.id);
+      if (row) state.queue.set(job.id, { ...row, phase: "error", message: String(error) });
+    }
+    renderQueue();
+    reportError(error);
+  }
+}
+
+/** Retry the jobs of these rows (a folder's file retries its folder): at the end of the queue. */
+function retryJobs(rowIds: string[]) {
+  const ids = [
+    ...new Set(
+      rowIds.map((id) => jobOf(id)).filter((job) => job?.state === "failed").map((job) => job!.id),
+    ),
+  ];
+  if (ids.length) void invoke("queue_retry", { ids }).catch(reportError);
 }
 
 function retryAllFailed() {
-  const failed = [...state.queue.values()]
-    .filter((item) => item.phase === "error" && retryFor(item.id) !== undefined)
-    .map((item) => item.id);
-  retryTransfers(failed);
+  retryJobs([...queueJobs.values()].filter((job) => job.state === "failed").map((job) => job.id));
 }
 
-async function runRetries(runs: Retry[]) {
-  // Uploads to the same place go together, as they were sent.
-  const uploads = new Map<string, Extract<Retry, { kind: "upload" }>[]>();
-  const photos = new Map<string, Extract<Retry, { kind: "photo" }>[]>();
-  for (const run of runs) {
-    if (run.kind === "upload") {
-      const key = `${crumbKey(run.crumb)}|${run.onConflict ?? ""}`;
-      uploads.set(key, [...(uploads.get(key) ?? []), run]);
-    } else if (run.kind === "photo") {
-      const key = crumbKey(run.crumb);
-      photos.set(key, [...(photos.get(key) ?? []), run]);
+/** Take a job out of the queue, stopping it if it runs. An upload in parts
+ * cut half-way takes the parts it sent to O2's trash. */
+async function removeJob(id: string) {
+  const job = queueJobs.get(id);
+  if (!job) return;
+  const partials = (job.partials ?? []).map((partial) => partial.name);
+  const names = partials.map((name) => `«${name}»`).join(", ");
+  const running = job.state === "running";
+  let question = "";
+  if (partials.length && !(partials.length === 1 && partials[0] === job.name)) {
+    question = `¿${running ? "Cancelar" : "Quitar"} «${job.name}»? Lo que ya se ha subido entero se queda en O2; las partes ya subidas de ${names} irán a la papelera de O2.`;
+  } else if (partials.length) {
+    question = `¿${running ? "Cancelar" : "Quitar"} la subida de «${job.name}»? Las partes que ya ha subido irán a la papelera de O2.`;
+  } else if (running) {
+    question = isUploadSpec(job.spec)
+      ? `¿Cancelar la subida de «${job.name}»? Lo que ya se ha subido entero se queda en O2.`
+      : job.spec.kind === "download"
+        ? `¿Cancelar la descarga de «${job.name}»? Lo que se ha recibido se borra.`
+        : `¿Cancelar la descarga de «${job.name}»? Lo que ya se ha descargado entero se queda.`;
+  }
+  if (
+    question &&
+    !(await confirm(question, {
+      title: running ? "Cancelar transferencia" : "Quitar de la cola",
+      kind: "warning",
+      okLabel: running ? "Cancelar transferencia" : "Quitar",
+      cancelLabel: running ? "Seguir" : "Dejarla",
+    }))
+  ) {
+    return;
+  }
+  const button = queueRows.get(id)?.cancel;
+  if (button) {
+    button.disabled = true;
+    button.textContent = job.state === "running" ? "Cancelando…" : "Quitando…";
+  }
+  try {
+    const cleanup = await invoke<Cleanup>("queue_remove", { id });
+    if (partials.length) {
+      reportCleanup(cleanup, partials.length === 1 ? partials[0] : undefined);
+      if (isUploadSpec(job.spec)) refreshUploadFolder(job.id, job.spec);
+    }
+  } catch (error) {
+    reportError(error);
+    if (button) {
+      button.disabled = false;
+      button.textContent = job.state === "running" ? "Cancelar" : "Quitar";
     }
   }
-  for (const group of uploads.values()) {
-    void uploadPaths(
-      group.map((run) => run.path),
-      group.map((run) => run.hash),
-      group[0].onConflict,
-      group[0].crumb,
+}
+
+/** What taking uploads out of the queue did with the parts they had sent. */
+interface Cleanup {
+  trashed: number;
+  /** Uploads whose parts stay: another job of the queue carries on from them. */
+  kept: number;
+}
+
+function reportCleanup(cleanup: Cleanup, name?: string) {
+  const of = name ? ` de «${name}»` : "";
+  if (cleanup.kept && !cleanup.trashed) {
+    toast(
+      `Las partes ya subidas${of} se quedan en O2: otra subida de la cola sigue desde ellas.`,
+      "info",
+      8000,
+    );
+  } else if (cleanup.trashed) {
+    toast(
+      `${cleanup.trashed} parte${cleanup.trashed === 1 ? "" : "s"}${of} en la papelera de O2.`,
+      "success",
+    );
+  } else if (name) {
+    toast(`No quedaban partes${of} que llevar a la papelera.`, "info");
+  }
+}
+
+/** While the app installs an update, the queue stays paused: it carries
+ * on after the restart. */
+let updatingApp = false;
+
+function toggleQueuePause() {
+  if (updatingApp) {
+    toast("Se está actualizando la app: la cola seguirá después del reinicio.", "info");
+    return;
+  }
+  if (queuePaused === "session") {
+    showLoginModal();
+    return;
+  }
+  void invoke(queuePaused ? "queue_resume" : "queue_pause").catch(reportError);
+}
+
+/** Refresh the list if it shows where an upload went: now (every 10 s at
+ * most while more go there), and once more a little later with what O2
+ * adds (a song's length…). */
+let laterRefresh = 0;
+let lastUploadRefresh = 0;
+function refreshUploadFolder(jobId: string, spec: Extract<JobSpec, { folder_path: string }>) {
+  const view = jobViews.get(jobId);
+  const shows = () => {
+    const crumb = currentCrumb();
+    return view ? crumbKey(crumb) === view : !crumb.virtual && crumb.id === spec.folder_id;
+  };
+  if (!shows()) return;
+  const more = [...queueJobs.values()].some(
+    (job) =>
+      job.id !== jobId &&
+      jobPending(job) &&
+      isUploadSpec(job.spec) &&
+      job.spec.folder_id === spec.folder_id,
+  );
+  if (!more || Date.now() - lastUploadRefresh > 10000) {
+    lastUploadRefresh = Date.now();
+    void refresh({ fresh: true });
+  }
+  window.clearTimeout(laterRefresh);
+  laterRefresh = window.setTimeout(() => {
+    if (shows()) void refresh({ fresh: true });
+  }, 20000);
+}
+
+/** What the uploads finished since the upload lane was last idle add up to, told in one notice. */
+let uploadTally: UploadSummary = { uploaded: 0, skipped: 0, failed: [] };
+/** Same for downloads. */
+let downloadTally = { done: 0, failed: 0, incomplete: 0, folders: 0, first: "", error: "" };
+
+/** Questions about upload conflicts wait for the one before. */
+let conflictQueue: Promise<void> = Promise.resolve();
+/** Jobs whose conflicts are being asked about. */
+const askingConflicts = new Set<string>();
+
+function laneBusy(upload: boolean, except: string): boolean {
+  return [...queueJobs.values()].some(
+    (job) => job.id !== except && isUploadSpec(job.spec) === upload && jobPending(job),
+  );
+}
+
+/** Tell what the uploads and downloads finished add up to, once their lane has nothing more to do. */
+function reportTallies(except = "") {
+  const told = uploadTally.uploaded + uploadTally.skipped + uploadTally.failed.length + (uploadTally.conflicts?.length ?? 0);
+  if (told && !laneBusy(true, except)) {
+    reportUploadSummary(uploadTally);
+    uploadTally = { uploaded: 0, skipped: 0, failed: [] };
+  }
+  if (!laneBusy(false, except)) {
+    reportDownloads(downloadTally);
+    downloadTally = { done: 0, failed: 0, incomplete: 0, folders: 0, first: "", error: "" };
+  }
+}
+
+/** Ask about the conflicts of finished uploads once nothing else is
+ * queued for the same folder: one question per folder, as they were sent. */
+function askPendingConflicts() {
+  const busy = new Set<string>();
+  for (const job of queueJobs.values()) {
+    if (jobPending(job) && isUploadSpec(job.spec)) busy.add(`${job.spec.folder_id ?? ""}|${job.spec.folder_path}`);
+  }
+  const groups = new Map<string, QueueJob[]>();
+  for (const job of queueJobs.values()) {
+    if (!job.conflicts?.length || askingConflicts.has(job.id) || !isUploadSpec(job.spec)) continue;
+    const key = `${job.spec.folder_id ?? ""}|${job.spec.folder_path}`;
+    if (busy.has(key)) continue;
+    groups.set(key, [...(groups.get(key) ?? []), job]);
+  }
+  for (const jobs of groups.values()) answerConflicts(jobs);
+}
+
+/** Ask what to do with these jobs' conflicts (one question at a time),
+ * then upload the ones to overwrite: the old copies go to O2's trash. */
+function answerConflicts(jobs: QueueJob[]) {
+  const spec = jobs[0].spec;
+  if (!isUploadSpec(spec)) return;
+  for (const job of jobs) askingConflicts.add(job.id);
+  conflictQueue = conflictQueue.then(async () => {
+    try {
+      const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
+      const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      if (overwrite.length) {
+        await addJobs(
+          overwrite.map((path) => ({
+            spec: {
+              kind: "upload_path" as const,
+              path,
+              folder_id: spec.folder_id,
+              folder_path: spec.folder_path,
+              on_conflict: "overwrite" as const,
+            },
+            name: path.split(/[\\/]/).pop() || path,
+          })),
+        );
+      }
+      await Promise.all(jobs.map((job) => invoke("queue_conflicts_answered", { id: job.id })));
+    } catch (error) {
+      reportError(error);
+    } finally {
+      for (const job of jobs) askingConflicts.delete(job.id);
+    }
+  });
+}
+
+function jobFinished(event: JobFinished) {
+  // Back in the queue, waiting for a login or its disk: not over.
+  if (event.session_expired || event.missing) return;
+  const spec = event.spec;
+  if (isUploadSpec(spec)) {
+    const summary = event.detail as UploadSummary | null;
+    if (summary) {
+      uploadTally.uploaded += summary.uploaded;
+      uploadTally.skipped += summary.skipped;
+      uploadTally.failed.push(...summary.failed);
+      uploadTally.library_warning ??= summary.library_warning;
+      if (summary.conflicts?.length) {
+        uploadTally.conflicts = [...(uploadTally.conflicts ?? []), ...summary.conflicts];
+      }
+    } else if (!event.ok) {
+      uploadTally.failed.push(event.message);
+    }
+    refreshUploadFolder(event.id, spec);
+    reportTallies(event.id);
+    return;
+  }
+  const folder = spec.kind === "download_folder";
+  const incomplete = folder && !event.ok && ((event.detail as FolderDownload | null)?.downloaded ?? 0) > 0;
+  if (event.ok) downloadTally.done++;
+  else if (incomplete) downloadTally.incomplete++;
+  else downloadTally.failed++;
+  if (folder) downloadTally.folders++;
+  downloadTally.first ||= spec.kind === "download" ? String(spec.args.name ?? "") : spec.name;
+  if (!event.ok) downloadTally.error ||= event.message;
+  reportTallies(event.id);
+}
+
+function reportDownloads(tally: typeof downloadTally) {
+  const count = tally.done + tally.failed + tally.incomplete;
+  if (!count) return;
+  if (count === 1) {
+    if (tally.done) {
+      toast(tally.folders ? `Carpeta descargada: ${tally.first}` : `Descarga completada: ${tally.first}`, "success");
+    } else if (tally.incomplete) {
+      toast(
+        `«${tally.first}» no se ha descargado entera: «Reintentar», en Transferencias, sigue donde se quedó.`,
+        "error",
+        12000,
+      );
+    } else {
+      toast(`No se ha descargado «${tally.first}»: ${tally.error.split("\n")[0]}`, "error", 10000);
+    }
+    return;
+  }
+  if (tally.failed || tally.incomplete) {
+    toast(
+      `Descargados ${tally.done} de ${count}. Los errores están en Transferencias; «Reintentar» sigue donde se quedaron.`,
+      "error",
+      12000,
+    );
+  } else {
+    toast(
+      tally.folders === count
+        ? `${count} carpetas descargadas`
+        : tally.folders
+          ? `Descargados ${count} elementos`
+          : `Descargados ${count} archivos`,
+      "success",
     );
   }
-  for (const group of photos.values()) void sendPhotos(group, group[0].crumb);
-  // Downloads one after another, as they run.
-  for (const run of runs) {
-    if (run.kind === "download") await retryDownload(run);
-    else if (run.kind === "folder-download") await retryFolderDownload(run);
-  }
 }
 
-async function retryDownload(run: Extract<Retry, { kind: "download" }>) {
-  const transferId = queueTransfer("download", run.name, run.size);
-  retries.set(transferId, run);
-  renderQueue();
-  openTransfers();
+/** On start: the queue carries on by itself; say so. */
+async function restoreQueue() {
   try {
-    await invoke("download_entry", { ...run.args, transferId });
-    toast(`Descarga completada: ${run.name}`, "success");
-  } catch (error) {
-    if (isSessionError(String(error))) reportError(error);
-  } finally {
-    failQueued([transferId], "Cancelada");
+    applyQueueView(await invoke<QueueState>("queue_view"));
+  } catch {
+    return;
   }
-}
-
-async function retryFolderDownload(run: Extract<Retry, { kind: "folder-download" }>) {
-  const transferId = queueTransfer("download", run.name, run.size);
-  retries.set(transferId, run);
-  renderQueue();
-  openTransfers();
-  try {
-    const result = await invoke<FolderDownload>("download_folder", {
-      transferId,
-      id: run.id,
-      name: run.name,
-      dest: run.dest,
-    });
-    if (!result.failed.length) toast(`Carpeta descargada: ${run.name}`, "success");
-  } catch (error) {
-    if (isSessionError(String(error))) reportError(error);
-  } finally {
-    failQueued([transferId], "Cancelada");
+  if (localStorage.getItem(RESUME_AFTER_UPDATE)) {
+    localStorage.removeItem(RESUME_AFTER_UPDATE);
+    if (queuePaused === "user") await invoke("queue_resume").catch(reportError);
   }
+  const pending = [...queueJobs.values()].filter((job) => jobPending(job) || job.state === "waiting").length;
+  if (!pending) return;
+  const what = `${pending} transferencia${pending === 1 ? "" : "s"} pendiente${pending === 1 ? "" : "s"}`;
+  toast(
+    queuePaused === "user" ? `La cola está en pausa: ${what}.` : `Retomando la cola: ${what}.`,
+    "info",
+    8000,
+    { label: "Ver", run: openTransfers },
+  );
 }
 
 /** Upload these Photos items to `crumb`, already checked for duplicates
- * (a retry, or what the Photos view chose). */
+ * (what the Photos view chose). */
 async function sendPhotos(
   items: { assetId: string; name: string; size: number }[],
   crumb: Crumb,
@@ -3019,54 +3451,19 @@ async function sendPhotos(
     showLoginModal();
     return;
   }
-  const view = crumbKey(crumb);
-  const refreshIfStillHere = () => {
-    if (crumbKey(currentCrumb()) === view) void refresh({ fresh: true });
-  };
-  const transferIds = items.map((item) => {
-    const id = queueTransfer("upload", item.name, item.size);
-    retries.set(id, { kind: "photo", ...item, crumb });
-    return id;
-  });
-  renderQueue();
-  openTransfers();
-  state.uploadsInFlight++;
-  try {
-    const summary = await invoke<UploadSummary>("upload_photos", {
-      assetIds: items.map((item) => item.assetId),
-      folderId: crumb.id,
-      folderPath: crumb.path,
-      transferIds,
-    });
-    reportUploadSummary(summary);
-    refreshIfStillHere();
-    // O2 is eventually consistent on writes; refresh a couple more times.
-    window.setTimeout(refreshIfStillHere, 5000);
-    window.setTimeout(refreshIfStillHere, 20000);
-  } catch (error) {
-    reportError(error);
-  } finally {
-    state.uploadsInFlight--;
-    failQueued(transferIds, "No se ha subido");
-  }
-}
-
-/** Show a transfer in the queue as soon as it is asked for. */
-function queueTransfer(kind: "upload" | "download", name: string, size = 0): string {
-  // randomUUID only exists in secure contexts.
-  const id = crypto.randomUUID?.() ?? `t-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  state.queue.set(id, {
-    id,
-    kind,
-    name,
-    phase: "queued",
-    current: 0,
-    total: 0,
-    bytes_done: 0,
-    bytes_total: size,
-    message: "En cola",
-  });
-  return id;
+  await addJobs(
+    items.map((item) => ({
+      spec: {
+        kind: "upload_photo" as const,
+        asset_id: item.assetId,
+        folder_id: crumb.id,
+        folder_path: crumb.path,
+      },
+      name: item.name,
+      size: item.size,
+    })),
+    crumbKey(crumb),
+  );
 }
 
 /**
@@ -3104,15 +3501,6 @@ function finishOperation(id: string, message: string, failed = false) {
     phase: failed ? "error" : "done",
     message,
   });
-  renderQueue();
-}
-
-/** Rows still queued when their batch ends never started: say so. */
-function failQueued(ids: string[], message: string) {
-  for (const id of ids) {
-    const item = state.queue.get(id);
-    if (item?.phase === "queued") state.queue.set(id, { ...item, phase: "error", message });
-  }
   renderQueue();
 }
 
@@ -3458,9 +3846,8 @@ function reportUploadSummary(summary: UploadSummary) {
   }
 }
 
-/** Questions about upload conflicts wait for the one before. */
-let conflictQueue: Promise<void> = Promise.resolve();
-
+/** Add these local files and folders to the upload queue, to `target` or
+ * the folder shown. */
 async function uploadPaths(
   paths: string[],
   knownHashes?: (string | null)[],
@@ -3473,50 +3860,21 @@ async function uploadPaths(
     return;
   }
   const crumb = target ?? currentCrumb();
-  const view = crumbKey(crumb);
   if (crumb.id != null) knownEmptyFolders.delete(crumb.id);
-  const refreshIfStillHere = () => {
-    if (crumbKey(currentCrumb()) === view) void refresh({ fresh: true });
-  };
-  // The backend runs uploads one at a time, in order; until a path's turn
-  // comes it shows here as queued.
-  const transferIds = paths.map((path, index) => {
-    const id = queueTransfer("upload", path.split(/[\\/]/).pop() || path);
-    retries.set(id, { kind: "upload", path, hash: knownHashes?.[index] ?? null, onConflict, crumb });
-    return id;
-  });
-  renderQueue();
-  openTransfers();
-  state.uploadsInFlight++;
-  try {
-    const summary = await invoke<UploadSummary>("upload_paths", {
-      paths,
-      folderId: crumb.id,
-      folderPath: crumb.path,
-      transferIds,
-      knownHashes: knownHashes ?? null,
-      onConflict: onConflict ?? null,
-    });
-    reportUploadSummary(summary);
-    // The CLI lists what it just uploaded straight away: the list shows it
-    // now, and once more later with what O2 adds (a song's length…).
-    if (crumbKey(currentCrumb()) === view) await refresh({ fresh: true });
-    window.setTimeout(refreshIfStillHere, 20000);
-    // Files O2 has in another version: ask (one question at a time), then
-    // upload the ones to overwrite (the old copies go to O2's trash).
-    if (summary.conflicts?.length) {
-      const conflicts = summary.conflicts;
-      conflictQueue = conflictQueue.then(async () => {
-        const overwrite = await askUploadConflicts(conflicts, crumb.path);
-        if (overwrite.length) void uploadPaths(overwrite, undefined, "overwrite", crumb);
-      });
-    }
-  } catch (error) {
-    reportError(error);
-  } finally {
-    state.uploadsInFlight--;
-    failQueued(transferIds, "No se ha subido");
-  }
+  await addJobs(
+    paths.map((path, index) => ({
+      spec: {
+        kind: "upload_path" as const,
+        path,
+        folder_id: crumb.id,
+        folder_path: crumb.path,
+        on_conflict: onConflict ?? null,
+        known_sha256: knownHashes?.[index] ?? null,
+      },
+      name: path.split(/[\\/]/).pop() || path,
+    })),
+    crumbKey(crumb),
+  );
 }
 
 /**
@@ -4396,54 +4754,28 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
 
   const folderId = currentCrumb().id;
   const folderPath = currentCrumb().path;
-  const transferIds = jobs.map((job) => queueTransfer("download", job.file.name, job.file.size));
-  const argsOf = jobs.map((job) => ({
-    id: job.file.normal_id ?? 0,
-    name: job.file.name,
-    dest: job.dest,
-    chunked: job.file.chunked,
-    cliSplit: job.file.cli_split,
-    manifestId: job.file.manifest_id,
-    parts: job.file.parts,
-    size: job.file.size,
-    folderId,
-    folderPath,
-    overwrite: job.overwrite,
-  }));
-  jobs.forEach((job, index) =>
-    retries.set(transferIds[index], {
-      kind: "download",
+  await addJobs(
+    jobs.map((job) => ({
+      spec: {
+        kind: "download" as const,
+        args: {
+          id: job.file.normal_id ?? 0,
+          name: job.file.name,
+          dest: job.dest,
+          chunked: job.file.chunked,
+          cliSplit: job.file.cli_split,
+          manifestId: job.file.manifest_id,
+          parts: job.file.parts,
+          size: job.file.size,
+          folderId,
+          folderPath,
+          overwrite: job.overwrite,
+        },
+      },
       name: job.file.name,
       size: job.file.size,
-      args: argsOf[index],
-    }),
+    })),
   );
-  renderQueue();
-  openTransfers();
-  let failed = 0;
-  for (const index of jobs.keys()) {
-    try {
-      await invoke("download_entry", { ...argsOf[index], transferId: transferIds[index] });
-    } catch (error) {
-      failed++;
-      if (jobs.length === 1 || isSessionError(String(error))) {
-        reportError(error);
-        if (jobs.length > 1) break;
-      }
-    }
-  }
-  failQueued(transferIds, "Cancelada");
-  if (jobs.length === 1) {
-    if (!failed) toast(`Descarga completada: ${jobs[0].file.name}`, "success");
-  } else if (failed) {
-    toast(
-      `Descargados ${jobs.length - failed} de ${jobs.length}. Los errores están en Transferencias.`,
-      "error",
-      10000,
-    );
-  } else {
-    toast(`Descargados ${jobs.length} archivos`, "success");
-  }
 }
 
 interface FolderDownload {
@@ -4458,7 +4790,7 @@ interface FolderDownload {
  * Download folders, with everything in them, and any files selected with
  * them, into a local folder chosen once. Each folder lands as a folder of
  * its name; files already there with the same size are skipped and cut
- * downloads resumed, so downloading again carries on.
+ * downloads resumed, so downloading again (or «Reintentar») carries on.
  */
 async function downloadFolders(folders: RemoteFolder[], files: LogicalFile[] = []) {
   const count = folders.length + files.length;
@@ -4468,49 +4800,14 @@ async function downloadFolders(folders: RemoteFolder[], files: LogicalFile[] = [
   });
   if (!dir || Array.isArray(dir)) return;
 
-  const transferIds = folders.map((folder) => {
-    const id = queueTransfer("download", folder.name, folder.size);
-    retries.set(id, { kind: "folder-download", id: folder.id, name: folder.name, size: folder.size, dest: dir });
-    return id;
-  });
-  renderQueue();
-  openTransfers();
-  let failed = 0;
-  let incomplete = 0;
-  for (const [index, folder] of folders.entries()) {
-    try {
-      const result = await invoke<FolderDownload>("download_folder", {
-        transferId: transferIds[index],
-        id: folder.id,
-        name: folder.name,
-        dest: dir,
-      });
-      if (result.failed.length) incomplete++;
-    } catch (error) {
-      failed++;
-      if (folders.length === 1 || isSessionError(String(error))) {
-        reportError(error);
-        if (folders.length > 1) break;
-      }
-    }
-  }
-  failQueued(transferIds, "Cancelada");
+  await addJobs(
+    folders.map((folder) => ({
+      spec: { kind: "download_folder" as const, id: folder.id, name: folder.name, dest: dir },
+      name: folder.name,
+      size: folder.size,
+    })),
+  );
   if (files.length) await downloadFiles(files, dir);
-
-  if (failed || incomplete) {
-    if (folders.length > 1 || incomplete) {
-      toast(
-        "Algunas carpetas no se han descargado enteras. Los detalles están en Transferencias; descargarlas otra vez continúa donde se quedaron.",
-        "error",
-        12000,
-      );
-    }
-  } else {
-    toast(
-      folders.length === 1 ? `Carpeta descargada: ${folders[0].name}` : `${folders.length} carpetas descargadas`,
-      "success",
-    );
-  }
 }
 
 async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
@@ -4697,6 +4994,7 @@ async function startLogin() {
     }
     hideLoginModal();
     toast("Sesión iniciada", "success");
+    resumeQueueAfterLogin();
     await refresh({ fresh: true });
   } catch (error) {
     setLoginStatus(String(error), "error");
@@ -5004,9 +5302,10 @@ let pendingAppUpdate: Update | null = null;
 /** Closes the notification of a new app version, if it's showing. */
 let dismissAppUpdateNotice: (() => void) | null = null;
 
-/** Whether an upload, download or other operation is still going on. */
-function transfersRunning(): boolean {
-  return [...state.queue.values()].some((item) => !isFinished(item));
+/** Whether an operation that isn't a queued transfer (a delete, a library
+ * sync, a CLI update) is still going on. */
+function operationsRunning(): boolean {
+  return [...state.queue.entries()].some(([id, item]) => !jobOf(id) && !isFinished(item));
 }
 
 /** Show the result of a check in Settings and, if there's a newer version,
@@ -5063,17 +5362,41 @@ async function notifyAppUpdate() {
 
 /**
  * Download the new version, check its signature, install it and restart.
- * Not while a transfer runs: the restart (and on Windows the installer)
- * would cut it.
+ * The transfer queue pauses first, since the restart (and on Windows the
+ * installer) would cut what runs, and carries on after it. Not while
+ * another operation runs.
  */
 async function installAppUpdate() {
   const update = pendingAppUpdate;
   if (!update) return;
   const result = $("#app-update-result");
-  if (transfersRunning()) {
+  if (operationsRunning()) {
     result.textContent =
-      "Hay transferencias en curso. Cuando terminen, vuelve a pulsar «Actualizar».";
+      "Hay operaciones en curso (borrar, la biblioteca o el CLI). Cuando terminen, vuelve a pulsar «Actualizar».";
     return;
+  }
+  // Paused even if empty, and kept so, so nothing starts meanwhile (on
+  // Windows the installer ends the app without a word to the CLI).
+  const paused = queuePaused === null;
+  updatingApp = true;
+  const resumeQueue = () => {
+    updatingApp = false;
+    if (!paused) return;
+    localStorage.removeItem(RESUME_AFTER_UPDATE);
+    void invoke("queue_resume").catch(reportError);
+  };
+  if (paused) {
+    localStorage.setItem(RESUME_AFTER_UPDATE, "1");
+    try {
+      await invoke("queue_pause");
+    } catch (error) {
+      updatingApp = false;
+      localStorage.removeItem(RESUME_AFTER_UPDATE);
+      result.textContent = `No se pudo pausar la cola: ${String(error)}`;
+      return;
+    }
+    // Let the stopped CLI exit.
+    await new Promise((resolve) => window.setTimeout(resolve, 1000));
   }
   const button = $("#settings-install-app-update") as HTMLButtonElement;
   button.disabled = true;
@@ -5097,11 +5420,13 @@ async function installAppUpdate() {
   } catch (error) {
     result.textContent = `No se pudo actualizar: ${String(error)}`;
     button.disabled = false;
+    resumeQueue();
     return;
   }
-  // Installed. A transfer started meanwhile goes on; the new version
+  // Installed. An operation started meanwhile goes on; the new version
   // starts with the next launch.
-  if (transfersRunning()) {
+  if (operationsRunning()) {
+    resumeQueue();
     result.textContent = `${update.version} instalada. Se usará al volver a abrir O2 Cloud.`;
     button.classList.add("hidden");
     button.disabled = false;
@@ -5355,11 +5680,19 @@ async function bootstrap() {
 
   await listen<TransferProgress>("transfer-progress", (event) => {
     const item = event.payload;
+    // A late word from a job that was paused or removed meanwhile.
+    if (goneJobs.has(item.id) || goneJobs.has(folderOf(item.id) ?? "")) return;
+    const job = jobOf(item.id);
+    if (job && job.state !== "running") return;
     trackRate(item);
     state.queue.set(item.id, item);
     forgetOldTransfers();
     renderQueue();
   });
+
+  await listen<QueueState>("queue-changed", (event) => applyQueueView(event.payload));
+  await listen<JobFinished>("queue-job-finished", (event) => jobFinished(event.payload));
+  await restoreQueue();
 
   await listen<string>("library-warning", (event) => toast(event.payload, "error", 12000));
   await listen<{ stream: string; line: string }>("cli-log", (event) => {
@@ -5448,8 +5781,9 @@ async function bootstrap() {
     if (transfersOpen()) closeTransfers();
     else openTransfers();
   });
-  $("#transfers-clear").addEventListener("click", clearFinishedTransfers);
+  $("#transfers-clear").addEventListener("click", () => void clearFinishedTransfers());
   $("#transfers-retry").addEventListener("click", retryAllFailed);
+  $("#transfers-pause").addEventListener("click", toggleQueuePause);
   $("#settings-btn").addEventListener("click", showSettings);
   $("#session-badge").addEventListener("click", () => {
     if (state.session?.logged_in) showSettings();

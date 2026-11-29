@@ -17,7 +17,7 @@ use crate::photos;
 use crate::transfer::{self, ExistingFiles, UploadOutcome};
 use crate::types::{
     AppSettings, CliInfo, CliRelease, Location, LogicalFile, LogicalListing, LsResponse,
-    MkdirOutput, PartRef, RemoteFile, RemoteFolder, SessionStatus, Slide, SongTags, StatusOutput,
+    MkdirOutput, RemoteFile, RemoteFolder, SessionStatus, Slide, SongTags, StatusOutput,
     StorageSpace, Track, TransferProgress, VirtualFolder,
 };
 
@@ -37,8 +37,8 @@ pub struct AppState {
     pub settings: RwLock<AppSettings>,
     pub library: RwLock<UploadLibrary>,
     listings: ListingCache,
-    /// Uploads run one at a time, in the order they were started.
-    upload_lock: Mutex<()>,
+    /// Uploads and downloads, saved and run in order (see `queue`).
+    pub queue: crate::queue::Queue,
     /// One library sync at a time.
     library_sync_lock: Mutex<()>,
     all_files: RwLock<AllFilesCache>,
@@ -56,7 +56,7 @@ impl AppState {
             settings: RwLock::new(settings),
             library: RwLock::new(UploadLibrary::load(app)),
             listings: ListingCache::load(listings),
-            upload_lock: Mutex::new(()),
+            queue: crate::queue::Queue::load(app),
             library_sync_lock: Mutex::new(()),
             all_files: RwLock::new(AllFilesCache::default()),
         }
@@ -2115,18 +2115,20 @@ fn library_copy_folder(state: &AppState, sha256: &str) -> Option<String> {
         .and_then(|entry| entry.copies.first().map(|copy| copy.folder_path.clone()))
 }
 
-#[tauri::command]
+/// Upload local files and folders into one O2 folder, in order. A queue
+/// job does it with its one path (see `run_job`).
 #[allow(clippy::too_many_arguments)]
-pub async fn upload_paths(
-    app: AppHandle,
-    state: State<'_, AppState>,
+async fn upload_paths(
+    app: &AppHandle,
+    state: &AppState,
     paths: Vec<String>,
     folder_id: Option<u64>,
     folder_path: String,
-    transfer_ids: Option<Vec<String>>,
+    transfer_ids: Vec<String>,
     known_hashes: Option<Vec<Option<String>>>,
     skip_known: Option<bool>,
     on_conflict: Option<String>,
+    partial: &mut PartialTracker<'_>,
 ) -> Result<UploadSummary, String> {
     // What the user chose for files O2 has with another size: asked about
     // (reported in the summary) unless they said to overwrite or skip.
@@ -2136,11 +2138,7 @@ pub async fn upload_paths(
         _ => transfer::OnConflict::Ask,
     };
     let cli_path = state.cli.path_or_err()?;
-    // The frontend already shows each path as queued under these IDs, so
-    // the rows are there while this waits for earlier uploads.
-    let transfer_ids = transfer_ids.unwrap_or_default();
-    ensure_session(&app, &cli_path).await?;
-    let _one_at_a_time = state.upload_lock.lock().await;
+    ensure_session(app, &cli_path).await?;
     let mut summary = UploadSummary {
         uploaded: 0,
         skipped: 0,
@@ -2175,13 +2173,7 @@ pub async fn upload_paths(
         let meta = match std::fs::metadata(&path) {
             Ok(meta) => meta,
             Err(err) => {
-                transfer::emit_failed(
-                    &app,
-                    &transfer_id,
-                    "upload",
-                    &display_name,
-                    &err.to_string(),
-                );
+                transfer::emit_failed(app, &transfer_id, "upload", &display_name, &err.to_string());
                 summary.failed.push(format!("{raw_path}: {err}"));
                 continue;
             }
@@ -2190,7 +2182,7 @@ pub async fn upload_paths(
         if meta.is_file() {
             if skip_known
                 && let Some(hash) = known_sha256
-                && let Some(folder) = library_copy_folder(&state, hash)
+                && let Some(folder) = library_copy_folder(state, hash)
             {
                 let size = meta.len();
                 let _ = app.emit(
@@ -2210,9 +2202,12 @@ pub async fn upload_paths(
                 summary.skipped += 1;
                 continue;
             }
-            let existing = target.existing(&app, &cli_path).await;
+            partial
+                .before_upload(&display_name, meta.len(), folder_id, &target.path)
+                .await;
+            let existing = target.existing(app, &cli_path).await;
             match transfer::upload_one(
-                &app,
+                app,
                 &cli_path,
                 &path,
                 folder_id,
@@ -2225,6 +2220,7 @@ pub async fn upload_paths(
             .await
             {
                 Ok(receipt) => {
+                    partial.done();
                     summary.add(&receipt.outcome);
                     if let Some(upload) = new_upload_from_receipt(
                         &receipt,
@@ -2237,6 +2233,8 @@ pub async fn upload_paths(
                         library_uploads.push(upload);
                     }
                 }
+                // The queue puts the job back and waits for a login.
+                Err(err) if err == SESSION_EXPIRED => return Err(err),
                 Err(err) => summary.fail(&raw_path, Some(&raw_path), &err),
             }
             continue;
@@ -2244,7 +2242,7 @@ pub async fn upload_paths(
 
         if !meta.is_dir() {
             let err = "no es un archivo ni una carpeta";
-            transfer::emit_failed(&app, &transfer_id, "upload", &display_name, err);
+            transfer::emit_failed(app, &transfer_id, "upload", &display_name, err);
             summary.failed.push(format!("{raw_path}: {err}"));
             continue;
         }
@@ -2282,7 +2280,7 @@ pub async fn upload_paths(
         folder_progress(0, "scan", format!("0 de {files_in_folder} archivos"));
         let failed_before = summary.failed.len();
         let (root_folder, created) =
-            match create_folder_inner(&app, &cli_path, &target.path, &root_name).await {
+            match create_folder_inner(app, &cli_path, &target.path, &root_name).await {
                 Ok(found) => found,
                 Err(err) => {
                     folder_progress(0, "error", err.clone());
@@ -2310,6 +2308,14 @@ pub async fn upload_paths(
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(err) => {
+                    // A row of its own: the files it hides are counted below.
+                    transfer::emit_failed(
+                        app,
+                        &format!("{folder_transfer_id}/{}", uuid::Uuid::new_v4()),
+                        "upload",
+                        &raw_path,
+                        &format!("No se pudo leer: {err}"),
+                    );
                     summary.failed.push(format!("{raw_path}: {err}"));
                     continue;
                 }
@@ -2325,7 +2331,7 @@ pub async fn upload_paths(
             if entry.file_type().is_dir() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 let parent_path = parent_target.path.clone();
-                match create_folder_inner(&app, &cli_path, &parent_path, &name).await {
+                match create_folder_inner(app, &cli_path, &parent_path, &name).await {
                     Ok((folder, created)) => {
                         remote.insert(
                             local,
@@ -2344,9 +2350,14 @@ pub async fn upload_paths(
                 let transfer_id = format!("{folder_transfer_id}/{}", uuid::Uuid::new_v4());
                 let parent_id = parent_target.id;
                 let parent_path = parent_target.path.clone();
-                let existing = parent_target.existing(&app, &cli_path).await;
+                let file_name = entry.file_name().to_string_lossy().to_string();
+                let file_size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                partial
+                    .before_upload(&file_name, file_size, parent_id, &parent_path)
+                    .await;
+                let existing = parent_target.existing(app, &cli_path).await;
                 match transfer::upload_one(
-                    &app,
+                    app,
                     &cli_path,
                     &local,
                     parent_id,
@@ -2359,6 +2370,7 @@ pub async fn upload_paths(
                 .await
                 {
                     Ok(receipt) => {
+                        partial.done();
                         summary.add(&receipt.outcome);
                         if let Some(upload) = new_upload_from_receipt(
                             &receipt,
@@ -2374,6 +2386,7 @@ pub async fn upload_paths(
                             library_uploads.push(upload);
                         }
                     }
+                    Err(err) if err == SESSION_EXPIRED => return Err(err),
                     Err(err) => {
                         let label = local.display().to_string();
                         summary.fail(&label, Some(&label), &err)
@@ -2388,11 +2401,28 @@ pub async fn upload_paths(
             }
         }
 
+        // A folder the disk couldn't give whole (it dropped out for a
+        // moment) stops yielding its files: those never tried count as not
+        // uploaded, so the folder doesn't look done and a retry sends them.
+        let not_tried = files_in_folder.saturating_sub(folder_done);
+        if not_tried > 0 {
+            summary.failed.push(format!(
+                "{raw_path}: {not_tried} archivos sin subir: no se pudo leer la carpeta entera"
+            ));
+        }
         let folder_failed = summary.failed.len() - failed_before;
         let (phase, message) = if folder_failed == 0 {
             (
                 "done",
                 format!("Carpeta completada ({folder_done} archivos)"),
+            )
+        } else if not_tried > 0 {
+            (
+                "error",
+                format!(
+                    "{not_tried} de {files_in_folder} archivos sin subir: no se pudo leer la carpeta \
+                     entera (¿se desconectó el disco?). «Reintentar» los sube."
+                ),
             )
         } else {
             (
@@ -2404,8 +2434,8 @@ pub async fn upload_paths(
     }
 
     // The list shows the new files without waiting for this.
-    record_library_in_background(&app, &cli_path, library_uploads);
-    invalidate_after_upload(&state);
+    record_library_in_background(app, &cli_path, library_uploads);
+    invalidate_after_upload(state);
     Ok(summary)
 }
 
@@ -2496,28 +2526,26 @@ fn safe_component(value: &str) -> String {
 /// app cache and upload them through the same queue and chunking as local
 /// files. Files already in the target folder with the same name and size
 /// are skipped before downloading them from iCloud.
-#[tauri::command]
-pub async fn upload_photos(
-    app: AppHandle,
-    state: State<'_, AppState>,
+async fn upload_photos(
+    app: &AppHandle,
+    state: &AppState,
     asset_ids: Vec<String>,
     folder_id: Option<u64>,
     folder_path: String,
-    transfer_ids: Option<Vec<String>>,
+    transfer_ids: Vec<String>,
     skip_known: Option<bool>,
+    partial: &mut PartialTracker<'_>,
 ) -> Result<UploadSummary, String> {
     if !photos::available() {
         return Err("Subir desde Fotos solo está disponible en macOS.".into());
     }
     let cli_path = state.cli.path_or_err()?;
-    let transfer_ids = transfer_ids.unwrap_or_default();
-    let _one_at_a_time = state.upload_lock.lock().await;
     // Exporting an iCloud original can take a long time; don't start it if
     // the O2 session is already gone.
-    ensure_session(&app, &cli_path).await?;
+    ensure_session(app, &cli_path).await?;
     // Use the latest shared snapshots, but never block an upload when the
     // library cannot be reached.
-    let _ = ensure_library_synced(&app, &state, &cli_path, false).await;
+    let _ = ensure_library_synced(app, state, &cli_path, false).await;
     let mut summary = UploadSummary {
         uploaded: 0,
         skipped: 0,
@@ -2533,7 +2561,7 @@ pub async fn upload_photos(
         existing: None,
         logical: None,
     };
-    let cache_root = transfer::app_cache_dir(&app)?.join("photos");
+    let cache_root = transfer::app_cache_dir(app)?.join("photos");
 
     for (index, asset_id) in asset_ids.into_iter().enumerate() {
         let transfer_id = transfer_ids
@@ -2543,7 +2571,7 @@ pub async fn upload_photos(
         let asset = match photos::asset(&asset_id).await {
             Ok(asset) => asset,
             Err(err) => {
-                transfer::emit_failed(&app, &transfer_id, "upload", &asset_id, &err);
+                transfer::emit_failed(app, &transfer_id, "upload", &asset_id, &err);
                 summary.failed.push(format!("{asset_id}: {err}"));
                 continue;
             }
@@ -2552,7 +2580,7 @@ pub async fn upload_photos(
 
         if asset.size > 0 {
             let already_uploaded = {
-                let existing = target.existing(&app, &cli_path).await;
+                let existing = target.existing(app, &cli_path).await;
                 transfer::already_uploaded(existing, &name, asset.size)
             };
             if already_uploaded || target.has_logical(&name, asset.size) {
@@ -2585,7 +2613,7 @@ pub async fn upload_photos(
                     needed / (1024 * 1024),
                     free / (1024 * 1024)
                 );
-                transfer::emit_failed(&app, &transfer_id, "upload", &name, &message);
+                transfer::emit_failed(app, &transfer_id, "upload", &name, &message);
                 summary.failed.push(format!("{name}: {message}"));
                 continue;
             }
@@ -2593,7 +2621,7 @@ pub async fn upload_photos(
 
         let temp_root = cache_root.join(safe_component(&transfer_id));
         if let Err(err) = tokio::fs::create_dir_all(&temp_root).await {
-            transfer::emit_failed(&app, &transfer_id, "upload", &name, &err.to_string());
+            transfer::emit_failed(app, &transfer_id, "upload", &name, &err.to_string());
             summary.failed.push(format!("{name}: {err}"));
             continue;
         }
@@ -2607,7 +2635,7 @@ pub async fn upload_photos(
         )
         .await
         {
-            transfer::emit_failed(&app, &transfer_id, "upload", &name, &err);
+            transfer::emit_failed(app, &transfer_id, "upload", &name, &err);
             summary.failed.push(format!("{name}: {err}"));
             let _ = tokio::fs::remove_dir_all(&temp_root).await;
             continue;
@@ -2627,7 +2655,7 @@ pub async fn upload_photos(
         };
         if skip_known
             && let Some(hash) = &sha256
-            && let Some(folder) = library_copy_folder(&state, hash)
+            && let Some(folder) = library_copy_folder(state, hash)
         {
             let _ = app.emit(
                 "transfer-progress",
@@ -2648,9 +2676,12 @@ pub async fn upload_photos(
             continue;
         }
 
-        let existing = target.existing(&app, &cli_path).await;
+        partial
+            .before_upload(&name, exported_size, folder_id, &target.path)
+            .await;
+        let existing = target.existing(app, &cli_path).await;
         match transfer::upload_one(
-            &app,
+            app,
             &cli_path,
             &destination,
             folder_id,
@@ -2664,6 +2695,7 @@ pub async fn upload_photos(
         .await
         {
             Ok(receipt) => {
+                partial.done();
                 summary.add(&receipt.outcome);
                 if let Some(upload) = new_upload_from_receipt(
                     &receipt,
@@ -2676,37 +2708,43 @@ pub async fn upload_photos(
                     library_uploads.push(upload);
                 }
             }
+            Err(err) if err == SESSION_EXPIRED => {
+                let _ = tokio::fs::remove_dir_all(&temp_root).await;
+                return Err(err);
+            }
             Err(err) => summary.fail(&name, None, &err),
         }
         let _ = tokio::fs::remove_dir_all(&temp_root).await;
     }
 
     // The list shows the new files without waiting for this.
-    record_library_in_background(&app, &cli_path, library_uploads);
-    invalidate_after_upload(&state);
+    record_library_in_background(app, &cli_path, library_uploads);
+    invalidate_after_upload(state);
     Ok(summary)
 }
 
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn download_entry(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: u64,
-    name: String,
-    dest: String,
-    chunked: bool,
-    cli_split: Option<bool>,
-    manifest_id: Option<u64>,
-    parts: Option<Vec<PartRef>>,
-    size: Option<u64>,
-    folder_id: Option<u64>,
-    folder_path: Option<String>,
-    overwrite: Option<bool>,
-    transfer_id: Option<String>,
+/// Download one file, as a queue job (see `run_job`).
+async fn download_file(
+    app: &AppHandle,
+    state: &AppState,
+    args: &crate::queue::DownloadArgs,
+    transfer_id: &str,
 ) -> Result<(), String> {
+    let crate::queue::DownloadArgs {
+        id,
+        name,
+        dest,
+        chunked,
+        cli_split,
+        manifest_id,
+        parts,
+        size,
+        folder_id,
+        folder_path,
+        overwrite,
+    } = args.clone();
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
+    ensure_session(app, &cli_path).await?;
     let mut dest = PathBuf::from(dest);
     // O2 accepts names that Windows rejects. Keep the chosen folder, but
     // make the file name safe for this platform.
@@ -2717,8 +2755,7 @@ pub async fn download_entry(
     if safe_name != file_name {
         dest.set_file_name(safe_name);
     }
-    // The frontend shows the download as queued under this ID beforehand.
-    let transfer_id = transfer_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let transfer_id = transfer_id.to_string();
     // The save dialog asks before replacing; downloads into a chosen folder
     // never replace anything.
     let result = if !overwrite.unwrap_or(false) && dest.exists() {
@@ -2730,7 +2767,7 @@ pub async fn download_entry(
         };
         let parts = parts.unwrap_or_default();
         transfer::download_cli_split(
-            &app,
+            app,
             &cli_path,
             &target,
             manifest_id,
@@ -2745,7 +2782,7 @@ pub async fn download_entry(
         match manifest_id {
             Some(manifest_id) => {
                 transfer::download_chunked(
-                    &app,
+                    app,
                     &cli_path,
                     folder_id,
                     manifest_id,
@@ -2759,10 +2796,10 @@ pub async fn download_entry(
             None => Err("Este archivo no tiene manifiesto".to_string()),
         }
     } else {
-        transfer::download_normal(&app, &cli_path, id, size, &dest, &transfer_id, &name).await
+        transfer::download_normal(app, &cli_path, id, size, &dest, &transfer_id, &name).await
     };
     if let Err(err) = &result {
-        transfer::emit_failed(&app, &transfer_id, "download", &name, err);
+        transfer::emit_failed(app, &transfer_id, "download", &name, err);
     }
     result
 }
@@ -2816,36 +2853,451 @@ fn only_o2_links(thumbnails: Vec<FileThumbnail>) -> Vec<FileThumbnail> {
         .collect()
 }
 
-/// Download the folder `id` (named `name`) with everything in it into the
-/// local folder `dest`, where it lands as a folder of its name.
-#[tauri::command]
-pub async fn download_folder(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: u64,
-    name: String,
-    dest: String,
-    transfer_id: Option<String>,
-) -> Result<crate::download_dir::FolderDownload, String> {
-    let cli_path = state.cli.path_or_err()?;
-    let transfer_id = transfer_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let result = async {
-        ensure_session(&app, &cli_path).await?;
-        crate::download_dir::download_folder(
-            &app,
-            &cli_path,
-            &id.to_string(),
-            &name,
-            Path::new(&dest),
-            &transfer_id,
-        )
-        .await
+// ---------- The transfer queue's jobs ----------
+
+/// Whether `file` belongs to `name` stored in parts: one of the CLI's
+/// (`name.001`…) or the app's (`name.o2part.001`…), or their manifest.
+fn part_of(file: &str, name: &str) -> bool {
+    file == format!("{name}.o2split.json")
+        || file == format!("{name}.o2manifest.json")
+        || transfer::cli_part_name(file).is_some_and(|(base, _)| base == name)
+        || transfer::split_part_name(file).is_some_and(|(base, _)| base == name)
+}
+
+/// Notes, for the queue, the file of a job that goes up in parts and the
+/// parts of its name its folder already had: what to take to the trash if
+/// the job is removed half-way (see `queue_remove`).
+pub(crate) struct PartialTracker<'a> {
+    app: &'a AppHandle,
+    cli_path: &'a Path,
+    job_id: &'a str,
+    /// The files it began to send in parts and didn't finish, each with
+    /// what its folder had before (a resumed upload keeps its first note).
+    noted: Vec<crate::queue::PartialUpload>,
+    /// The file in parts going up now: its name and folder.
+    current: Option<(String, Option<u64>)>,
+}
+
+impl<'a> PartialTracker<'a> {
+    fn new(
+        app: &'a AppHandle,
+        cli_path: &'a Path,
+        job_id: &'a str,
+        noted: Vec<crate::queue::PartialUpload>,
+    ) -> Self {
+        Self {
+            app,
+            cli_path,
+            job_id,
+            noted,
+            current: None,
+        }
+    }
+
+    /// Before uploading `name` (`size` bytes) to `folder_id`.
+    async fn before_upload(
+        &mut self,
+        name: &str,
+        size: u64,
+        folder_id: Option<u64>,
+        folder_path: &str,
+    ) {
+        self.current = None;
+        if size <= transfer::CLI_SPLIT_THRESHOLD.min(transfer::APP_CHUNK_SIZE) {
+            return;
+        }
+        if self
+            .noted
+            .iter()
+            .any(|noted| noted.name == name && noted.folder_id == folder_id)
+        {
+            self.current = Some((name.to_string(), folder_id));
+            return;
+        }
+        // Without knowing what was there before, nothing can safely go to
+        // the trash later: then nothing is noted.
+        let Ok(files) = transfer::current_folder_files(self.app, self.cli_path, folder_id).await
+        else {
+            return;
+        };
+        self.current = Some((name.to_string(), folder_id));
+        self.noted.push(crate::queue::PartialUpload {
+            name: name.to_string(),
+            folder_id,
+            folder_path: folder_path.to_string(),
+            before: files
+                .iter()
+                .filter(|file| part_of(&file.name, name))
+                .map(|file| file.id)
+                .collect(),
+            size,
+        });
+        let queue = &self.app.state::<AppState>().queue;
+        queue.set_partials(self.app, self.job_id, self.noted.clone());
+    }
+
+    /// The file went up whole: nothing of it to clean up.
+    fn done(&mut self) {
+        let Some((name, folder_id)) = self.current.take() else {
+            return;
+        };
+        self.noted
+            .retain(|noted| !(noted.name == name && noted.folder_id == folder_id));
+        let queue = &self.app.state::<AppState>().queue;
+        queue.set_partials(self.app, self.job_id, self.noted.clone());
+    }
+}
+
+/// The parts of `partial`'s file that weren't there before its upload
+/// started. None if the file is there whole after all, whoever finished
+/// it (the stop came too late, or another job sent the rest): a manifest
+/// of it that wasn't there before, or one copy of each part adding up to
+/// its size.
+fn parts_to_trash(files: &[RemoteFile], partial: &crate::queue::PartialUpload) -> Vec<u64> {
+    let ours: Vec<&RemoteFile> = files
+        .iter()
+        .filter(|file| part_of(&file.name, &partial.name))
+        .collect();
+    let new = |file: &&&RemoteFile| !partial.before.contains(&file.id);
+    if ours
+        .iter()
+        .filter(new)
+        .any(|file| file.name.ends_with(".json"))
+    {
+        return Vec::new();
+    }
+    let mut parts: HashMap<&str, u64> = HashMap::new();
+    for file in ours.iter().filter(|file| !file.name.ends_with(".json")) {
+        let size = parts.entry(file.name.as_str()).or_default();
+        *size = (*size).max(file.size.unwrap_or(0));
+    }
+    if partial.size > 0 && parts.values().sum::<u64>() >= partial.size {
+        return Vec::new();
+    }
+    ours.iter().filter(new).map(|file| file.id).collect()
+}
+
+/// Move to O2's trash what `partial`'s upload sent. How many parts.
+async fn trash_partial(
+    app: &AppHandle,
+    cli_path: &Path,
+    partial: &crate::queue::PartialUpload,
+) -> usize {
+    let Ok(files) = transfer::current_folder_files(app, cli_path, partial.folder_id).await else {
+        return 0;
+    };
+    let mut trashed = 0;
+    for id in parts_to_trash(&files, partial) {
+        if rm(app, cli_path, id, false).await.is_ok() {
+            trashed += 1;
+        }
+    }
+    trashed
+}
+
+/// What taking jobs out of the queue did with the parts they had sent.
+#[derive(Serialize, Default)]
+pub struct Cleanup {
+    /// Parts taken to O2's trash.
+    trashed: usize,
+    /// Uploads whose parts stay, because another job of the queue may carry
+    /// on from them.
+    kept: usize,
+}
+
+/// Clean up what a job taken out of the queue had sent in parts: to the
+/// trash, unless another job may resume from it.
+async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mut Cleanup) {
+    if job.partials.is_empty() {
+        return;
+    }
+    let state = app.state::<AppState>();
+    let Ok(cli_path) = state.cli.path_or_err() else {
+        return;
+    };
+    if job.state == crate::queue::JobState::Running {
+        // Let the stopped CLI exit first.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    for partial in job.partials.clone() {
+        if state.queue.view().partial_in_use(&partial, job) {
+            cleanup.kept += 1;
+            continue;
+        }
+        cleanup.trashed += trash_partial(app, &cli_path, &partial).await;
+        // O2 may list a part that arrived just before the stop a little later.
+        let app = app.clone();
+        let job = job.clone();
+        let cli_path = cli_path.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(90)).await;
+            let in_use = app
+                .state::<AppState>()
+                .queue
+                .view()
+                .partial_in_use(&partial, &job);
+            if !in_use {
+                trash_partial(&app, &cli_path, &partial).await;
+            }
+        });
+    }
+}
+
+fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
+    let conflicts = summary.conflicts.len();
+    let message = if let Some(first) = summary.failed.first() {
+        first.clone()
+    } else if conflicts > 0 {
+        // Not up: the row says so, and asks.
+        let which = if conflicts == 1 {
+            "Hay otra versión en O2".to_string()
+        } else {
+            format!("{conflicts} tienen otra versión en O2")
+        };
+        if summary.uploaded > 0 {
+            format!(
+                "Subidos {}; {}: elige qué hacer",
+                summary.uploaded,
+                which.to_lowercase()
+            )
+        } else {
+            format!("{which}: elige qué hacer")
+        }
+    } else if summary.uploaded == 0 && summary.skipped > 0 {
+        "Ya estaba en O2".to_string()
+    } else {
+        "Subido".to_string()
+    };
+    crate::queue::Outcome {
+        ok: summary.failed.is_empty(),
+        message,
+        conflicts: summary.conflicts.clone(),
+        detail: serde_json::to_value(&summary).ok(),
+        ..Default::default()
+    }
+}
+
+/// Run one job of the transfer queue; its progress goes to its row.
+pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::queue::Outcome {
+    use crate::queue::{JobSpec, Outcome};
+    let state = app.state::<AppState>();
+    let result: Result<Outcome, String> = async {
+        let cli_path = state.cli.path_or_err()?;
+        match &job.spec {
+            JobSpec::UploadPath {
+                path,
+                folder_id,
+                folder_path,
+                on_conflict,
+                known_sha256,
+            } => {
+                let mut partial =
+                    PartialTracker::new(app, &cli_path, &job.id, job.partials.clone());
+                let summary = upload_paths(
+                    app,
+                    &state,
+                    vec![path.clone()],
+                    *folder_id,
+                    folder_path.clone(),
+                    vec![job.id.clone()],
+                    Some(vec![known_sha256.clone()]),
+                    Some(false),
+                    on_conflict.clone(),
+                    &mut partial,
+                )
+                .await?;
+                // The disk went away meanwhile: wait for it.
+                if !Path::new(path).exists() {
+                    return Ok(Outcome {
+                        missing: true,
+                        ..Outcome::default()
+                    });
+                }
+                Ok(upload_outcome(summary))
+            }
+            JobSpec::UploadPhoto {
+                asset_id,
+                folder_id,
+                folder_path,
+            } => {
+                let mut partial =
+                    PartialTracker::new(app, &cli_path, &job.id, job.partials.clone());
+                let summary = upload_photos(
+                    app,
+                    &state,
+                    vec![asset_id.clone()],
+                    *folder_id,
+                    folder_path.clone(),
+                    vec![job.id.clone()],
+                    Some(false),
+                    &mut partial,
+                )
+                .await?;
+                Ok(upload_outcome(summary))
+            }
+            JobSpec::Download { args } => {
+                download_file(app, &state, args, &job.id).await?;
+                Ok(Outcome {
+                    ok: true,
+                    message: "Descargado".into(),
+                    ..Outcome::default()
+                })
+            }
+            JobSpec::DownloadFolder { id, name, dest } => {
+                ensure_session(app, &cli_path).await?;
+                let result = crate::download_dir::download_folder(
+                    app,
+                    &cli_path,
+                    &id.to_string(),
+                    name,
+                    Path::new(dest),
+                    &job.id,
+                )
+                .await?;
+                Ok(Outcome {
+                    ok: result.failed.is_empty(),
+                    message: result
+                        .failed
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "Descargada".into()),
+                    detail: serde_json::to_value(&result).ok(),
+                    ..Outcome::default()
+                })
+            }
+        }
     }
     .await;
-    if let Err(err) = &result {
-        transfer::emit_failed(&app, &transfer_id, "download", &name, err);
+    match result {
+        Ok(outcome) => outcome,
+        // The queue puts it back and pauses until a login.
+        Err(err) if err == SESSION_EXPIRED => Outcome {
+            session_expired: true,
+            message: err,
+            ..Outcome::default()
+        },
+        Err(err) => {
+            let kind = match job.lane() {
+                crate::queue::Lane::Upload => "upload",
+                crate::queue::Lane::Download => "download",
+            };
+            transfer::emit_failed(app, &job.id, kind, &job.name, &err);
+            Outcome {
+                message: err,
+                ..Outcome::default()
+            }
+        }
     }
-    result
+}
+
+/// A job the frontend adds: its row's ID, what it does, and what the row
+/// shows.
+#[derive(Deserialize)]
+pub struct NewJob {
+    id: String,
+    spec: crate::queue::JobSpec,
+    name: String,
+    #[serde(default)]
+    size: u64,
+}
+
+#[tauri::command]
+pub fn queue_view(state: State<'_, AppState>) -> crate::queue::QueueView {
+    state.queue.view()
+}
+
+/// Add jobs at the end of the queue, in this order.
+#[tauri::command]
+pub fn queue_add(app: AppHandle, state: State<'_, AppState>, jobs: Vec<NewJob>) {
+    let jobs = jobs
+        .into_iter()
+        .map(|job| crate::queue::Job {
+            id: job.id,
+            spec: job.spec,
+            name: job.name,
+            size: job.size,
+            state: crate::queue::JobState::Queued,
+            message: String::new(),
+            partials: Vec::new(),
+            conflicts: Vec::new(),
+        })
+        .collect();
+    state.queue.add(&app, jobs);
+}
+
+#[tauri::command]
+pub fn queue_pause(app: AppHandle, state: State<'_, AppState>) {
+    // A Photos item being exported stops exporting too.
+    let exporting: Vec<String> = state
+        .queue
+        .view()
+        .jobs
+        .into_iter()
+        .filter(|job| {
+            job.state == crate::queue::JobState::Running
+                && matches!(job.spec, crate::queue::JobSpec::UploadPhoto { .. })
+        })
+        .map(|job| job.id)
+        .collect();
+    state.queue.pause(&app);
+    for id in exporting {
+        photos::cancel_export(&id);
+    }
+}
+
+#[tauri::command]
+pub fn queue_resume(app: AppHandle, state: State<'_, AppState>) {
+    state.queue.resume(&app);
+}
+
+#[tauri::command]
+pub fn queue_retry(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>) -> usize {
+    state.queue.retry(&app, &ids)
+}
+
+/// Take the finished jobs out of the queue. A failed upload that had sent
+/// part of a file in parts takes those parts to O2's trash.
+#[tauri::command]
+pub async fn queue_clear_finished(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Cleanup, String> {
+    let mut cleanup = Cleanup::default();
+    for job in state.queue.clear_finished(&app) {
+        clean_up_partial(&app, &job, &mut cleanup).await;
+    }
+    Ok(cleanup)
+}
+
+/// The user said what to do with the conflicts of job `id`.
+#[tauri::command]
+pub fn queue_conflicts_answered(app: AppHandle, state: State<'_, AppState>, id: String) {
+    state.queue.conflicts_answered(&app, &id);
+}
+
+/// Take a job out of the queue; one running is stopped. If it had sent
+/// part of a file in parts, those parts go to O2's trash.
+#[tauri::command]
+pub async fn queue_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Cleanup, String> {
+    let mut cleanup = Cleanup::default();
+    // A Photos item being exported stops before its row goes, so it says
+    // nothing more.
+    photos::cancel_export(&id);
+    let Some(job) = state.queue.remove(&app, &id) else {
+        return Ok(cleanup);
+    };
+    // What a stopped download had received goes too.
+    if let crate::queue::JobSpec::Download { args } = &job.spec {
+        let partial = transfer::partial_path(Path::new(&args.dest));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let _ = tokio::fs::remove_file(partial).await;
+    }
+    clean_up_partial(&app, &job, &mut cleanup).await;
+    Ok(cleanup)
 }
 
 async fn rm(app: &AppHandle, cli_path: &Path, id: u64, recursive: bool) -> Result<(), String> {
@@ -3483,6 +3935,48 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn trashes_only_the_parts_an_upload_sent() {
+        let file = |id: u64, name: &str, size: u64| RemoteFile {
+            id,
+            name: name.into(),
+            size: Some(size),
+            date: None,
+            path: None,
+        };
+        let partial = crate::queue::PartialUpload {
+            name: "big.mkv".into(),
+            folder_id: Some(1),
+            folder_path: "/F".into(),
+            // A part and a manifest that were there before it started.
+            before: vec![10, 14],
+            size: 100,
+        };
+        let files = vec![
+            file(10, "big.mkv.001", 40),
+            file(11, "big.mkv.001", 40),
+            file(12, "big.mkv.002", 30),
+            file(14, "big.mkv.o2split.json", 1),
+            file(15, "other.mkv.001", 40),
+            file(16, "big.mkv", 100),
+        ];
+        assert_eq!(parts_to_trash(&files, &partial), vec![11, 12]);
+        // The rest arrived (another job sent it): the file is whole.
+        let mut whole = files.clone();
+        whole.push(file(17, "big.mkv.003", 30));
+        assert_eq!(parts_to_trash(&whole, &partial), Vec::<u64>::new());
+        // A new manifest: it went up whole, whatever is listed yet.
+        let mut done = files.clone();
+        done.push(file(18, "big.mkv.o2split.json", 1));
+        assert_eq!(parts_to_trash(&done, &partial), Vec::<u64>::new());
+        // Without a size to compare, only the manifest tells.
+        let no_size = crate::queue::PartialUpload {
+            size: 0,
+            ..partial.clone()
+        };
+        assert_eq!(parts_to_trash(&whole, &no_size), vec![11, 12, 17]);
+    }
 
     fn file(name: &str, date: Option<&str>, size: u64) -> LogicalFile {
         LogicalFile {

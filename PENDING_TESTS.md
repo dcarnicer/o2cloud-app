@@ -673,6 +673,62 @@ los tres como `source: "file"`. En la repetición,
       que ya está) cuando acabe la cola: debe seguir desde la `.003`.
 - [ ] Una subida grande troceada no vuelve a dejar partes repetidas.
 
+### 27. Cola de transferencias persistente y CLI 1.6.0 — 0.4.0 (29 nov 2026)
+
+Pedido por el usuario: la cola sobrevive a cerrar la app, se gestiona y, al
+quitar una subida troceada a medias, sus partes van solas a la papelera.
+Decisiones suyas: sigue sola al abrir; estrictamente en orden de añadido.
+
+- [x] Backend (`queue.rs`): trabajos guardados en `queue.json`, dos carriles
+      (subidas y descargas), pausa, quitar, reintentar al final, espera de
+      disco, pausa por sesión caducada, historial acotado (100). Tests:
+      orden, pausa, sesión, disco, reintentar/quitar, reinicio, historial,
+      partes en uso por otro trabajo, fallida conserva sus partes.
+- [x] Limpieza de partes (`parts_to_trash`): solo las que no estaban antes;
+      ninguna si suman el archivo entero; nunca si otro trabajo pendiente
+      puede seguir desde ellas (mismo trabajo, misma ruta y carpeta, o un
+      trabajo que las está subiendo). Segunda pasada a los 90 s con la misma
+      comprobación. Test con partes CLI, `.o2part` y manifiesto.
+- [x] Carpeta que no se puede leer entera (p. ej. «Viaje»): dice
+      cuántos archivos no se intentaron y «Reintentar» los sube.
+- [x] Al cerrar la app se paran los procesos de la CLI (`stop_children`)
+      sin guardar sus errores como resultado; al actualizar, la cola se pausa
+      (y no se puede reanudar) antes de descargar, y sigue tras reiniciar.
+- [x] Revisión independiente del código (subagente), corregido: no tirar
+      un archivo que otro trabajo terminó (se mira el archivo entero, y un
+      manifiesto nuevo); un trabajo quitado o pausado justo al empezar se
+      para; uno que acaba justo al pausar no se repite; las filas de un
+      trabajo quitado no vuelven; los conflictos se guardan en el trabajo
+      («Elegir…», también tras reiniciar); sin bucle de sesión; cambios de
+      la cola guardados en orden; `queue.json` ilegible se aparta, no se
+      pisa; una carpeta en cola que subirá a esa subcarpeta protege sus
+      partes.
+- [x] CLI **1.6.0** (publicada el 29 nov a las 18:52) empaquetada y mínima:
+      hashes de los 3 assets iguales a los de GitHub, commit `c9c5328` para
+      Linux. Reanuda con una parte repetida (o2cloud-cli#69, cerrada) y la
+      fila lo dice; los conflictos de partes nuevos salen en español;
+      una carpeta sin nombre se ve como «(sin nombre)». `--bwlimit`, sin usar.
+- [x] `cargo test --locked` (89), `tsc` y `npm run build` pasan.
+- [ ] En la app: añadir varias subidas, cerrar la app a media subida y
+      volver a abrir: aparece «Retomando la cola» y sigue por donde iba (un
+      archivo troceado, desde sus partes).
+- [ ] «Pausar» y «Reanudar»: lo que subía vuelve a «En pausa» en su sitio y
+      sigue después; la cabecera muestra «En pausa».
+- [ ] «Cancelar» una subida troceada a media parte 2: pide confirmación, la
+      fila desaparece y la `.001` (y su manifiesto si lo había) está en la
+      papelera de O2; las partes de otras versiones siguen.
+- [ ] «Quitar» un trabajo en cola y «Ver todas» con más de 3 en cola.
+- [ ] Desenchufar el disco con una subida suya en cola: queda «Esperando: no
+      se encuentra…» y sigue sola al volver a conectarlo.
+- [ ] Un fallo, «Reintentar» (va al final de la cola) y que «Reintentar»
+      siga tras reiniciar la app.
+- [ ] Actualizar la app (a la siguiente versión) con la cola en marcha: se
+      pausa, reinicia y sigue.
+- [ ] Con la 1.6.0, `big.img` sigue desde la `.003` (y si
+      quedara una parte repetida, la CLI la manda a la papelera).
+- [ ] Retomar con la cola la subida del disco externo (ver
+      `queue-snapshot-2026-11-29.md`) e `big.img` desde la `.003`.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

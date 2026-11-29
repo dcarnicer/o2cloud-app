@@ -1,0 +1,956 @@
+//! The transfer queue. Every upload and download the app is asked for is a
+//! job, saved to disk and run in the order it was added: uploads one at a
+//! time, downloads one at a time, the two side by side. The queue survives
+//! the app closing and carries on by itself when it opens again.
+//!
+//! Everything can be paused (the running job goes back to wait at its
+//! place), a job removed (cancelled if it runs: an upload in parts cut
+//! half-way takes the parts it sent to O2's trash) and a failed one
+//! retried. An upload from a disk that isn't there waits for it.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::types::PartRef;
+
+/// How often jobs waiting for their disk are looked at again.
+const WAITING_RECHECK: Duration = Duration::from_secs(20);
+
+/// Finished jobs kept at most: the oldest that went well go first, then the
+/// oldest that failed. Those with something still to deal with (parts to
+/// clean up, a conflict to answer) stay.
+const MAX_FINISHED: usize = 100;
+
+/// Set as the app quits: the CLI processes it stops then end in errors,
+/// which mustn't be saved as the jobs' outcome; the queue is left on disk
+/// as it was, so they run again on the next launch.
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn shut_down() {
+    SHUTTING_DOWN.store(true, Ordering::SeqCst);
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum Lane {
+    Upload,
+    Download,
+}
+
+/// The arguments of a file download (`download_entry`'s).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadArgs {
+    pub id: u64,
+    pub name: String,
+    pub dest: String,
+    pub chunked: bool,
+    #[serde(default)]
+    pub cli_split: Option<bool>,
+    #[serde(default)]
+    pub manifest_id: Option<u64>,
+    #[serde(default)]
+    pub parts: Option<Vec<PartRef>>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub folder_id: Option<u64>,
+    #[serde(default)]
+    pub folder_path: Option<String>,
+    #[serde(default)]
+    pub overwrite: Option<bool>,
+}
+
+/// What a job does.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum JobSpec {
+    /// A local file or folder, into an O2 folder.
+    UploadPath {
+        path: String,
+        folder_id: Option<u64>,
+        folder_path: String,
+        /// "overwrite" or "skip"; otherwise a file of another size is asked
+        /// about.
+        #[serde(default)]
+        on_conflict: Option<String>,
+        /// The file's SHA-256, if the duplicate check worked it out.
+        #[serde(default)]
+        known_sha256: Option<String>,
+    },
+    /// An item of the Photos library.
+    UploadPhoto {
+        asset_id: String,
+        folder_id: Option<u64>,
+        folder_path: String,
+    },
+    /// A file.
+    Download { args: DownloadArgs },
+    /// A folder with everything in it, into the local folder `dest`.
+    DownloadFolder { id: u64, name: String, dest: String },
+}
+
+impl JobSpec {
+    pub fn lane(&self) -> Lane {
+        match self {
+            JobSpec::UploadPath { .. } | JobSpec::UploadPhoto { .. } => Lane::Upload,
+            JobSpec::Download { .. } | JobSpec::DownloadFolder { .. } => Lane::Download,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Queued,
+    Running,
+    /// Its local file or folder isn't there (a disk not connected).
+    Waiting,
+    Done,
+    Failed,
+}
+
+/// A file of an upload that goes in parts, and the parts of that name its
+/// folder already had when it started: if the upload is removed half-way,
+/// the others are what it sent, and go to the trash.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PartialUpload {
+    pub name: String,
+    pub folder_id: Option<u64>,
+    pub folder_path: String,
+    pub before: Vec<u64>,
+    /// The whole file's size: parts adding up to it are a finished file.
+    #[serde(default)]
+    pub size: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Job {
+    /// Also the ID of its row in the transfers list (a folder upload's
+    /// files are `<id>/<…>`).
+    pub id: String,
+    pub spec: JobSpec,
+    /// What the row shows.
+    pub name: String,
+    #[serde(default)]
+    pub size: u64,
+    pub state: JobState,
+    #[serde(default)]
+    pub message: String,
+    /// Files in parts it began to send and didn't finish.
+    #[serde(default)]
+    pub partials: Vec<PartialUpload>,
+    /// Files O2 has in another version, as the CLI described them, until
+    /// the user says what to do with them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<serde_json::Value>,
+}
+
+impl Job {
+    pub fn lane(&self) -> Lane {
+        self.spec.lane()
+    }
+
+    fn finished(&self) -> bool {
+        matches!(self.state, JobState::Done | JobState::Failed)
+    }
+}
+
+/// Why the queue is paused.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Paused {
+    /// The user paused it.
+    User,
+    /// The O2 session ended: it goes on after logging in.
+    Session,
+}
+
+/// What is saved, and what the frontend gets.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct QueueView {
+    pub jobs: Vec<Job>,
+    #[serde(default)]
+    pub paused: Option<Paused>,
+}
+
+/// How a job ended.
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub ok: bool,
+    pub message: String,
+    /// The O2 session ended: the job waits for a login.
+    pub session_expired: bool,
+    /// Its local file or folder went away (a disk unplugged): it waits.
+    pub missing: bool,
+    /// For the frontend: the upload summary or the folder download's.
+    pub detail: Option<serde_json::Value>,
+    /// An upload's files O2 has in another version.
+    pub conflicts: Vec<serde_json::Value>,
+}
+
+/// The queue's state, in order of addition, and what it does with it. The
+/// pure part: no app, no disk, so it can be tested.
+impl QueueView {
+    /// Restored after a restart: what was running waits again at its place.
+    pub fn restored(mut self) -> Self {
+        for job in &mut self.jobs {
+            if job.state == JobState::Running {
+                job.state = JobState::Queued;
+                job.message.clear();
+            }
+        }
+        // A session pause is decided again by the next job.
+        if self.paused == Some(Paused::Session) {
+            self.paused = None;
+        }
+        self
+    }
+
+    /// The next job of `lane` to run, now marked running.
+    pub fn start_next(&mut self, lane: Lane) -> Option<Job> {
+        if self.paused.is_some() {
+            return None;
+        }
+        let job = self
+            .jobs
+            .iter_mut()
+            .find(|job| job.lane() == lane && job.state == JobState::Queued)?;
+        job.state = JobState::Running;
+        job.message.clear();
+        Some(job.clone())
+    }
+
+    fn job_mut(&mut self, id: &str) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|job| job.id == id)
+    }
+
+    /// A job ended. A session that ended puts it back and pauses the queue;
+    /// a missing disk leaves it waiting. Whether it was still in the queue
+    /// to take the outcome.
+    pub fn finish(&mut self, id: &str, outcome: &Outcome) -> bool {
+        if outcome.session_expired && self.paused.is_none() {
+            self.paused = Some(Paused::Session);
+        }
+        let Some(job) = self.job_mut(id) else {
+            return false;
+        };
+        // Running, or put back by a pause that came as it ended: what it
+        // did counts. (One a pause did stop never gets here.)
+        if !matches!(job.state, JobState::Running | JobState::Queued) {
+            return false;
+        }
+        if outcome.session_expired {
+            job.state = JobState::Queued;
+            job.message = "Esperando a que inicies sesión en O2".into();
+        } else if outcome.missing {
+            job.state = JobState::Waiting;
+            job.message = waiting_message(&job.spec);
+        } else {
+            job.state = if outcome.ok {
+                JobState::Done
+            } else {
+                JobState::Failed
+            };
+            job.message = outcome.message.clone();
+            job.conflicts = outcome.conflicts.clone();
+            // A failed one keeps what it sent in parts: a retry carries on
+            // from it, and removing it takes it to the trash.
+            if outcome.ok {
+                job.partials.clear();
+            }
+        }
+        self.forget_old();
+        true
+    }
+
+    fn forget_old(&mut self) {
+        for state in [JobState::Done, JobState::Failed] {
+            let mut over = self
+                .jobs
+                .iter()
+                .filter(|job| job.finished())
+                .count()
+                .saturating_sub(MAX_FINISHED);
+            self.jobs.retain(|job| {
+                let pending = !job.partials.is_empty() || !job.conflicts.is_empty();
+                if over > 0 && job.state == state && !pending {
+                    over -= 1;
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+    }
+
+    /// Pause: the running jobs go back to wait at their place.
+    pub fn pause(&mut self) -> Vec<String> {
+        self.paused = Some(Paused::User);
+        let mut stopped = Vec::new();
+        for job in &mut self.jobs {
+            if job.state == JobState::Running {
+                job.state = JobState::Queued;
+                job.message = "En pausa".into();
+                stopped.push(job.id.clone());
+            }
+        }
+        stopped
+    }
+
+    pub fn resume(&mut self) {
+        self.paused = None;
+        for job in &mut self.jobs {
+            if job.state == JobState::Queued {
+                job.message.clear();
+            }
+        }
+    }
+
+    /// Take the job out of the queue, whatever its state.
+    pub fn remove(&mut self, id: &str) -> Option<Job> {
+        let at = self.jobs.iter().position(|job| job.id == id)?;
+        Some(self.jobs.remove(at))
+    }
+
+    /// Failed jobs `ids` go again, at the end of the queue, as if added now.
+    pub fn retry(&mut self, ids: &[String]) -> usize {
+        let mut again = Vec::new();
+        self.jobs.retain(|job| {
+            if job.state == JobState::Failed && ids.contains(&job.id) {
+                again.push(job.clone());
+                false
+            } else {
+                true
+            }
+        });
+        let count = again.len();
+        for mut job in again {
+            job.state = JobState::Queued;
+            job.message.clear();
+            self.jobs.push(job);
+        }
+        count
+    }
+
+    /// The user answered about the conflicts of job `id`.
+    pub fn conflicts_answered(&mut self, id: &str) {
+        if let Some(job) = self.job_mut(id) {
+            job.conflicts.clear();
+        }
+    }
+
+    /// Take the finished jobs out, except those with a conflict still to
+    /// answer; returns them.
+    pub fn clear_finished(&mut self) -> Vec<Job> {
+        let (finished, rest) = std::mem::take(&mut self.jobs)
+            .into_iter()
+            .partition(|job| job.finished() && job.conflicts.is_empty());
+        self.jobs = rest;
+        finished
+    }
+
+    /// Whether a job other than `removed`, not done, may upload `partial`'s
+    /// file too, resuming from its parts: then they stay.
+    pub fn partial_in_use(&self, partial: &PartialUpload, removed: &Job) -> bool {
+        self.jobs.iter().any(|job| {
+            job.id != removed.id
+                && job.state != JobState::Done
+                && (job.spec == removed.spec
+                    || job.partials.iter().any(|other| {
+                        other.name == partial.name && other.folder_id == partial.folder_id
+                    })
+                    || matches!(&job.spec, JobSpec::UploadPath { path, folder_id, folder_path, .. }
+                        if (*folder_id == partial.folder_id
+                            && Path::new(path).file_name().is_some_and(|name| *name == *partial.name))
+                            || folder_upload_reaches(path, folder_path, &partial.folder_path)))
+        })
+    }
+
+    /// Jobs waiting for a path that `exists` now goes back to the queue at
+    /// their place. Whether any did.
+    pub fn recheck_waiting(&mut self, exists: impl Fn(&Path) -> bool) -> bool {
+        let mut any = false;
+        for job in &mut self.jobs {
+            if job.state == JobState::Waiting
+                && let JobSpec::UploadPath { path, .. } = &job.spec
+                && exists(Path::new(path))
+            {
+                job.state = JobState::Queued;
+                job.message.clear();
+                any = true;
+            }
+        }
+        any
+    }
+}
+
+/// Whether uploading the local folder `path` into O2's `folder_path` may
+/// put files in `target` (it, or a folder in it). A file, or a path that
+/// isn't there to tell, counts if its name could be on the way.
+fn folder_upload_reaches(path: &str, folder_path: &str, target: &str) -> bool {
+    let Some(name) = Path::new(path).file_name() else {
+        return false;
+    };
+    let top = format!(
+        "{}/{}",
+        folder_path.trim_end_matches('/'),
+        name.to_string_lossy()
+    );
+    target == top || target.starts_with(&format!("{top}/"))
+}
+
+fn waiting_message(spec: &JobSpec) -> String {
+    match spec {
+        JobSpec::UploadPath { path, .. } => {
+            format!("Esperando: no se encuentra {path} (¿disco desconectado?). Seguirá al volver.")
+        }
+        _ => "Esperando".into(),
+    }
+}
+
+/// The queue, shared by the app.
+pub struct Queue {
+    view: Mutex<QueueView>,
+    file: Option<PathBuf>,
+    /// The job each lane runs now, to stop it.
+    running: Mutex<HashMap<Lane, (String, tokio::task::AbortHandle)>>,
+    wake: tokio::sync::Notify,
+}
+
+impl Queue {
+    /// `<app data>/queue.json`, as it was left.
+    pub fn load(app: &AppHandle) -> Self {
+        let file = app
+            .path()
+            .app_data_dir()
+            .ok()
+            .map(|dir| dir.join("queue.json"));
+        let raw = file.as_ref().and_then(|f| std::fs::read(f).ok());
+        let parsed = raw
+            .as_ref()
+            .map(|raw| serde_json::from_slice::<QueueView>(raw));
+        // One that can't be read is kept aside, not overwritten.
+        if let (Some(Err(_)), Some(file)) = (&parsed, &file) {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or_default();
+            let _ = std::fs::rename(file, file.with_extension(format!("json.bad-{stamp}")));
+        }
+        let view = parsed.and_then(Result::ok).unwrap_or_default().restored();
+        Self {
+            view: Mutex::new(view),
+            file,
+            running: Mutex::new(HashMap::new()),
+            wake: tokio::sync::Notify::new(),
+        }
+    }
+
+    pub fn view(&self) -> QueueView {
+        self.view.lock().unwrap().clone()
+    }
+
+    /// Change the queue, save it, tell the frontend and wake the lanes.
+    /// Saved and told with the lock held, so two changes can't land in the
+    /// wrong order.
+    fn change<T>(&self, app: &AppHandle, f: impl FnOnce(&mut QueueView) -> T) -> T {
+        let result = {
+            let mut view = self.view.lock().unwrap();
+            let result = f(&mut view);
+            self.save(&view);
+            let _ = app.emit("queue-changed", &*view);
+            result
+        };
+        self.wake.notify_waiters();
+        result
+    }
+
+    /// Written to a temporary file first, so a reader never sees half.
+    fn save(&self, view: &QueueView) {
+        if SHUTTING_DOWN.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(file) = &self.file else { return };
+        let Ok(json) = serde_json::to_vec(view) else {
+            return;
+        };
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let tmp = file.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, file);
+        }
+    }
+
+    pub fn add(&self, app: &AppHandle, jobs: Vec<Job>) {
+        self.change(app, |view| view.jobs.extend(jobs));
+    }
+
+    pub fn set_partials(&self, app: &AppHandle, id: &str, partials: Vec<PartialUpload>) {
+        self.change(app, |view| {
+            if let Some(job) = view.job_mut(id) {
+                job.partials = partials;
+            }
+        });
+    }
+
+    fn stop(&self, ids: &[String]) {
+        let running = self.running.lock().unwrap();
+        for (job, handle) in running.values() {
+            if ids.contains(job) {
+                handle.abort();
+            }
+        }
+    }
+
+    pub fn pause(&self, app: &AppHandle) {
+        let stopped = self.change(app, QueueView::pause);
+        self.stop(&stopped);
+    }
+
+    pub fn resume(&self, app: &AppHandle) {
+        self.change(app, QueueView::resume);
+    }
+
+    /// Remove the job, and stop it if it runs. Returns it, with what it
+    /// had half-uploaded, for the caller to clean up. Out of the queue
+    /// first: a lane starting it just now sees that and stops it itself.
+    pub fn remove(&self, app: &AppHandle, id: &str) -> Option<Job> {
+        let job = self.change(app, |view| view.remove(id));
+        self.stop(&[id.to_string()]);
+        job
+    }
+
+    pub fn conflicts_answered(&self, app: &AppHandle, id: &str) {
+        self.change(app, |view| view.conflicts_answered(id));
+    }
+
+    pub fn retry(&self, app: &AppHandle, ids: &[String]) -> usize {
+        self.change(app, |view| view.retry(ids))
+    }
+
+    pub fn clear_finished(&self, app: &AppHandle) -> Vec<Job> {
+        self.change(app, QueueView::clear_finished)
+    }
+}
+
+/// Run `lane`'s jobs for as long as the app runs, one at a time, in order.
+pub async fn run_lane(app: AppHandle, lane: Lane) {
+    loop {
+        let queue = &app.state::<crate::commands::AppState>().queue;
+        // Listening before looking, so a job added meanwhile isn't missed.
+        let woken = queue.wake.notified();
+        tokio::pin!(woken);
+        woken.as_mut().enable();
+        // Jobs waiting for their disk go back at their place once it's there.
+        if queue
+            .view
+            .lock()
+            .unwrap()
+            .clone()
+            .recheck_waiting(Path::exists)
+        {
+            queue.change(&app, |view| view.recheck_waiting(Path::exists));
+        }
+        let ready = {
+            let view = queue.view.lock().unwrap();
+            view.paused.is_none()
+                && view
+                    .jobs
+                    .iter()
+                    .any(|job| job.lane() == lane && job.state == JobState::Queued)
+        };
+        let next = if ready {
+            queue.change(&app, |view| view.start_next(lane))
+        } else {
+            None
+        };
+        let Some(job) = next else {
+            // Nothing to do: wait to be woken (a job added, a resume…), and
+            // now and then look at the jobs waiting for their disk.
+            tokio::select! {
+                _ = woken => {}
+                _ = tokio::time::sleep(WAITING_RECHECK) => {}
+            }
+            continue;
+        };
+        // Its file or folder isn't there: it waits, and the rest go on.
+        if let JobSpec::UploadPath { path, .. } = &job.spec
+            && !Path::new(path).exists()
+        {
+            let outcome = Outcome {
+                missing: true,
+                ..Outcome::default()
+            };
+            queue.change(&app, |view| view.finish(&job.id, &outcome));
+            continue;
+        }
+        let task = {
+            let app = app.clone();
+            let job = job.clone();
+            tokio::spawn(async move { crate::commands::run_job(&app, &job).await })
+        };
+        queue
+            .running
+            .lock()
+            .unwrap()
+            .insert(lane, (job.id.clone(), task.abort_handle()));
+        // A pause or a removal that came before it could be stopped.
+        let still_running = queue
+            .view
+            .lock()
+            .unwrap()
+            .jobs
+            .iter()
+            .any(|j| j.id == job.id && j.state == JobState::Running);
+        if !still_running {
+            task.abort();
+        }
+        let result = task.await;
+        queue.running.lock().unwrap().remove(&lane);
+        match result {
+            Ok(outcome) => {
+                if !queue.change(&app, |view| view.finish(&job.id, &outcome)) {
+                    continue;
+                }
+                let _ = app.emit(
+                    "queue-job-finished",
+                    serde_json::json!({
+                        "id": job.id,
+                        "spec": job.spec,
+                        "ok": outcome.ok,
+                        "message": outcome.message,
+                        "session_expired": outcome.session_expired,
+                        "missing": outcome.missing,
+                        "detail": outcome.detail,
+                    }),
+                );
+            }
+            // Stopped by a pause or a removal, which set its state.
+            Err(err) if err.is_cancelled() => {}
+            Err(_) => {
+                let outcome = Outcome {
+                    message: "Error interno al transferir".into(),
+                    ..Outcome::default()
+                };
+                queue.change(&app, |view| view.finish(&job.id, &outcome));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upload(id: &str, path: &str) -> Job {
+        Job {
+            id: id.into(),
+            spec: JobSpec::UploadPath {
+                path: path.into(),
+                folder_id: None,
+                folder_path: "/".into(),
+                on_conflict: None,
+                known_sha256: None,
+            },
+            name: id.into(),
+            size: 0,
+            state: JobState::Queued,
+            message: String::new(),
+            partials: Vec::new(),
+            conflicts: Vec::new(),
+        }
+    }
+
+    fn download(id: &str) -> Job {
+        Job {
+            spec: JobSpec::DownloadFolder {
+                id: 1,
+                name: id.into(),
+                dest: "/tmp".into(),
+            },
+            ..upload(id, "/x")
+        }
+    }
+
+    fn states(view: &QueueView) -> Vec<(String, JobState)> {
+        view.jobs.iter().map(|j| (j.id.clone(), j.state)).collect()
+    }
+
+    #[test]
+    fn runs_each_lane_in_order_of_addition() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), download("d"), upload("b", "/b")],
+            paused: None,
+        };
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
+        // One at a time per lane, but the lanes are apart.
+        assert_eq!(view.start_next(Lane::Download).unwrap().id, "d");
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "b");
+        assert!(view.start_next(Lane::Upload).is_none());
+        let ok = Outcome {
+            ok: true,
+            message: "Carpeta completada".into(),
+            ..Outcome::default()
+        };
+        view.finish("a", &ok);
+        assert_eq!(view.jobs[0].state, JobState::Done);
+        assert_eq!(view.jobs[0].message, "Carpeta completada");
+    }
+
+    #[test]
+    fn pausing_puts_the_running_job_back_at_its_place() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b")],
+            paused: None,
+        };
+        view.start_next(Lane::Upload);
+        assert_eq!(view.pause(), ["a"]);
+        assert!(view.start_next(Lane::Upload).is_none(), "paused");
+        view.resume();
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
+        // One that ended just as a pause came keeps what it did, and isn't
+        // run again.
+        view.pause();
+        assert!(view.finish(
+            "a",
+            &Outcome {
+                ok: true,
+                ..Outcome::default()
+            }
+        ));
+        assert_eq!(view.jobs[0].state, JobState::Done);
+        view.resume();
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "b");
+        // A removed one takes nothing.
+        view.remove("b");
+        assert!(!view.finish("b", &Outcome::default()));
+    }
+
+    #[test]
+    fn a_session_that_ends_pauses_and_keeps_the_job() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a")],
+            paused: None,
+        };
+        view.start_next(Lane::Upload);
+        view.finish(
+            "a",
+            &Outcome {
+                session_expired: true,
+                ..Outcome::default()
+            },
+        );
+        assert_eq!(view.paused, Some(Paused::Session));
+        assert_eq!(view.jobs[0].state, JobState::Queued);
+        // After a restart the next job decides again.
+        assert_eq!(view.clone().restored().paused, None);
+    }
+
+    #[test]
+    fn a_missing_disk_waits_and_comes_back() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/Volumes/Off/a"), upload("b", "/b")],
+            paused: None,
+        };
+        view.start_next(Lane::Upload);
+        view.finish(
+            "a",
+            &Outcome {
+                missing: true,
+                ..Outcome::default()
+            },
+        );
+        assert_eq!(view.jobs[0].state, JobState::Waiting);
+        assert!(view.jobs[0].message.contains("/Volumes/Off/a"));
+        // The others go on meanwhile.
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "b");
+        assert!(!view.recheck_waiting(|_| false));
+        assert!(view.recheck_waiting(|p| p == Path::new("/Volumes/Off/a")));
+        assert_eq!(view.jobs[0].state, JobState::Queued);
+    }
+
+    #[test]
+    fn retry_goes_to_the_end_and_remove_takes_any() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b"), upload("c", "/c")],
+            paused: None,
+        };
+        view.start_next(Lane::Upload);
+        view.finish("a", &Outcome::default()); // failed
+        assert_eq!(view.retry(&["a".into(), "b".into()]), 1, "only failed jobs");
+        assert_eq!(
+            states(&view),
+            [
+                ("b".into(), JobState::Queued),
+                ("c".into(), JobState::Queued),
+                ("a".into(), JobState::Queued),
+            ]
+        );
+        assert_eq!(view.remove("c").unwrap().id, "c");
+        assert!(view.remove("zz").is_none());
+        view.start_next(Lane::Upload);
+        view.finish(
+            "b",
+            &Outcome {
+                ok: true,
+                ..Outcome::default()
+            },
+        );
+        view.clear_finished();
+        assert_eq!(states(&view), [("a".into(), JobState::Queued)]);
+    }
+
+    #[test]
+    fn keeps_a_bounded_number_of_finished_jobs() {
+        let mut view = QueueView::default();
+        for i in 0..MAX_FINISHED + 5 {
+            view.jobs.push(upload(&format!("ok{i}"), "/a"));
+        }
+        view.jobs.push(upload("bad", "/a"));
+        view.jobs.push(upload("next", "/a"));
+        // The first and "bad" fail; the rest go well.
+        while let Some(job) = view.start_next(Lane::Upload) {
+            if job.id == "next" {
+                break;
+            }
+            let outcome = Outcome {
+                ok: job.id != "ok0" && job.id != "bad",
+                ..Outcome::default()
+            };
+            view.finish(&job.id, &outcome);
+        }
+        let finished = view.jobs.iter().filter(|job| job.finished()).count();
+        assert_eq!(finished, MAX_FINISHED);
+        // The oldest that went well went first; the failures stay.
+        let state_of = |id: &str| {
+            view.jobs
+                .iter()
+                .find(|job| job.id == id)
+                .map(|job| job.state)
+        };
+        assert_eq!(state_of("ok0"), Some(JobState::Failed));
+        assert_eq!(state_of("bad"), Some(JobState::Failed));
+        assert_eq!(state_of("ok6"), None);
+        assert_eq!(state_of("ok7"), Some(JobState::Done));
+        assert_eq!(state_of("next"), Some(JobState::Running));
+    }
+
+    #[test]
+    fn parts_another_job_may_resume_from_stay() {
+        let partial = PartialUpload {
+            name: "big.mkv".into(),
+            folder_id: Some(7),
+            folder_path: "/F".into(),
+            before: vec![],
+            size: 10,
+        };
+        let mut removed = upload("a", "/disk/big.mkv");
+        if let JobSpec::UploadPath { folder_id, .. } = &mut removed.spec {
+            *folder_id = Some(7);
+        }
+        let mut view = QueueView::default();
+        assert!(!view.partial_in_use(&partial, &removed));
+        // The same file again, to the same folder.
+        let mut again = removed.clone();
+        again.id = "b".into();
+        view.jobs.push(again.clone());
+        assert!(view.partial_in_use(&partial, &removed));
+        // Once that one is done, the parts are its file's (see trash_partial).
+        view.jobs[0].state = JobState::Done;
+        assert!(!view.partial_in_use(&partial, &removed));
+        // A folder upload that is sending that same file.
+        let mut folder = upload("c", "/disk");
+        folder.partials = vec![partial.clone()];
+        view.jobs.push(folder);
+        assert!(view.partial_in_use(&partial, &removed));
+        // A folder upload that will go into that folder.
+        let mut view = QueueView::default();
+        let mut disk = upload("e", "/disk/Pelis");
+        if let JobSpec::UploadPath { folder_path, .. } = &mut disk.spec {
+            *folder_path = "/".into();
+        }
+        view.jobs.push(disk);
+        let inside = PartialUpload {
+            folder_path: "/Pelis/2024".into(),
+            ..partial.clone()
+        };
+        assert!(view.partial_in_use(&inside, &removed));
+        let elsewhere = PartialUpload {
+            folder_path: "/Pelis2".into(),
+            ..partial.clone()
+        };
+        assert!(!view.partial_in_use(&elsewhere, &removed));
+        // Another file to the same folder doesn't touch them.
+        let mut view = QueueView::default();
+        let mut other = upload("d", "/disk/other.mkv");
+        if let JobSpec::UploadPath { folder_id, .. } = &mut other.spec {
+            *folder_id = Some(7);
+        }
+        view.jobs.push(other);
+        assert!(!view.partial_in_use(&partial, &removed));
+    }
+
+    #[test]
+    fn a_failed_upload_keeps_its_parts_to_clean_up() {
+        let mut view = QueueView::default();
+        let mut job = upload("a", "/a");
+        job.partials = vec![PartialUpload {
+            name: "a".into(),
+            folder_id: None,
+            folder_path: "/".into(),
+            before: vec![1],
+            size: 10,
+        }];
+        view.jobs.push(job);
+        view.start_next(Lane::Upload);
+        view.finish("a", &Outcome::default());
+        assert_eq!(view.jobs[0].partials.len(), 1);
+        let cleared = view.clear_finished();
+        assert_eq!(cleared.len(), 1);
+        assert_eq!(cleared[0].partials.len(), 1);
+        assert!(view.jobs.is_empty());
+    }
+
+    #[test]
+    fn restarts_where_it_was() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b")],
+            paused: None,
+        };
+        view.start_next(Lane::Upload);
+        view.jobs[0].partials = vec![PartialUpload {
+            name: "big.iso".into(),
+            folder_id: Some(7),
+            folder_path: "/x".into(),
+            before: vec![1],
+            size: 5_000_000_000,
+        }];
+        let saved = serde_json::to_vec(&view).unwrap();
+        let back = serde_json::from_slice::<QueueView>(&saved)
+            .unwrap()
+            .restored();
+        assert_eq!(back.jobs[0].state, JobState::Queued);
+        // What it had half-uploaded is still known, to resume or clean up.
+        assert_eq!(back.jobs[0].partials[0].before, [1]);
+        // The frontend's spec format.
+        let spec: JobSpec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/a","folder_id":3,"folder_path":"/F"}"#,
+        )
+        .unwrap();
+        assert_eq!(spec.lane(), Lane::Upload);
+        let spec: JobSpec = serde_json::from_str(
+            r#"{"kind":"download","args":{"id":1,"name":"a","dest":"/d/a","chunked":false,"overwrite":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(spec.lane(), Lane::Download);
+    }
+}

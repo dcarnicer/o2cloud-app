@@ -15,7 +15,11 @@ const RELEASES_API: &str =
     "https://api.github.com/repos/danielperez9430/o2cloud-cli/releases/latest";
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
-/// The oldest CLI the app supports. 1.5.1 gives up a dead connection
+/// The oldest CLI the app supports. 1.6.0 resumes a file in parts with a
+/// part there twice (from the oldest copy, trashing the others) instead of
+/// refusing it, which the persistent queue's resumes rely on, and lists a
+/// folder O2 keeps with no name instead of failing on the whole account.
+/// 1.5.1 gives up a dead connection
 /// itself (2 min) and waits for O2's answer to a sent part (10 min), which
 /// the upload watchdog relies on. 1.5.0 is required for the previews in
 /// folder views (`thumbnails <id>...`) and Música's albums (song tags in
@@ -29,7 +33,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.5.1";
+pub const MIN_VERSION: &str = "1.6.0";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -476,6 +480,54 @@ pub async fn run_lines(
     run_inner(app, path, args, &[], None, None, Some(events), watch).await
 }
 
+/// The CLI processes running now. Quitting the app stops them (see
+/// `stop_children`): the transfer queue starts its job again on the next
+/// launch, and a CLI left running too would send the same file twice.
+static CHILDREN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// Notes a CLI process while it runs, however its run ends.
+struct RunningChild(Option<u32>);
+
+impl RunningChild {
+    fn new(pid: Option<u32>) -> Self {
+        if let Some(pid) = pid {
+            CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+        }
+        Self(pid)
+    }
+}
+
+impl Drop for RunningChild {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            CHILDREN
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|p| *p != pid);
+        }
+    }
+}
+
+/// Stop every CLI process still running (the app is quitting).
+pub fn stop_children() {
+    let pids = std::mem::take(&mut *CHILDREN.lock().unwrap_or_else(|e| e.into_inner()));
+    for pid in pids {
+        #[cfg(unix)]
+        // SAFETY: a plain signal to a process this app started.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .status();
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_inner(
     app: &AppHandle,
@@ -527,6 +579,7 @@ async fn run_inner(
     ));
 
     let pid = child.id();
+    let _running = RunningChild::new(pid);
     let mut ticks = tokio::time::interval(WATCH_INTERVAL);
     ticks.tick().await; // the first tick is immediate
     let mut watch_login = true;
@@ -852,26 +905,26 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "1.5.2"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("bundled 1.5.4"));
+        let found = [cli("managed", "1.7.2"), cli("bundled", "1.7.4")];
+        assert_eq!(chosen(&found), some("bundled 1.7.4"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "1.6.0"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("managed 1.6.0"));
-        let found = [cli("managed", "1.5.4"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("managed 1.5.4"));
+        let found = [cli("managed", "1.8.0"), cli("bundled", "1.7.4")];
+        assert_eq!(chosen(&found), some("managed 1.8.0"));
+        let found = [cli("managed", "1.7.4"), cli("bundled", "1.7.4")];
+        assert_eq!(chosen(&found), some("managed 1.7.4"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "1.5.2"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("env 1.5.2"));
-        let found = [cli("env", "0.9.0"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("bundled 1.5.4"));
+        let found = [cli("env", "1.7.2"), cli("bundled", "1.7.4")];
+        assert_eq!(chosen(&found), some("env 1.7.2"));
+        let found = [cli("env", "0.9.0"), cli("bundled", "1.7.4")];
+        assert_eq!(chosen(&found), some("bundled 1.7.4"));
         // Unsupported ones (too old, another major) are skipped.
-        let found = [cli("managed", "2.0.0"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("bundled 1.5.4"));
+        let found = [cli("managed", "2.0.0"), cli("bundled", "1.7.4")];
+        assert_eq!(chosen(&found), some("bundled 1.7.4"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "1.5.4"), cli("system", "1.9.0")];
-        assert_eq!(chosen(&found), some("bundled 1.5.4"));
-        let found = [cli("system", "1.5.2")];
-        assert_eq!(chosen(&found), some("system 1.5.2"));
+        let found = [cli("bundled", "1.7.4"), cli("system", "1.9.0")];
+        assert_eq!(chosen(&found), some("bundled 1.7.4"));
+        let found = [cli("system", "1.7.2")];
+        assert_eq!(chosen(&found), some("system 1.7.2"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.4.3"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.4.3"));
@@ -917,8 +970,10 @@ mod tests {
         assert!(!version_supported("1.4.3"));
         // 1.5.1 gives up dead connections itself.
         assert!(!version_supported("1.5.0"));
-        assert!(version_supported("1.5.1"));
-        assert!(version_supported("1.6.2"));
+        // 1.6.0 resumes a file with a part there twice.
+        assert!(!version_supported("1.5.1"));
+        assert!(version_supported("1.6.0"));
+        assert!(version_supported("1.7.2"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("2.0.0"));
     }

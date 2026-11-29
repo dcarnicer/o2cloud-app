@@ -975,10 +975,21 @@ button:disabled {
 }
 
 .queue-more {
+  display: block;
+  width: 100%;
   padding: 8px 4px;
+  border: 0;
   border-bottom: 1px solid var(--border);
+  background: none;
   color: var(--muted);
+  font: inherit;
   font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.queue-more:hover {
+  color: var(--text);
 }
 
 .queue-more:last-child {
@@ -1010,15 +1021,24 @@ button:disabled {
   font-size: 11px;
 }
 
-.queue-cancel {
+.queue-actions {
+  display: flex;
   flex-shrink: 0;
+  gap: 10px;
   margin-left: auto;
+}
+
+.queue-cancel,
+.queue-retry {
   font-size: 11px;
 }
 
-.queue-retry {
-  flex-shrink: 0;
-  margin-left: auto;
+.queue-paused {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
   font-size: 11px;
 }
 

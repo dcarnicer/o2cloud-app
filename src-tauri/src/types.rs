@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFolder {
     pub id: u64,
+    /// O2 keeps a folder created with a name of only emoji with none
+    /// (CLI 1.6.0 lists it with an empty one): it shows as «(sin nombre)».
+    #[serde(default = "unnamed_folder", deserialize_with = "folder_name")]
     pub name: String,
     #[serde(default)]
     pub files: u64,
@@ -38,7 +41,7 @@ pub struct LsResponse {
     pub files: Vec<RemoteFile>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PartRef {
     pub id: u64,
     pub name: String,
@@ -291,6 +294,10 @@ pub struct UploadOutput {
     /// What the CLI did: `uploaded`, `updated`, `skipped`, `differs`…
     #[serde(default)]
     pub action: Option<String>,
+    /// Extra copies of its parts (a part there twice) the CLI moved to the
+    /// trash (1.6.0).
+    #[serde(default)]
+    pub duplicates_trashed: Vec<u64>,
     /// The SHA-256 of the file, when the CLI sent all of it in this run.
     #[serde(default)]
     pub sha256: Option<String>,
@@ -351,6 +358,22 @@ fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<St
     Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+/// What a folder with no name shows as.
+pub const UNNAMED_FOLDER: &str = "(sin nombre)";
+
+fn unnamed_folder() -> String {
+    UNNAMED_FOLDER.to_string()
+}
+
+fn folder_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let name = null_as_empty(deserializer)?;
+    Ok(if name.is_empty() {
+        UNNAMED_FOLDER.to_string()
+    } else {
+        name
+    })
+}
+
 /// A tag's text, trimmed and without control characters. Empty, `null` or
 /// not text reads as none: one odd tag doesn't fail a list.
 fn tag_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
@@ -379,6 +402,16 @@ fn tag_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_with_no_name_is_listed() {
+        let listing: LsResponse = serde_json::from_str(
+            r#"{"path":"/","folders":[{"id":7,"name":""},{"id":8},{"id":9,"name":null},{"id":10,"name":"Fotos"}],"files":[]}"#,
+        )
+        .unwrap();
+        let names: Vec<&str> = listing.folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, [UNNAMED_FOLDER, UNNAMED_FOLDER, UNNAMED_FOLDER, "Fotos"]);
+    }
 
     #[test]
     fn a_file_with_no_name_still_reads() {
