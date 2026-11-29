@@ -395,6 +395,28 @@ that opens Settings. Next:
 - Test: an update on Windows and Linux (NSIS, MSI, AppImage, `.deb`), offline
   and interrupted downloads, and a bad signature.
 
+### Persistent, manageable transfer queue (planned 0.4.0)
+
+Today the queue lives in the window: each upload waits its turn on a lock in
+the backend, so a queued item can't be removed, moved or paused, and quitting
+loses the queue. Plan:
+
+- Keep the queue in the backend as saved jobs (upload a file, folder or
+  Photos item; download a file or folder), restored on start. A folder stays
+  one job: resuming skips what's already in O2, a file in parts resumes from
+  its parts, a folder download carries on.
+- Jobs from a disk that isn't mounted wait for it instead of failing.
+- In the transfers list: pause and resume everything (the running job goes
+  back to the head), cancel the running one, remove any queued one, «Subir
+  primero», and «Reintentar» that survives a restart. Uploads and downloads
+  keep running side by side.
+- Removing or cancelling an upload in parts half-way moves the parts already
+  uploaded (and its manifest) to O2's trash, so nothing is left to delete by
+  hand.
+- Upload conflict questions and the upload library keep working as now.
+- To decide: carry on by itself on start (with «Pausar» at hand) or ask
+  first; «Subir primero» or drag to reorder.
+
 ### File previews: next steps
 
 Done in 0.3.0 with the CLI's `thumbnails` (asked for in o2cloud-cli#24 and
