@@ -140,6 +140,10 @@ fn minutes(duration: Duration) -> String {
 fn worth_retrying(err: &str) -> bool {
     err.starts_with(STALLED)
         || err.starts_with("HTTP request failed")
+        // CLI 1.5.1+: a connection that went dead without closing ("The
+        // upload stalled: nothing arrived or left for 120 s…"), a network
+        // error it marks as retryable.
+        || err.contains("stalled: nothing arrived or left")
         // 0.9.0 checks that every byte arrived and removes the partial file;
         // a short read is worth another attempt. A file uploaded a moment
         // ago may also have no signed URL until O2 finishes validating it.
@@ -352,14 +356,13 @@ async fn upload_attempt(
                 watchdog.moved();
                 sent(now, None);
             }
-            // Data moves while the CLI sends the file. Before, it is getting
-            // ready (listing, waiting for recent uploads); after, O2 is storing
-            // what it got.
-            watchdog.check(if last > 0 && last < size {
-                STALLED_AFTER
-            } else {
-                WAITING_LIMIT
-            })
+            // The CLI (1.5.1+) gives up a connection that moves nothing
+            // for 2 minutes, and waits up to 10 for O2's answer to each
+            // part it sent: a 4 GB part may take minutes. Cutting it here
+            // after 3 minutes without progress made the retry send a part
+            // O2 had already taken, but didn't list yet, a second time.
+            // This is only the last resort.
+            watchdog.check(WAITING_LIMIT)
         },
     )
     .await?;
@@ -407,10 +410,13 @@ fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, Str
             let output: UploadOutput =
                 serde_json::from_value(file.clone()).map_err(|e| e.to_string())?;
             match output.action.as_deref() {
-                // Resuming a split upload found parts of another version.
+                // Resuming a split upload found parts that aren't this
+                // file's: of another size or date (CLI 1.5.1+), or a part
+                // there twice.
                 Some("differs") => Err(format!(
-                    "O2 ya tiene otra versión de {} (de otro tamaño) en esta carpeta; \
-                     bórrala o cambia el nombre antes de subir esta.",
+                    "En esta carpeta ya hay partes de {} que no son de este archivo \
+                     (de otra versión, o alguna repetida); bórralas o cambia el nombre \
+                     antes de subir este.",
                     file["name"].as_str().unwrap_or("este archivo")
                 )),
                 _ => Ok(output),
@@ -2460,7 +2466,10 @@ mod tests {
             "{start}\n{{\"event\":\"file\",\"name\":\"big.iso\",\"action\":\"differs\",\"parts\":[1,2]}}\n{summary}\n"
         );
         let err = upload_result(0, &output(&differs, "")).unwrap_err();
-        assert!(err.contains("otra versión de big.iso"), "{err}");
+        assert!(
+            err.contains("partes de big.iso que no son de este archivo"),
+            "{err}"
+        );
         // A conflict: exit 5, then asked about.
         let conflict = format!(
             "{start}\n{{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"conflict\",\"size\":8,\"cloud\":{{\"size\":4,\"id\":7}}}}\n{summary}\n\
@@ -2626,7 +2635,7 @@ mod tests {
         let (code, out) = run(&upload_args(&big, folder, OnConflict::Skip), &parts);
         let err = upload_result(code, &out).unwrap_err();
         println!("other version's parts: {err}");
-        assert!(err.contains("otra versión"), "{err}");
+        assert!(err.contains("partes de"), "{err}");
 
         // Progress events, from a bigger file.
         let large = dir.join("large.bin");
@@ -3063,6 +3072,12 @@ mod tests {
             "API error: Download failed (status 429 Too Many Requests): "
         ));
         assert!(worth_retrying(&format!("{STALLED}: 3 min sin avanzar")));
+        assert!(worth_retrying(
+            "The upload stalled: nothing arrived or left for 120 s (the connection seems to have gone dead)"
+        ));
+        assert!(worth_retrying(
+            "The download stalled: nothing arrived or left for 120 s (the connection seems to have gone dead)"
+        ));
         assert!(worth_retrying(
             "API error: Download incomplete: got 1048576 of 2097152 bytes"
         ));

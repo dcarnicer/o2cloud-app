@@ -4,13 +4,18 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **Retry what failed:** a failed upload or download has «Reintentar» in the
-  transfers list, and «Reintentar fallidos» retries them all. It goes again to
-  the same place: a folder upload only sends the files that aren't in O2 yet,
-  and a folder download carries on where it stopped.
-- Includes everything from 0.3.0 (previews of photos, videos and PDFs, Música
-  by album, CLI 1.5.0) and 0.2.x (in-app updates, Fotos keeping its
-  permission, download whole folders, songs playing in any folder).
+- **Big uploads no longer cut and repeated:** after sending a 4 GB part, the
+  app stopped an upload that showed no progress for 3 minutes while O2 was
+  still storing that part, and the retry sent the part again, leaving it
+  twice in O2. The CLI now watches dead connections itself (2 minutes) and
+  waits up to 10 minutes for O2's answer, and the app lets it.
+- A connection that went dead mid-transfer is retried, and the message for
+  parts that don't match the file (another version, or a part there twice)
+  says so.
+- **o2cloud CLI 1.5.1** bundled and required: also safer session renewal when
+  several requests find it expired, and `download-dir` fixes.
+- Includes everything from 0.3.1 (retry failed transfers), 0.3.0 (previews,
+  Música by album) and 0.2.x.
 
 ## Downloads
 

@@ -15,7 +15,9 @@ const RELEASES_API: &str =
     "https://api.github.com/repos/danielperez9430/o2cloud-cli/releases/latest";
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
-/// The oldest CLI the app supports. 1.5.0 is required for the previews in
+/// The oldest CLI the app supports. 1.5.1 gives up a dead connection
+/// itself (2 min) and waits for O2's answer to a sent part (10 min), which
+/// the upload watchdog relies on. 1.5.0 is required for the previews in
 /// folder views (`thumbnails <id>...`) and Música's albums (song tags in
 /// `media music`). 1.2.0 brought Momentos, Lugares, Música, Documentos and
 /// the slideshow (`labels` with covers, locations and thumbnails, `media`,
@@ -27,7 +29,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.5.0";
+pub const MIN_VERSION: &str = "1.5.1";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -850,7 +852,7 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "1.5.1"), cli("bundled", "1.5.4")];
+        let found = [cli("managed", "1.5.2"), cli("bundled", "1.5.4")];
         assert_eq!(chosen(&found), some("bundled 1.5.4"));
         // Nor the other way round; a tie keeps the managed one.
         let found = [cli("managed", "1.6.0"), cli("bundled", "1.5.4")];
@@ -858,8 +860,8 @@ mod tests {
         let found = [cli("managed", "1.5.4"), cli("bundled", "1.5.4")];
         assert_eq!(chosen(&found), some("managed 1.5.4"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "1.5.0"), cli("bundled", "1.5.4")];
-        assert_eq!(chosen(&found), some("env 1.5.0"));
+        let found = [cli("env", "1.5.2"), cli("bundled", "1.5.4")];
+        assert_eq!(chosen(&found), some("env 1.5.2"));
         let found = [cli("env", "0.9.0"), cli("bundled", "1.5.4")];
         assert_eq!(chosen(&found), some("bundled 1.5.4"));
         // Unsupported ones (too old, another major) are skipped.
@@ -913,7 +915,9 @@ mod tests {
         // Thumbnails by ID and song tags came in 1.5.
         assert!(!version_supported("1.1.0"));
         assert!(!version_supported("1.4.3"));
-        assert!(version_supported("1.5.0"));
+        // 1.5.1 gives up dead connections itself.
+        assert!(!version_supported("1.5.0"));
+        assert!(version_supported("1.5.1"));
         assert!(version_supported("1.6.2"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("2.0.0"));

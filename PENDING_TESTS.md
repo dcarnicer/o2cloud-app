@@ -643,6 +643,27 @@ los tres como `source: "file"`. En la repetición,
       subida), pulsar «Reintentar» y ver que vuelve a subir solo lo que
       faltaba; lo mismo con una descarga y con «Reintentar fallidos».
 
+### 26. CLI 1.5.1 y subidas que se cortaban — 0.3.2 (29 nov 2026)
+
+- [x] Release **v0.3.1** (reintentar) verificada y publicada: checksums,
+      `latest.json`, 5 firmas, mismo requisito de firma macOS.
+- [x] Caso real: `big.img` (en `/backup/copias`) falló «4
+      veces» y en O2 quedaron **dos `.001`** iguales (4.000 MiB) más la
+      `.002`. Causa probable: tras enviar una parte de 4 GB, la CLI espera la
+      respuesta de O2 (hasta 10 min en la 1.5.1) y la app la cortaba a los 3
+      min sin progreso; el reintento volvía a subir la parte, aún sin listar.
+      Con una parte repetida la CLI no reanuda («… differs; delete them
+      first»), y la app decía «de otro tamaño», que no era el caso.
+- [x] Cambios: el vigilante de subidas ya no corta a los 3 min (solo a los
+      15, como último recurso; la CLI 1.5.1 abandona sola una conexión muerta
+      a los 2 min); el error «stalled» de la 1.5.1 se reintenta; mensaje
+      nuevo para partes que no cuadran. Versión mínima 1.5.1, empaquetada
+      (hashes comprobados contra GitHub, commit `f57ad28`).
+- [x] Los 5 tests en vivo pasan con la 1.5.1, con el mensaje nuevo.
+- [ ] Mandar a la papelera una de las dos `.001` de `big.img` (con
+      permiso del usuario) y volver a subirlo: debe seguir desde la `.003`.
+- [ ] Una subida grande troceada no vuelve a dejar partes repetidas.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.
