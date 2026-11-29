@@ -632,6 +632,17 @@ los tres como `source: "file"`. En la repetición,
       «Título · Artista»; «Carpetas» con 📁; Fotos sigue sin pedir permiso
       tras actualizar. Comprobado por el usuario el 28 nov 2026.
 
+### 25. Reintentar transferencias fallidas — 0.3.1 (29 nov 2026)
+
+- [x] Cada subida (archivos, carpetas, desde Fotos) y descarga (archivo,
+      carpeta) guarda cómo repetirse; las filas con error muestran
+      «Reintentar», y con dos o más, «Reintentar fallidos» en la cabecera.
+      Un archivo fallido de una carpeta reintenta la carpeta (lo que ya está
+      se salta). Compila (`tsc`); sin tests de interfaz.
+- [ ] En la app: provocar un fallo (p. ej. cortar la red durante una
+      subida), pulsar «Reintentar» y ver que vuelve a subir solo lo que
+      faltaba; lo mismo con una descarga y con «Reintentar fallidos».
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

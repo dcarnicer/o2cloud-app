@@ -1016,6 +1016,16 @@ button:disabled {
   font-size: 11px;
 }
 
+.queue-retry {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.popover-head .link-btn + .link-btn {
+  margin-left: 12px;
+}
+
 .queue-detail {
   margin-top: 4px;
   color: var(--muted);

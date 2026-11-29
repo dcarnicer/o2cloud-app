@@ -2559,6 +2559,7 @@ interface QueueRow {
   fill: HTMLDivElement;
   detail: HTMLDivElement;
   cancel: HTMLButtonElement;
+  retry: HTMLButtonElement;
 }
 
 // Rows are updated in place, so the bar animates between updates and an
@@ -2659,7 +2660,15 @@ function createQueueRow(): QueueRow {
         cancel.textContent = "Cancelar";
       });
   });
-  top.append(name, message, cancel);
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "link-btn queue-retry hidden";
+  retry.textContent = "Reintentar";
+  retry.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (retry.dataset.id) retryTransfers([retry.dataset.id]);
+  });
+  top.append(name, message, cancel, retry);
 
   const bar = document.createElement("div");
   bar.className = "progress";
@@ -2670,7 +2679,7 @@ function createQueueRow(): QueueRow {
   const detail = document.createElement("div");
   detail.className = "queue-detail";
   row.append(top, bar, detail);
-  return { row, name, message, fill, detail, cancel };
+  return { row, name, message, fill, detail, cancel, retry };
 }
 
 function updateQueueRow(view: QueueRow, item: TransferProgress) {
@@ -2700,6 +2709,13 @@ function updateQueueRow(view: QueueRow, item: TransferProgress) {
   const detail = transferDetail(item);
   view.detail.textContent = detail;
   view.detail.classList.toggle("hidden", !detail);
+
+  const canRetry = item.phase === "error" && retryFor(item.id) !== undefined;
+  view.retry.classList.toggle("hidden", !canRetry);
+  view.retry.dataset.id = canRetry ? item.id : "";
+  view.retry.title = canRetry && item.id.includes("/")
+    ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
+    : "";
 
   const canCancel = item.kind === "upload" && item.phase === "export";
   view.cancel.classList.toggle("hidden", !canCancel);
@@ -2837,6 +2853,12 @@ function renderQueue() {
   ($("#transfers-clear") as HTMLButtonElement).disabled = !lines.some(
     (line) => "item" in line && isFinished(line.item),
   );
+  const retryable = [...state.queue.values()].filter(
+    (item) => item.phase === "error" && retryFor(item.id) !== undefined,
+  ).length;
+  const retryAll = $("#transfers-retry") as HTMLButtonElement;
+  retryAll.classList.toggle("hidden", retryable < 2);
+  retryAll.textContent = `Reintentar fallidos (${retryable})`;
   renderTransfersButton(countFilesLeft(top, files));
 
   const elements = lines.map((line) => {
@@ -2866,9 +2888,167 @@ function clearFinishedTransfers() {
     if (isFinished(item)) {
       state.queue.delete(id);
       transferRates.delete(id);
+      retries.delete(id);
     }
   }
   renderQueue();
+}
+
+// ---------- Retrying failed transfers ----------
+
+/** What a transfer was, to send it again the same way if it fails. */
+type Retry =
+  | { kind: "upload"; path: string; hash: string | null; onConflict?: "overwrite"; crumb: Crumb }
+  | { kind: "photo"; assetId: string; name: string; size: number; crumb: Crumb }
+  | { kind: "download"; name: string; size: number; args: Record<string, unknown> }
+  | { kind: "folder-download"; id: number; name: string; size: number; dest: string };
+
+/** By transfer ID. A file of a folder upload has none of its own. */
+const retries = new Map<string, Retry>();
+
+/** The transfer a row is retried as: itself, or for a file of a folder
+ * upload (`<folder>/<file>`), the folder, whose files already in O2 are
+ * skipped. */
+function retryOwner(id: string): string {
+  return retries.has(id) ? id : id.split("/")[0];
+}
+
+function retryFor(id: string): Retry | undefined {
+  return retries.get(retryOwner(id));
+}
+
+/** Send the transfers of these rows again; their failed rows go, and the
+ * new attempts show as rows of their own. */
+function retryTransfers(ids: string[]) {
+  const runs: Retry[] = [];
+  for (const id of ids) {
+    const owner = retryOwner(id);
+    const retry = retries.get(owner);
+    if (!retry) continue;
+    retries.delete(owner);
+    for (const key of [...state.queue.keys()]) {
+      if (key === owner || key.startsWith(`${owner}/`)) {
+        state.queue.delete(key);
+        transferRates.delete(key);
+      }
+    }
+    runs.push(retry);
+  }
+  renderQueue();
+  if (runs.length) void runRetries(runs);
+}
+
+function retryAllFailed() {
+  const failed = [...state.queue.values()]
+    .filter((item) => item.phase === "error" && retryFor(item.id) !== undefined)
+    .map((item) => item.id);
+  retryTransfers(failed);
+}
+
+async function runRetries(runs: Retry[]) {
+  // Uploads to the same place go together, as they were sent.
+  const uploads = new Map<string, Extract<Retry, { kind: "upload" }>[]>();
+  const photos = new Map<string, Extract<Retry, { kind: "photo" }>[]>();
+  for (const run of runs) {
+    if (run.kind === "upload") {
+      const key = `${crumbKey(run.crumb)}|${run.onConflict ?? ""}`;
+      uploads.set(key, [...(uploads.get(key) ?? []), run]);
+    } else if (run.kind === "photo") {
+      const key = crumbKey(run.crumb);
+      photos.set(key, [...(photos.get(key) ?? []), run]);
+    }
+  }
+  for (const group of uploads.values()) {
+    void uploadPaths(
+      group.map((run) => run.path),
+      group.map((run) => run.hash),
+      group[0].onConflict,
+      group[0].crumb,
+    );
+  }
+  for (const group of photos.values()) void sendPhotos(group, group[0].crumb);
+  // Downloads one after another, as they run.
+  for (const run of runs) {
+    if (run.kind === "download") await retryDownload(run);
+    else if (run.kind === "folder-download") await retryFolderDownload(run);
+  }
+}
+
+async function retryDownload(run: Extract<Retry, { kind: "download" }>) {
+  const transferId = queueTransfer("download", run.name, run.size);
+  retries.set(transferId, run);
+  renderQueue();
+  openTransfers();
+  try {
+    await invoke("download_entry", { ...run.args, transferId });
+    toast(`Descarga completada: ${run.name}`, "success");
+  } catch (error) {
+    if (isSessionError(String(error))) reportError(error);
+  } finally {
+    failQueued([transferId], "Cancelada");
+  }
+}
+
+async function retryFolderDownload(run: Extract<Retry, { kind: "folder-download" }>) {
+  const transferId = queueTransfer("download", run.name, run.size);
+  retries.set(transferId, run);
+  renderQueue();
+  openTransfers();
+  try {
+    const result = await invoke<FolderDownload>("download_folder", {
+      transferId,
+      id: run.id,
+      name: run.name,
+      dest: run.dest,
+    });
+    if (!result.failed.length) toast(`Carpeta descargada: ${run.name}`, "success");
+  } catch (error) {
+    if (isSessionError(String(error))) reportError(error);
+  } finally {
+    failQueued([transferId], "Cancelada");
+  }
+}
+
+/** Upload these Photos items to `crumb`, already checked for duplicates
+ * (a retry, or what the Photos view chose). */
+async function sendPhotos(
+  items: { assetId: string; name: string; size: number }[],
+  crumb: Crumb,
+) {
+  if (!state.session?.logged_in) {
+    showLoginModal();
+    return;
+  }
+  const view = crumbKey(crumb);
+  const refreshIfStillHere = () => {
+    if (crumbKey(currentCrumb()) === view) void refresh({ fresh: true });
+  };
+  const transferIds = items.map((item) => {
+    const id = queueTransfer("upload", item.name, item.size);
+    retries.set(id, { kind: "photo", ...item, crumb });
+    return id;
+  });
+  renderQueue();
+  openTransfers();
+  state.uploadsInFlight++;
+  try {
+    const summary = await invoke<UploadSummary>("upload_photos", {
+      assetIds: items.map((item) => item.assetId),
+      folderId: crumb.id,
+      folderPath: crumb.path,
+      transferIds,
+    });
+    reportUploadSummary(summary);
+    refreshIfStillHere();
+    // O2 is eventually consistent on writes; refresh a couple more times.
+    window.setTimeout(refreshIfStillHere, 5000);
+    window.setTimeout(refreshIfStillHere, 20000);
+  } catch (error) {
+    reportError(error);
+  } finally {
+    state.uploadsInFlight--;
+    failQueued(transferIds, "No se ha subido");
+  }
 }
 
 /** Show a transfer in the queue as soon as it is asked for. */
@@ -3300,7 +3480,11 @@ async function uploadPaths(
   };
   // The backend runs uploads one at a time, in order; until a path's turn
   // comes it shows here as queued.
-  const transferIds = paths.map((path) => queueTransfer("upload", path.split(/[\\/]/).pop() || path));
+  const transferIds = paths.map((path, index) => {
+    const id = queueTransfer("upload", path.split(/[\\/]/).pop() || path);
+    retries.set(id, { kind: "upload", path, hash: knownHashes?.[index] ?? null, onConflict, crumb });
+    return id;
+  });
   renderQueue();
   openTransfers();
   state.uploadsInFlight++;
@@ -4170,35 +4354,11 @@ async function uploadPhotos(assets: PhotoAsset[]) {
       return;
     }
 
-    const view = crumbKey(crumb);
-    const refreshIfStillHere = () => {
-      if (crumbKey(currentCrumb()) === view) void refresh({ fresh: true });
-    };
-    const transferIds = toUpload.map((asset) =>
-      queueTransfer("upload", asset.name, asset.size),
-    );
     hidePhotos();
-    renderQueue();
-    openTransfers();
-    state.uploadsInFlight++;
-    try {
-      const summary = await invoke<UploadSummary>("upload_photos", {
-        assetIds: toUpload.map((asset) => asset.id),
-        folderId: crumb.id,
-        folderPath: crumb.path,
-        transferIds,
-      });
-      reportUploadSummary(summary);
-      await refresh({ fresh: true });
-      // O2 is eventually consistent on writes; refresh a couple more times.
-      window.setTimeout(refreshIfStillHere, 5000);
-      window.setTimeout(refreshIfStillHere, 20000);
-    } catch (error) {
-      reportError(error);
-    } finally {
-      state.uploadsInFlight--;
-      failQueued(transferIds, "No se ha subido");
-    }
+    await sendPhotos(
+      toUpload.map((asset) => ({ assetId: asset.id, name: asset.name, size: asset.size })),
+      crumb,
+    );
   } finally {
     state.photos.uploading = false;
     uploadButton.textContent = uploadLabel;
@@ -4234,27 +4394,36 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
     );
   }
 
+  const folderId = currentCrumb().id;
+  const folderPath = currentCrumb().path;
   const transferIds = jobs.map((job) => queueTransfer("download", job.file.name, job.file.size));
+  const argsOf = jobs.map((job) => ({
+    id: job.file.normal_id ?? 0,
+    name: job.file.name,
+    dest: job.dest,
+    chunked: job.file.chunked,
+    cliSplit: job.file.cli_split,
+    manifestId: job.file.manifest_id,
+    parts: job.file.parts,
+    size: job.file.size,
+    folderId,
+    folderPath,
+    overwrite: job.overwrite,
+  }));
+  jobs.forEach((job, index) =>
+    retries.set(transferIds[index], {
+      kind: "download",
+      name: job.file.name,
+      size: job.file.size,
+      args: argsOf[index],
+    }),
+  );
   renderQueue();
   openTransfers();
-  const folderId = currentCrumb().id;
   let failed = 0;
-  for (const [index, job] of jobs.entries()) {
+  for (const index of jobs.keys()) {
     try {
-      await invoke("download_entry", {
-        transferId: transferIds[index],
-        id: job.file.normal_id ?? 0,
-        name: job.file.name,
-        dest: job.dest,
-        chunked: job.file.chunked,
-        cliSplit: job.file.cli_split,
-        manifestId: job.file.manifest_id,
-        parts: job.file.parts,
-        size: job.file.size,
-        folderId,
-        folderPath: currentCrumb().path,
-        overwrite: job.overwrite,
-      });
+      await invoke("download_entry", { ...argsOf[index], transferId: transferIds[index] });
     } catch (error) {
       failed++;
       if (jobs.length === 1 || isSessionError(String(error))) {
@@ -4299,7 +4468,11 @@ async function downloadFolders(folders: RemoteFolder[], files: LogicalFile[] = [
   });
   if (!dir || Array.isArray(dir)) return;
 
-  const transferIds = folders.map((folder) => queueTransfer("download", folder.name, folder.size));
+  const transferIds = folders.map((folder) => {
+    const id = queueTransfer("download", folder.name, folder.size);
+    retries.set(id, { kind: "folder-download", id: folder.id, name: folder.name, size: folder.size, dest: dir });
+    return id;
+  });
   renderQueue();
   openTransfers();
   let failed = 0;
@@ -5276,6 +5449,7 @@ async function bootstrap() {
     else openTransfers();
   });
   $("#transfers-clear").addEventListener("click", clearFinishedTransfers);
+  $("#transfers-retry").addEventListener("click", retryAllFailed);
   $("#settings-btn").addEventListener("click", showSettings);
   $("#session-badge").addEventListener("click", () => {
     if (state.session?.logged_in) showSettings();

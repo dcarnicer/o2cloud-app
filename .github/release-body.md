@@ -4,21 +4,13 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **Previews:** photos, videos and PDFs show a thumbnail in the file list, and
-  Space, a double click or Enter opens a large preview (← → for the next and
-  previous one, «Descargar» to keep it). A video shows a still and a PDF its
-  first page. Asked for in
-  [o2cloud-cli#24](https://github.com/danielperez9430/o2cloud-cli/issues/24).
-- **Música by album:** «Canciones / Álbumes / Carpetas». Albums come from the
-  songs' tags, play in track order, and compilations show as «Varios
-  artistas». The player shows each song's title and artist, also on the
-  system's media controls.
-- **o2cloud CLI 1.5.0** bundled on macOS, Windows and Linux, and required: it
-  brings the thumbnails and the song tags
-  ([o2cloud-cli#64](https://github.com/danielperez9430/o2cloud-cli/issues/64)).
-- Includes everything from 0.2.x: in-app updates, Fotos keeping its
-  permission, download whole folders, songs playing in any folder, big videos
-  in parts recognised, Recuerdos, Pase and Biblioteca.
+- **Retry what failed:** a failed upload or download has «Reintentar» in the
+  transfers list, and «Reintentar fallidos» retries them all. It goes again to
+  the same place: a folder upload only sends the files that aren't in O2 yet,
+  and a folder download carries on where it stopped.
+- Includes everything from 0.3.0 (previews of photos, videos and PDFs, Música
+  by album, CLI 1.5.0) and 0.2.x (in-app updates, Fotos keeping its
+  permission, download whole folders, songs playing in any folder).
 
 ## Downloads
 
