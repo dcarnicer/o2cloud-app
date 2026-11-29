@@ -709,6 +709,11 @@ Decisiones suyas: sigue sola al abrir; estrictamente en orden de añadido.
       fila lo dice; los conflictos de partes nuevos salen en español;
       una carpeta sin nombre se ve como «(sin nombre)». `--bwlimit`, sin usar.
 - [x] `cargo test --locked` (89), `tsc` y `npm run build` pasan.
+- [x] Release **v0.4.0** publicada el 29 nov 2026: jobs en verde, 13 assets
+      OK, `latest.json` con la 0.4.0 y las 8 plataformas apuntando a sus
+      assets, 5 firmas del updater válidas, `.dmg` universal con la CLI 1.6.0
+      (idéntica a la oficial en los dos slices), entitlement de Fotos y el
+      mismo requisito de firma que la app instalada.
 - [ ] En la app: añadir varias subidas, cerrar la app a media subida y
       volver a abrir: aparece «Retomando la cola» y sigue por donde iba (un
       archivo troceado, desde sus partes).
