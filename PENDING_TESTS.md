@@ -734,6 +734,20 @@ Decisiones suyas: sigue sola al abrir; estrictamente en orden de añadido.
 - [ ] Retomar con la cola la subida del disco externo (ver
       `queue-snapshot-2026-11-29.md`) e `big.img` desde la `.003`.
 
+### 28. Límite de velocidad — 0.4.1 (29 nov 2026)
+
+Pedido por el usuario: el ajuste de `--bwlimit` de la CLI 1.6.0 en el menú.
+
+- [x] Ajustes › «Velocidad de las transferencias»: límite de subida y de
+      descarga en MB/s (vacío o 0, sin límite; mínimo 0,02). Se guarda en
+      `settings.json` y la app añade `--bwlimit <bytes>B` a cada `upload`,
+      `download` y `download-dir` desde la siguiente ejecución; el resto de
+      comandos van sin él. Test de los argumentos.
+- [ ] En la app: poner 1 MB/s de subida y ver que la siguiente subida va a
+      ~1 MB/s en la fila; pausar y reanudar para aplicarlo a la que está en
+      curso; quitarlo (vacío) y que vuelva a ir a toda velocidad.
+- [ ] Lo mismo con una descarga, a la vez que una subida.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

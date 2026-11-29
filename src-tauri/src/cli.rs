@@ -528,6 +528,38 @@ pub fn stop_children() {
     }
 }
 
+/// The speed limits from Settings, in bytes a second (0: none), for
+/// uploads and for downloads.
+static SPEED_LIMITS: std::sync::Mutex<(u64, u64)> = std::sync::Mutex::new((0, 0));
+
+/// The slowest limit the CLI takes (16 KiB a second): slower could pass
+/// for a dead connection.
+pub const MIN_SPEED_LIMIT: u64 = 16 * 1024;
+
+/// Use these limits from the next CLI run on (none or 0: no limit).
+pub fn set_speed_limits(upload: Option<u64>, download: Option<u64>) {
+    let limit = |rate: Option<u64>| match rate.unwrap_or(0) {
+        0 => 0,
+        rate => rate.max(MIN_SPEED_LIMIT),
+    };
+    *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner()) = (limit(upload), limit(download));
+}
+
+/// `args` with the speed limit of what they do, if there is one: uploads
+/// (`upload`), downloads (`download`, `download-dir`).
+fn with_speed_limit(args: &[String], limits: (u64, u64)) -> Vec<String> {
+    let rate = match args.first().map(String::as_str) {
+        Some("upload") => limits.0,
+        Some("download" | "download-dir") => limits.1,
+        _ => 0,
+    };
+    let mut args = args.to_vec();
+    if rate > 0 {
+        args.extend(["--bwlimit".to_string(), format!("{rate}B")]);
+    }
+    args
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_inner(
     app: &AppHandle,
@@ -539,8 +571,9 @@ async fn run_inner(
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     mut watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
+    let limits = *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner());
     let mut cmd = tokio::process::Command::new(path);
-    cmd.args(args)
+    cmd.args(with_speed_limit(args, limits))
         .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -958,6 +991,35 @@ mod tests {
         assert!(!opens_login_window(
             "→ Uploading /tmp/Opening login window.txt (2.1 MB)..."
         ));
+    }
+
+    #[test]
+    fn limits_the_speed_of_transfers_only() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let limits = (2_000_000, 500_000);
+        assert_eq!(
+            with_speed_limit(&args(&["upload", "/a", "--json-lines"]), limits),
+            args(&["upload", "/a", "--json-lines", "--bwlimit", "2000000B"])
+        );
+        assert_eq!(
+            with_speed_limit(&args(&["download", "7", "-o", "/b"]), limits),
+            args(&["download", "7", "-o", "/b", "--bwlimit", "500000B"])
+        );
+        assert_eq!(
+            with_speed_limit(&args(&["download-dir", "7", "-o", "/b"]), limits)
+                .last()
+                .unwrap(),
+            "500000B"
+        );
+        // Listings and the rest go as they are, as does no limit.
+        assert_eq!(
+            with_speed_limit(&args(&["ls", "--json"]), limits),
+            args(&["ls", "--json"])
+        );
+        assert_eq!(
+            with_speed_limit(&args(&["upload", "/a"]), (0, 0)),
+            args(&["upload", "/a"])
+        );
     }
 
     #[test]

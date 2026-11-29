@@ -286,6 +286,28 @@
         </section>
 
         <section class="settings-section">
+          <h3>Velocidad de las transferencias</h3>
+          <label class="field">
+            <span>Límite de subida (MB/s)</span>
+            <input id="upload-limit" type="text" inputmode="decimal" placeholder="Sin límite" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Límite de descarga (MB/s)</span>
+            <input id="download-limit" type="text" inputmode="decimal" placeholder="Sin límite" autocomplete="off" />
+          </label>
+          <p class="help">
+            En megabytes por segundo: 1 MB/s son unos 8 Mbit/s de tu conexión.
+            Vacío o 0, sin límite; el mínimo es 0,02. Las subidas y las descargas
+            van a la vez, cada una con su límite. Se aplica desde el siguiente
+            archivo; para aplicarlo a lo que está en curso, pausa y reanuda la
+            cola (lo que va en partes sigue desde las que ya subió).
+          </p>
+          <div class="modal-actions left">
+            <button id="save-speed" class="primary-btn">Guardar</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <h3>App O2 Cloud</h3>
           <div id="settings-app-info" class="cli-details"></div>
           <div id="app-update-result" class="update-result"></div>

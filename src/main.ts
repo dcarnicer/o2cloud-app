@@ -152,6 +152,9 @@ interface Settings {
   group_camera: boolean;
   hash_non_media: boolean;
   slideshow_music: string;
+  /** Bytes a second; null or 0, no limit. */
+  upload_limit?: number | null;
+  download_limit?: number | null;
 }
 
 interface CliRelease {
@@ -5009,6 +5012,8 @@ function populateSettings() {
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
+  ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
+  ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
   $("#settings-app-info").textContent = appVersion ? `Versión: ${appVersion}` : "";
 
@@ -5070,18 +5075,42 @@ function populateSettings() {
   }
 }
 
+/** A speed limit (bytes a second) as Settings shows it, in MB/s. */
+function formatSpeedLimit(limit?: number | null): string {
+  if (!limit) return "";
+  return (limit / 1e6).toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: false });
+}
+
+/** A speed limit typed in MB/s ("2,5" or "2.5"), in bytes a second; null
+ * for none. Throws if it isn't one. */
+function parseSpeedLimit(text: string, what: string): number | null {
+  const value = text.trim().replace(",", ".");
+  if (!value) return null;
+  const mb = Number(value);
+  if (!Number.isFinite(mb) || mb < 0) throw new Error(`El límite de ${what} no es un número de MB/s.`);
+  if (mb === 0) return null;
+  if (mb < 0.02) throw new Error(`El límite de ${what} más bajo es 0,02 MB/s.`);
+  return Math.round(mb * 1e6);
+}
+
 async function saveSettings() {
   const groupCamera = ($("#group-camera") as HTMLInputElement).checked;
   const hashNonMedia = ($("#hash-non-media") as HTMLInputElement).checked;
   const slideshowMusic = ($("#slideshow-music") as HTMLSelectElement).value;
   try {
+    const uploadLimit = parseSpeedLimit(($("#upload-limit") as HTMLInputElement).value, "subida");
+    const downloadLimit = parseSpeedLimit(($("#download-limit") as HTMLInputElement).value, "descarga");
     state.settings = await invoke<Settings>("save_settings", {
       settings: {
         group_camera: groupCamera,
         hash_non_media: hashNonMedia,
         slideshow_music: slideshowMusic,
+        upload_limit: uploadLimit,
+        download_limit: downloadLimit,
       },
     });
+    ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
+    ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
     toast("Ajustes guardados", "success");
     // The root view changes as soon as grouping is toggled. If we are inside
     // a virtual view and grouping is turned off, go back to the root.
@@ -5094,7 +5123,7 @@ async function saveSettings() {
       renderPlaces();
     }
   } catch (error) {
-    toast(String(error), "error");
+    toast(error instanceof Error ? error.message : String(error), "error");
   }
 }
 
@@ -5797,6 +5826,7 @@ async function bootstrap() {
   $("#folder-form").addEventListener("submit", (event) => void submitFolder(event as SubmitEvent));
   $("#folder-cancel").addEventListener("click", hideFolderModal);
   $("#save-settings").addEventListener("click", () => void saveSettings());
+  $("#save-speed").addEventListener("click", () => void saveSettings());
   $("#settings-library-sync").addEventListener("click", () => void syncUploadLibrary(false));
   $("#settings-library-reconcile").addEventListener("click", () =>
     void syncUploadLibrary(true),

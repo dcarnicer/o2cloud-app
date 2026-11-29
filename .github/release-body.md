@@ -4,33 +4,14 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **The transfer queue survives closing the app.** Every upload and download
-  is saved as a job and, on the next start, the queue carries on by itself
-  where it was: a big file resumes from the parts already in O2, a folder
-  skips what's already there, a folder download continues. Uploads run one at
-  a time and downloads one at a time, side by side, in the order they were
-  added.
-- **Manage it from Transferencias:** «Pausar»/«Reanudar» everything,
-  «Cancelar» what is running, «Quitar» anything still queued, «Reintentar» a
-  failed job (also after a restart) or all of them, and see the whole queue,
-  not just the next three.
-- **Nothing left half-uploaded:** cancelling or removing an upload of a big
-  file in parts takes the parts it had already sent to O2's trash. Parts that
-  were there before, parts another job may resume from and a file that did
-  finish are never touched.
-- An upload from a disk that isn't connected waits for it instead of failing;
-  an O2 session that ends pauses the queue until you log in again.
-- Updating the app no longer waits for transfers to end: the queue pauses for
-  the restart and carries on after it.
-- A folder that can't be read to the end (a disk that went away mid-upload)
-  now says how many files were never tried, and «Reintentar» uploads them.
-- **o2cloud CLI 1.6.0** bundled and required: a big file with a part in
-  O2 twice (a cut upload sent it again) resumes from the oldest copy and the
-  extra copy goes to the trash, instead of refusing to go on; a folder O2
-  keeps with no name (made with only emoji) no longer breaks every listing
-  and shows as «(sin nombre)».
-- Includes everything from 0.3.x (retry failed transfers, previews, Música by
-  album, CLI 1.5.1) and 0.2.x.
+- **Speed limits in Settings:** «Velocidad de las transferencias» caps how
+  fast uploads and downloads go, each with its own limit in MB/s, so a big
+  queue doesn't take the whole connection. It uses the CLI's `--bwlimit` and
+  applies from the next file; pausing and resuming the queue applies it to
+  the one in progress (a file in parts carries on from its parts).
+- Includes everything from 0.4.0: the transfer queue that survives closing
+  the app and can be paused, cancelled and retried, cleaning up the parts of
+  an upload cut half-way; and the o2cloud CLI 1.6.0.
 
 ## Downloads
 

@@ -208,6 +208,13 @@ pub struct AppSettings {
     /// The slideshow's music: a bundled track's name, or "none".
     #[serde(default = "default_slideshow_music")]
     pub slideshow_music: String,
+    /// The most uploads may send, in bytes a second (the CLI's
+    /// `--bwlimit`); none or 0, no limit.
+    #[serde(default)]
+    pub upload_limit: Option<u64>,
+    /// The most downloads may receive, the same way.
+    #[serde(default)]
+    pub download_limit: Option<u64>,
 }
 
 fn default_slideshow_music() -> String {
@@ -224,6 +231,8 @@ impl Default for AppSettings {
             group_camera: true,
             hash_non_media: false,
             slideshow_music: default_slideshow_music(),
+            upload_limit: None,
+            download_limit: None,
         }
     }
 }
@@ -410,7 +419,10 @@ mod tests {
         )
         .unwrap();
         let names: Vec<&str> = listing.folders.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, [UNNAMED_FOLDER, UNNAMED_FOLDER, UNNAMED_FOLDER, "Fotos"]);
+        assert_eq!(
+            names,
+            [UNNAMED_FOLDER, UNNAMED_FOLDER, UNNAMED_FOLDER, "Fotos"]
+        );
     }
 
     #[test]

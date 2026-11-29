@@ -30,6 +30,7 @@ Files uploaded with older versions keep their `.o2part.NNN` + `.o2manifest.json`
 - Download, delete (to the O2 trash) and create folders. Several files download into a chosen folder without replacing anything there. A whole folder downloads with everything in it through the CLI's `download-dir`, as a folder of its name: files already there with the same size are skipped, a cut download carries on, and files the app once uploaded in `.o2part` parts are joined and checked against their SHA-256 afterwards.
 - **Previews:** photos, videos and PDFs show a thumbnail in the list (asked for only for the rows in view, a batch at a time, through the CLI's `thumbnails`), and Space, a double click or Enter opens a large preview with ← → to go through the folder's ones and a download button. A video shows a still and a PDF its first page. The signed links come straight from O2 into the page; an expired one is asked for again.
 - **A transfer queue that outlives the app:** every upload (file, folder, Photos item) and download (file, folder) is a job saved in `queue.json` in the app's data folder. Uploads run one at a time and downloads one at a time, side by side, each in the order they were added. Closing the app stops them; on the next start the queue carries on by itself where it was (a file in parts resumes from its parts, a folder skips what's already in O2, a folder download continues). From the transfers list: «Pausar»/«Reanudar» everything (the running job waits again at its place), «Cancelar» the running job, «Quitar» any other, «Reintentar» a failed one (it goes to the end of the queue; the button survives a restart) or all of them. An upload from a disk that isn't connected waits for it instead of failing, and an O2 session that ends pauses the queue until you log in again. Files O2 has in another version are asked about once nothing more is queued for that folder; until you answer, the row says so with «Elegir…», also after a restart.
+- **Speed limits:** Settings › «Velocidad de las transferencias» caps uploads and downloads separately, in MB/s, through the CLI's `--bwlimit` (1.6.0). It applies from the next file; pausing and resuming the queue applies it to the one in progress, which resumes from its parts.
 - **Nothing left half-uploaded:** cancelling or removing an upload of a big file in parts, or clearing it once it failed, takes the parts that upload had sent (and its manifest) to O2's trash. Parts that were in the folder before, parts another job of the queue may resume from, and a file that did go up whole are never touched.
 - Transfers live in a popover from the toolbar, with bytes, speed and time left; the toolbar button shows how many are running. Upload progress and the file's SHA-256 come from the CLI's `--json-lines` events, so a completed upload isn't read a second time.
 - Drag and drop files/folders. Uploads skip files already in the folder with the same name and size (so retrying a folder upload doesn't duplicate it).
@@ -258,7 +259,7 @@ part there twice from the oldest copy and moves the others to the trash
 which matters now that the queue resumes uploads on its own; the row says
 when it did. It also lists a folder O2 keeps with no name (made with a name
 of only emoji) instead of failing on the whole account, which the app shows
-as «(sin nombre)», and adds `--bwlimit`, which the app doesn't use yet.
+as «(sin nombre)», and adds `--bwlimit`, which the app's speed limits use (0.4.1).
 Settings only offers updates within the supported major version (1.x), and
 older CLIs are detected but not used. On startup the app asks GitHub for the
 latest CLI; if it's newer, a notification links to Settings with
@@ -407,11 +408,10 @@ that opens Settings. Next:
 
 Done in 0.4.0: the queue is kept by the backend and saved, carries on by
 itself on start, and can be paused, cancelled, emptied and retried; an upload
-in parts cut half-way cleans up after itself. Jobs run strictly in the order
+in parts cut half-way cleans up after itself. 0.4.1 adds upload and download
+speed limits in Settings. Jobs run strictly in the order
 they were added. Next:
 
-- A bandwidth limit in Settings with the CLI's `--bwlimit` (o2cloud-cli 1.6.0,
-  not released yet).
 - With CLI 1.6.0, a part found twice in O2 is cleaned up by the CLI on resume
   (o2cloud-cli#69); say so in the row from `duplicates_trashed`.
 - Test: quitting mid-upload on Windows and Linux, and a queue of thousands of

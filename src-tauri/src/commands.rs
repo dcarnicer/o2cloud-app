@@ -48,6 +48,7 @@ impl AppState {
     pub fn new(app: &AppHandle) -> Self {
         let cli = CliManager::discover(app);
         let settings = load_settings(app);
+        cli::set_speed_limits(settings.upload_limit, settings.download_limit);
         let listings = transfer::app_cache_dir(app)
             .ok()
             .map(|dir| dir.join("listings.json"));
@@ -114,8 +115,20 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    for limit in [settings.upload_limit, settings.download_limit]
+        .into_iter()
+        .flatten()
+    {
+        if limit > 0 && limit < cli::MIN_SPEED_LIMIT {
+            return Err(
+                "El límite de velocidad más bajo es 0,02 MB/s (16 KiB/s); 0 o vacío es sin límite."
+                    .into(),
+            );
+        }
+    }
     let raw = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(settings_path(&app)?, raw).map_err(|e| e.to_string())?;
+    cli::set_speed_limits(settings.upload_limit, settings.download_limit);
     *state.settings.write().unwrap() = settings.clone();
     Ok(settings)
 }
