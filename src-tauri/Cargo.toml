@@ -1,6 +1,6 @@
 [package]
 name = "o2cloud-app"
-version = "0.3.2"
+version = "0.4.0"
 description = "O2 Cloud desktop client"
 authors = ["dabi"]
 edition = "2024"
