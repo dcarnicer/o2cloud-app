@@ -660,6 +660,9 @@ los tres como `source: "file"`. En la repetición,
       nuevo para partes que no cuadran. Versión mínima 1.5.1, empaquetada
       (hashes comprobados contra GitHub, commit `f57ad28`).
 - [x] Los 5 tests en vivo pasan con la 1.5.1, con el mensaje nuevo.
+- [x] Release **v0.3.2** publicada el 29 nov 2026: jobs en verde, 13 assets
+      OK, `latest.json` con la 0.3.2, 5 firmas válidas, `.dmg` universal con
+      la CLI 1.5.1 y el mismo requisito de firma que la app instalada.
 - [x] Con permiso del usuario, la `.001` repetida (id 1621622295) está en la
       papelera de O2; quedan la `.001` (1621611172) y la `.002`. El original
       (`/Volumes/Disco/copias/`, 32 GB, 8 partes) puede
