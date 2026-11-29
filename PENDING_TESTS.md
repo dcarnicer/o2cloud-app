@@ -660,8 +660,14 @@ los tres como `source: "file"`. En la repetición,
       nuevo para partes que no cuadran. Versión mínima 1.5.1, empaquetada
       (hashes comprobados contra GitHub, commit `f57ad28`).
 - [x] Los 5 tests en vivo pasan con la 1.5.1, con el mensaje nuevo.
-- [ ] Mandar a la papelera una de las dos `.001` de `big.img` (con
-      permiso del usuario) y volver a subirlo: debe seguir desde la `.003`.
+- [x] Con permiso del usuario, la `.001` repetida (id 1621622295) está en la
+      papelera de O2; quedan la `.001` (1621611172) y la `.002`. El original
+      (`/Volumes/Disco/copias/`, 32 GB, 8 partes) puede
+      seguir desde la `.003`. Pedido a la CLI que se recupere sola de una
+      parte repetida:
+      [o2cloud-cli#69](https://github.com/danielperez9430/o2cloud-cli/issues/69).
+- [ ] Volver a subir `big.img` (o la carpeta `backup`, que salta lo
+      que ya está) cuando acabe la cola: debe seguir desde la `.003`.
 - [ ] Una subida grande troceada no vuelve a dejar partes repetidas.
 
 ## Cómo limpiar después de una prueba
