@@ -743,6 +743,9 @@ Pedido por el usuario: el ajuste de `--bwlimit` de la CLI 1.6.0 en el menú.
       `settings.json` y la app añade `--bwlimit <bytes>B` a cada `upload`,
       `download` y `download-dir` desde la siguiente ejecución; el resto de
       comandos van sin él. Test de los argumentos.
+- [x] Release **v0.4.1** publicada el 29 nov 2026: jobs en verde, 13 assets
+      OK, `latest.json` con la 0.4.1, 5 firmas válidas, `.dmg` universal con
+      la CLI 1.6.0, entitlement de Fotos y el mismo requisito de firma.
 - [ ] En la app: poner 1 MB/s de subida y ver que la siguiente subida va a
       ~1 MB/s en la fila; pausar y reanudar para aplicarlo a la que está en
       curso; quitarlo (vacío) y que vuelva a ir a toda velocidad.
