@@ -714,25 +714,36 @@ Decisiones suyas: sigue sola al abrir; estrictamente en orden de añadido.
       assets, 5 firmas del updater válidas, `.dmg` universal con la CLI 1.6.0
       (idéntica a la oficial en los dos slices), entitlement de Fotos y el
       mismo requisito de firma que la app instalada.
-- [ ] En la app: añadir varias subidas, cerrar la app a media subida y
-      volver a abrir: aparece «Retomando la cola» y sigue por donde iba (un
-      archivo troceado, desde sus partes).
+- [x] Con la 0.4.1 instalada y la pantalla bloqueada (sin clics: cola
+      escrita en `queue.json` con la app cerrada, 29 nov 21:19), contra una
+      carpeta de prueba en O2 ya borrada: la cola sigue sola al abrir; las
+      descargas (archivo y carpeta) van a la vez que las subidas; cerrar la
+      app a media subida para la CLI, deja el trabajo «en curso» (no fallido)
+      y al reabrir lo vuelve a subir entero, una sola vez en O2.
+- [ ] En la app: que se vea «Retomando la cola» al abrir, y un archivo
+      troceado que sigue desde sus partes tras cerrar y abrir.
 - [ ] «Pausar» y «Reanudar»: lo que subía vuelve a «En pausa» en su sitio y
       sigue después; la cabecera muestra «En pausa».
 - [ ] «Cancelar» una subida troceada a media parte 2: pide confirmación, la
       fila desaparece y la `.001` (y su manifiesto si lo había) está en la
       papelera de O2; las partes de otras versiones siguen.
 - [ ] «Quitar» un trabajo en cola y «Ver todas» con más de 3 en cola.
-- [ ] Desenchufar el disco con una subida suya en cola: queda «Esperando: no
-      se encuentra…» y sigue sola al volver a conectarlo.
+- [x] Disco que no está (una imagen de disco desmontada): sus subidas quedan
+      «Esperando: no se encuentra … (¿disco desconectado?)», las demás
+      siguen, y al montarlo vuelven a la cola en su sitio y se suben (un
+      archivo y una carpeta con su contenido).
 - [ ] Un fallo, «Reintentar» (va al final de la cola) y que «Reintentar»
       siga tras reiniciar la app.
 - [ ] Actualizar la app (a la siguiente versión) con la cola en marcha: se
       pausa, reinicia y sigue.
 - [ ] Con la 1.6.0, `big.img` sigue desde la `.003` (y si
       quedara una parte repetida, la CLI la manda a la papelera).
-- [ ] Retomar con la cola la subida del disco externo (ver
-      `queue-snapshot-2026-11-29.md`) e `big.img` desde la `.003`.
+- [x] Cola del disco externo cargada en la 0.4.1 (29 nov 21:22): 30 elementos
+      de `queue-snapshot-2026-11-29.md` a la raíz, empezando por `backup`
+      (como iba), esperando a que se conecte el disco. Fuera: `Viaje 2` (completa) y `Viaje` (sus 1.612 archivos ya están en
+      `/Fotos/2024/Viaje/`; subirla los duplicaría).
+- [ ] Al conectar el disco externo, la cola sigue sola; `big.img`
+      desde la `.003`.
 
 ### 28. Límite de velocidad — 0.4.1 (29 nov 2026)
 
@@ -746,9 +757,11 @@ Pedido por el usuario: el ajuste de `--bwlimit` de la CLI 1.6.0 en el menú.
 - [x] Release **v0.4.1** publicada el 29 nov 2026: jobs en verde, 13 assets
       OK, `latest.json` con la 0.4.1, 5 firmas válidas, `.dmg` universal con
       la CLI 1.6.0, entitlement de Fotos y el mismo requisito de firma.
-- [ ] En la app: poner 1 MB/s de subida y ver que la siguiente subida va a
-      ~1 MB/s en la fila; pausar y reanudar para aplicarlo a la que está en
-      curso; quitarlo (vacío) y que vuelva a ir a toda velocidad.
+- [x] Con `upload_limit` 1.000.000 en `settings.json`, la subida se lanza
+      con `--bwlimit 1000000B` y 60 MB tardan algo más de un minuto; las
+      descargas, sin límite, van sin la opción. Quitado después.
+- [ ] En la app (pantalla): poner el límite desde Ajustes, ver ~1 MB/s en la
+      fila, pausar y reanudar para aplicarlo a la que está en curso.
 - [ ] Lo mismo con una descarga, a la vez que una subida.
 
 ## Cómo limpiar después de una prueba
