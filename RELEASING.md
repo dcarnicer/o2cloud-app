@@ -314,15 +314,18 @@ CLI that goes into each installer. Keep them in sync when the layout changes.
 To change the CLI version:
 
 1. Update the URLs, hashes and commit in `.github/workflows/release.yml`.
-2. Update `MIN_VERSION` in `src-tauri/src/cli.rs` if the minimum changes,
-   and `SUPPORTED_MAJOR` when moving to a new major version (Settings only
+2. Set `MIN_VERSION` in `src-tauri/src/cli.rs` to the version being bundled:
+   the app always requires the latest CLI, so a CLI updated from Settings or
+   `O2CLOUD_CLI` that is older isn't used, and Settings offers the update.
+   Update `SUPPORTED_MAJOR` when moving to a new major version (Settings only
    offers updates within it).
 3. Update the CLI section in `README.md` and `THIRD_PARTY_NOTICES.md` if
    licenses or notices changed.
 4. Run the smoke test and a full release build on all three platforms.
 5. Document the new Linux GLIBC requirement, if any.
 
-Do this as a separate pull request, not as part of an app version bump.
+Commit it on `main` before the app's version bump, and release the app
+with it.
 
 ## If code signing is ever added
 
