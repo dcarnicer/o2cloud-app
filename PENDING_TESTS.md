@@ -669,8 +669,9 @@ los tres como `source: "file"`. En la repetición,
       seguir desde la `.003`. Pedido a la CLI que se recupere sola de una
       parte repetida:
       [o2cloud-cli#69](https://github.com/danielperez9430/o2cloud-cli/issues/69).
-- [ ] Volver a subir `big.img` (o la carpeta `backup`, que salta lo
-      que ya está) cuando acabe la cola: debe seguir desde la `.003`.
+- [x] `big.img`, con la cola de la 0.4.1 al conectar el disco externo
+      (30 nov): siguió desde la `.003`; están las 8 partes con su tamaño
+      (`.001` 1621611172 y `.002` de antes, `.003`–`.008` nuevas).
 - [ ] Una subida grande troceada no vuelve a dejar partes repetidas.
 
 ### 27. Cola de transferencias persistente y CLI 1.6.0 — 0.4.0 (29 nov 2026)
@@ -742,8 +743,9 @@ Decisiones suyas: sigue sola al abrir; estrictamente en orden de añadido.
       de `queue-snapshot-2026-11-29.md` a la raíz, empezando por `backup`
       (como iba), esperando a que se conecte el disco. Fuera: `Viaje 2` (completa) y `Viaje` (sus 1.612 archivos ya están en
       `/Fotos/2024/Viaje/`; subirla los duplicaría).
-- [ ] Al conectar el disco externo, la cola sigue sola; `big.img`
-      desde la `.003`.
+- [x] Al conectar el disco externo, la cola siguió sola con `backup`;
+      `big.img` desde la `.003`, con la nota de partes correcta
+      (`before` = `.001` y `.002`).
 
 ### 28. Límite de velocidad — 0.4.1 (29 nov 2026)
 
