@@ -15,7 +15,9 @@ const RELEASES_API: &str =
     "https://api.github.com/repos/danielperez9430/o2cloud-cli/releases/latest";
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
-/// The oldest CLI the app supports. 1.6.0 resumes a file in parts with a
+/// The oldest CLI the app supports. 1.6.1 says a part there twice whose
+/// copies aren't all this file's is that, not another version to
+/// overwrite (which would replace every part). 1.6.0 resumes a file in parts with a
 /// part there twice (from the oldest copy, trashing the others) instead of
 /// refusing it, which the persistent queue's resumes rely on, and lists a
 /// folder O2 keeps with no name instead of failing on the whole account.
@@ -33,7 +35,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.6.0";
+pub const MIN_VERSION: &str = "1.6.1";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -1032,9 +1034,11 @@ mod tests {
         assert!(!version_supported("1.4.3"));
         // 1.5.1 gives up dead connections itself.
         assert!(!version_supported("1.5.0"));
-        // 1.6.0 resumes a file with a part there twice.
+        // 1.6.0 resumes a file with a part there twice; 1.6.1 tells a wrong
+        // copy of a part from another version.
         assert!(!version_supported("1.5.1"));
-        assert!(version_supported("1.6.0"));
+        assert!(!version_supported("1.6.0"));
+        assert!(version_supported("1.6.1"));
         assert!(version_supported("1.7.2"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("2.0.0"));

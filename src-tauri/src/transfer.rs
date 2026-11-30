@@ -422,6 +422,14 @@ fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, Str
                 _ => Ok(output),
             }
         }
+        // Since 1.6.1, a part in the folder more than once whose copies
+        // aren't all this file's is a conflict with the reason in `error`:
+        // not another version to overwrite, but a copy to trash by hand.
+        (cli::EXIT_CONFLICT, Some(file))
+            if file["action"] == "conflict" && file["error"].is_string() =>
+        {
+            Err(explain_rejection(file["error"].as_str().unwrap_or_default()))
+        }
         (cli::EXIT_CONFLICT, Some(file)) if file["action"] == "conflict" => {
             Err(format!("{CONFLICT_PREFIX}{file}"))
         }
@@ -2470,6 +2478,22 @@ pub fn app_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_there_twice_is_not_another_version() {
+        let start = r#"{"event":"start","command":"upload","files":1,"bytes":250,"schema":1}"#;
+        let file = r#"{"event":"file","local":"/d/big","name":"big","folderid":1,"size":250,"skipped":true,"action":"conflict","error":"big.001 is in this folder 2 times (IDs 12, 11), and not all of them match this file; move the ones that don't to the trash (`o2cloud rm <id>`)"}"#;
+        let out = cli::CliOutput {
+            stdout: format!("{start}\n{file}\n"),
+            stderr: String::new(),
+        };
+        let err = upload_result(cli::EXIT_CONFLICT, &out).unwrap_err();
+        assert!(conflict_of(&err).is_none(), "{err}");
+        assert!(
+            err.starts_with("big.001 está 2 veces en esta carpeta (IDs 12, 11)"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn says_when_the_parts_there_are_not_this_files() {

@@ -764,6 +764,20 @@ Pedido por el usuario: el ajuste de `--bwlimit` de la CLI 1.6.0 en el menú.
       fila, pausar y reanudar para aplicarlo a la que está en curso.
 - [ ] Lo mismo con una descarga, a la vez que una subida.
 
+### 29. CLI 1.6.1 — 0.4.2 (30 nov 2026)
+
+- [x] CLI **1.6.1** (29 nov, 21:22) empaquetada y mínima: hashes de los 3
+      assets iguales a los de GitHub, commit `9316408` para Linux.
+- [x] Una parte que está dos veces y cuyas copias no son todas de este
+      archivo llega como `action: "conflict"` con `error` (código 5): la app
+      ya no lo trata como «otra versión» (cuyo «sobrescribir» reemplazaba
+      todas las partes con la 1.6.0), sino como error con el mensaje en
+      español (qué parte, cuántas veces, IDs). Test con el evento real.
+- [x] Los 5 tests en vivo pasan con la 1.6.1 (`live_labels`,
+      `live_thumbnails`, `live_whole_files`, `live_download_dir`, `live_cli`).
+- [ ] Al actualizar a la 0.4.2 con la cola del disco externo esperando: la cola
+      se pausa para reiniciar y sigue sola después.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

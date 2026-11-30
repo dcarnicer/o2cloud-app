@@ -4,14 +4,14 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **Speed limits in Settings:** «Velocidad de las transferencias» caps how
-  fast uploads and downloads go, each with its own limit in MB/s, so a big
-  queue doesn't take the whole connection. It uses the CLI's `--bwlimit` and
-  applies from the next file; pausing and resuming the queue applies it to
-  the one in progress (a file in parts carries on from its parts).
-- Includes everything from 0.4.0: the transfer queue that survives closing
+- **o2cloud CLI 1.6.1** bundled and required. When a big file has a part in
+  O2 twice and the copies aren't all of this file, the CLI 1.6.0 took it for
+  another version, and overwriting it would have replaced every part. Now
+  the transfer row says which part is there twice and the copies' IDs, so
+  the wrong one can go to the trash, and doesn't offer to overwrite.
+- Includes everything from 0.4.x: the transfer queue that survives closing
   the app and can be paused, cancelled and retried, cleaning up the parts of
-  an upload cut half-way; and the o2cloud CLI 1.6.0.
+  an upload cut half-way; speed limits in Settings.
 
 ## Downloads
 
@@ -20,7 +20,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.6.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.6.1 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 
