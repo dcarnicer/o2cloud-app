@@ -777,7 +777,11 @@ Pedido por el usuario: el ajuste de `--bwlimit` de la CLI 1.6.0 en el menú.
       español (qué parte, cuántas veces, IDs). Test con el evento real.
 - [x] Los 5 tests en vivo pasan con la 1.6.1 (`live_labels`,
       `live_thumbnails`, `live_whole_files`, `live_download_dir`, `live_cli`).
-- [ ] Al actualizar a la 0.4.2 con la cola del disco externo esperando: la cola
+- [x] Release **v0.4.2** publicada el 30 nov 2026: jobs en verde, 13 assets
+      OK, `latest.json` con la 0.4.2, 5 firmas válidas, `.dmg` universal con
+      la CLI 1.6.1 (idéntica a la oficial), entitlement de Fotos y el mismo
+      requisito de firma que la app instalada.
+- [ ] Al actualizar a la 0.4.2 con la cola del disco externo en marcha: la cola
       se pausa para reiniciar y sigue sola después.
 
 ## Cómo limpiar después de una prueba
