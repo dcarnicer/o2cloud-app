@@ -93,11 +93,17 @@ pub(crate) const WAITING_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 /// The waits before each new attempt at a transfer that failed for a reason
 /// that may pass. At least a minute, so that an upload O2 stored despite the
-/// error is in its listings by then (that takes up to 60 s).
-const RETRY_DELAYS: [Duration; 3] = [
+/// error is in its listings by then (that takes up to 60 s); and long at the
+/// end: on 2026-12-01 O2 answered 504 at the end of most 4 GB parts and
+/// listed some only after more than 10 minutes, and each try resumes from
+/// the parts it lists.
+const RETRY_DELAYS: [Duration; 6] = [
     Duration::from_secs(60),
     Duration::from_secs(2 * 60),
     Duration::from_secs(4 * 60),
+    Duration::from_secs(8 * 60),
+    Duration::from_secs(15 * 60),
+    Duration::from_secs(15 * 60),
 ];
 
 /// How the error of a transfer stopped by its `Watchdog` starts.
@@ -3292,16 +3298,22 @@ mod tests {
     #[test]
     fn gives_up_after_the_last_retry() {
         let err = "HTTP request failed: connection reset";
-        let delays: Vec<_> = (0..4).map(|retries| retry_delay(err, retries)).collect();
+        let delays: Vec<_> = (0..7).map(|retries| retry_delay(err, retries)).collect();
+        let minutes = |m: u64| Some(Duration::from_secs(m * 60));
         assert_eq!(
             delays,
             [
-                Some(Duration::from_secs(60)),
-                Some(Duration::from_secs(120)),
-                Some(Duration::from_secs(240)),
+                minutes(1),
+                minutes(2),
+                minutes(4),
+                minutes(8),
+                minutes(15),
+                minutes(15),
                 None
             ]
         );
+        // A 504 at the end of a big part is waited for too.
+        assert!(retry_delay("API error: Upload failed (status 504 Gateway Timeout): <html>", 5).is_some());
         assert_eq!(retry_delay("Not found: media 7", 0), None);
         assert_eq!(gave_up(err.into(), 0), err);
         assert_eq!(gave_up(err.into(), 3), format!("Ha fallado 4 veces: {err}"));
@@ -3316,7 +3328,7 @@ mod tests {
         );
         assert_eq!(
             notice,
-            "Ha fallado; reintento 2 de 3 en 2 min…\nHTTP request failed: timed out"
+            "Ha fallado; reintento 2 de 6 en 2 min…\nHTTP request failed: timed out"
         );
     }
 
