@@ -2177,25 +2177,75 @@ struct UploadTarget {
     path: String,
     existing: Option<ExistingFiles>,
     logical: Option<ExistingFiles>,
+    /// Its subfolders, to go into one that is there under the same name
+    /// (`name_key`) instead of making a twin.
+    folders: Option<Vec<RemoteFolder>>,
 }
 
 impl UploadTarget {
+    /// A folder this upload is going into: what's in it is asked for when
+    /// needed.
+    fn existing_folder(id: Option<u64>, path: String) -> Self {
+        Self {
+            id,
+            path,
+            existing: None,
+            logical: None,
+            folders: None,
+        }
+    }
+
+    /// A folder this upload made, or one found there (`created` false).
+    fn made(id: u64, path: String, created: bool) -> Self {
+        Self {
+            id: Some(id),
+            path,
+            existing: created.then(ExistingFiles::new),
+            logical: created.then(ExistingFiles::new),
+            folders: created.then(Vec::new),
+        }
+    }
+
+    /// The subfolder named `name` (however its accents are encoded), if
+    /// there is one.
+    async fn folder_named(
+        &mut self,
+        app: &AppHandle,
+        cli_path: &Path,
+        name: &str,
+    ) -> Option<RemoteFolder> {
+        if self.folders.is_none() {
+            self.load(app, cli_path).await;
+        }
+        let key = transfer::name_key(name);
+        self.folders
+            .as_ref()?
+            .iter()
+            .find(|folder| transfer::name_key(&folder.name) == key)
+            .cloned()
+    }
+
     async fn existing(&mut self, app: &AppHandle, cli_path: &Path) -> &ExistingFiles {
         if self.existing.is_none() {
-            // A stale disk listing can miss files uploaded elsewhere; ask O2
-            // before deciding whether a file is already in the target folder.
-            let mut listing = fetch_listing(app, cli_path, self.id, Some(&self.path), false).await;
-            if listing.as_ref().is_ok_and(|listing| listing.stale) {
-                listing = fetch_listing(app, cli_path, self.id, Some(&self.path), true).await;
-            }
-            // Without a listing nothing is skipped; the upload still goes.
-            let files = listing
-                .map(|listing| listing.listing.files)
-                .unwrap_or_default();
-            self.logical = Some(transfer::logical_files_existing(&files));
-            self.existing = Some(transfer::existing_files(&files));
+            self.load(app, cli_path).await;
         }
         self.existing.as_ref().unwrap()
+    }
+
+    async fn load(&mut self, app: &AppHandle, cli_path: &Path) {
+        // A stale disk listing can miss files uploaded elsewhere; ask O2
+        // before deciding whether a file is already in the target folder.
+        let mut listing = fetch_listing(app, cli_path, self.id, Some(&self.path), false).await;
+        if listing.as_ref().is_ok_and(|listing| listing.stale) {
+            listing = fetch_listing(app, cli_path, self.id, Some(&self.path), true).await;
+        }
+        // Without a listing nothing is skipped; the upload still goes.
+        let (files, folders) = listing
+            .map(|listing| (listing.listing.files, listing.listing.folders))
+            .unwrap_or_default();
+        self.logical = Some(transfer::logical_files_existing(&files));
+        self.existing = Some(transfer::existing_files(&files));
+        self.folders = Some(folders);
     }
 
     fn has_logical(&self, name: &str, size: u64) -> bool {
@@ -2283,12 +2333,7 @@ async fn upload_paths(
     let skip_known = skip_known.unwrap_or(false);
     let skip_empty = state.settings.read().unwrap().skip_empty_folders;
 
-    let mut target = UploadTarget {
-        id: folder_id,
-        path: normalize_path(&folder_path),
-        existing: None,
-        logical: None,
-    };
+    let mut target = UploadTarget::existing_folder(folder_id, normalize_path(&folder_path));
 
     for (index, raw_path) in paths.into_iter().enumerate() {
         let known_sha256 = known_hashes
@@ -2420,25 +2465,27 @@ async fn upload_paths(
         };
         folder_progress(0, "scan", format!("0 de {files_in_folder} archivos"));
         let failed_before = summary.failed.len();
-        let (root_folder, created) =
-            match create_folder_inner(app, &cli_path, &target.path, &root_name).await {
-                Ok(found) => found,
-                Err(err) => {
-                    folder_progress(0, "error", err.clone());
-                    summary.failed.push(format!("{raw_path}: {err}"));
-                    continue;
-                }
-            };
+        let found = match target.folder_named(app, &cli_path, &root_name).await {
+            Some(folder) => Ok((folder, false)),
+            None => create_folder_inner(app, &cli_path, &target.path, &root_name).await,
+        };
+        let (root_folder, created) = match found {
+            Ok(found) => found,
+            Err(err) => {
+                folder_progress(0, "error", err.clone());
+                summary.failed.push(format!("{raw_path}: {err}"));
+                continue;
+            }
+        };
 
         let mut remote: HashMap<PathBuf, UploadTarget> = HashMap::new();
         remote.insert(
             path.clone(),
-            UploadTarget {
-                id: Some(root_folder.id),
-                path: join_path(&target.path, &root_name),
-                existing: created.then(ExistingFiles::new),
-                logical: created.then(ExistingFiles::new),
-            },
+            UploadTarget::made(
+                root_folder.id,
+                join_path(&target.path, &root_folder.name),
+                created,
+            ),
         );
 
         for entry in WalkDir::new(&path)
@@ -2481,16 +2528,20 @@ async fn upload_paths(
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
                 let parent_path = parent_target.path.clone();
-                match create_folder_inner(app, &cli_path, &parent_path, &name).await {
+                // One there with that name (accents either way) is the one.
+                let found = match parent_target.folder_named(app, &cli_path, &name).await {
+                    Some(folder) => Ok((folder, false)),
+                    None => create_folder_inner(app, &cli_path, &parent_path, &name).await,
+                };
+                match found {
                     Ok((folder, created)) => {
                         remote.insert(
                             local,
-                            UploadTarget {
-                                id: Some(folder.id),
-                                path: join_path(&parent_path, &name),
-                                existing: created.then(ExistingFiles::new),
-                                logical: created.then(ExistingFiles::new),
-                            },
+                            UploadTarget::made(
+                                folder.id,
+                                join_path(&parent_path, &folder.name),
+                                created,
+                            ),
                         );
                     }
                     Err(err) => {
@@ -2736,12 +2787,7 @@ async fn upload_photos(
     };
     let mut library_uploads = Vec::new();
     let skip_known = skip_known.unwrap_or(false);
-    let mut target = UploadTarget {
-        id: folder_id,
-        path: normalize_path(&folder_path),
-        existing: None,
-        logical: None,
-    };
+    let mut target = UploadTarget::existing_folder(folder_id, normalize_path(&folder_path));
     let cache_root = transfer::app_cache_dir(app)?.join("photos");
 
     for (index, asset_id) in asset_ids.into_iter().enumerate() {

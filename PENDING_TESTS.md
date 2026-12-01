@@ -879,6 +879,15 @@ y la papelera, que la CLI no tiene: pedida en
       subcarpetas sin nada que subir (vacías, o solo con ocultos, `.tmp` o
       `_vti_cnf`). La fila lo dice al pasar el ratón. En `backup` hay al menos
       267 vacías. Test del recorrido con una carpeta de prueba.
+- [x] Acentos (decisión del usuario: arreglarlo solo en la app): al subir, los
+      nombres se comparan en NFC, y una subcarpeta que ya está con su nombre
+      (acentos de una u otra forma) se reutiliza en vez de `mkdir -p`, que
+      hacía una gemela. Caso real: `pueblo` (NFD en el disco) frente a
+      `/Fotos/pueblo` (NFC en O2): con la CLI habrían sido 2.377 archivos
+      duplicados en 105 carpetas; comparando bien, no faltaba nada que O2
+      acepte. Comprobado que O2 guarda los nombres NFD tal cual. Tests.
+- [x] Reintentos más largos (1, 2, 4, 8, 15 y 15 min) para que una subida
+      grande sobreviva a los 504 de O2 retomando sus partes.
 - [ ] En la app (pantalla): subir una carpeta como .zip y ver «Comprimiendo…»
       y luego el progreso; renombrar un archivo y una carpeta; mover varios
       elementos a otra carpeta; buscar y abrir una carpeta de los

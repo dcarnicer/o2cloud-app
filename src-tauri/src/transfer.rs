@@ -678,14 +678,24 @@ pub async fn current_folder_files(
     Ok(listing.files)
 }
 
-/// Files already in a folder: the sizes seen for each name.
+/// Files already in a folder: the sizes seen for each name (`name_key`).
 pub type ExistingFiles = HashMap<String, Vec<u64>>;
+
+/// A name as compared with O2's, whichever way its accents are encoded.
+/// O2 keeps a name as it was sent, and a disk from macOS has them
+/// decomposed (NFD: «a» and the accent) where the same folder uploaded
+/// from elsewhere has them composed (NFC): compared as they are, a folder
+/// went up again as a twin (`/Fotos/pueblo`: 2,377 files in 105 folders).
+pub fn name_key(name: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    name.nfc().collect()
+}
 
 pub fn existing_files(files: &[RemoteFile]) -> ExistingFiles {
     let mut existing = ExistingFiles::new();
     for file in files {
         if let Some(size) = file.size {
-            existing.entry(file.name.clone()).or_default().push(size);
+            existing.entry(name_key(&file.name)).or_default().push(size);
         }
     }
     existing
@@ -693,7 +703,7 @@ pub fn existing_files(files: &[RemoteFile]) -> ExistingFiles {
 
 pub(crate) fn already_uploaded(existing: &ExistingFiles, name: &str, size: u64) -> bool {
     existing
-        .get(name)
+        .get(&name_key(name))
         .is_some_and(|sizes| sizes.contains(&size))
 }
 
@@ -704,7 +714,7 @@ pub fn logical_files_existing(files: &[RemoteFile]) -> ExistingFiles {
     let (logical, _) = group_logical_files(files.to_vec());
     let mut existing = ExistingFiles::new();
     for file in logical.into_iter().filter(|file| !file.incomplete) {
-        existing.entry(file.name).or_default().push(file.size);
+        existing.entry(name_key(&file.name)).or_default().push(file.size);
     }
     existing
 }
@@ -3154,6 +3164,22 @@ mod tests {
         let uploaded: UploadOutput = cli::parse_json(&output).unwrap();
         let err = uploaded.single_id().unwrap_err();
         assert!(err.contains("2 partes"), "{err}");
+    }
+
+    #[test]
+    fn names_match_however_their_accents_are_encoded() {
+        // «Mis imágenes» with the accent apart (a disk from macOS) and
+        // together (as O2 had it from another upload).
+        let nfd = "Mis ima\u{301}genes";
+        let nfc = "Mis im\u{e1}genes";
+        assert_ne!(nfd, nfc);
+        assert_eq!(name_key(nfd), name_key(nfc));
+        assert_eq!(name_key(nfd), nfc);
+        let existing = existing_files(&[file(1, "canci\u{f3}n.mp3", 10)]);
+        assert!(already_uploaded(&existing, "cancio\u{301}n.mp3", 10));
+        assert!(!already_uploaded(&existing, "cancio\u{301}n.mp3", 11));
+        let logical = logical_files_existing(&[file(2, "Ca\u{301}diz.jpg", 5)]);
+        assert!(already_uploaded(&logical, "C\u{e1}diz.jpg", 5));
     }
 
     #[test]
