@@ -1920,7 +1920,9 @@ async fn create_folder_inner(
         "--json".to_string(),
         target,
     ];
-    let output = cli::run(app, cli_path, &args).await?;
+    let output = cli::run(app, cli_path, &args)
+        .await
+        .map_err(|err| explain_folder_limit(&err))?;
     let created: MkdirOutput = cli::parse_json(&output)?;
     let folder = RemoteFolder {
         id: created.id,
@@ -1929,6 +1931,23 @@ async fn create_folder_inner(
         size: 0,
     };
     Ok((folder, created.created))
+}
+
+/// O2 refusing a new folder because the account has as many as it allows
+/// (`FOL-1035`): about 10,000, and those in the trash count until it's
+/// emptied (checked on 2026-12-01: 957 folders taken to the trash freed
+/// none). Said in Spanish, with what to do; the CLI's words stay below.
+fn explain_folder_limit(err: &str) -> String {
+    if err.contains("FOL-1035") {
+        format!(
+            "O2 no deja crear más carpetas: la cuenta ha llegado a su máximo (unas 10.000, \
+             y cuentan también las de la papelera). Para hacer hueco, borra carpetas que no \
+             necesites y vacía la papelera desde la web de O2, o comprime en un .zip las \
+             carpetas con muchas subcarpetas antes de subirlas.\n{err}"
+        )
+    } else {
+        err.to_string()
+    }
 }
 
 #[derive(Serialize)]
@@ -1992,6 +2011,8 @@ pub struct UploadSummary {
     pub uploaded: u64,
     /// Already in O2 with the same name and size, so not uploaded again.
     pub skipped: u64,
+    /// Left out of a folder because O2 never takes them (`o2_refuses`).
+    pub left_out: u64,
     pub failed: Vec<String>,
     /// Files O2 already has with the same name and another size, as the
     /// CLI described them (`local`, `name`, `size`, `modified`, `cloud`):
@@ -2047,6 +2068,71 @@ fn is_hidden(entry: &walkdir::DirEntry) -> bool {
         }
     }
     false
+}
+
+/// What O2 never takes, so a folder upload leaves it out (counted, not
+/// failed) instead of sending each file to be rejected: FrontPage's
+/// `_vti_cnf` folders, whose files are a few lines of metadata named like
+/// the page or image they're about (O2 checks that an image is one:
+/// MED-1050), and `.tmp` files (MED-1000, whatever is in them).
+fn o2_refuses(name: &std::ffi::OsStr, is_dir: bool) -> bool {
+    if is_dir {
+        name.eq_ignore_ascii_case(FRONTPAGE_METADATA)
+    } else {
+        Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+    }
+}
+
+const FRONTPAGE_METADATA: &str = "_vti_cnf";
+
+/// What a folder upload walks into: not what's hidden, nor a folder O2
+/// never takes below the one chosen (it isn't even created in O2). Files
+/// O2 never takes are passed over as they come.
+fn walked_into(entry: &walkdir::DirEntry) -> bool {
+    !is_hidden(entry)
+        && !(entry.depth() > 0 && entry.file_type().is_dir() && o2_refuses(entry.file_name(), true))
+}
+
+/// The files a folder upload from `root` sends, and those it leaves out
+/// because O2 never takes them (`o2_refuses`), there or in a folder below.
+fn count_folder_files(root: &Path) -> (u64, u64) {
+    let left_out = |path: &Path| {
+        path.file_name().is_some_and(|name| o2_refuses(name, false))
+            || path
+                .strip_prefix(root)
+                .ok()
+                .and_then(Path::parent)
+                .is_some_and(|dirs| dirs.iter().any(|dir| o2_refuses(dir, true)))
+    };
+    WalkDir::new(root)
+        .min_depth(1)
+        .into_iter()
+        .filter_entry(|e| !is_hidden(e))
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .fold((0, 0), |(files, out), e| {
+            if left_out(e.path()) {
+                (files, out + 1)
+            } else {
+                (files + 1, out)
+            }
+        })
+}
+
+/// What a folder upload says of the files it left out, on a line of its
+/// own (the row shows the first line; this one on hover).
+fn left_out_note(left_out: u64) -> String {
+    let (files, them) = if left_out == 1 {
+        ("1 archivo".to_string(), "lo")
+    } else {
+        (format!("{left_out} archivos"), "los")
+    };
+    format!(
+        "No se han subido {files} que O2 no acepta: temporales .tmp y metadatos de \
+         FrontPage (carpetas {FRONTPAGE_METADATA}). O2 {them} rechaza siempre."
+    )
 }
 
 /// A remote folder being uploaded into. `existing` is filled the first
@@ -2155,6 +2241,7 @@ async fn upload_paths(
     let mut summary = UploadSummary {
         uploaded: 0,
         skipped: 0,
+        left_out: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
@@ -2266,14 +2353,13 @@ async fn upload_paths(
             .unwrap_or("carpeta")
             .to_string();
         let folder_transfer_id = transfer_id;
-        let files_in_folder = WalkDir::new(&path)
-            .min_depth(1)
-            .into_iter()
-            .filter_entry(|e| !is_hidden(e))
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_file())
-            .count() as u64;
+        let (files_in_folder, left_out) = count_folder_files(&path);
+        summary.left_out += left_out;
         let mut folder_done = 0u64;
+        // Files not sent because O2 wouldn't create their folder (the
+        // first refusal is kept to say why): not a disk that dropped out.
+        let mut no_folder = 0u64;
+        let mut folder_error: Option<String> = None;
         let folder_progress = |done: u64, phase: &str, message: String| {
             let _ = app.emit(
                 "transfer-progress",
@@ -2316,7 +2402,7 @@ async fn upload_paths(
         for entry in WalkDir::new(&path)
             .min_depth(1)
             .into_iter()
-            .filter_entry(|e| !is_hidden(e))
+            .filter_entry(walked_into)
         {
             let entry = match entry {
                 Ok(entry) => entry,
@@ -2338,6 +2424,11 @@ async fn upload_paths(
                 continue;
             };
             let Some(parent_target) = remote.get_mut(parent) else {
+                // Its folder couldn't be created in O2, so neither can what
+                // goes in it.
+                if entry.file_type().is_file() {
+                    no_folder += 1;
+                }
                 continue;
             };
 
@@ -2356,9 +2447,16 @@ async fn upload_paths(
                             },
                         );
                     }
-                    Err(err) => summary.failed.push(format!("{}: {err}", local.display())),
+                    Err(err) => {
+                        folder_error.get_or_insert_with(|| err.clone());
+                        summary.failed.push(format!("{}: {err}", local.display()))
+                    }
                 }
             } else if entry.file_type().is_file() {
+                // Counted in `left_out`.
+                if o2_refuses(entry.file_name(), false) {
+                    continue;
+                }
                 // Named after the folder's, so the frontend shows it under it.
                 let transfer_id = format!("{folder_transfer_id}/{}", uuid::Uuid::new_v4());
                 let parent_id = parent_target.id;
@@ -2417,14 +2515,19 @@ async fn upload_paths(
         // A folder the disk couldn't give whole (it dropped out for a
         // moment) stops yielding its files: those never tried count as not
         // uploaded, so the folder doesn't look done and a retry sends them.
-        let not_tried = files_in_folder.saturating_sub(folder_done);
+        let not_tried = files_in_folder.saturating_sub(folder_done + no_folder);
         if not_tried > 0 {
             summary.failed.push(format!(
                 "{raw_path}: {not_tried} archivos sin subir: no se pudo leer la carpeta entera"
             ));
         }
         let folder_failed = summary.failed.len() - failed_before;
-        let (phase, message) = if folder_failed == 0 {
+        let (phase, mut message) = if folder_failed == 0 && left_out > 0 {
+            (
+                "done",
+                format!("Carpeta completada ({folder_done} archivos; {left_out} omitidos)"),
+            )
+        } else if folder_failed == 0 {
             (
                 "done",
                 format!("Carpeta completada ({folder_done} archivos)"),
@@ -2437,12 +2540,24 @@ async fn upload_paths(
                      entera (¿se desconectó el disco?). «Reintentar» los sube."
                 ),
             )
+        } else if no_folder > 0 {
+            (
+                "error",
+                format!(
+                    "{no_folder} de {files_in_folder} archivos sin subir: O2 no ha dejado crear \
+                     sus carpetas.\n{}",
+                    folder_error.as_deref().unwrap_or_default()
+                ),
+            )
         } else {
             (
                 "error",
                 format!("{folder_failed} de {files_in_folder} archivos han fallado"),
             )
         };
+        if left_out > 0 {
+            message = format!("{message}\n{}", left_out_note(left_out));
+        }
         folder_progress(folder_done, phase, message);
     }
 
@@ -2562,6 +2677,7 @@ async fn upload_photos(
     let mut summary = UploadSummary {
         uploaded: 0,
         skipped: 0,
+        left_out: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
@@ -3076,6 +3192,12 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
         } else {
             format!("{which}: elige qué hacer")
         }
+    } else if summary.left_out > 0 {
+        format!(
+            "Subido; {} omitidos\n{}",
+            summary.left_out,
+            left_out_note(summary.left_out)
+        )
     } else if summary.uploaded == 0 && summary.skipped > 0 {
         "Ya estaba en O2".to_string()
     } else {
@@ -3948,6 +4070,114 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn folder_uploads_leave_out_what_o2_never_takes() {
+        let root = std::env::temp_dir().join(format!("o2-left-out-{}", uuid::Uuid::new_v4()));
+        let files = [
+            "index.htm",
+            "img/logo.gif",
+            "img/_vti_cnf/logo.gif", // FrontPage metadata, named like the image
+            "_VTI_CNF/index.htm",
+            "Mis documentos/~WRL2370.tmp",
+            "Mis documentos/carta.doc",
+            "Mis documentos/mus30E5.TMP",
+            "Mis documentos/.DS_Store", // hidden: neither sent nor counted
+            "tmp/notas.txt",            // a folder named tmp is fine
+            "notas.tmp.txt",
+        ];
+        for file in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "x").unwrap();
+        }
+
+        // What the upload walks into and sends…
+        let mut sent: Vec<String> = WalkDir::new(&root)
+            .min_depth(1)
+            .into_iter()
+            .filter_entry(walked_into)
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file() && !o2_refuses(e.file_name(), false))
+            .map(|e| {
+                e.path()
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        sent.sort();
+        assert_eq!(
+            sent,
+            [
+                "Mis documentos/carta.doc",
+                "img/logo.gif",
+                "index.htm",
+                "notas.tmp.txt",
+                "tmp/notas.txt"
+            ]
+        );
+        // …is what it counts, and the rest is left out, never failed.
+        assert_eq!(count_folder_files(&root), (5, 4));
+
+        // A `_vti_cnf` chosen itself is uploaded: it's what was asked for.
+        assert_eq!(count_folder_files(&root.join("img/_vti_cnf")), (1, 0));
+        let chosen = WalkDir::new(root.join("img/_vti_cnf"))
+            .min_depth(1)
+            .into_iter()
+            .filter_entry(walked_into)
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .count();
+        assert_eq!(chosen, 1);
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn explains_the_folder_limit_in_spanish() {
+        // What CLI 1.6.4 said on 2026-12-01, with 9,884 folders in the account.
+        let cli = "API error: Create folder failed: Maximum folder count reached for user \
+                   (FOL-1035) [run b64f8422]";
+        let explained = explain_folder_limit(cli);
+        let (first, rest) = explained.split_once('\n').expect("two lines");
+        assert!(
+            first.starts_with("O2 no deja crear más carpetas: la cuenta ha llegado a su máximo"),
+            "{first}"
+        );
+        assert!(first.contains("vacía la papelera"), "{first}");
+        assert_eq!(rest, cli);
+        // Anything else, the session included, is left as it is.
+        for other in [SESSION_EXPIRED, "HTTP request failed: timed out"] {
+            assert_eq!(explain_folder_limit(other), other);
+        }
+    }
+
+    #[test]
+    fn says_what_a_folder_upload_left_out() {
+        let summary = |left_out, failed: Vec<String>| UploadSummary {
+            uploaded: 3,
+            skipped: 0,
+            left_out,
+            failed,
+            conflicts: Vec::new(),
+            library_warning: None,
+        };
+        let outcome = upload_outcome(summary(976, Vec::new()));
+        assert!(outcome.ok, "left out isn't failed");
+        assert_eq!(
+            outcome.message,
+            "Subido; 976 omitidos\nNo se han subido 976 archivos que O2 no acepta: temporales .tmp \
+             y metadatos de FrontPage (carpetas _vti_cnf). O2 los rechaza siempre."
+        );
+        assert!(left_out_note(1).starts_with("No se han subido 1 archivo que O2 no acepta"));
+        assert!(left_out_note(1).ends_with("O2 lo rechaza siempre."));
+        assert_eq!(upload_outcome(summary(0, Vec::new())).message, "Subido");
+        let failed = upload_outcome(summary(2, vec!["a: boom".into()]));
+        assert!(!failed.ok);
+        assert_eq!(failed.message, "a: boom");
+    }
 
     #[test]
     fn trashes_only_the_parts_an_upload_sent() {

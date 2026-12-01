@@ -784,6 +784,48 @@ Pedido por el usuario: el ajuste de `--bwlimit` de la CLI 1.6.0 en el menú.
 - [ ] Al actualizar a la 0.4.2 con la cola del disco externo en marcha: la cola
       se pausa para reiniciar y sigue sola después.
 
+### 30. Rechazos de O2 y límite de carpetas — 0.4.3 (1 dic 2026)
+
+El usuario veía muchos «Upload rejected» subiendo `backup` del disco externo (app
+0.4.1, CLI 1.6.0). Según los logs de la CLI, había 155 rechazos entre las 11:28 y las 11:32,
+todos en `copias/antiguas/Mis documentos`. 151 eran MED-1050 de las carpetas
+`_vti_cnf` de FrontPage: ficheros de texto de 180 B que se llaman como la
+imagen (`.gif`, `.jpg`). Los otros 4 eran MED-1000 de `.tmp` (temporales de Word `~WRL*.tmp`).
+Desde las 11:40, O2 no dejaba crear carpetas (`FOL-1035: Maximum folder count
+reached for user`) y los 25 trabajos restantes de la cola fallaron en un minuto.
+
+- [x] Al subir carpetas, la app se salta `_vti_cnf` (no las crea en O2) y los
+      `.tmp`, como los ocultos. Los cuenta como «omitidos» y no como fallos: la fila
+      dice «Carpeta completada (N archivos; M omitidos)», con el motivo
+      al pasar el ratón, y el aviso final también lo dice. Una `_vti_cnf` o un
+      `.tmp` elegidos a mano sí se suben. Test con una carpeta de prueba.
+- [x] MED-1050 y MED-1000 sin tipo detectado (y el perfil de color dañado)
+      se explican en castellano: «… Reintentarlo no servirá». Test con los
+      textos reales de la CLI 1.6.0.
+- [x] `FOL-1035` se explica en castellano (límite de ~10.000 carpetas, la
+      papelera cuenta, vaciarla desde la web o subir en .zip). Si no se
+      puede crear una subcarpeta, la fila dice «N de M archivos sin subir:
+      O2 no ha dejado crear sus carpetas», no «¿se desconectó el disco?».
+- [x] La cuenta tenía 9.884 carpetas: 4.792 en `Copias/Fotos`, 1.779
+      en `fotos/catalogo`, 1.481 en `backup` y 965 en `musica`. Hice hueco
+      con las 957 carpetas sin ningún archivo dentro (805 subárboles, muchas
+      de previsualizaciones de un catálogo de fotos) y las mandé a la papelera. Archivos antes y
+      después: 124.816. Lista en
+      `~/Library/Application Support/es.dabi.o2cloud/carpetas-vacias-a-la-papelera-2026-12-01.tsv`.
+      Con 8.927 carpetas, `mkdir` seguía dando `FOL-1035`: **las de la
+      papelera cuentan** hasta que se vacía.
+- [x] CLI **1.6.4** empaquetada y mínima (la última; 1.6.2–1.6.4 traen avisos
+      en `upload` que la app ignora). Los hashes de los 3 assets coinciden con los de
+      GitHub; para Linux, commit `a63cdfc`.
+- [x] Tests en vivo con la 1.6.4: `live_labels`, `live_thumbnails` y
+      `live_whole_files` pasan. `live_cli` y `live_download_dir` fallan
+      al crear su carpeta (`FOL-1035`).
+- [ ] El usuario vacía la papelera de O2 desde la web; entonces `mkdir`
+      funciona y pasan los 5 tests en vivo.
+- [ ] Release **v0.4.3**.
+- [ ] En la app: «Reintentar» en `backup` ya no sube los `_vti_cnf` ni los
+      `.tmp` y queda «Carpeta completada (…; N omitidos)».
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

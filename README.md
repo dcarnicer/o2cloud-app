@@ -33,7 +33,7 @@ Files uploaded with older versions keep their `.o2part.NNN` + `.o2manifest.json`
 - **Speed limits:** Settings › «Velocidad de las transferencias» caps uploads and downloads separately, in MB/s, through the CLI's `--bwlimit` (1.6.0). It applies from the next file; pausing and resuming the queue applies it to the one in progress, which resumes from its parts.
 - **Nothing left half-uploaded:** cancelling or removing an upload of a big file in parts, or clearing it once it failed, takes the parts that upload had sent (and its manifest) to O2's trash. Parts that were in the folder before, parts another job of the queue may resume from, and a file that did go up whole are never touched.
 - Transfers live in a popover from the toolbar, with bytes, speed and time left; the toolbar button shows how many are running. Upload progress and the file's SHA-256 come from the CLI's `--json-lines` events, so a completed upload isn't read a second time.
-- Drag and drop files/folders. Uploads skip files already in the folder with the same name and size (so retrying a folder upload doesn't duplicate it).
+- Drag and drop files/folders. Uploads skip files already in the folder with the same name and size (so retrying a folder upload doesn't duplicate it). Folder uploads leave out hidden files and what O2 always rejects (`.tmp` files and FrontPage's `_vti_cnf` metadata folders); the row and the final notice say how many were left out.
 - Automatic chunking. New files over 4 GB use the CLI's native split (`name.001`, …) and get an app-written `name.o2split.json` with whole-file and per-part SHA-256; files up to 4 GB go up as a single file. Existing `.o2part` files remain readable. An interrupted upload resumes from the parts already in O2.
 - Downloads go to `<name>.o2download` and are renamed into place only when complete; `.o2part` files are checked part by part and as a whole, and CLI splits are joined by the CLI and checked against the manifest's whole-file SHA-256.
 - Listings are cached for 5 minutes while browsing: with CLI 1.2.1 the first full `ls` on 106,000 files took 12.1 s (0.12 took 24.6 s on the same account) and later ones about 0.5 s / 2 requests. Startup asks the CLI for a fresh listing, which its own cache makes fast, so the window never waits on a stale saved copy. The last few listings are still saved on disk for navigation and to keep the root visible after a transfer; uploads mark that cache stale instead of deleting it.
@@ -64,9 +64,9 @@ Tested on macOS 27 (Apple Silicon) against a real O2 Spain account:
 - Upload library: a snapshot was uploaded to, listed in, downloaded from and deleted from the real `/.o2cloud-gui/library/` folder; merge, fingerprint and prune unit tests pass. Syncing between two physical devices still needs an end-to-end run.
 - macOS bundle: the debug `.app` carries `NSPhotoLibraryUsageDescription` and `LSMinimumSystemVersion` 10.15, so the Photos permission is declared where TCC looks for it.
 
-The bundled CLI is now **1.6.1**, and the app requires 1.6.1 or later within 1.x.
+The bundled CLI is now **1.6.4**, and the app requires 1.6.4 or later within 1.x.
 The 0.2.1 macOS bundle was smoke-tested (app 0.2.1, CLI 1.3.1 in both slices);
-the 1.3.1–1.6.1 account checks are tracked in
+the 1.3.1–1.6.4 account checks are tracked in
 [`PENDING_TESTS.md`](PENDING_TESTS.md).
 A smoke on 26 Nov 2026 against the real account passed: `status`/`quota`,
 root and whole-account `ls`, `mkdir`, upload/download/rm, a 25 KB split with
@@ -114,7 +114,7 @@ Pending validation tests are tracked in [`PENDING_TESTS.md`](PENDING_TESTS.md). 
 - macOS 10.15 or later, Windows 10/11 or Linux.
 - Rust 1.85+ and Node 22+ to build.
 - An O2 Cloud / Movistar Cloud account.
-- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 1.6.1 on macOS, Windows and Linux, and the app needs 1.6.1 or later within 1.x (Settings only offers updates within 1.x); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
+- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 1.6.4 on macOS, Windows and Linux, and the app needs 1.6.4 or later within 1.x (Settings only offers updates within 1.x); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
 - On Windows: Microsoft Edge WebView2 Runtime (included in Windows 10/11; the installer can bootstrap it) and the Visual Studio 2022 Build Tools with the «Desktop development with C++» workload for the MSVC Rust target.
 - On Linux: WebKitGTK 4.1 and GTK 3 development packages; the full `apt` command is in [`LINUX.md`](LINUX.md).
 - For «Subir desde Fotos»: permission to read the Photos library (macOS only).
@@ -204,7 +204,7 @@ git push origin v0.2.0
 
 CI verifies that the tag matches every version file, creates a draft release,
 builds macOS universal, Windows x64 and Linux x64, bundles the pinned `o2cloud`
-1.6.1 CLI, and uploads `SHA256SUMS.txt`. Review the draft, verify the
+1.6.4 CLI, and uploads `SHA256SUMS.txt`. Review the draft, verify the
 checksums and smoke-test the installers before publishing it.
 
 These artifacts are **not code-signed** with Apple or Windows certificates:
@@ -226,8 +226,8 @@ install 0.2.5 by hand once. The key and the release steps are in
 
 ## CLI management
 
-The app requires `o2cloud` **1.6.1 or newer within 1.x**; release builds bundle
-**1.6.1**. 1.0 made the app rely on exit codes, JSON errors and
+The app requires `o2cloud` **1.6.4 or newer within 1.x**; release builds bundle
+**1.6.4**. 1.0 made the app rely on exit codes, JSON errors and
 `--on-conflict`; 1.1 added labels; 1.2 added `media`, labels' covers,
 locations and thumbnails, and lists a file as soon as it is uploaded. 1.2.1
 stops re-uploading names with emoji (O2 drops characters outside Unicode's
@@ -262,7 +262,11 @@ of only emoji) instead of failing on the whole account, which the app shows
 as «(sin nombre)», and adds `--bwlimit`, which the app's speed limits use (0.4.1). 1.6.1 says a part there twice whose copies
 aren't all this file's is that, with the copies' IDs, instead of another
 version whose overwrite would replace every part; the app says it in
-Spanish and doesn't offer to overwrite.
+Spanish and doesn't offer to overwrite. 1.6.2–1.6.4 warn, on `upload`,
+about names O2 changes (quotes around them, a final dot) and about a file
+that is in the folder more than once under its name, with the IDs, and
+refuse a name O2 would leave empty; `upload-dir` and `fix` handle both,
+and the app uses neither. The app ignores the warnings.
 Settings only offers updates within the supported major version (1.x), and
 older CLIs are detected but not used. On startup the app asks GitHub for the
 latest CLI; if it's newer, a notification links to Settings with
@@ -319,7 +323,7 @@ it against the account when there is an active session and makes it current.
 
 On Linux, the published 0.9.0–0.12.0 binaries required GLIBC 2.43; since
 0.13 they need GLIBC 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 or newer). On
-older systems build `o2cloud-cli` 1.6.1 from source and place the binary at
+older systems build `o2cloud-cli` 1.6.4 from source and place the binary at
 `src-tauri/bin/linux-x86_64/o2cloud`; [`LINUX.md`](LINUX.md) has the
 commands.
 
@@ -328,14 +332,14 @@ needs updating.
 
 ### Bundled CLI
 
-Release builds bundle `o2cloud` **1.6.1** on every platform:
+Release builds bundle `o2cloud` **1.6.4** on every platform:
 
 - **macOS:** the official Apple Silicon and Intel binaries, so the universal
   app has the right one in each slice.
 - **Windows:** the official `o2cloud.exe`. Local Windows builds do not bundle
   it and download it on first run.
-- **Linux:** compiled from source at tag `v1.6.1`, pinned to commit
-  `9316408`, because the official 0.13.3+ binary needs GLIBC 2.39 and the app
+- **Linux:** compiled from source at tag `v1.6.4`, pinned to commit
+  `a63cdfc`, because the official 0.13.3+ binary needs GLIBC 2.39 and the app
   still supports Ubuntu 22.04 (GLIBC 2.35). The official binary works on
   Ubuntu 24.04 and later.
 
@@ -343,7 +347,7 @@ Each release build passes a platform-specific config
 (`src-tauri/tauri.{macos,windows,linux}.release.conf.json`) so an installer only
 contains its own CLI binary.
 
-The 1.6.1 CLI includes the fix for accounts with negative `creationdate`
+The 1.6.4 CLI includes the fix for accounts with negative `creationdate`
 values ([o2cloud-cli#8](https://github.com/danielperez9430/o2cloud-cli/pull/8)),
 the download/ID/SAPI fixes from 0.9.0, the by-ID/path fast path from 0.10.0,
 the linear `ls` from 0.11.0, the file-list cache from 0.12.0, the pre-1970
@@ -361,11 +365,13 @@ stdout; progress stays on stderr.
 ## Known limitations
 
 - O2's 4 GB per-file limit is enforced server-side. Chunking is a workaround, not a bypass.
+- O2 allows about **10,000 folders per account**. Past that, creating one fails with `FOL-1035` ("Maximum folder count reached for user"), so folder uploads stop creating their subfolders. Folders in the trash still count until the trash is emptied from O2's website (the CLI can't): on 2026-12-01 an account refused new folders at 9,884, and moving 957 empty folders to the trash freed none. The app explains the error in Spanish. Deep trees (backups, app data, photo catalogue previews) use up the limit fast; zip them before uploading.
 - A web session ends after a while without use. CLI 1.x reports it with exit code 4 (no login window); the app maps it to its own sign-in prompt.
 - Changes made outside the app (phone, web) show up after the refresh button, or after 5 minutes.
 - A stale saved listing is shown with a «Pulsa Recargar» notice instead of refreshing automatically. Two large listing responses in quick succession can lose the second one in WKWebView, so the refresh is left to an explicit user action.
 - Overwriting a file uploaded moments earlier can take up to 2 minutes per replacement step while O2 validates the recent copy (`MED-1017`); CLI 1.2.2+ waits for it instead of failing. If O2 takes longer, the CLI reports the error.
 - O2 rejects some files whose extension doesn't match what they are, such as an iPhone HEIC photo renamed `.jpg` (`MED-1050`). The transfer row says what the file is and which extension to give it; the app never renames local files itself.
+- O2 checks what is in a file, not only its name: an empty or damaged file, a text file named `.gif` (FrontPage's `_vti_cnf` metadata) or any `.tmp` file is rejected (`MED-1050`, `MED-1000`) and retrying doesn't help. The row says so in Spanish; folder uploads leave `.tmp` files and `_vti_cnf` folders out up front.
 - Lugares opens on the map, which loads OpenStreetMap tiles: OpenStreetMap sees which areas are viewed, never the photos. «Lista» shows the same places without it, and the app remembers that choice.
 - O2's internal API is unofficial and can change without notice.
 - The virtual camera folder is a heuristic. It may include downloaded photos and excludes some unusual camera filenames. It is a UI view; the O2 web UI still shows everything at the root.
@@ -384,9 +390,9 @@ stdout; progress stays on stderr.
 - Syncing the library between two physical Macs has not been tested end to end yet.
 - The macOS build is not notarized. Local `app.sh` builds are ad-hoc signed; release builds use the project's self-signed certificate. Either way Gatekeeper warns on other Macs; notarization would need an Apple Developer ID.
 - The Windows installers are not code-signed. SmartScreen may warn; for personal use, build from source or use the unsigned installer. Release builds are unsigned as well.
-- Linux release packages are unsigned. The Linux CLI is built from source in CI (1.6.1) so it runs on Ubuntu 22.04 and later; the official 0.13.3+ Linux binary needs GLIBC 2.39 and runs on Ubuntu 24.04 and later.
+- Linux release packages are unsigned. The Linux CLI is built from source in CI (1.6.4) so it runs on Ubuntu 22.04 and later; the official 0.13.3+ Linux binary needs GLIBC 2.39 and runs on Ubuntu 24.04 and later.
 - macOS ARM64 is the main tested target. Windows x86_64 builds, its unit tests pass and the main flows were tested against a real O2 account; very large chunked transfers, cancellation/resume and session expiry still need a Windows run. Linux x86_64 builds and runs under WSL2, but uploads/downloads, the CLI login window and native desktop packaging still need a Linux run. The CLI publishes macOS, Linux x86_64 and Windows x86_64 binaries (no Linux ARM64).
-- The published `o2cloud-cli` Linux 0.8.0–0.12.0 binaries need GLIBC 2.43; 0.13.3+ need GLIBC 2.39, so the official 1.6.1 binary runs on Ubuntu 24.04 and later. The app's release workflow builds from source on Ubuntu 22.04 to keep the 22.04+ installer working. Under WSLg, the CLI's login window fails; use a native Linux desktop or an existing `~/.config/o2cli/auth.json`.
+- The published `o2cloud-cli` Linux 0.8.0–0.12.0 binaries need GLIBC 2.43; 0.13.3+ need GLIBC 2.39, so the official 1.6.4 binary runs on Ubuntu 24.04 and later. The app's release workflow builds from source on Ubuntu 22.04 to keep the 22.04+ installer working. Under WSLg, the CLI's login window fails; use a native Linux desktop or an existing `~/.config/o2cli/auth.json`.
 - On Windows, upload progress comes from the CLI's `--json-lines` events, the same as on macOS; the old per-process I/O counters are gone.
 - Windows rejects some names that O2 accepts (`<>:"/\|?*`, `CON`, `PRN`, trailing dots/spaces, very long names). Downloads replace those characters and the saved file may have a slightly different name than the one shown in O2. Chunk temporary files use app-controlled names, so a remote part name cannot escape the download folder.
 
@@ -497,7 +503,7 @@ What a manual run showed with three videos of 4.4–7.2 GB on an "Optimize Mac S
 Use the official release asset:
 
 ```bash
-gh release download v1.6.1 --repo danielperez9430/o2cloud-cli \
+gh release download v1.6.4 --repo danielperez9430/o2cloud-cli \
   --pattern o2cloud-aarch64-apple-darwin.tar.gz
 tar -xzf o2cloud-aarch64-apple-darwin.tar.gz
 cp o2cloud /path/to/o2cloud-app/src-tauri/bin/macos-aarch64/o2cloud
@@ -508,7 +514,7 @@ Or build it from source:
 ```bash
 git clone https://github.com/danielperez9430/o2cloud-cli.git
 cd o2cloud-cli
-git checkout v1.6.1
+git checkout v1.6.4
 cargo build --release
 cp target/release/o2cloud /path/to/o2cloud-app/src-tauri/bin/macos-aarch64/o2cloud
 ```

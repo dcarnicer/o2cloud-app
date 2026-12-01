@@ -445,10 +445,36 @@ fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, Str
 /// the row shows) says it in Spanish with how to fix it by hand; the CLI's
 /// text stays below it, shown on hover.
 fn explain_rejection(message: &str) -> String {
-    match wrong_extension(message).or_else(|| parts_mismatch(message)) {
+    match wrong_extension(message)
+        .or_else(|| parts_mismatch(message))
+        .or_else(|| refused(message))
+    {
         Some(notice) => format!("{notice}\n{message}"),
         None => message.to_string(),
     }
+}
+
+/// O2 refusing a file for what's in it (`MED-1050`, `MED-1000`) when the
+/// CLI can't tell what it really is: "the file is empty or damaged, or its
+/// format doesn't match its extension…", "the server couldn't read the
+/// file…", "its colour profile is damaged…". Said in Spanish, with what
+/// matters: trying again won't change it.
+fn refused(message: &str) -> Option<String> {
+    if !message.contains("Upload rejected") {
+        return None;
+    }
+    let what = if message.contains("colour profile is damaged") {
+        "O2 no acepta esta imagen: su perfil de color está dañado y no puede leerlo."
+    } else if message.contains("MED-1050") {
+        "O2 no acepta este archivo: está vacío o dañado, o lo que contiene no es lo \
+         que dice su extensión."
+    } else if message.contains("MED-1000") {
+        "O2 no ha podido leer este archivo: puede estar dañado o incompleto, o ser \
+         un temporal (.tmp)."
+    } else {
+        return None;
+    };
+    Some(format!("{what} Reintentarlo no servirá."))
 }
 
 /// The CLI won't resume a file in parts when the parts of its name in the
@@ -2611,11 +2637,42 @@ mod tests {
         // Anything else is left as it is.
         for other in [
             "API error: Upload rejected: MED-1020: File size exceeds configured max file size limit",
-            "API error: Upload rejected: MED-1000: x — its colour profile is damaged, which O2 Cloud can't read",
             "HTTP request failed: timed out [run 1]",
         ] {
             assert_eq!(explain_rejection(other), other);
         }
+    }
+
+    #[test]
+    fn explains_other_refusals_in_spanish() {
+        // CLI 1.6.0, for a FrontPage `_vti_cnf` "image" (text) and a .tmp.
+        for (cli, first) in [
+            (
+                "API error: Upload rejected: The file extension or the format is not supported. \
+                 (MED-1050) — the server checks the content: the file is empty or damaged, or its \
+                 format doesn't match its extension (e.g. a HEIC photo named .jpg); retrying won't help",
+                "O2 no acepta este archivo: está vacío o dañado, o lo que contiene no es lo que \
+                 dice su extensión. Reintentarlo no servirá.",
+            ),
+            (
+                "API error: Upload rejected: Unknown exception in media handling (MED-1000) — the \
+                 server couldn't read the file: it may be damaged or incomplete (e.g. a leftover .tmp)",
+                "O2 no ha podido leer este archivo: puede estar dañado o incompleto, o ser un \
+                 temporal (.tmp). Reintentarlo no servirá.",
+            ),
+            (
+                "API error: Upload rejected: MED-1000: x — its colour profile is damaged, which O2 \
+                 Cloud can't read",
+                "O2 no acepta esta imagen: su perfil de color está dañado y no puede leerlo. \
+                 Reintentarlo no servirá.",
+            ),
+        ] {
+            assert_eq!(explain_rejection(cli), format!("{first}\n{cli}"));
+        }
+        // A refusal is never tried again.
+        assert!(!worth_retrying(&explain_rejection(
+            "API error: Upload rejected: x (MED-1050)"
+        )));
     }
 
     #[test]

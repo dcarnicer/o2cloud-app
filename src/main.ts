@@ -181,6 +181,8 @@ interface TransferProgress {
 interface UploadSummary {
   uploaded: number;
   skipped: number;
+  /** Left out of folders because O2 never takes them (.tmp, FrontPage's _vti_cnf). */
+  left_out?: number;
   failed: string[];
   /** Files O2 already has with the same name and another size. */
   conflicts?: UploadConflict[];
@@ -3294,7 +3296,12 @@ function laneBusy(upload: boolean, except: string): boolean {
 
 /** Tell what the uploads and downloads finished add up to, once their lane has nothing more to do. */
 function reportTallies(except = "") {
-  const told = uploadTally.uploaded + uploadTally.skipped + uploadTally.failed.length + (uploadTally.conflicts?.length ?? 0);
+  const told =
+    uploadTally.uploaded +
+    uploadTally.skipped +
+    (uploadTally.left_out ?? 0) +
+    uploadTally.failed.length +
+    (uploadTally.conflicts?.length ?? 0);
   if (told && !laneBusy(true, except)) {
     reportUploadSummary(uploadTally);
     uploadTally = { uploaded: 0, skipped: 0, failed: [] };
@@ -3364,6 +3371,7 @@ function jobFinished(event: JobFinished) {
     if (summary) {
       uploadTally.uploaded += summary.uploaded;
       uploadTally.skipped += summary.skipped;
+      uploadTally.left_out = (uploadTally.left_out ?? 0) + (summary.left_out ?? 0);
       uploadTally.failed.push(...summary.failed);
       uploadTally.library_warning ??= summary.library_warning;
       if (summary.conflicts?.length) {
@@ -3826,9 +3834,13 @@ async function refreshSession(prompt = true) {
 
 function reportUploadSummary(summary: UploadSummary) {
   const conflicts = summary.conflicts?.length ?? 0;
+  const leftOut = summary.left_out ?? 0;
   const skipped =
     (summary.skipped
       ? ` ${summary.skipped} ya estaba${summary.skipped === 1 ? "" : "n"} en O2.`
+      : "") +
+    (leftOut
+      ? ` ${leftOut} omitido${leftOut === 1 ? "" : "s"}: O2 no acepta temporales .tmp ni metadatos de FrontPage (_vti_cnf).`
       : "") +
     (conflicts ? ` ${conflicts} con otra versión en O2: elige qué hacer.` : "");
   if (summary.failed.length) {
