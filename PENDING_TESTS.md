@@ -858,6 +858,9 @@ y la papelera, que la CLI no tiene: pedida en
 - [x] `live_organize` pasa con la 1.6.4: zip a la raíz con sus eventos, `find`
       lo encuentra en `/`, `rename`, `share` (enlace https), `mv` a `/` y
       `shares --json`; el zip acaba en la papelera.
+- [x] Mientras la CLI comprime, la sesión se mantiene viva con un `quota` cada
+      5 min: con la CLI a pelo, `Consola` (76,5 GB) tardó 1 h 40 min en
+      comprimirse y la sesión había caducado al empezar la subida.
 - [x] Ajustes › «No crear carpetas vacías al subir» (activado por defecto;
       decisión del usuario: que se pueda elegir): no se crean en O2 las
       subcarpetas sin nada que subir (vacías, o solo con ocultos, `.tmp` o

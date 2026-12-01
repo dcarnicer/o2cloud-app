@@ -369,6 +369,10 @@ async fn upload_attempt(
     upload_result(exit.code, &exit.output)
 }
 
+/// How often a long `upload-zip` makes a light request, so that O2 doesn't
+/// end the session while the CLI compresses.
+const SESSION_KEEPALIVE: Duration = Duration::from_secs(5 * 60);
+
 /// The name of the `.zip` `upload-zip` makes of `dir`: the folder's name.
 pub fn zip_name(dir: &Path) -> String {
     let name = dir
@@ -427,6 +431,20 @@ pub async fn upload_zip(
         0,
         "Comprimiendo la carpeta… (el .zip se prepara en el disco del Mac antes de subirlo)",
     );
+    // O2 ends a web session after a while without use, and compressing a
+    // big folder takes long with no request (77 GB took 1 h 40 min and the
+    // session ended before the upload): a light one every few minutes keeps
+    // it alive.
+    let keepalive = {
+        let app = app.clone();
+        let cli_path = cli_path.to_path_buf();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(SESSION_KEEPALIVE).await;
+                let _ = cli::run(&app, &cli_path, &["quota".into(), "--json".into()]).await;
+            }
+        })
+    };
     let (lines, mut events) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mut stdout = String::new();
     let (mut sent, mut total) = (0u64, 0u64);
@@ -476,7 +494,9 @@ pub async fn upload_zip(
             }
         },
     )
-    .await?;
+    .await;
+    keepalive.abort();
+    let exit = exit?;
     // What came after the last look.
     while let Ok(line) = events.try_recv() {
         stdout.push_str(&line);
