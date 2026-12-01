@@ -836,6 +836,15 @@ y la papelera, que la CLI no tiene: pedida en
 - [x] Subidos con la CLI 1.6.4 a la raíz, como `.zip`: `Copia-mac` (1.499
       carpetas, 1,36 GB) y `consola-copia`. `Mensajeria` y
       `Consola` estaban en marcha.
+- [x] **Zip propio** (decisión del usuario tras los 504 de O2): la app hace el
+      zip (`zipper.rs`) en su caché, sin recomprimir fotos/vídeos/archivos,
+      con las carpetas vacías y los ocultos, idéntico si se rehace (tests:
+      mismos bytes y fecha, abre bien, guarda/deflate según el tipo, cancela);
+      lo guarda hasta subirlo y lo sube como un archivo normal (partes que se
+      retoman). Comprueba el espacio libre antes. `live_organize` pasa con él.
+      Antes, con `upload-zip` de la CLI: `Proyecto` falló 3 veces (504 al
+      acabar la parte de 4 GB; zip borrado; otra fecha → conflicto). Con zip
+      guardado y `upload --on-conflict skip` cada 10 min entró al 4.º intento.
 - [x] «Subir › Carpeta como .zip…» (y en el menú del fondo): es un trabajo de la
       cola (`upload_path` con `zip: true`) que hereda la espera por disco
       desconectado. La fila dice «Comprimiendo…» hasta que empieza la subida,

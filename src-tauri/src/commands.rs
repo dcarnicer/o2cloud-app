@@ -20,6 +20,8 @@ use crate::types::{
     MkdirOutput, RemoteFile, RemoteFolder, SessionStatus, Slide, SongTags, StatusOutput,
     StorageSpace, Track, TransferProgress, VirtualFolder,
 };
+use crate::zipper;
+use sha2::Digest;
 
 /// Each `rm` lists the whole account before deleting; a few at a time keeps
 /// a chunked file's delete short without flooding O2.
@@ -3222,69 +3224,224 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
     }
 }
 
-/// How a folder sent as a `.zip` ended, said on its row too. A `.zip` of
-/// that name and another size already there is a conflict, asked about as
-/// any other; the session's end goes back to the queue.
-fn zip_outcome(
-    app: &AppHandle,
-    transfer_id: &str,
-    dir: &Path,
-    result: Result<crate::types::UploadOutput, String>,
-) -> Result<crate::queue::Outcome, String> {
-    let name = transfer::zip_name(dir);
-    let row = |phase: &str, message: &str| {
-        let _ = app.emit(
-            "transfer-progress",
-            TransferProgress {
-                id: transfer_id.into(),
-                kind: "upload".into(),
-                name: name.clone(),
-                phase: phase.into(),
-                current: 1,
-                total: 1,
-                bytes_done: 0,
-                bytes_total: 0,
-                message: message.into(),
-            },
-        );
-    };
-    let outcome = match result {
-        Ok(output) => {
-            let message = if output.action.as_deref() == Some("skipped") {
-                "Ya estaba en O2".to_string()
-            } else {
-                format!("Subido como {name}")
-            };
-            row("done", &message);
-            crate::queue::Outcome {
-                ok: true,
-                message,
-                ..Default::default()
-            }
+/// Where the zip of `dir` is made and kept until it's uploaded: one folder
+/// per local folder, so a retry, or the job asking to overwrite after a
+/// conflict, finds it.
+fn zip_work_dir(app: &AppHandle, dir: &Path) -> Result<PathBuf, String> {
+    let key = hex::encode(&sha2::Sha256::digest(dir.to_string_lossy().as_bytes())[..8]);
+    Ok(transfer::app_cache_dir(app)?.join("zips").join(key))
+}
+
+/// Stops a zip being made when its job stops (the future is dropped), and
+/// the requests that keep the session alive with it.
+struct ZipRun {
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+    keepalive: Option<tauri::async_runtime::JoinHandle<()>>,
+}
+
+impl Drop for ZipRun {
+    fn drop(&mut self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(keepalive) = self.keepalive.take() {
+            keepalive.abort();
         }
-        Err(err) if err == SESSION_EXPIRED => return Err(err),
-        Err(err) => match transfer::conflict_of(&err) {
-            Some(conflict) => {
-                let message = format!("Hay otro {name} en O2: elige qué hacer");
-                row("done", &message);
-                crate::queue::Outcome {
-                    ok: true,
-                    message,
-                    conflicts: vec![conflict],
-                    ..Default::default()
-                }
-            }
-            None => {
-                row("error", &err);
-                crate::queue::Outcome {
-                    ok: false,
-                    message: err,
-                    ..Default::default()
-                }
-            }
-        },
+    }
+}
+
+/// «Subir como .zip»: the app zips the folder (`zipper`) into its cache,
+/// keeps the zip until it's in O2, and uploads it as any file: a big one
+/// goes in parts and resumes after O2's 504s. The zip comes out the same
+/// if made again, so a cut upload carries on even then.
+#[allow(clippy::too_many_arguments)]
+async fn upload_zip_job(
+    app: &AppHandle,
+    state: &AppState,
+    cli_path: &Path,
+    job: &crate::queue::Job,
+    dir: &Path,
+    folder_id: Option<u64>,
+    folder_path: String,
+    on_conflict: Option<String>,
+) -> Result<crate::queue::Outcome, String> {
+    use crate::queue::Outcome;
+    ensure_session(app, cli_path).await?;
+    let name = transfer::zip_name(dir);
+    let work = zip_work_dir(app, dir)?;
+    let zip_path = work.join(&name);
+    let missing = || {
+        (!dir.exists()).then(|| Outcome {
+            missing: true,
+            ..Outcome::default()
+        })
     };
-    Ok(outcome)
+    if !zip_path.exists() {
+        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        let row = {
+            let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
+            move |done: u64, total: u64, message: String| {
+                transfer::emit(
+                    &app,
+                    TransferProgress {
+                        id: id.clone(),
+                        kind: "upload".into(),
+                        name: name.clone(),
+                        phase: "upload".into(),
+                        current: 0,
+                        total: 1,
+                        bytes_done: done,
+                        bytes_total: total,
+                        message,
+                    },
+                )
+            }
+        };
+        row(0, 0, "Preparando el .zip…".into());
+        let source = dir.to_path_buf();
+        let plan = match tokio::task::spawn_blocking(move || zipper::plan(&source))
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            Ok(plan) => plan,
+            Err(err) => return missing().ok_or(err),
+        };
+        // The zip is made on this disk, about as big as the folder.
+        const MARGIN: u64 = 512 * 1024 * 1024;
+        if let Some(free) = zipper::free_space(&work)
+            && free < plan.total + MARGIN
+        {
+            return Err(format!(
+                "No hay sitio para preparar el .zip: hacen falta unos {} libres en el disco del Mac \
+                 y hay {}.",
+                human_bytes(plan.total + MARGIN),
+                human_bytes(free)
+            ));
+        }
+        let run = ZipRun {
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            keepalive: Some({
+                let (app, cli_path) = (app.clone(), cli_path.to_path_buf());
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        tokio::time::sleep(transfer::SESSION_KEEPALIVE).await;
+                        let args = ["quota".to_string(), "--json".to_string()];
+                        let _ = cli::run(&app, &cli_path, &args).await;
+                    }
+                })
+            }),
+        };
+        let partial = work.join(format!("{name}.partial"));
+        let cancel = run.cancel.clone();
+        let total = plan.total;
+        let made = tokio::task::spawn_blocking({
+            let partial = partial.clone();
+            move || {
+                let mut last = std::time::Instant::now();
+                zipper::build(
+                    &plan,
+                    &partial,
+                    |done| {
+                        if last.elapsed() >= zipper::PROGRESS_EVERY {
+                            last = std::time::Instant::now();
+                            row(
+                                done,
+                                total,
+                                format!(
+                                    "Comprimiendo… {} de {} (el .zip se prepara en el disco del Mac)",
+                                    human_bytes(done),
+                                    human_bytes(total)
+                                ),
+                            );
+                        }
+                    },
+                    &cancel,
+                )
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        drop(run);
+        if let Err(err) = made {
+            let _ = std::fs::remove_file(&partial);
+            return missing().ok_or(err);
+        }
+        std::fs::rename(&partial, &zip_path).map_err(|e| e.to_string())?;
+    }
+
+    let mut partial = PartialTracker::new(app, cli_path, &job.id, job.partials.clone());
+    let mut summary = upload_paths(
+        app,
+        state,
+        vec![zip_path.to_string_lossy().to_string()],
+        folder_id,
+        folder_path,
+        vec![job.id.clone()],
+        Some(vec![None]),
+        Some(false),
+        on_conflict,
+        &mut partial,
+    )
+    .await?;
+    // A .zip of another size there: asked about as the folder, to be zipped
+    // (the same zip) and sent again.
+    for conflict in &mut summary.conflicts {
+        conflict["local"] = dir.to_string_lossy().to_string().into();
+        conflict["zip"] = true.into();
+    }
+    if summary.failed.is_empty() && summary.conflicts.is_empty() {
+        let _ = std::fs::remove_dir_all(&work);
+    }
+    Ok(upload_outcome(summary))
+}
+
+/// A size as the rows say it.
+fn human_bytes(bytes: u64) -> String {
+    const GB: f64 = 1e9;
+    if bytes as f64 >= GB {
+        format!("{:.1} GB", bytes as f64 / GB).replace('.', ",")
+    } else {
+        format!("{} MB", bytes / 1_000_000)
+    }
+}
+
+/// The zip a job made, gone with the job (removed, or cleared after
+/// failing): nothing will upload it.
+fn forget_zip(app: &AppHandle, job: &crate::queue::Job) {
+    if let crate::queue::JobSpec::UploadPath {
+        path, zip: true, ..
+    } = &job.spec
+        && let Ok(work) = zip_work_dir(app, Path::new(path))
+    {
+        let _ = std::fs::remove_dir_all(work);
+    }
+}
+
+/// On start: zips no job of the queue will upload any more go.
+pub fn prune_zip_cache(app: &AppHandle) {
+    let Ok(root) = transfer::app_cache_dir(app).map(|dir| dir.join("zips")) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    let wanted: HashSet<PathBuf> = state
+        .queue
+        .view()
+        .jobs
+        .iter()
+        .filter_map(|job| match &job.spec {
+            crate::queue::JobSpec::UploadPath {
+                path, zip: true, ..
+            } => zip_work_dir(app, Path::new(path)).ok(),
+            _ => None,
+        })
+        .collect();
+    for entry in entries.flatten() {
+        if !wanted.contains(&entry.path()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
@@ -3337,20 +3494,22 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
             JobSpec::UploadPath {
                 path,
                 folder_id,
+                folder_path,
                 on_conflict,
                 zip: true,
                 ..
             } => {
-                ensure_session(app, &cli_path).await?;
-                let policy = match on_conflict.as_deref() {
-                    Some("overwrite") => transfer::OnConflict::Overwrite,
-                    _ => transfer::OnConflict::Ask,
-                };
-                let dir = Path::new(path);
-                let result =
-                    transfer::upload_zip(app, &cli_path, dir, *folder_id, policy, &job.id).await;
-                invalidate_after_upload(&state);
-                Ok(zip_outcome(app, &job.id, dir, result)?)
+                upload_zip_job(
+                    app,
+                    &state,
+                    &cli_path,
+                    job,
+                    Path::new(path),
+                    *folder_id,
+                    folder_path.clone(),
+                    on_conflict.clone(),
+                )
+                .await
             }
             JobSpec::UploadPath {
                 path,
@@ -3533,6 +3692,7 @@ pub async fn queue_clear_finished(
 ) -> Result<Cleanup, String> {
     let mut cleanup = Cleanup::default();
     for job in state.queue.clear_finished(&app) {
+        forget_zip(&app, &job);
         clean_up_partial(&app, &job, &mut cleanup).await;
     }
     Ok(cleanup)
@@ -3565,6 +3725,7 @@ pub async fn queue_remove(
         tokio::time::sleep(Duration::from_secs(1)).await;
         let _ = tokio::fs::remove_file(partial).await;
     }
+    forget_zip(&app, &job);
     clean_up_partial(&app, &job, &mut cleanup).await;
     Ok(cleanup)
 }
@@ -4137,10 +4298,10 @@ async fn trash_run(
     args: &[String],
 ) -> Result<TrashOutcome, String> {
     let exit = cli::run_exit(app, cli_path, args).await?;
-    if exit.code == 0 || exit.code == 6 {
-        if let Ok(outcome) = cli::parse_json::<TrashOutcome>(&exit.output) {
-            return Ok(outcome);
-        }
+    if (exit.code == 0 || exit.code == 6)
+        && let Ok(outcome) = cli::parse_json::<TrashOutcome>(&exit.output)
+    {
+        return Ok(outcome);
     }
     if exit.code == 4 {
         return Err(SESSION_EXPIRED.into());
@@ -4793,7 +4954,7 @@ mod tests {
     /// Folder as .zip, search, rename, share and move with the real CLI
     /// and account: `O2CLOUD_LIVE_CLI=/path/to/o2cloud cargo test
     /// live_organize -- --ignored --nocapture`. It needs no new folder: the
-    /// .zip goes to the root and ends in O2's trash.
+    /// .zip (the app's own) goes to the root and ends in O2's trash.
     #[test]
     #[ignore]
     fn live_organize() {
@@ -4817,14 +4978,18 @@ mod tests {
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/a.txt"), "hola").unwrap();
 
-        // The folder goes as one .zip, with the events the row reads.
-        let args = transfer::upload_zip_args(&dir, None, transfer::OnConflict::Ask);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (code, out) = run(&args);
+        // The folder goes as one .zip, made by the app and sent as a file.
+        let zip = format!("{tag}.zip");
+        let zip_path = std::env::temp_dir().join(format!("o2app-zips-{}", std::process::id()));
+        std::fs::create_dir_all(&zip_path).unwrap();
+        let zip_path = zip_path.join(&zip);
+        let plan = zipper::plan(&dir).unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        zipper::build(&plan, &zip_path, |_| {}, &cancel).unwrap();
+        let (code, out) = run(&["upload", zip_path.to_str().unwrap(), "--json-lines"]);
         let uploaded = transfer::upload_result(code, &out).expect(&out.stderr);
         let id = uploaded.id.expect("one file");
-        assert!(out.stdout.contains(r#""event":"start""#), "{}", out.stdout);
-        let zip = format!("{tag}.zip");
+        let _ = std::fs::remove_dir_all(zip_path.parent().unwrap());
 
         let cleanup = || {
             let _ = run(&["rm", &id.to_string()]);

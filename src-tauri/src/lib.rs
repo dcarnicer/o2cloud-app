@@ -8,6 +8,7 @@ mod photos;
 mod queue;
 mod transfer;
 mod types;
+mod zipper;
 
 use tauri::Manager;
 
@@ -42,6 +43,8 @@ pub fn run() {
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
             app.manage(state);
+            // Zips of folders no job will upload any more go.
+            commands::prune_zip_cache(app.handle());
             // The transfer queue carries on where it was, by itself.
             for lane in [queue::Lane::Upload, queue::Lane::Download] {
                 tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));

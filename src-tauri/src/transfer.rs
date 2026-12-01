@@ -369,155 +369,18 @@ async fn upload_attempt(
     upload_result(exit.code, &exit.output)
 }
 
-/// How often a long `upload-zip` makes a light request, so that O2 doesn't
-/// end the session while the CLI compresses.
-const SESSION_KEEPALIVE: Duration = Duration::from_secs(5 * 60);
+/// How often a long zip makes a light request, so that O2 doesn't end the
+/// session while the folder is compressed (77 GB took 1 h 40 min with the
+/// CLI's zip, and the session had ended when its upload began).
+pub(crate) const SESSION_KEEPALIVE: Duration = Duration::from_secs(5 * 60);
 
-/// The name of the `.zip` `upload-zip` makes of `dir`: the folder's name.
+/// The name of the `.zip` made of `dir`: the folder's name.
 pub fn zip_name(dir: &Path) -> String {
     let name = dir
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| "archive".into());
     format!("{name}.zip")
-}
-
-/// The CLI arguments of a folder uploaded as one `.zip`.
-pub(crate) fn upload_zip_args(dir: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> Vec<String> {
-    let mut args = upload_args(dir, folder_id, on_conflict);
-    args[0] = "upload-zip".into();
-    args
-}
-
-/// Zip the local folder `dir` and upload the `.zip` into `folder_id`, with
-/// `o2cloud upload-zip`; `transfer_id` is its row. The CLI first builds the
-/// whole zip in the system's temporary folder (as big as the folder, less
-/// what it compresses), saying nothing meanwhile: the row says it's
-/// compressing and the watchdog only starts once the upload does. Then the
-/// `start` event gives the zip's size and `progress` events what has gone.
-///
-/// Not tried again here: each run zips the folder anew, and the parts of a
-/// zip over 4 GB cut half-way are another version's for a new zip (another
-/// date). A conflict (a `.zip` of that name and another size already
-/// there) comes back as one, with the folder as its `local`.
-pub async fn upload_zip(
-    app: &AppHandle,
-    cli_path: &Path,
-    dir: &Path,
-    folder_id: Option<u64>,
-    on_conflict: OnConflict,
-    transfer_id: &str,
-) -> Result<UploadOutput, String> {
-    let name = zip_name(dir);
-    let row = |phase: &str, done: u64, total: u64, message: &str| {
-        emit(
-            app,
-            TransferProgress {
-                id: transfer_id.into(),
-                kind: "upload".into(),
-                name: name.clone(),
-                phase: phase.into(),
-                current: 0,
-                total: 1,
-                bytes_done: done,
-                bytes_total: total,
-                message: message.into(),
-            },
-        )
-    };
-    row(
-        "upload",
-        0,
-        0,
-        "Comprimiendo la carpeta… (el .zip se prepara en el disco del Mac antes de subirlo)",
-    );
-    // O2 ends a web session after a while without use, and compressing a
-    // big folder takes long with no request (77 GB took 1 h 40 min and the
-    // session ended before the upload): a light one every few minutes keeps
-    // it alive.
-    let keepalive = {
-        let app = app.clone();
-        let cli_path = cli_path.to_path_buf();
-        tauri::async_runtime::spawn(async move {
-            loop {
-                tokio::time::sleep(SESSION_KEEPALIVE).await;
-                let _ = cli::run(&app, &cli_path, &["quota".into(), "--json".into()]).await;
-            }
-        })
-    };
-    let (lines, mut events) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let mut stdout = String::new();
-    let (mut sent, mut total) = (0u64, 0u64);
-    let mut watchdog: Option<Watchdog> = None;
-    let exit = cli::run_lines(
-        app,
-        cli_path,
-        &upload_zip_args(dir, folder_id, on_conflict),
-        lines,
-        |_pid| {
-            let mut moved = false;
-            let mut notice = None;
-            while let Ok(line) = events.try_recv() {
-                let event: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
-                match event["event"].as_str() {
-                    // The zip is made: its size, and the upload starts.
-                    Some("start") => {
-                        total = event["bytes"].as_u64().unwrap_or(total);
-                        moved = true;
-                    }
-                    Some("progress") => {
-                        total = event["size"].as_u64().unwrap_or(total);
-                        let bytes = event["bytes"].as_u64().unwrap_or(0);
-                        if bytes > sent {
-                            sent = bytes;
-                            moved = true;
-                        }
-                    }
-                    // O2 checking a copy it got moments ago (MED-1017).
-                    Some("waiting") => {
-                        sent = total;
-                        moved = true;
-                        notice = Some("O2 está comprobando una copia reciente; esperando…");
-                    }
-                    _ => {}
-                }
-                stdout.push_str(&line);
-                stdout.push('\n');
-            }
-            if moved {
-                watchdog.get_or_insert_with(Watchdog::new).moved();
-                row("upload", sent, total, notice.unwrap_or(""));
-            }
-            match &watchdog {
-                Some(watchdog) => watchdog.check(WAITING_LIMIT),
-                None => ControlFlow::Continue(()),
-            }
-        },
-    )
-    .await;
-    keepalive.abort();
-    let exit = exit?;
-    // What came after the last look.
-    while let Ok(line) = events.try_recv() {
-        stdout.push_str(&line);
-        stdout.push('\n');
-    }
-    let output = cli::CliOutput {
-        stdout,
-        stderr: exit.output.stderr,
-    };
-    upload_result(exit.code, &output).map_err(|err| {
-        // The CLI's `local` is its temporary zip, gone by now: the folder
-        // is what can be uploaded again.
-        match conflict_of(&err) {
-            Some(mut conflict) => {
-                conflict["local"] = dir.to_string_lossy().to_string().into();
-                conflict["zip"] = true.into();
-                format!("{CONFLICT_PREFIX}{conflict}")
-            }
-            None => err,
-        }
-    })
 }
 
 /// The CLI arguments of one upload.
@@ -579,7 +442,9 @@ pub(crate) fn upload_result(code: i32, output: &cli::CliOutput) -> Result<Upload
         (cli::EXIT_CONFLICT, Some(file))
             if file["action"] == "conflict" && file["error"].is_string() =>
         {
-            Err(explain_rejection(file["error"].as_str().unwrap_or_default()))
+            Err(explain_rejection(
+                file["error"].as_str().unwrap_or_default(),
+            ))
         }
         (cli::EXIT_CONFLICT, Some(file)) if file["action"] == "conflict" => {
             Err(format!("{CONFLICT_PREFIX}{file}"))
@@ -637,7 +502,8 @@ fn refused(message: &str) -> Option<String> {
 /// run.
 fn parts_mismatch(message: &str) -> Option<String> {
     if let Some((_, rest)) = message.split_once("the parts of ")
-        && let Some((name, rest)) = rest.split_once(" already in this folder don't match this file (")
+        && let Some((name, rest)) =
+            rest.split_once(" already in this folder don't match this file (")
         && let Some((part, _)) = rest.split_once(" differs)")
     {
         return Some(format!(
@@ -1247,7 +1113,13 @@ pub async fn upload_one(
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         // A conflict waits for the user's answer; its row says why.
         let shown = conflict_of(err).map(|c| conflict_message(&c));
-        emit_failed(app, transfer_id, "upload", &name, shown.as_deref().unwrap_or(err));
+        emit_failed(
+            app,
+            transfer_id,
+            "upload",
+            &name,
+            shown.as_deref().unwrap_or(err),
+        );
     }
     result
 }
@@ -1347,27 +1219,34 @@ async fn upload_file(
             message: format!("Subiendo {}", name),
         },
     );
-    let uploaded = cli_upload_full(app, cli_path, path, folder_id, on_conflict, |sent, notice| {
-        emit(
-            app,
-            TransferProgress {
-                id: transfer_id.into(),
-                kind: "upload".into(),
-                name: name.clone(),
-                phase: "upload".into(),
-                current: 0,
-                total: 1,
-                bytes_done: sent.min(size),
-                bytes_total: size,
-                message: match notice {
-                    Some(notice) => notice.to_string(),
-                    // Once everything is sent, O2 still has to store it and answer.
-                    None if sent >= size => "Enviado; O2 lo está procesando…".into(),
-                    None => format!("Subiendo {name}"),
+    let uploaded = cli_upload_full(
+        app,
+        cli_path,
+        path,
+        folder_id,
+        on_conflict,
+        |sent, notice| {
+            emit(
+                app,
+                TransferProgress {
+                    id: transfer_id.into(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: "upload".into(),
+                    current: 0,
+                    total: 1,
+                    bytes_done: sent.min(size),
+                    bytes_total: size,
+                    message: match notice {
+                        Some(notice) => notice.to_string(),
+                        // Once everything is sent, O2 still has to store it and answer.
+                        None if sent >= size => "Enviado; O2 lo está procesando…".into(),
+                        None => format!("Subiendo {name}"),
+                    },
                 },
-            },
-        );
-    })
+            );
+        },
+    )
     .await?;
     let id = uploaded.single_id()?;
     let sha256 = match (known_sha256, uploaded.sha256) {
@@ -1504,26 +1383,34 @@ async fn upload_cli_split(
             message: format!("Subiendo {name} (el CLI lo trocea)…"),
         },
     );
-    let output = cli_upload_split(app, cli_path, path, folder_id, size, on_conflict, |sent, notice| {
-        emit(
-            app,
-            TransferProgress {
-                id: transfer_id.into(),
-                kind: "upload".into(),
-                name: name.to_string(),
-                phase: "upload".into(),
-                current: 0,
-                total: total_parts,
-                bytes_done: sent.min(size),
-                bytes_total: size,
-                message: match notice {
-                    Some(notice) => notice.to_string(),
-                    None if sent >= size => "Enviado; O2 lo está procesando…".into(),
-                    None => format!("Subiendo {name} (el CLI lo trocea)…"),
+    let output = cli_upload_split(
+        app,
+        cli_path,
+        path,
+        folder_id,
+        size,
+        on_conflict,
+        |sent, notice| {
+            emit(
+                app,
+                TransferProgress {
+                    id: transfer_id.into(),
+                    kind: "upload".into(),
+                    name: name.to_string(),
+                    phase: "upload".into(),
+                    current: 0,
+                    total: total_parts,
+                    bytes_done: sent.min(size),
+                    bytes_total: size,
+                    message: match notice {
+                        Some(notice) => notice.to_string(),
+                        None if sent >= size => "Enviado; O2 lo está procesando…".into(),
+                        None => format!("Subiendo {name} (el CLI lo trocea)…"),
+                    },
                 },
-            },
-        );
-    })
+            );
+        },
+    )
     .await?;
     if output.parts.len() != pieces.len() {
         return Err(format!(
@@ -2727,8 +2614,15 @@ mod tests {
         );
         let err = upload_result(cli::EXIT_CONFLICT, &output(&conflict, "")).unwrap_err();
         let c = conflict_of(&err).expect("a conflict");
-        assert_eq!((c["size"].as_u64(), c["cloud"]["size"].as_u64()), (Some(8), Some(4)));
-        assert!(conflict_message(&c).contains("8 B aquí"), "{}", conflict_message(&c));
+        assert_eq!(
+            (c["size"].as_u64(), c["cloud"]["size"].as_u64()),
+            (Some(8), Some(4))
+        );
+        assert!(
+            conflict_message(&c).contains("8 B aquí"),
+            "{}",
+            conflict_message(&c)
+        );
         // The session: the app's own message, which opens its login.
         let expired = r#"{"event":"error","code":"session_expired","message":"Session expired: …","exit_code":4}"#;
         assert_eq!(
@@ -2827,28 +2721,6 @@ mod tests {
     }
 
     #[test]
-    fn builds_upload_zip_arguments() {
-        let dir = Path::new("/Volumes/disco externo/Copia-mac");
-        assert_eq!(zip_name(dir), "Copia-mac.zip");
-        assert_eq!(zip_name(Path::new("/Volumes/X/fotos/")), "fotos.zip");
-        assert_eq!(
-            upload_zip_args(dir, Some(5), OnConflict::Ask),
-            [
-                "upload-zip",
-                "/Volumes/disco externo/Copia-mac",
-                "--json-lines",
-                "--folder",
-                "5"
-            ]
-        );
-        assert!(
-            upload_zip_args(dir, None, OnConflict::Overwrite)
-                .windows(2)
-                .any(|pair| pair == ["--on-conflict", "overwrite"])
-        );
-    }
-
-    #[test]
     fn builds_upload_arguments() {
         let p = Path::new("/tmp/a.txt");
         assert_eq!(
@@ -2857,7 +2729,13 @@ mod tests {
         );
         assert_eq!(
             upload_args(p, None, OnConflict::Overwrite),
-            ["upload", "/tmp/a.txt", "--json-lines", "--on-conflict", "overwrite"]
+            [
+                "upload",
+                "/tmp/a.txt",
+                "--json-lines",
+                "--on-conflict",
+                "overwrite"
+            ]
         );
         assert!(upload_args(p, None, OnConflict::Skip).contains(&"skip".to_string()));
     }
@@ -2902,7 +2780,10 @@ mod tests {
         let up = upload_result(code, &out).unwrap();
         println!("uploaded: {:?}", up);
         assert_eq!(up.action.as_deref(), Some("uploaded"));
-        assert_eq!(up.sha256.as_deref(), Some(hex::encode(Sha256::digest(b"hola")).as_str()));
+        assert_eq!(
+            up.sha256.as_deref(),
+            Some(hex::encode(Sha256::digest(b"hola")).as_str())
+        );
         let first_id = up.id.unwrap();
         wait();
 
@@ -2910,7 +2791,10 @@ mod tests {
         let (code, out) = run(&upload_args(&file, folder, OnConflict::Ask), &[]);
         let up = upload_result(code, &out).unwrap();
         println!("again: {:?}", up);
-        assert_eq!((up.action.as_deref(), up.id), (Some("skipped"), Some(first_id)));
+        assert_eq!(
+            (up.action.as_deref(), up.id),
+            (Some("skipped"), Some(first_id))
+        );
 
         // Another size: a conflict for the user, then overwritten.
         std::fs::write(&file, b"hola, otra version").unwrap();
@@ -2945,7 +2829,11 @@ mod tests {
         std::fs::write(&large, vec![3u8; 40 * 1024 * 1024]).unwrap();
         let (code, out) = run(&upload_args(&large, folder, OnConflict::Ask), &[]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let progress: Vec<u64> = out.stdout.lines().filter_map(cli::progress_bytes_for_tests).collect();
+        let progress: Vec<u64> = out
+            .stdout
+            .lines()
+            .filter_map(cli::progress_bytes_for_tests)
+            .collect();
         println!("progress events: {}", progress.len());
         assert!(!progress.is_empty(), "no progress events");
         assert!(progress.windows(2).all(|w| w[0] <= w[1]));
