@@ -16,7 +16,8 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 1.6.2–1.6.4 warn about names O2 changes and files there
+/// with the app. 1.7.0 has `trash` (list, restore, delete for good, empty),
+/// which the Papelera view uses. 1.6.2–1.6.4 warn about names O2 changes and files there
 /// more than once (the app ignores the warnings). 1.6.1 says a part there twice whose
 /// copies aren't all this file's is that, not another version to
 /// overwrite (which would replace every part). 1.6.0 resumes a file in parts with a
@@ -37,7 +38,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.6.4";
+pub const MIN_VERSION: &str = "1.7.0";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -384,6 +385,16 @@ fn opens_login_window(line: &str) -> bool {
 /// the frontend as `cli-log` events.
 pub async fn run(app: &AppHandle, path: &Path, args: &[String]) -> Result<CliOutput, String> {
     run_watched_with_env(app, path, args, &[], |_| ControlFlow::Continue(())).await
+}
+
+/// Like `run`, returning the exit code with the output instead of failing
+/// on one that isn't 0: for commands whose JSON still says what happened
+/// when some of it failed (exit 6). An ended session is still an error.
+pub async fn run_exit(app: &AppHandle, path: &Path, args: &[String]) -> Result<CliExit, String> {
+    run_inner(app, path, args, &[], None, None, None, |_| {
+        ControlFlow::Continue(())
+    })
+    .await
 }
 
 /// Like `run`, with extra environment variables. Used for secrets such as the
@@ -1046,8 +1057,8 @@ mod tests {
         assert!(!version_supported("1.5.1"));
         assert!(!version_supported("1.6.0"));
         // Always the latest CLI, the one bundled.
-        assert!(!version_supported("1.6.3"));
-        assert!(version_supported("1.6.4"));
+        assert!(!version_supported("1.6.4"));
+        assert!(version_supported("1.7.0"));
         assert!(version_supported("1.7.2"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("2.0.0"));

@@ -284,6 +284,25 @@
       </div>
     </div>
 
+    <div id="trash-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="trash-title">
+      <div class="modal-card wide">
+        <div class="modal-head">
+          <h2 id="trash-title">Papelera</h2>
+          <button id="trash-close" class="icon-btn" aria-label="Cerrar">✕</button>
+        </div>
+        <p id="trash-summary" class="muted"></p>
+        <div class="trash-tools">
+          <label class="trash-all"><input id="trash-all" type="checkbox" /> Todo</label>
+          <button id="trash-restore" type="button" class="secondary-btn" disabled>Restaurar</button>
+          <button id="trash-delete" type="button" class="danger-btn" disabled>Borrar para siempre</button>
+          <span class="spacer"></span>
+          <button id="trash-empty" type="button" class="danger-btn">Vaciar papelera</button>
+        </div>
+        <div id="trash-list" class="shares-list trash-list" aria-label="Lo que hay en la papelera"></div>
+        <div id="trash-error" class="login-status error"></div>
+      </div>
+    </div>
+
     <div id="shares-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="shares-title">
       <div class="modal-card wide">
         <h2 id="shares-title">Enlaces compartidos</h2>

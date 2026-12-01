@@ -1934,16 +1934,17 @@ async fn create_folder_inner(
 }
 
 /// O2 refusing a new folder because the account has as many as it allows
-/// (`FOL-1035`): about 10,000, and those in the trash count until it's
-/// emptied (checked on 2026-12-01: 957 folders taken to the trash freed
-/// none). Said in Spanish, with what to do; the CLI's words stay below.
+/// (`FOL-1035`): about 10,000, and those in the trash count until they're
+/// deleted for good (checked on 2026-12-01: 957 folders taken to the trash
+/// freed none; emptying it did). Said in Spanish, with what to do; the
+/// CLI's words (with its own hint since 1.7.0) stay below.
 fn explain_folder_limit(err: &str) -> String {
     if err.contains("FOL-1035") {
         format!(
             "O2 no deja crear más carpetas: la cuenta ha llegado a su máximo (unas 10.000, \
              y cuentan también las de la papelera). Para hacer hueco, borra carpetas que no \
-             necesites y vacía la papelera desde la web de O2, o comprime en un .zip las \
-             carpetas con muchas subcarpetas antes de subirlas.\n{err}"
+             necesites y vacía la papelera (Papelera, en la barra lateral), o sube como .zip \
+             las carpetas con muchas subcarpetas.\n{err}"
         )
     } else {
         err.to_string()
@@ -3719,7 +3720,7 @@ async fn mv(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<(), S
 fn explain_organize_error(err: &str) -> String {
     let what = if err.contains("FOL-1036") {
         "O2 no deja mover ni borrar de una vez una carpeta con tantos elementos (hasta \
-         500 al mover y 1.000 al borrar): hazlo con sus subcarpetas por separado."
+         1.000 entre archivos y subcarpetas): hazlo con sus subcarpetas por separado."
     } else if err.contains("FOL-1035") {
         return explain_folder_limit(err);
     } else if err.contains("into itself") {
@@ -4009,6 +4010,205 @@ pub async fn unshare_link(
         .await
         .map(|_| ())
         .map_err(|err| explain_organize_error(&err))
+}
+
+/// Something in O2's trash (`o2cloud trash --json`, CLI 1.7.0). What is
+/// inside a trashed folder isn't listed: it comes back with the folder.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+pub struct TrashItem {
+    pub id: u64,
+    /// `folder`, `file`, or `unknown` for one the CLI can't handle.
+    pub kind: String,
+    #[serde(default)]
+    pub name: String,
+    /// `picture`, `video`, `audio`, `file`; none for a folder.
+    #[serde(default)]
+    pub mediatype: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub deleted: Option<String>,
+    /// When O2 deletes it for good.
+    #[serde(default)]
+    pub expires: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Debug)]
+pub struct TrashListing {
+    pub items: Vec<TrashItem>,
+    /// Bytes, from `quota`: what is inside trashed folders too.
+    #[serde(default)]
+    pub trash_size: u64,
+    #[serde(default)]
+    pub trash_expiry_minutes: Option<u64>,
+    /// The listing stopped early.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// An item of the trash as the CLI takes it, with its kind: a folder and a
+/// file can share an ID.
+#[derive(Deserialize, Clone, Debug)]
+pub struct TrashRef {
+    pub id: u64,
+    pub kind: String,
+}
+
+fn trash_targets(items: &[TrashRef]) -> Result<Vec<String>, String> {
+    if items.is_empty() {
+        return Err("No hay nada elegido.".into());
+    }
+    items
+        .iter()
+        .map(|item| match item.kind.as_str() {
+            "folder" | "file" => Ok(format!("{}:{}", item.kind, item.id)),
+            _ => Err(format!(
+                "La versión del CLI no sabe qué es el elemento {}.",
+                item.id
+            )),
+        })
+        .collect()
+}
+
+/// What `trash restore` and `trash rm` say: what went right, and the rest
+/// with why.
+#[derive(Deserialize, Serialize, Debug, Default)]
+pub struct TrashOutcome {
+    #[serde(default, alias = "restored", alias = "deleted")]
+    pub done: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub failed: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// What is in O2's trash.
+#[tauri::command]
+pub async fn trash_list(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<TrashListing, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args = vec!["trash".to_string(), "--json".to_string()];
+    cli::run_json(&app, &cli_path, &args).await
+}
+
+/// Bring items back where they were (a folder with all it had; O2 renames
+/// it `name (1)` if its place has one of that name again).
+#[tauri::command]
+pub async fn trash_restore(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<TrashRef>,
+) -> Result<TrashOutcome, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let mut args = vec!["trash".to_string(), "restore".to_string()];
+    args.extend(trash_targets(&items)?);
+    args.push("--json".into());
+    let result = trash_run(&app, &cli_path, &args).await;
+    // They're back in their folders.
+    invalidate_after_upload(&state);
+    result
+}
+
+/// Delete items of the trash for good. The CLI only takes IDs the trash
+/// lists right then, and none in use.
+#[tauri::command]
+pub async fn trash_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<TrashRef>,
+) -> Result<TrashOutcome, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let mut args = vec!["trash".to_string(), "rm".to_string()];
+    args.extend(trash_targets(&items)?);
+    args.extend(["-y".to_string(), "--json".to_string()]);
+    trash_run(&app, &cli_path, &args).await
+}
+
+/// `trash restore` or `trash rm`: some failing is exit 6, with the JSON
+/// still saying which; anything else is an error.
+async fn trash_run(
+    app: &AppHandle,
+    cli_path: &Path,
+    args: &[String],
+) -> Result<TrashOutcome, String> {
+    let exit = cli::run_exit(app, cli_path, args).await?;
+    if exit.code == 0 || exit.code == 6 {
+        if let Ok(outcome) = cli::parse_json::<TrashOutcome>(&exit.output) {
+            return Ok(outcome);
+        }
+    }
+    if exit.code == 4 {
+        return Err(SESSION_EXPIRED.into());
+    }
+    if exit.code == 3 {
+        return Err(
+            "Ya no está en la papelera: vuelve a abrirla para verla como está ahora.".into(),
+        );
+    }
+    Err(cli::error_detail(&exit.output.stderr).to_string())
+}
+
+/// What emptying the trash did.
+#[derive(Deserialize, Serialize, Debug, Default)]
+pub struct TrashEmptied {
+    #[serde(default)]
+    pub folders: u64,
+    #[serde(default)]
+    pub files: u64,
+    #[serde(default)]
+    pub freed: u64,
+    /// Items still listed afterwards.
+    #[serde(default)]
+    pub left: u64,
+}
+
+/// Delete everything in the trash for good. On 2026-12-01 O2's «empty»
+/// took the 666 folders but left the 66 files (big parts, mostly), which
+/// `trash rm` then deleted: what is still there goes that way too.
+#[tauri::command]
+pub async fn trash_empty(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<TrashEmptied, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args = vec![
+        "trash".to_string(),
+        "empty".to_string(),
+        "-y".to_string(),
+        "--json".to_string(),
+    ];
+    let mut emptied: TrashEmptied = cli::run_json(&app, &cli_path, &args).await?;
+    if emptied.left > 0 {
+        let listing: TrashListing = cli::run_json(
+            &app,
+            &cli_path,
+            &["trash".to_string(), "--json".to_string()],
+        )
+        .await?;
+        let left: Vec<TrashRef> = listing
+            .items
+            .iter()
+            .filter(|item| item.kind == "folder" || item.kind == "file")
+            .map(|item| TrashRef {
+                id: item.id,
+                kind: item.kind.clone(),
+            })
+            .collect();
+        if !left.is_empty() {
+            let mut args = vec!["trash".to_string(), "rm".to_string()];
+            args.extend(trash_targets(&left)?);
+            args.extend(["-y".to_string(), "--json".to_string()]);
+            let outcome = trash_run(&app, &cli_path, &args).await?;
+            emptied.left = outcome.failed.len() as u64;
+        }
+    }
+    Ok(emptied)
 }
 
 #[tauri::command]
@@ -4678,6 +4878,120 @@ mod tests {
         if let Err(panic) = result {
             std::panic::resume_unwind(panic);
         }
+    }
+
+    #[test]
+    fn reads_the_trash_as_cli_1_7_0_gives_it() {
+        // `trash --json` on 2026-12-01 (one folder, one file).
+        let listing: TrashListing = serde_json::from_str(
+            r#"{"files":1,"folders":1,"items":[
+                {"deleted":"2026-12-01T17:31:30Z","deleted_ms":1796146290052,"expires":"2027-01-30T17:31:30Z","expires_ms":1801330290052,"id":38019563,"kind":"folder","mediatype":null,"name":"Proyecto","origin":null,"size":null},
+                {"deleted":"2026-12-01T17:27:06Z","id":1625906602,"kind":"file","mediatype":"file","name":"Proyecto.zip.001","size":4194304000}],
+                "trash_expiry_minutes":86400,"trash_size":122579991208,"truncated":false}"#,
+        )
+        .unwrap();
+        assert_eq!(listing.items.len(), 2);
+        assert_eq!(listing.items[0].kind, "folder");
+        assert_eq!(listing.items[1].size, Some(4_194_304_000));
+        assert_eq!(listing.trash_expiry_minutes, Some(86_400));
+        // `trash empty -y --json`, which left the files.
+        let emptied: TrashEmptied = serde_json::from_str(
+            r#"{"aborted":false,"emptied":true,"files":66,"folders":666,"freed":33137370191,"left":66,"trash_size":89442621017,"verified":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (emptied.folders, emptied.files, emptied.left),
+            (666, 66, 66)
+        );
+        // `restore` and `rm` say what was done under their own word.
+        let restored: TrashOutcome =
+            serde_json::from_str(r#"{"restored":[{"id":1,"kind":"file","name":"a"}],"failed":[],"verified":true,"warnings":["x"]}"#).unwrap();
+        let deleted: TrashOutcome =
+            serde_json::from_str(r#"{"deleted":[{"id":1}],"failed":[{"id":2,"error":"e"}],"verified":true,"aborted":false}"#).unwrap();
+        assert_eq!((restored.done.len(), restored.warnings.len()), (1, 1));
+        assert_eq!((deleted.done.len(), deleted.failed.len()), (1, 1));
+        // A folder and a file can share an ID: the CLI gets the kind too.
+        let refs = [
+            TrashRef {
+                id: 7,
+                kind: "folder".into(),
+            },
+            TrashRef {
+                id: 7,
+                kind: "file".into(),
+            },
+        ];
+        assert_eq!(trash_targets(&refs).unwrap(), ["folder:7", "file:7"]);
+        assert!(trash_targets(&[]).is_err());
+        assert!(
+            trash_targets(&[TrashRef {
+                id: 1,
+                kind: "unknown".into()
+            }])
+            .is_err()
+        );
+    }
+
+    /// The trash with the real CLI and account: `O2CLOUD_LIVE_CLI=… cargo
+    /// test live_trash -- --ignored --nocapture`. A small file goes to the
+    /// trash, comes back, goes again and is deleted for good.
+    #[test]
+    #[ignore]
+    fn live_trash() {
+        let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new(&cli)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            (
+                out.status.code().unwrap_or(-1),
+                cli::CliOutput {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                },
+            )
+        };
+        let name = format!("o2app-live-trash-{}.txt", std::process::id());
+        let local = std::env::temp_dir().join(&name);
+        std::fs::write(&local, "papelera").unwrap();
+        let (code, out) = run(&["upload", local.to_str().unwrap(), "--json"]);
+        assert_eq!(code, 0, "{}", out.stderr);
+        let id = cli::parse_json::<serde_json::Value>(&out).unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let in_trash = |run: &dyn Fn(&[&str]) -> (i32, cli::CliOutput)| {
+            let (code, out) = run(&["trash", "--json"]);
+            assert_eq!(code, 0, "{}", out.stderr);
+            let listing: TrashListing = cli::parse_json(&out).unwrap();
+            listing.items.into_iter().find(|item| item.id == id)
+        };
+
+        let (code, out) = run(&["rm", &id.to_string()]);
+        assert_eq!(code, 0, "{}", out.stderr);
+        let item = in_trash(&run).expect("the file is in the trash");
+        assert_eq!(
+            (item.kind.as_str(), item.name.as_str()),
+            ("file", name.as_str())
+        );
+        assert!(item.expires.is_some());
+
+        let target = format!("file:{id}");
+        let (code, out) = run(&["trash", "restore", &target, "--json"]);
+        assert_eq!(code, 0, "{}", out.stderr);
+        let restored: TrashOutcome = cli::parse_json(&out).unwrap();
+        assert_eq!(restored.done.len(), 1, "{}", out.stdout);
+        assert!(in_trash(&run).is_none());
+
+        let (code, out) = run(&["rm", &id.to_string()]);
+        assert_eq!(code, 0, "{}", out.stderr);
+        let (code, out) = run(&["trash", "rm", &target, "-y", "--json"]);
+        assert_eq!(code, 0, "{}", out.stderr);
+        let deleted: TrashOutcome = cli::parse_json(&out).unwrap();
+        assert_eq!(deleted.done.len(), 1, "{}", out.stdout);
+        assert!(in_trash(&run).is_none());
+        let _ = std::fs::remove_file(&local);
     }
 
     #[test]

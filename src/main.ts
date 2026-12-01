@@ -91,6 +91,37 @@ interface SharedLink {
   folder: boolean;
 }
 
+/** Something in O2's trash (`o2cloud trash`, CLI 1.7.0). */
+interface TrashItem {
+  id: number;
+  kind: "folder" | "file" | string;
+  name: string;
+  mediatype: string | null;
+  size: number | null;
+  deleted: string | null;
+  expires: string | null;
+}
+
+interface TrashListing {
+  items: TrashItem[];
+  trash_size: number;
+  trash_expiry_minutes: number | null;
+  truncated: boolean;
+}
+
+interface TrashOutcome {
+  done: unknown[];
+  failed: { name?: string; error?: string }[];
+  warnings: string[];
+}
+
+interface TrashEmptied {
+  folders: number;
+  files: number;
+  freed: number;
+  left: number;
+}
+
 /** A folder's public link (`o2cloud shares`). */
 interface FolderLink {
   id: number;
@@ -779,6 +810,7 @@ function renderPlaces() {
       ["📄", DOCUMENTS],
     ]),
     { icon: "🔗", label: "Enlaces compartidos", stack: [], active: false, run: () => void openShares() },
+    { icon: "🗑", label: "Papelera", stack: [], active: false, run: () => void openTrash() },
   ]);
 }
 
@@ -5401,6 +5433,179 @@ function hideShares() {
   $("#shares-modal").classList.add("hidden");
 }
 
+// ---------- Papelera ----------
+
+/** What the trash has, and what is ticked (`kind:id`). */
+let trash: { items: TrashItem[]; selected: Set<string>; busy: boolean } = {
+  items: [],
+  selected: new Set(),
+  busy: false,
+};
+
+const trashKey = (item: TrashItem) => `${item.kind}:${item.id}`;
+
+async function openTrash() {
+  $("#trash-modal").classList.remove("hidden");
+  await loadTrash();
+}
+
+function hideTrash() {
+  $("#trash-modal").classList.add("hidden");
+}
+
+async function loadTrash() {
+  const list = $("#trash-list");
+  list.replaceChildren();
+  list.dataset.empty = "Cargando la papelera…";
+  $("#trash-summary").textContent = "";
+  $("#trash-error").textContent = "";
+  trash = { items: [], selected: new Set(), busy: false };
+  renderTrashTools();
+  try {
+    const listing = await invoke<TrashListing>("trash_list");
+    trash.items = listing.items.sort((a, b) => (b.deleted ?? "").localeCompare(a.deleted ?? ""));
+    const days = listing.trash_expiry_minutes ? Math.round(listing.trash_expiry_minutes / 1440) : null;
+    $("#trash-summary").textContent =
+      (listing.items.length
+        ? `${plural(listing.items.length, "elemento", "elementos")} · ${formatSize(listing.trash_size)}.`
+        : "La papelera está vacía.") +
+      (days ? ` O2 borra para siempre lo que lleva ${days} días aquí.` : "") +
+      " Las carpetas de la papelera cuentan para el límite de unas 10.000 carpetas." +
+      (listing.truncated ? " La lista no está completa." : "");
+    list.dataset.empty = "No hay nada en la papelera.";
+    renderTrashList();
+  } catch (error) {
+    list.dataset.empty = "";
+    $("#trash-error").textContent = String(error).split("\n")[0];
+  }
+}
+
+function renderTrashList() {
+  const list = $("#trash-list");
+  list.replaceChildren();
+  for (const item of trash.items) {
+    const row = document.createElement("label");
+    row.className = "share-item";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = trash.selected.has(trashKey(item));
+    box.addEventListener("change", () => {
+      if (box.checked) trash.selected.add(trashKey(item));
+      else trash.selected.delete(trashKey(item));
+      renderTrashTools();
+    });
+    const name = document.createElement("span");
+    name.className = "share-path";
+    const icon = item.kind === "folder" ? "📁" : item.mediatype === "picture" ? "🖼" : item.mediatype === "video" ? "🎬" : item.mediatype === "audio" ? "🎵" : "📄";
+    name.textContent = `${icon} ${item.name || item.id}`;
+    name.title = item.kind === "folder" ? `${item.name}: vuelve con todo lo que tenía` : item.name;
+    const meta = document.createElement("span");
+    meta.className = "trash-meta";
+    const parts = [];
+    if (item.size != null) parts.push(formatSize(item.size));
+    if (item.deleted) parts.push(`borrado ${formatDate(item.deleted)}`);
+    meta.textContent = parts.join(" · ");
+    if (item.expires) meta.title = `O2 lo borra para siempre el ${formatDate(item.expires)}`;
+    row.append(box, name, meta);
+    list.appendChild(row);
+  }
+  renderTrashTools();
+}
+
+function renderTrashTools() {
+  const count = trash.selected.size;
+  const restore = $("#trash-restore") as HTMLButtonElement;
+  const remove = $("#trash-delete") as HTMLButtonElement;
+  restore.disabled = trash.busy || !count;
+  remove.disabled = trash.busy || !count;
+  restore.textContent = count > 1 ? `Restaurar ${count}` : "Restaurar";
+  remove.textContent = count > 1 ? `Borrar ${count} para siempre` : "Borrar para siempre";
+  ($("#trash-empty") as HTMLButtonElement).disabled = trash.busy || !trash.items.length;
+  const all = $("#trash-all") as HTMLInputElement;
+  all.disabled = trash.busy || !trash.items.length;
+  all.checked = !!trash.items.length && count === trash.items.length;
+}
+
+function selectedTrash(): { id: number; kind: string }[] {
+  return trash.items
+    .filter((item) => trash.selected.has(trashKey(item)))
+    .map((item) => ({ id: item.id, kind: item.kind }));
+}
+
+/** Run a trash action with the buttons off; reload the list after. */
+async function trashAction(work: () => Promise<void>) {
+  trash.busy = true;
+  renderTrashTools();
+  $("#trash-error").textContent = "";
+  try {
+    await work();
+  } catch (error) {
+    if (isSessionError(String(error))) {
+      hideTrash();
+      reportError(error);
+      return;
+    }
+    $("#trash-error").textContent = String(error).split("\n")[0];
+  } finally {
+    trash.busy = false;
+    void refreshQuota();
+  }
+  await loadTrash();
+}
+
+function reportTrashOutcome(outcome: TrashOutcome, did: string) {
+  const failed = outcome.failed.length;
+  toast(
+    `${plural(outcome.done.length, "elemento", "elementos")} ${did}` +
+      (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
+      (outcome.warnings.length ? `. ${outcome.warnings[0]}` : ""),
+    failed ? "error" : "success",
+    failed || outcome.warnings.length ? 10000 : undefined,
+  );
+}
+
+async function restoreTrash() {
+  const items = selectedTrash();
+  if (!items.length) return;
+  await trashAction(async () => {
+    const outcome = await invoke<TrashOutcome>("trash_restore", { items });
+    reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
+    // They're back in their folders.
+    void refresh({ fresh: true });
+  });
+}
+
+async function deleteTrash() {
+  const items = selectedTrash();
+  if (!items.length) return;
+  const ok = await confirm(
+    `¿Borrar para siempre ${plural(items.length, "elemento", "elementos")} de la papelera? No se puede deshacer.`,
+    { title: "Borrar para siempre", kind: "warning" },
+  );
+  if (!ok) return;
+  await trashAction(async () => {
+    const outcome = await invoke<TrashOutcome>("trash_delete", { items });
+    reportTrashOutcome(outcome, "borrados para siempre");
+  });
+}
+
+async function emptyTrash() {
+  const ok = await confirm(
+    "¿Vaciar la papelera? Todo lo que hay en ella se borra para siempre y no se puede deshacer. Así se libera también el hueco de sus carpetas.",
+    { title: "Vaciar papelera", kind: "warning" },
+  );
+  if (!ok) return;
+  await trashAction(async () => {
+    const emptied = await invoke<TrashEmptied>("trash_empty");
+    toast(
+      `Papelera vacía: ${plural(emptied.folders, "carpeta", "carpetas")} y ${plural(emptied.files, "archivo", "archivos")}, ${formatSize(emptied.freed)}` +
+        (emptied.left ? `. Quedan ${emptied.left} que O2 no ha borrado.` : "."),
+      emptied.left ? "error" : "success",
+      10000,
+    );
+  });
+}
+
 function createFolder() {
   // Moments, places, music and documents aren't folders.
   if (groupedView()) return;
@@ -6106,6 +6311,7 @@ function onKeyDown(event: KeyboardEvent) {
         hideMove();
         hideShare();
         hideShares();
+        hideTrash();
         hidePhotos();
         if (state.session?.logged_in) hideLoginModal();
       }
@@ -6365,6 +6571,15 @@ async function bootstrap() {
     if (sharedFolderLink != null && (await removeSharedLink(sharedFolderLink))) hideShare();
   });
   $("#shares-close").addEventListener("click", hideShares);
+  $("#trash-close").addEventListener("click", hideTrash);
+  $("#trash-restore").addEventListener("click", () => void restoreTrash());
+  $("#trash-delete").addEventListener("click", () => void deleteTrash());
+  $("#trash-empty").addEventListener("click", () => void emptyTrash());
+  $("#trash-all").addEventListener("change", (event) => {
+    const all = (event.target as HTMLInputElement).checked;
+    trash.selected = all ? new Set(trash.items.map(trashKey)) : new Set();
+    renderTrashList();
+  });
   // Intro searches the whole account; typing filters the folder shown.
   $("#search").addEventListener("keydown", (event) => {
     const key = (event as KeyboardEvent).key;

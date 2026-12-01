@@ -2267,3 +2267,31 @@ h1.brand {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Papelera */
+.trash-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.trash-tools .spacer {
+  flex: 1;
+}
+
+.trash-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trash-list .share-item {
+  cursor: default;
+}
+
+.trash-list .trash-meta {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
