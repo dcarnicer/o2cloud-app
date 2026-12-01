@@ -4,14 +4,23 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **o2cloud CLI 1.6.1** bundled and required. When a big file has a part in
-  O2 twice and the copies aren't all of this file, the CLI 1.6.0 took it for
-  another version, and overwriting it would have replaced every part. Now
-  the transfer row says which part is there twice and the copies' IDs, so
-  the wrong one can go to the trash, and doesn't offer to overwrite.
-- Includes everything from 0.4.x: the transfer queue that survives closing
-  the app and can be paused, cancelled and retried, cleaning up the parts of
-  an upload cut half-way; speed limits in Settings.
+- **Papelera:** the sidebar lists O2's trash and restores, deletes for good
+  or empties it (o2cloud CLI 1.7.0, bundled and required). Folders in the
+  trash still count toward O2's limit of about 10,000 folders an account.
+- **Organize and find:** «Renombrar…» and «Mover a…» from the selection's
+  menu; Enter in the search box searches the whole account; «Compartir
+  enlace…» and «Enlaces compartidos» for public links.
+- **Subir carpeta como .zip:** a folder goes up as one `.zip`, using no
+  folders from O2's limit. The app makes the zip itself (fast: photos and
+  videos aren't compressed again), keeps it until it's in O2, and resumes
+  its parts when O2 answers 504 at the end of a big part.
+- **Folder uploads:** leave out what O2 always rejects (`.tmp`, FrontPage's
+  `_vti_cnf`) and, by default, folders with nothing to upload; go into a
+  folder already in O2 whatever the encoding of its accents, instead of
+  making a twin; and say in Spanish why O2 refused a file (`MED-1050`,
+  `MED-1000`) or a new folder (`FOL-1035`, the folder limit).
+- Transfers that may pass are tried again for longer (up to about 45
+  minutes), and a zip keeps the O2 session alive while it's made.
 
 ## Downloads
 
@@ -20,7 +29,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.6.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.7.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 
