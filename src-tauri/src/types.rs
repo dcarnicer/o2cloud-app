@@ -215,6 +215,10 @@ pub struct AppSettings {
     /// The most downloads may receive, the same way.
     #[serde(default)]
     pub download_limit: Option<u64>,
+    /// Folder uploads don't create, in O2, folders with nothing to upload
+    /// in them or below: O2 allows about 10,000 folders an account.
+    #[serde(default = "default_true")]
+    pub skip_empty_folders: bool,
 }
 
 fn default_slideshow_music() -> String {
@@ -233,6 +237,7 @@ impl Default for AppSettings {
             slideshow_music: default_slideshow_music(),
             upload_limit: None,
             download_limit: None,
+            skip_empty_folders: true,
         }
     }
 }

@@ -858,6 +858,11 @@ y la papelera, que la CLI no tiene: pedida en
 - [x] `live_organize` pasa con la 1.6.4: zip a la raíz con sus eventos, `find`
       lo encuentra en `/`, `rename`, `share` (enlace https), `mv` a `/` y
       `shares --json`; el zip acaba en la papelera.
+- [x] Ajustes › «No crear carpetas vacías al subir» (activado por defecto;
+      decisión del usuario: que se pueda elegir): no se crean en O2 las
+      subcarpetas sin nada que subir (vacías, o solo con ocultos, `.tmp` o
+      `_vti_cnf`). La fila lo dice al pasar el ratón. En `backup` hay al menos
+      267 vacías. Test del recorrido con una carpeta de prueba.
 - [ ] En la app (pantalla): subir una carpeta como .zip y ver «Comprimiendo…»
       y luego el progreso; renombrar un archivo y una carpeta; mover varios
       elementos a otra carpeta; buscar y abrir una carpeta de los

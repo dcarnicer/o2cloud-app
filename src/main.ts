@@ -180,6 +180,8 @@ interface SessionStatus {
 interface Settings {
   group_camera: boolean;
   hash_non_media: boolean;
+  /** Folder uploads don't create folders with nothing to upload. */
+  skip_empty_folders?: boolean;
   slideshow_music: string;
   /** Bytes a second; null or 0, no limit. */
   upload_limit?: number | null;
@@ -5532,6 +5534,7 @@ function populateSettings() {
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
+  ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
   ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
@@ -5616,6 +5619,7 @@ function parseSpeedLimit(text: string, what: string): number | null {
 async function saveSettings() {
   const groupCamera = ($("#group-camera") as HTMLInputElement).checked;
   const hashNonMedia = ($("#hash-non-media") as HTMLInputElement).checked;
+  const skipEmptyFolders = ($("#skip-empty-folders") as HTMLInputElement).checked;
   const slideshowMusic = ($("#slideshow-music") as HTMLSelectElement).value;
   try {
     const uploadLimit = parseSpeedLimit(($("#upload-limit") as HTMLInputElement).value, "subida");
@@ -5624,6 +5628,7 @@ async function saveSettings() {
       settings: {
         group_camera: groupCamera,
         hash_non_media: hashNonMedia,
+        skip_empty_folders: skipEmptyFolders,
         slideshow_music: slideshowMusic,
         upload_limit: uploadLimit,
         download_limit: downloadLimit,

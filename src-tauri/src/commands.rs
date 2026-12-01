@@ -2095,30 +2095,60 @@ fn walked_into(entry: &walkdir::DirEntry) -> bool {
         && !(entry.depth() > 0 && entry.file_type().is_dir() && o2_refuses(entry.file_name(), true))
 }
 
-/// The files a folder upload from `root` sends, and those it leaves out
-/// because O2 never takes them (`o2_refuses`), there or in a folder below.
-fn count_folder_files(root: &Path) -> (u64, u64) {
-    let left_out = |path: &Path| {
-        path.file_name().is_some_and(|name| o2_refuses(name, false))
-            || path
-                .strip_prefix(root)
-                .ok()
-                .and_then(Path::parent)
-                .is_some_and(|dirs| dirs.iter().any(|dir| o2_refuses(dir, true)))
+/// What a folder upload from `root` will find in it.
+#[derive(Debug, Default)]
+struct FolderScan {
+    /// Files it sends.
+    files: u64,
+    /// Files it leaves out because O2 never takes them (`o2_refuses`),
+    /// there or in a folder below.
+    left_out: u64,
+    /// The folders below `root` it walks into.
+    folders: u64,
+    /// Those of them with a file to send, there or below.
+    with_files: HashSet<PathBuf>,
+}
+
+fn scan_folder(root: &Path) -> FolderScan {
+    let refused_below = |path: &Path| {
+        path.strip_prefix(root)
+            .ok()
+            .is_some_and(|rel| rel.iter().any(|dir| o2_refuses(dir, true)))
     };
-    WalkDir::new(root)
+    let mut scan = FolderScan::default();
+    for entry in WalkDir::new(root)
         .min_depth(1)
         .into_iter()
         .filter_entry(|e| !is_hidden(e))
         .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .fold((0, 0), |(files, out), e| {
-            if left_out(e.path()) {
-                (files, out + 1)
-            } else {
-                (files + 1, out)
+    {
+        let path = entry.path();
+        if entry.file_type().is_dir() {
+            if !refused_below(path) {
+                scan.folders += 1;
             }
-        })
+        } else if entry.file_type().is_file() {
+            let in_refused = path.parent().is_some_and(refused_below);
+            if in_refused || o2_refuses(entry.file_name(), false) {
+                scan.left_out += 1;
+                continue;
+            }
+            scan.files += 1;
+            for dir in path.ancestors().skip(1) {
+                if dir == root || !scan.with_files.insert(dir.to_path_buf()) {
+                    break;
+                }
+            }
+        }
+    }
+    scan
+}
+
+/// The files a folder upload from `root` sends, and those it leaves out.
+#[cfg(test)]
+fn count_folder_files(root: &Path) -> (u64, u64) {
+    let scan = scan_folder(root);
+    (scan.files, scan.left_out)
 }
 
 /// What a folder upload says of the files it left out, on a line of its
@@ -2248,6 +2278,7 @@ async fn upload_paths(
     };
     let mut library_uploads = Vec::new();
     let skip_known = skip_known.unwrap_or(false);
+    let skip_empty = state.settings.read().unwrap().skip_empty_folders;
 
     let mut target = UploadTarget {
         id: folder_id,
@@ -2353,8 +2384,16 @@ async fn upload_paths(
             .unwrap_or("carpeta")
             .to_string();
         let folder_transfer_id = transfer_id;
-        let (files_in_folder, left_out) = count_folder_files(&path);
+        let scan = scan_folder(&path);
+        let (files_in_folder, left_out) = (scan.files, scan.left_out);
         summary.left_out += left_out;
+        // Folders with nothing to upload aren't created, if so set: they'd
+        // only use up O2's limit of about 10,000.
+        let empty_folders = if skip_empty {
+            scan.folders - scan.with_files.len() as u64
+        } else {
+            0
+        };
         let mut folder_done = 0u64;
         // Files not sent because O2 wouldn't create their folder (the
         // first refusal is kept to say why): not a disk that dropped out.
@@ -2424,15 +2463,19 @@ async fn upload_paths(
                 continue;
             };
             let Some(parent_target) = remote.get_mut(parent) else {
-                // Its folder couldn't be created in O2, so neither can what
-                // goes in it.
-                if entry.file_type().is_file() {
+                // Its folder wasn't created in O2 (it failed, or had
+                // nothing to upload), so neither is what goes in it. What O2
+                // never takes is already in `left_out`.
+                if entry.file_type().is_file() && !o2_refuses(entry.file_name(), false) {
                     no_folder += 1;
                 }
                 continue;
             };
 
             if entry.file_type().is_dir() {
+                if skip_empty && !scan.with_files.contains(entry.path()) {
+                    continue;
+                }
                 let name = entry.file_name().to_string_lossy().to_string();
                 let parent_path = parent_target.path.clone();
                 match create_folder_inner(app, &cli_path, &parent_path, &name).await {
@@ -2557,6 +2600,12 @@ async fn upload_paths(
         };
         if left_out > 0 {
             message = format!("{message}\n{}", left_out_note(left_out));
+        }
+        if empty_folders > 0 {
+            message = format!(
+                "{message}\nNo se han creado {empty_folders} carpetas sin nada que subir \
+                 (Ajustes › «No crear carpetas vacías»)."
+            );
         }
         folder_progress(folder_done, phase, message);
     }
@@ -4737,6 +4786,30 @@ mod tests {
         for other in [SESSION_EXPIRED, "HTTP request failed: timed out"] {
             assert_eq!(explain_folder_limit(other), other);
         }
+    }
+
+    #[test]
+    fn finds_the_folders_with_something_to_upload() {
+        let root = std::env::temp_dir().join(format!("o2-empty-{}", uuid::Uuid::new_v4()));
+        for dir in ["a", "b", "c/d", "e/_vti_cnf", "f", "g", ".h"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in [
+            "a/1.jpg",
+            "e/_vti_cnf/x.gif",
+            "f/~WRL1.tmp",
+            "g/.DS_Store",
+            ".h/2.jpg",
+            "3.txt",
+        ] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        let scan = scan_folder(&root);
+        assert_eq!((scan.files, scan.left_out), (2, 2), "{scan:?}");
+        // a, b, c, c/d, e, f, g: not the hidden one nor the FrontPage one.
+        assert_eq!(scan.folders, 7);
+        assert_eq!(scan.with_files, HashSet::from([root.join("a")]));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
