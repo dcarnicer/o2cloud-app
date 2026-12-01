@@ -553,7 +553,7 @@ pub fn set_speed_limits(upload: Option<u64>, download: Option<u64>) {
 /// (`upload`), downloads (`download`, `download-dir`).
 fn with_speed_limit(args: &[String], limits: (u64, u64)) -> Vec<String> {
     let rate = match args.first().map(String::as_str) {
-        Some("upload") => limits.0,
+        Some("upload" | "upload-zip") => limits.0,
         Some("download" | "download-dir") => limits.1,
         _ => 0,
     };
@@ -1004,6 +1004,11 @@ mod tests {
         assert_eq!(
             with_speed_limit(&args(&["upload", "/a", "--json-lines"]), limits),
             args(&["upload", "/a", "--json-lines", "--bwlimit", "2000000B"])
+        );
+        // A folder sent as a .zip is an upload too.
+        assert_eq!(
+            with_speed_limit(&args(&["upload-zip", "/d", "--json-lines"]), limits),
+            args(&["upload-zip", "/d", "--json-lines", "--bwlimit", "2000000B"])
         );
         assert_eq!(
             with_speed_limit(&args(&["download", "7", "-o", "/b"]), limits),

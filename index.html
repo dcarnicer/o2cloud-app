@@ -73,12 +73,12 @@
             <button id="refresh-btn" class="icon-btn small" title="Recargar (⌘R)" aria-label="Recargar">
               ↻
             </button>
-            <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F)">
+            <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta">
               <span aria-hidden="true">⌕</span>
               <input
                 id="search"
                 type="search"
-                placeholder="Buscar en esta carpeta"
+                placeholder="Buscar (Intro: en toda la cuenta)"
                 autocomplete="off"
                 spellcheck="false"
               />
@@ -238,6 +238,62 @@
           <button id="folder-create" type="submit" class="primary-btn">Crear</button>
         </div>
       </form>
+    </div>
+
+    <div id="rename-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="rename-title">
+      <form id="rename-form" class="modal-card">
+        <h2 id="rename-title">Renombrar</h2>
+        <p id="rename-where" class="muted"></p>
+        <input id="rename-name" class="text-input" type="text" autocomplete="off" spellcheck="false" />
+        <div id="rename-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="rename-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="rename-ok" type="submit" class="primary-btn">Renombrar</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="move-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="move-title">
+      <div class="modal-card wide">
+        <h2 id="move-title">Mover a…</h2>
+        <p id="move-what" class="muted"></p>
+        <nav id="move-path" class="pathbar move-path" aria-label="Carpeta de destino"></nav>
+        <div id="move-list" class="move-list" role="listbox" aria-label="Carpetas"></div>
+        <div id="move-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="move-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="move-ok" type="button" class="primary-btn">Mover aquí</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="share-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="share-title">
+      <div class="modal-card">
+        <h2 id="share-title">Enlace para compartir</h2>
+        <p id="share-what" class="muted"></p>
+        <div class="share-row">
+          <input id="share-url" class="text-input" type="text" readonly aria-label="Enlace" />
+          <button id="share-copy" type="button" class="secondary-btn">Copiar</button>
+        </div>
+        <p class="muted">Cualquiera con el enlace puede abrirlo, sin iniciar sesión.</p>
+        <div id="share-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="share-remove" type="button" class="danger-btn hidden">Dejar de compartir</button>
+          <button id="share-close" type="button" class="primary-btn">Hecho</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="shares-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="shares-title">
+      <div class="modal-card wide">
+        <h2 id="shares-title">Enlaces compartidos</h2>
+        <p class="muted">Carpetas con un enlace público. Los enlaces a archivos sueltos no se pueden listar.</p>
+        <div id="shares-list" class="shares-list"></div>
+        <div id="shares-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="shares-close" type="button" class="primary-btn">Cerrar</button>
+        </div>
+      </div>
     </div>
 
     <!-- Settings -->

@@ -369,6 +369,137 @@ async fn upload_attempt(
     upload_result(exit.code, &exit.output)
 }
 
+/// The name of the `.zip` `upload-zip` makes of `dir`: the folder's name.
+pub fn zip_name(dir: &Path) -> String {
+    let name = dir
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "archive".into());
+    format!("{name}.zip")
+}
+
+/// The CLI arguments of a folder uploaded as one `.zip`.
+pub(crate) fn upload_zip_args(dir: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> Vec<String> {
+    let mut args = upload_args(dir, folder_id, on_conflict);
+    args[0] = "upload-zip".into();
+    args
+}
+
+/// Zip the local folder `dir` and upload the `.zip` into `folder_id`, with
+/// `o2cloud upload-zip`; `transfer_id` is its row. The CLI first builds the
+/// whole zip in the system's temporary folder (as big as the folder, less
+/// what it compresses), saying nothing meanwhile: the row says it's
+/// compressing and the watchdog only starts once the upload does. Then the
+/// `start` event gives the zip's size and `progress` events what has gone.
+///
+/// Not tried again here: each run zips the folder anew, and the parts of a
+/// zip over 4 GB cut half-way are another version's for a new zip (another
+/// date). A conflict (a `.zip` of that name and another size already
+/// there) comes back as one, with the folder as its `local`.
+pub async fn upload_zip(
+    app: &AppHandle,
+    cli_path: &Path,
+    dir: &Path,
+    folder_id: Option<u64>,
+    on_conflict: OnConflict,
+    transfer_id: &str,
+) -> Result<UploadOutput, String> {
+    let name = zip_name(dir);
+    let row = |phase: &str, done: u64, total: u64, message: &str| {
+        emit(
+            app,
+            TransferProgress {
+                id: transfer_id.into(),
+                kind: "upload".into(),
+                name: name.clone(),
+                phase: phase.into(),
+                current: 0,
+                total: 1,
+                bytes_done: done,
+                bytes_total: total,
+                message: message.into(),
+            },
+        )
+    };
+    row(
+        "upload",
+        0,
+        0,
+        "Comprimiendo la carpeta… (el .zip se prepara en el disco del Mac antes de subirlo)",
+    );
+    let (lines, mut events) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut stdout = String::new();
+    let (mut sent, mut total) = (0u64, 0u64);
+    let mut watchdog: Option<Watchdog> = None;
+    let exit = cli::run_lines(
+        app,
+        cli_path,
+        &upload_zip_args(dir, folder_id, on_conflict),
+        lines,
+        |_pid| {
+            let mut moved = false;
+            let mut notice = None;
+            while let Ok(line) = events.try_recv() {
+                let event: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+                match event["event"].as_str() {
+                    // The zip is made: its size, and the upload starts.
+                    Some("start") => {
+                        total = event["bytes"].as_u64().unwrap_or(total);
+                        moved = true;
+                    }
+                    Some("progress") => {
+                        total = event["size"].as_u64().unwrap_or(total);
+                        let bytes = event["bytes"].as_u64().unwrap_or(0);
+                        if bytes > sent {
+                            sent = bytes;
+                            moved = true;
+                        }
+                    }
+                    // O2 checking a copy it got moments ago (MED-1017).
+                    Some("waiting") => {
+                        sent = total;
+                        moved = true;
+                        notice = Some("O2 está comprobando una copia reciente; esperando…");
+                    }
+                    _ => {}
+                }
+                stdout.push_str(&line);
+                stdout.push('\n');
+            }
+            if moved {
+                watchdog.get_or_insert_with(Watchdog::new).moved();
+                row("upload", sent, total, notice.unwrap_or(""));
+            }
+            match &watchdog {
+                Some(watchdog) => watchdog.check(WAITING_LIMIT),
+                None => ControlFlow::Continue(()),
+            }
+        },
+    )
+    .await?;
+    // What came after the last look.
+    while let Ok(line) = events.try_recv() {
+        stdout.push_str(&line);
+        stdout.push('\n');
+    }
+    let output = cli::CliOutput {
+        stdout,
+        stderr: exit.output.stderr,
+    };
+    upload_result(exit.code, &output).map_err(|err| {
+        // The CLI's `local` is its temporary zip, gone by now: the folder
+        // is what can be uploaded again.
+        match conflict_of(&err) {
+            Some(mut conflict) => {
+                conflict["local"] = dir.to_string_lossy().to_string().into();
+                conflict["zip"] = true.into();
+                format!("{CONFLICT_PREFIX}{conflict}")
+            }
+            None => err,
+        }
+    })
+}
+
 /// The CLI arguments of one upload.
 fn upload_args(path: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> Vec<String> {
     let mut args = vec![
@@ -387,7 +518,7 @@ fn upload_args(path: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> 
 
 /// What an `upload --json-lines` run ended with, from its exit code and
 /// events.
-fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, String> {
+pub(crate) fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, String> {
     let events: Vec<serde_json::Value> = output
         .stdout
         .lines()
@@ -2673,6 +2804,28 @@ mod tests {
         assert!(!worth_retrying(&explain_rejection(
             "API error: Upload rejected: x (MED-1050)"
         )));
+    }
+
+    #[test]
+    fn builds_upload_zip_arguments() {
+        let dir = Path::new("/Volumes/disco externo/Copia-mac");
+        assert_eq!(zip_name(dir), "Copia-mac.zip");
+        assert_eq!(zip_name(Path::new("/Volumes/X/fotos/")), "fotos.zip");
+        assert_eq!(
+            upload_zip_args(dir, Some(5), OnConflict::Ask),
+            [
+                "upload-zip",
+                "/Volumes/disco externo/Copia-mac",
+                "--json-lines",
+                "--folder",
+                "5"
+            ]
+        );
+        assert!(
+            upload_zip_args(dir, None, OnConflict::Overwrite)
+                .windows(2)
+                .any(|pair| pair == ["--on-conflict", "overwrite"])
+        );
     }
 
     #[test]

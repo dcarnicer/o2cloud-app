@@ -2192,3 +2192,78 @@ h1.brand {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
+
+/* Mover a…, Enlace para compartir, Enlaces compartidos */
+.move-path {
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.move-list,
+.shares-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.move-list:empty::after,
+.shares-list:empty::after {
+  content: attr(data-empty);
+  padding: 14px;
+  color: var(--muted, inherit);
+  opacity: 0.75;
+}
+
+.move-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.move-item:last-child,
+.share-item:last-child {
+  border-bottom: 0;
+}
+
+.move-item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.move-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.share-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.share-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.share-item .share-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

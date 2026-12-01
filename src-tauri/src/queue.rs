@@ -83,6 +83,10 @@ pub enum JobSpec {
         /// The file's SHA-256, if the duplicate check worked it out.
         #[serde(default)]
         known_sha256: Option<String>,
+        /// A folder sent as one `.zip` (`o2cloud upload-zip`), which takes
+        /// no folders from O2's limit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        zip: bool,
     },
     /// An item of the Photos library.
     UploadPhoto {
@@ -660,6 +664,7 @@ mod tests {
                 folder_path: "/".into(),
                 on_conflict: None,
                 known_sha256: None,
+                zip: false,
             },
             name: id.into(),
             size: 0,
@@ -683,6 +688,28 @@ mod tests {
 
     fn states(view: &QueueView) -> Vec<(String, JobState)> {
         view.jobs.iter().map(|j| (j.id.clone(), j.state)).collect()
+    }
+
+    #[test]
+    fn a_zip_upload_is_an_upload_that_says_so() {
+        // queue.json from before 0.5 has no `zip`.
+        let old: JobSpec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/d","folder_id":null,"folder_path":"/"}"#,
+        )
+        .unwrap();
+        assert!(matches!(old, JobSpec::UploadPath { zip: false, .. }));
+        assert!(!serde_json::to_string(&old).unwrap().contains("zip"));
+        let zip: JobSpec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/d","folder_id":7,"folder_path":"/b","zip":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(zip, JobSpec::UploadPath { zip: true, .. }));
+        assert_eq!(zip.lane(), Lane::Upload);
+        assert!(
+            serde_json::to_string(&zip)
+                .unwrap()
+                .contains(r#""zip":true"#)
+        );
     }
 
     #[test]

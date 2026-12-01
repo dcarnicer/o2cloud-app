@@ -822,9 +822,49 @@ reached for user`) y los 25 trabajos restantes de la cola fallaron en un minuto.
       al crear su carpeta (`FOL-1035`).
 - [ ] El usuario vacía la papelera de O2 desde la web; entonces `mkdir`
       funciona y pasan los 5 tests en vivo.
-- [ ] Release **v0.4.3**.
+- [ ] Sale en la **0.5.0** (la 0.4.3 no se publicó; ver sección 31).
 - [ ] En la app: «Reintentar» en `backup` ya no sube los `_vti_cnf` ni los
       `.tmp` y queda «Carpeta completada (…; N omitidos)».
+
+### 31. Organizar, buscar, compartir y subir como .zip — 0.5.0 (1 dic 2026)
+
+Pedido por el usuario: las funciones de la CLI que faltaban en la app y que le sirven
+(«Subir como .zip», «Renombrar y mover», «Buscar», «Enlaces para compartir»),
+y la papelera, que la CLI no tiene: pedida en
+[o2cloud-cli#79](https://github.com/danielperez9430/o2cloud-cli/issues/79).
+
+- [x] Subidos con la CLI 1.6.4 a la raíz, como `.zip`: `Copia-mac` (1.499
+      carpetas, 1,36 GB) y `consola-copia`. `Mensajeria` y
+      `Consola` estaban en marcha.
+- [x] «Subir › Carpeta como .zip…» (y en el menú del fondo): es un trabajo de la
+      cola (`upload_path` con `zip: true`) que hereda la espera por disco
+      desconectado. La fila dice «Comprimiendo…» hasta que empieza la subida,
+      y el vigilante de 15 min solo cuenta desde ahí. Un `.zip` de otro tamaño
+      ya en la carpeta se pregunta como cualquier conflicto y se reenvía
+      como zip. `--bwlimit` también se aplica. Tests de los argumentos y del
+      campo `zip` en `queue.json`.
+- [x] «Renombrar…», «Mover a…» y «Compartir enlace…» en el menú de la
+      selección. Mover: selector de carpeta desde la raíz que no deja meter
+      una carpeta en sí misma; las filas se van al momento y vuelven si O2
+      dice que no. Un archivo partido por la CLI va por su ruta (la CLI mueve o
+      renombra todas sus partes); los `.o2part` antiguos no se renombran ni
+      comparten. Errores en castellano: ya hay uno con ese nombre,
+      dentro de sí misma, `FOL-1036`, `FOL-1035`.
+- [x] Intro en la búsqueda busca en toda la cuenta (`find`): carpetas y
+      archivos (partes agrupadas) con su ruta al lado, sin la carpeta oculta
+      de la app, hasta 2.000 de cada. Las descargas usan la carpeta del archivo.
+- [x] «Enlaces compartidos» en la barra lateral (`shares`/`unshare`): copiar
+      y quitar. Los enlaces a archivos sueltos no se pueden listar.
+- [x] `live_organize` pasa con la 1.6.4: zip a la raíz con sus eventos, `find`
+      lo encuentra en `/`, `rename`, `share` (enlace https), `mv` a `/` y
+      `shares --json`; el zip acaba en la papelera.
+- [ ] En la app (pantalla): subir una carpeta como .zip y ver «Comprimiendo…»
+      y luego el progreso; renombrar un archivo y una carpeta; mover varios
+      elementos a otra carpeta; buscar y abrir una carpeta de los
+      resultados; compartir una carpeta, copiar el enlace, verla en
+      «Enlaces compartidos» y quitarla.
+- [ ] Tests en vivo con creación de carpetas (`live_cli`, `live_download_dir`)
+      cuando se haya vaciado la papelera, y release **v0.5.0**.
 
 ## Cómo limpiar después de una prueba
 

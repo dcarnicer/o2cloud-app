@@ -3172,6 +3172,71 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
     }
 }
 
+/// How a folder sent as a `.zip` ended, said on its row too. A `.zip` of
+/// that name and another size already there is a conflict, asked about as
+/// any other; the session's end goes back to the queue.
+fn zip_outcome(
+    app: &AppHandle,
+    transfer_id: &str,
+    dir: &Path,
+    result: Result<crate::types::UploadOutput, String>,
+) -> Result<crate::queue::Outcome, String> {
+    let name = transfer::zip_name(dir);
+    let row = |phase: &str, message: &str| {
+        let _ = app.emit(
+            "transfer-progress",
+            TransferProgress {
+                id: transfer_id.into(),
+                kind: "upload".into(),
+                name: name.clone(),
+                phase: phase.into(),
+                current: 1,
+                total: 1,
+                bytes_done: 0,
+                bytes_total: 0,
+                message: message.into(),
+            },
+        );
+    };
+    let outcome = match result {
+        Ok(output) => {
+            let message = if output.action.as_deref() == Some("skipped") {
+                "Ya estaba en O2".to_string()
+            } else {
+                format!("Subido como {name}")
+            };
+            row("done", &message);
+            crate::queue::Outcome {
+                ok: true,
+                message,
+                ..Default::default()
+            }
+        }
+        Err(err) if err == SESSION_EXPIRED => return Err(err),
+        Err(err) => match transfer::conflict_of(&err) {
+            Some(conflict) => {
+                let message = format!("Hay otro {name} en O2: elige qué hacer");
+                row("done", &message);
+                crate::queue::Outcome {
+                    ok: true,
+                    message,
+                    conflicts: vec![conflict],
+                    ..Default::default()
+                }
+            }
+            None => {
+                row("error", &err);
+                crate::queue::Outcome {
+                    ok: false,
+                    message: err,
+                    ..Default::default()
+                }
+            }
+        },
+    };
+    Ok(outcome)
+}
+
 fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
     let conflicts = summary.conflicts.len();
     let message = if let Some(first) = summary.failed.first() {
@@ -3222,9 +3287,28 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
             JobSpec::UploadPath {
                 path,
                 folder_id,
+                on_conflict,
+                zip: true,
+                ..
+            } => {
+                ensure_session(app, &cli_path).await?;
+                let policy = match on_conflict.as_deref() {
+                    Some("overwrite") => transfer::OnConflict::Overwrite,
+                    _ => transfer::OnConflict::Ask,
+                };
+                let dir = Path::new(path);
+                let result =
+                    transfer::upload_zip(app, &cli_path, dir, *folder_id, policy, &job.id).await;
+                invalidate_after_upload(&state);
+                Ok(zip_outcome(app, &job.id, dir, result)?)
+            }
+            JobSpec::UploadPath {
+                path,
+                folder_id,
                 folder_path,
                 on_conflict,
                 known_sha256,
+                zip: false,
             } => {
                 let mut partial =
                     PartialTracker::new(app, &cli_path, &job.id, job.partials.clone());
@@ -3524,6 +3608,18 @@ async fn rm_parallel(
     ids: Vec<u64>,
     errors: &mut Vec<String>,
 ) -> Option<HashSet<u64>> {
+    each_parallel(app, cli_path, ids, None, errors).await
+}
+
+/// `rm` (with no `to`) or `mv … <to>` each of `ids`, `PARALLEL_DELETES`
+/// at a time, as `rm_parallel` says.
+async fn each_parallel(
+    app: &AppHandle,
+    cli_path: &Path,
+    ids: Vec<u64>,
+    to: Option<String>,
+    errors: &mut Vec<String>,
+) -> Option<HashSet<u64>> {
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
     let mut tasks = JoinSet::new();
     for id in ids {
@@ -3532,9 +3628,14 @@ async fn rm_parallel(
         };
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
+        let to = to.clone();
         tasks.spawn(async move {
             let _permit = permit;
-            (id, rm(&app, &cli_path, id, false).await)
+            let result = match to {
+                Some(to) => mv(&app, &cli_path, id, &to).await,
+                None => rm(&app, &cli_path, id, false).await,
+            };
+            (id, result)
         });
     }
 
@@ -3554,6 +3655,311 @@ async fn rm_parallel(
         }
     }
     all_known.then_some(failed)
+}
+
+async fn mv(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<(), String> {
+    let args = vec!["mv".to_string(), id.to_string(), to.to_string()];
+    cli::run(app, cli_path, &args)
+        .await
+        .map(|_| ())
+        .map_err(|err| explain_organize_error(&err))
+}
+
+/// A CLI error about renaming, moving or sharing, said in Spanish when it
+/// is one of the known ones; the CLI's words stay below.
+fn explain_organize_error(err: &str) -> String {
+    let what = if err.contains("FOL-1036") {
+        "O2 no deja mover ni borrar de una vez una carpeta con tantos elementos (hasta \
+         500 al mover y 1.000 al borrar): hazlo con sus subcarpetas por separado."
+    } else if err.contains("FOL-1035") {
+        return explain_folder_limit(err);
+    } else if err.contains("into itself") {
+        "No se puede mover una carpeta dentro de sí misma."
+    } else if err.contains("already has a folder named") {
+        "Ya hay una carpeta con ese nombre allí."
+    } else if err.contains("already has a file named") || err.contains("already exists there") {
+        "Ya hay un archivo con ese nombre allí."
+    } else if err.contains("refusing to move the root") || err.contains("root folder") {
+        "La carpeta raíz de O2 no se puede mover, renombrar ni compartir."
+    } else {
+        return err.to_string();
+    };
+    format!("{what}\n{err}")
+}
+
+/// What a new name can't be, said in Spanish; O2's own limits (length,
+/// characters) come from the CLI.
+fn name_problem(name: &str) -> Option<&'static str> {
+    if name.trim().is_empty() {
+        Some("Escribe un nombre.")
+    } else if name.contains('/') || name.contains('\\') {
+        Some("El nombre no puede llevar «/» ni «\\».")
+    } else if name == "." || name == ".." {
+        Some("Ese nombre no vale.")
+    } else if name.starts_with('.') {
+        Some("O2 no acepta nombres que empiezan por punto.")
+    } else {
+        None
+    }
+}
+
+/// Rename a file or folder (`o2cloud rename`). A file the CLI uploaded in
+/// parts goes by its path (`split_path`), so the CLI renames every part;
+/// the app's own chunked files can't be renamed (their manifest holds the
+/// parts' names).
+#[tauri::command]
+pub async fn rename_entry(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: u64,
+    split_path: Option<String>,
+    new_name: String,
+) -> Result<(), String> {
+    let new_name = new_name.trim().to_string();
+    if let Some(problem) = name_problem(&new_name) {
+        return Err(problem.into());
+    }
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let target = split_path.unwrap_or_else(|| id.to_string());
+    let args = vec!["rename".to_string(), target, new_name];
+    let result = cli::run(&app, &cli_path, &args).await;
+    // Saved listings show it after «Recargar», as after an upload.
+    invalidate_after_upload(&state);
+    result
+        .map(|_| ())
+        .map_err(|err| explain_organize_error(&err))
+}
+
+/// Move files and folders into the folder `to` (its ID; `None`, the
+/// root). Files go a few at a time; a chunked file's manifest after all
+/// its parts, as `delete_entries` does. Folders go last, one by one.
+#[tauri::command]
+pub async fn move_entries(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    files: Vec<FileToDelete>,
+    folders: Vec<u64>,
+    to: Option<u64>,
+) -> Result<(), String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
+    let mut errors = Vec::new();
+    let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
+    let failed = each_parallel(&app, &cli_path, ids, Some(to.clone()), &mut errors).await;
+    let manifests = match failed {
+        Some(failed) => files
+            .iter()
+            .filter(|f| f.ids.iter().all(|id| !failed.contains(id)))
+            .filter_map(|f| f.manifest_id)
+            .collect(),
+        None => Vec::new(),
+    };
+    each_parallel(&app, &cli_path, manifests, Some(to.clone()), &mut errors).await;
+    let folder_ids: HashSet<u64> = folders.iter().copied().collect();
+    for id in folders {
+        if let Err(err) = mv(&app, &cli_path, id, &to).await {
+            errors.push(err);
+        }
+    }
+    if errors.is_empty() {
+        // Gone from where they were; where they went shows them after
+        // «Recargar», as after an upload.
+        let file_ids: HashSet<u64> = files
+            .iter()
+            .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
+            .collect();
+        state.listings.remove_entries(&file_ids, &folder_ids);
+        invalidate_after_upload(&state);
+    } else {
+        state.listings.clear();
+        state.all_files.write().unwrap().at = None;
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+/// What `o2cloud find --json` gives: folders and raw files (parts and
+/// manifests too) whose names have the text, wherever they are.
+#[derive(Deserialize)]
+struct FindOutput {
+    #[serde(default)]
+    folders: Vec<FoundFolder>,
+    #[serde(default)]
+    files: Vec<RemoteFile>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct FoundFolder {
+    pub id: u64,
+    pub name: String,
+    pub path: String,
+}
+
+/// A file found, as the folder views show it (parts grouped), with the
+/// folder it's in.
+#[derive(Serialize)]
+pub struct FoundFile {
+    #[serde(flatten)]
+    pub file: LogicalFile,
+    pub folder_path: String,
+}
+
+#[derive(Serialize)]
+pub struct SearchResult {
+    pub folders: Vec<FoundFolder>,
+    pub files: Vec<FoundFile>,
+    /// True when there were more than `SEARCH_LIMIT` matches: only the first
+    /// are shown.
+    pub truncated: bool,
+}
+
+/// At most this many files and folders each, so a short word doesn't fill
+/// the view with the whole account.
+const SEARCH_LIMIT: usize = 2_000;
+
+/// Files and folders in the whole account whose name has `query`
+/// (`o2cloud find`, case-insensitive). The app's hidden folder is left out,
+/// and files in parts are grouped as in a folder view.
+#[tauri::command]
+pub async fn search_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<SearchResult, String> {
+    let query = query.trim().to_string();
+    if query.chars().count() < 2 {
+        return Err("Escribe al menos 2 letras para buscar en toda la cuenta.".into());
+    }
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args = vec!["find".to_string(), query, "--json".to_string()];
+    let found: FindOutput = cli::run_json(&app, &cli_path, &args).await?;
+    Ok(search_result(found))
+}
+
+/// Whether the folder at `path` is hidden, or inside one.
+fn hidden_dir(path: &str) -> bool {
+    in_hidden_folder(Some(&format!("{}/x", path.trim_end_matches('/'))))
+}
+
+fn search_result(found: FindOutput) -> SearchResult {
+    let mut folders: Vec<FoundFolder> = found
+        .folders
+        .into_iter()
+        .filter(|folder| folder.path != "/" && !hidden_dir(&folder.path))
+        .collect();
+    folders.sort_by_key(|folder| folder.path.to_lowercase());
+    // Parts and manifests group by the folder they're in.
+    let mut by_folder: std::collections::BTreeMap<String, Vec<RemoteFile>> = Default::default();
+    for file in found.files {
+        let folder = file
+            .path
+            .as_deref()
+            .and_then(|path| path.rsplit_once('/'))
+            .map(|(folder, _)| if folder.is_empty() { "/" } else { folder })
+            .unwrap_or("/")
+            .to_string();
+        if hidden_dir(&folder) {
+            continue;
+        }
+        by_folder.entry(folder).or_default().push(file);
+    }
+    let mut files = Vec::new();
+    for (folder_path, raw) in by_folder {
+        let (logical, _) = transfer::group_logical_files(raw);
+        files.extend(logical.into_iter().map(|file| FoundFile {
+            file,
+            folder_path: folder_path.clone(),
+        }));
+    }
+    files.sort_by_key(|found| found.file.name.to_lowercase());
+    let truncated = folders.len() > SEARCH_LIMIT || files.len() > SEARCH_LIMIT;
+    folders.truncate(SEARCH_LIMIT);
+    files.truncate(SEARCH_LIMIT);
+    SearchResult {
+        folders,
+        files,
+        truncated,
+    }
+}
+
+/// A public link (`o2cloud share --json`).
+#[derive(Deserialize, Serialize)]
+pub struct SharedLink {
+    pub id: u64,
+    pub url: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    /// True for a folder's link, which `unshare` can remove.
+    #[serde(default)]
+    pub folder: bool,
+}
+
+/// Make a public link to a file or folder (`o2cloud share`). Anyone with
+/// it can open what it points to. A file the CLI uploaded in parts goes by
+/// its path, as in `rename_entry`.
+#[tauri::command]
+pub async fn share_entry(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: u64,
+    split_path: Option<String>,
+) -> Result<SharedLink, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let target = split_path.unwrap_or_else(|| id.to_string());
+    let args = vec!["share".to_string(), target, "--json".to_string()];
+    cli::run_json(&app, &cli_path, &args)
+        .await
+        .map_err(|err| explain_organize_error(&err))
+}
+
+/// A folder's public link (`o2cloud shares --json`): only folders' links
+/// can be listed and removed.
+#[derive(Deserialize, Serialize)]
+pub struct FolderLink {
+    pub id: u64,
+    pub url: String,
+    #[serde(default)]
+    pub uses: Option<u64>,
+    #[serde(default)]
+    pub folderid: Option<u64>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub foldername: Option<String>,
+}
+
+#[tauri::command]
+pub async fn list_shares(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<FolderLink>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args = vec!["shares".to_string(), "--json".to_string()];
+    cli::run_json(&app, &cli_path, &args).await
+}
+
+/// Remove a folder's public link, by the link's ID (`o2cloud unshare`).
+#[tauri::command]
+pub async fn unshare_link(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    link_id: u64,
+) -> Result<(), String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args = vec!["unshare".to_string(), link_id.to_string()];
+    cli::run(&app, &cli_path, &args)
+        .await
+        .map(|_| ())
+        .map_err(|err| explain_organize_error(&err))
 }
 
 #[tauri::command]
@@ -4133,6 +4539,185 @@ mod tests {
         assert_eq!(chosen, 1);
 
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Folder as .zip, search, rename, share and move with the real CLI
+    /// and account: `O2CLOUD_LIVE_CLI=/path/to/o2cloud cargo test
+    /// live_organize -- --ignored --nocapture`. It needs no new folder: the
+    /// .zip goes to the root and ends in O2's trash.
+    #[test]
+    #[ignore]
+    fn live_organize() {
+        let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new(&cli)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            (
+                out.status.code().unwrap_or(-1),
+                cli::CliOutput {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                },
+            )
+        };
+        let tag = format!("o2app-live-zip-{}", std::process::id());
+        let dir = std::env::temp_dir().join(&tag);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/a.txt"), "hola").unwrap();
+
+        // The folder goes as one .zip, with the events the row reads.
+        let args = transfer::upload_zip_args(&dir, None, transfer::OnConflict::Ask);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (code, out) = run(&args);
+        let uploaded = transfer::upload_result(code, &out).expect(&out.stderr);
+        let id = uploaded.id.expect("one file");
+        assert!(out.stdout.contains(r#""event":"start""#), "{}", out.stdout);
+        let zip = format!("{tag}.zip");
+
+        let cleanup = || {
+            let _ = run(&["rm", &id.to_string()]);
+            let _ = std::fs::remove_dir_all(&dir);
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // Search finds it in the root (O2 may take a minute to list it).
+            let mut found = None;
+            for _ in 0..12 {
+                let (code, out) = run(&["find", &tag, "--json"]);
+                assert_eq!(code, 0, "{}", out.stderr);
+                let result = search_result(cli::parse_json::<FindOutput>(&out).unwrap());
+                found = result.files.into_iter().find(|f| f.file.name == zip);
+                if found.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(10));
+            }
+            let found = found.expect("find lists the new .zip");
+            assert_eq!(found.folder_path, "/");
+            assert_eq!(found.file.normal_id, Some(id));
+
+            // Rename, by ID.
+            let renamed = format!("{tag}-renombrado.zip");
+            let (code, out) = run(&["rename", &id.to_string(), &renamed]);
+            assert_eq!(code, 0, "{}", out.stderr);
+            // A name already there is refused, said in Spanish.
+            let (code, out) = run(&["rename", &id.to_string(), &renamed]);
+            if code != 0 {
+                let err = explain_organize_error(cli::error_detail(&out.stderr));
+                println!("rename to its own name: {err}");
+            }
+
+            // A public link to the file.
+            let (code, out) = run(&["share", &id.to_string(), "--json"]);
+            assert_eq!(code, 0, "{}", out.stderr);
+            let link: SharedLink = cli::parse_json(&out).unwrap();
+            assert!(link.url.starts_with("https://"), "{}", link.url);
+            assert!(!link.folder);
+
+            // Moving to where it is already is fine; the root is `/`.
+            let (code, out) = run(&["mv", &id.to_string(), "/"]);
+            assert_eq!(code, 0, "{}", out.stderr);
+
+            // The folders' links read as the app expects.
+            let (code, out) = run(&["shares", "--json"]);
+            assert_eq!(code, 0, "{}", out.stderr);
+            let _: Vec<FolderLink> = cli::parse_json(&out).unwrap();
+        }));
+        cleanup();
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    #[test]
+    fn explains_renames_and_moves_in_spanish() {
+        let first = |err: &str| {
+            explain_organize_error(err)
+                .lines()
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        // What CLI 1.6.4 says.
+        assert_eq!(
+            first("/Fotos already has a file named 'a.jpg'"),
+            "Ya hay un archivo con ese nombre allí."
+        );
+        assert_eq!(
+            first("a file named 'a.jpg' already exists there"),
+            "Ya hay un archivo con ese nombre allí."
+        );
+        assert_eq!(
+            first("/Fotos already has a folder named '2024'"),
+            "Ya hay una carpeta con ese nombre allí."
+        );
+        assert_eq!(
+            first("can't move /a/ into itself (/a/b)"),
+            "No se puede mover una carpeta dentro de sí misma."
+        );
+        assert!(
+            first("API error: Move failed: FOL-1036").starts_with("O2 no deja mover ni borrar")
+        );
+        assert!(
+            first("Create folder failed (FOL-1035)").starts_with("O2 no deja crear más carpetas")
+        );
+        // The CLI's words stay below; anything else is left as it is.
+        assert!(explain_organize_error("x (FOL-1036)").ends_with("\nx (FOL-1036)"));
+        assert_eq!(explain_organize_error(SESSION_EXPIRED), SESSION_EXPIRED);
+    }
+
+    #[test]
+    fn checks_a_new_name() {
+        assert_eq!(name_problem("  "), Some("Escribe un nombre."));
+        assert!(name_problem("a/b").is_some());
+        assert!(name_problem("a\\b").is_some());
+        assert!(name_problem("..").is_some());
+        assert!(name_problem(".oculto").is_some());
+        assert_eq!(name_problem("Fotos 2024 (copia).jpg"), None);
+    }
+
+    #[test]
+    fn search_results_skip_hidden_folders_and_say_where_files_are() {
+        let file = |id: u64, name: &str, path: &str| RemoteFile {
+            id,
+            name: name.into(),
+            size: Some(10),
+            date: None,
+            path: Some(path.into()),
+        };
+        let folder = |id: u64, path: &str| FoundFolder {
+            id,
+            name: path.rsplit('/').next().unwrap().into(),
+            path: path.into(),
+        };
+        let result = search_result(FindOutput {
+            folders: vec![
+                folder(1, "/"),
+                folder(2, "/Fotos/pueblo"),
+                folder(3, "/.o2cloud-gui/pueblo"),
+                folder(4, "/Backups/Pueblo"),
+            ],
+            files: vec![
+                file(10, "pueblo.jpg", "/Fotos/pueblo.jpg"),
+                file(11, "pueblo.jpg", "/pueblo.jpg"),
+                file(12, "pueblo.json", "/.o2cloud-gui/library/pueblo.json"),
+            ],
+        });
+        let folders: Vec<_> = result.folders.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(folders, ["/Backups/Pueblo", "/Fotos/pueblo"]);
+        let mut files: Vec<_> = result
+            .files
+            .iter()
+            .map(|f| (f.file.normal_id, f.folder_path.as_str()))
+            .collect();
+        files.sort();
+        assert_eq!(files, [(Some(10), "/Fotos"), (Some(11), "/")]);
+        assert!(!result.truncated);
+        // The app sees the folder next to the file's own fields.
+        let json = serde_json::to_value(&result.files[0]).unwrap();
+        assert!(json["folder_path"].is_string() && json["name"] == "pueblo.jpg");
     }
 
     #[test]

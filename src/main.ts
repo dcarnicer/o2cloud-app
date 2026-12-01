@@ -47,6 +47,8 @@ interface RemoteFolder {
   name: string;
   files: number;
   size: number;
+  /** Where it is, for one found by a search of the whole account. */
+  path?: string;
 }
 
 interface CreatedFolder {
@@ -70,6 +72,33 @@ interface LogicalFile {
   normal_id: number | null;
   parts: PartRef[];
   incomplete: boolean;
+  /** The folder it's in, for one found by a search of the whole account. */
+  folder_path?: string;
+}
+
+/** What `search_account` gives: everything whose name has the text. */
+interface SearchResult {
+  folders: { id: number; name: string; path: string }[];
+  files: LogicalFile[];
+  truncated: boolean;
+}
+
+/** A public link (`o2cloud share`). */
+interface SharedLink {
+  id: number;
+  url: string;
+  path: string | null;
+  folder: boolean;
+}
+
+/** A folder's public link (`o2cloud shares`). */
+interface FolderLink {
+  id: number;
+  url: string;
+  uses: number | null;
+  folderid: number | null;
+  path: string | null;
+  foldername: string | null;
 }
 
 interface VirtualFolder {
@@ -192,6 +221,8 @@ interface UploadSummary {
 /** A file the CLI didn't upload because O2 has one of another size (exit 5). */
 interface UploadConflict {
   local: string;
+  /** A folder that went as a .zip: uploading it again zips it again. */
+  zip?: boolean;
   name: string;
   size: number;
   modified?: string | null;
@@ -305,6 +336,8 @@ const MUSIC_VIEW_STORAGE = "o2cloud.musicView";
 const MUSIC_FOLDER = "media:music-folder:";
 /** Música's albums open as `media:music-album:<key>`. */
 const MUSIC_ALBUM = "media:music-album:";
+/** A search of the whole account: `search:<text>`. */
+const SEARCH = "search:";
 /** Música's songs with no album tag. */
 const NO_ALBUM = `${MUSIC_ALBUM}\u001f`;
 /** Folders created in this session that are known to be empty, with expiry. */
@@ -688,7 +721,7 @@ async function refreshQuota() {
 
 // ---------- Sidebar and path bar ----------
 
-type Place = { icon: string; label: string; stack: Crumb[]; active: boolean };
+type Place = { icon: string; label: string; stack: Crumb[]; active: boolean; run?: () => void };
 
 /** The sidebar: where files are, then what O2 groups by itself. */
 function renderPlaces() {
@@ -722,7 +755,11 @@ function renderPlaces() {
   }
 
   // While in a grouped view, "O2 Cloud" is not where you are.
-  if (state.stack.some((c) => c.virtual?.startsWith("label") || c.virtual?.startsWith("media:"))) {
+  if (
+    state.stack.some(
+      (c) => c.virtual?.startsWith("label") || c.virtual?.startsWith("media:") || c.virtual?.startsWith(SEARCH),
+    )
+  ) {
     places[0].active = false;
   }
   fillPlaces($("#places"), places);
@@ -734,13 +771,13 @@ function renderPlaces() {
       ["👤", PEOPLE],
     ]),
   );
-  fillPlaces(
-    $("#library"),
-    grouped([
+  fillPlaces($("#library"), [
+    ...grouped([
       ["🎵", MUSIC],
       ["📄", DOCUMENTS],
     ]),
-  );
+    { icon: "🔗", label: "Enlaces compartidos", stack: [], active: false, run: () => void openShares() },
+  ]);
 }
 
 function fillPlaces(nav: HTMLElement, places: Place[]) {
@@ -757,7 +794,7 @@ function fillPlaces(nav: HTMLElement, places: Place[]) {
     label.className = "place-label";
     label.textContent = place.label;
     button.append(icon, label);
-    button.addEventListener("click", () => navigate(place.stack));
+    button.addEventListener("click", () => (place.run ? place.run() : navigate(place.stack)));
     nav.appendChild(button);
   }
 }
@@ -814,7 +851,7 @@ function openFolder(folder: RemoteFolder) {
   const crumb = currentCrumb();
   navigate([
     ...state.stack,
-    { id: folder.id, name: folder.name, path: joinPath(crumb.path, folder.name) },
+    { id: folder.id, name: folder.name, path: folder.path ?? joinPath(crumb.path, folder.name) },
   ]);
 }
 
@@ -871,7 +908,9 @@ function compareEntries(a: Entry, b: Entry): number {
 
 function fileKey(file: LogicalFile): string {
   if (file.normal_id != null) return `file:${file.normal_id}`;
-  return `${file.cli_split ? "cli" : "chunked"}:${file.name}`;
+  // Search results come from many folders: the same name can be in two.
+  const where = file.folder_path != null ? `${file.folder_path}/` : "";
+  return `${file.cli_split ? "cli" : "chunked"}:${where}${file.name}`;
 }
 
 let entriesCache = {
@@ -982,6 +1021,12 @@ function lastSegment(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
+/** The folder `path` is in: `/a/b` → `/a`, `/a` → `/`. */
+function parentPath(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return `/${parts.slice(0, -1).join("/")}`;
+}
+
 const FILE_ICONS: [RegExp, string][] = [
   [IMAGE_NAME, "🖼️"],
   [VIDEO_NAME, "🎬"],
@@ -1080,6 +1125,17 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.className = "name-meta";
     const artist = entry.folder.artist;
     meta.textContent = plural(entry.folder.files, "canción", "canciones") + (artist ? ` · ${artist}` : "");
+    wrap.appendChild(meta);
+  } else if (entry.kind === "folder" && entry.folder.path) {
+    // A search result: where it is.
+    const meta = document.createElement("span");
+    meta.className = "name-meta";
+    meta.textContent = parentPath(entry.folder.path);
+    wrap.appendChild(meta);
+  } else if (entry.kind === "file" && entry.file.folder_path != null) {
+    const meta = document.createElement("span");
+    meta.className = "name-meta";
+    meta.textContent = entry.file.folder_path;
     wrap.appendChild(meta);
   } else if (entry.kind === "virtual" || (entry.kind === "folder" && entry.folder.files > 0)) {
     const meta = document.createElement("span");
@@ -1258,6 +1314,9 @@ function renderListing() {
 
 /** What an empty view says: its title and a hint. */
 function emptyTexts(view: string): [string, string] {
+  if (view.startsWith(SEARCH)) {
+    return [`Nada en O2 Cloud se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre."];
+  }
   switch (view) {
     case "labels:moments":
       return ["O2 no ha creado momentos todavía.", "Los crea a partir de las fechas de tus fotos."];
@@ -2491,6 +2550,16 @@ function selectionMenu(): MenuEntry[] {
     });
   }
   if (items.length) items.push("separator");
+  if (entries.length === 1) {
+    const entry = entries[0];
+    const why = cantAddress(entry);
+    items.push({ label: "Renombrar…", disabled: !!why, run: () => openRename(entry) });
+    items.push({ label: "Compartir enlace…", disabled: !!why, run: () => void shareEntry(entry) });
+  }
+  if (entries.length) {
+    items.push({ label: "Mover a…", run: () => void openMove(entries) });
+    items.push("separator");
+  }
   items.push({
     label: "Mover a la papelera",
     hint: SHORTCUT.trash,
@@ -2509,6 +2578,8 @@ function groupedView(): "labels" | "media" | null {
     return "labels";
   }
   if (view.startsWith("media:")) return "media";
+  // Search results: nothing goes in.
+  if (view.startsWith(SEARCH)) return "labels";
   return null;
 }
 
@@ -2526,6 +2597,7 @@ function backgroundMenu(): MenuEntry[] {
   const items: MenuEntry[] = [
     { label: "Subir archivos…", run: () => void chooseFiles(false) },
     { label: "Subir carpeta…", run: () => void chooseFiles(true) },
+    { label: "Subir carpeta como .zip…", run: () => void chooseZipFolders() },
   ];
   if (state.photos.available) {
     items.push({ label: "Subir desde Fotos…", run: () => void openPhotos() });
@@ -2691,7 +2763,9 @@ function updateQueueRow(view: QueueRow, item: TransferProgress) {
           ? "☁"
           : item.kind === "cli"
             ? "⚙"
-            : "↑";
+            : item.kind === "move"
+              ? "→"
+              : "↑";
   view.name.textContent = `${icon} ${item.name}`;
   view.name.title = item.name;
   // Errors can be long: the first line is shown, all of it on hover.
@@ -2964,6 +3038,8 @@ type JobSpec =
       folder_path: string;
       on_conflict?: "overwrite" | null;
       known_sha256?: string | null;
+      /** A folder sent as one .zip (`o2cloud upload-zip`). */
+      zip?: boolean;
     }
   | { kind: "upload_photo"; asset_id: string; folder_id: number | null; folder_path: string }
   | { kind: "download"; args: Record<string, unknown> }
@@ -3339,6 +3415,8 @@ function answerConflicts(jobs: QueueJob[]) {
     try {
       const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
       const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      // A folder that went as a .zip goes again as one.
+      const zips = new Set(conflicts.filter((conflict) => conflict.zip).map((conflict) => conflict.local));
       if (overwrite.length) {
         await addJobs(
           overwrite.map((path) => ({
@@ -3348,8 +3426,11 @@ function answerConflicts(jobs: QueueJob[]) {
               folder_id: spec.folder_id,
               folder_path: spec.folder_path,
               on_conflict: "overwrite" as const,
+              zip: zips.has(path) || undefined,
             },
-            name: path.split(/[\\/]/).pop() || path,
+            name: zips.has(path)
+              ? `${path.split(/[\\/]/).filter(Boolean).pop() || path}.zip`
+              : path.split(/[\\/]/).pop() || path,
           })),
         );
       }
@@ -3482,7 +3563,7 @@ async function sendPhotos(
  * update). It shares the queue popover so every pending action is visible.
  */
 function queueOperation(
-  kind: "delete" | "library" | "cli",
+  kind: "delete" | "library" | "cli" | "move",
   name: string,
   message: string,
   open = false,
@@ -3667,6 +3748,41 @@ function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
 const listingsInFlight = new Set<string>();
 const pendingListings = new Map<string, boolean>();
 
+/** What a view shows: a folder or O2's groupings (`list_dir`), or a
+ * search of the whole account. */
+async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing> {
+  const view = crumb.virtual ?? "";
+  if (!view.startsWith(SEARCH)) {
+    return invoke<LogicalListing>("list_dir", {
+      folderId: crumb.id,
+      path: crumb.path,
+      virtualPath: crumb.virtual ?? null,
+      fresh,
+    });
+  }
+  const result = await invoke<SearchResult>("search_account", { query: view.slice(SEARCH.length) });
+  return {
+    path: "/",
+    folders: result.folders.map((folder) => ({ ...folder, files: 0, size: 0 })),
+    files: result.files,
+    warnings: result.truncated
+      ? ["Hay más resultados de los que se muestran: afina la búsqueda con más letras."]
+      : [],
+    virtual_folders: [],
+    stale: false,
+  };
+}
+
+/** Search the whole account for names with `text` (`o2cloud find`). */
+function searchAccount(text: string) {
+  const query = text.trim();
+  if (query.length < 2) {
+    toast("Escribe al menos 2 letras para buscar en toda la cuenta.", "error");
+    return;
+  }
+  navigate([ROOT, { id: null, name: `Buscar «${query}»`, path: "/", virtual: `${SEARCH}${query}` }]);
+}
+
 /** List the current folder. `fresh` skips the backend's listing cache. */
 async function refresh(options: { fresh?: boolean } = {}) {
   const crumb = currentCrumb();
@@ -3734,12 +3850,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
   renderListing();
   try {
     const listing = await withTimeout(
-      invoke<LogicalListing>("list_dir", {
-        folderId: crumb.id,
-        path: crumb.path,
-        virtualPath: crumb.virtual ?? null,
-        fresh: options.fresh ?? false,
-      }),
+      loadListing(crumb, options.fresh ?? false),
       "O2 está tardando demasiado en listar la carpeta. Vuelve a intentarlo.",
     );
     if (!stillHere()) return;
@@ -3974,6 +4085,43 @@ async function chooseFiles(folder: boolean) {
   if (!selected) return;
   const paths = Array.isArray(selected) ? selected : [selected];
   await prepareUploadPaths(paths);
+}
+
+/** Choose local folders and send each as one .zip to the folder shown. */
+async function chooseZipFolders() {
+  const selected = await open({
+    multiple: true,
+    directory: true,
+    title: "Elige carpetas para subir como .zip",
+  });
+  if (!selected) return;
+  await uploadZips(Array.isArray(selected) ? selected : [selected]);
+}
+
+/** Add these local folders to the upload queue, each to go as one .zip
+ * into `target` or the folder shown. A .zip takes no folders from O2's
+ * limit of about 10,000; the CLI makes it on the Mac's disk first. */
+async function uploadZips(paths: string[], onConflict?: "overwrite", target?: Crumb) {
+  if (!paths.length) return;
+  if (!state.session?.logged_in) {
+    showLoginModal();
+    return;
+  }
+  const crumb = target ?? currentCrumb();
+  await addJobs(
+    paths.map((path) => ({
+      spec: {
+        kind: "upload_path" as const,
+        path,
+        folder_id: crumb.id,
+        folder_path: crumb.path,
+        on_conflict: onConflict ?? null,
+        zip: true,
+      },
+      name: `${path.split(/[\\/]/).filter(Boolean).pop() || path}.zip`,
+    })),
+    crumbKey(crumb),
+  );
 }
 
 // ---------- Photos (macOS) ----------
@@ -4782,8 +4930,9 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
           manifestId: job.file.manifest_id,
           parts: job.file.parts,
           size: job.file.size,
-          folderId,
-          folderPath,
+          // A search result is in its own folder, not the one shown.
+          folderId: job.file.folder_path != null ? null : folderId,
+          folderPath: job.file.folder_path ?? folderPath,
           overwrite: job.overwrite,
         },
       },
@@ -4889,6 +5038,365 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
       void refresh({ fresh: true });
     }
   }
+}
+
+// ---------- Rename, move and share ----------
+
+/** The folder a file is in, when it's known: the folder shown, or where a
+ * search found it (not in O2's groupings, which mix folders). */
+function folderPathOf(file: LogicalFile): string | null {
+  if (file.folder_path != null) return file.folder_path;
+  return currentCrumb().virtual ? null : currentCrumb().path;
+}
+
+/** Why an entry can't be renamed or shared, if it can't. */
+function cantAddress(entry: FolderEntry | FileEntry): string | null {
+  if (entry.kind === "folder") return null;
+  const file = entry.file;
+  if (file.incomplete) return "Le faltan partes";
+  // Its manifest holds the names of its parts.
+  if (file.chunked && !file.cli_split) return "Está en partes con el formato antiguo de la app";
+  if (file.cli_split && folderPathOf(file) == null) return "Ábrelo desde su carpeta";
+  return null;
+}
+
+/** What the CLI takes for an entry: its ID, or a file in parts by its path
+ * (the CLI then acts on every part). */
+function addressOf(entry: FolderEntry | FileEntry): { id: number; splitPath: string | null } {
+  if (entry.kind === "folder") return { id: entry.folder.id, splitPath: null };
+  const file = entry.file;
+  if (file.cli_split) {
+    return { id: file.parts[0]?.id ?? 0, splitPath: joinPath(folderPathOf(file) ?? "/", file.name) };
+  }
+  return { id: file.normal_id ?? 0, splitPath: null };
+}
+
+/** The IDs a file goes by, as `delete_entries` and `move_entries` take them. */
+function fileIds(file: LogicalFile) {
+  return file.chunked
+    ? { ids: file.parts.map((part) => part.id), manifest_id: file.manifest_id }
+    : { ids: file.normal_id != null ? [file.normal_id] : [], manifest_id: null };
+}
+
+let renaming: FolderEntry | FileEntry | null = null;
+
+function openRename(entry: FolderEntry | FileEntry) {
+  if (cantAddress(entry)) return;
+  renaming = entry;
+  $("#rename-title").textContent = entry.kind === "folder" ? "Renombrar carpeta" : "Renombrar archivo";
+  $("#rename-where").textContent = `«${entry.name}»`;
+  const input = $("#rename-name") as HTMLInputElement;
+  input.value = entry.name;
+  $("#rename-error").textContent = "";
+  $("#rename-modal").classList.remove("hidden");
+  input.focus();
+  // The name without its extension, ready to type over.
+  const dot = entry.kind === "file" ? entry.name.lastIndexOf(".") : -1;
+  input.setSelectionRange(0, dot > 0 ? dot : entry.name.length);
+}
+
+function hideRename() {
+  $("#rename-modal").classList.add("hidden");
+  renaming = null;
+}
+
+async function submitRename(event: SubmitEvent) {
+  event.preventDefault();
+  const entry = renaming;
+  if (!entry) return;
+  const name = ($("#rename-name") as HTMLInputElement).value.trim();
+  const error = $("#rename-error");
+  if (name === entry.name) {
+    hideRename();
+    return;
+  }
+  if (!name) {
+    error.textContent = "Escribe un nombre.";
+    return;
+  }
+  if (name.includes("/")) {
+    error.textContent = "El nombre no puede llevar «/».";
+    return;
+  }
+  const button = $("#rename-ok") as HTMLButtonElement;
+  button.disabled = true;
+  button.textContent = "Renombrando…";
+  error.textContent = "";
+  try {
+    const { id, splitPath } = addressOf(entry);
+    await invoke("rename_entry", { id, splitPath, newName: name });
+    hideRename();
+    renameInView(entry, name);
+    toast(`«${entry.name}» ahora se llama «${name}»`, "success");
+  } catch (err) {
+    const message = String(err);
+    if (isSessionError(message)) {
+      hideRename();
+      reportError(err);
+    } else {
+      error.textContent = message.split("\n")[0];
+      error.title = message;
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = "Renombrar";
+  }
+}
+
+/** Show the new name at once: O2 lists it a little later. */
+function renameInView(entry: FolderEntry | FileEntry, name: string) {
+  if (!state.listing) return;
+  if (entry.kind === "folder") {
+    for (const folder of [...state.listing.folders, ...state.rootFolders]) {
+      if (folder.id !== entry.folder.id) continue;
+      folder.name = name;
+      if (folder.path) folder.path = joinPath(parentPath(folder.path), name);
+    }
+  } else {
+    const file = state.listing.files.find((item) => fileKey(item) === entry.key);
+    if (file) file.name = name;
+  }
+  state.selected.clear();
+  entriesCache.listing = null;
+  renderListing();
+  renderPlaces();
+}
+
+/** «Mover a…»: what goes, the folder being looked at (from the root), and
+ * the folders that go (nothing can go into them). */
+let moving: {
+  entries: (FolderEntry | FileEntry)[];
+  stack: Crumb[];
+  blocked: string[];
+  seq: number;
+} | null = null;
+
+function openMove(entries: (FolderEntry | FileEntry)[]) {
+  if (!entries.length) return;
+  const here = currentCrumb();
+  const blocked = entries
+    .filter((entry): entry is FolderEntry => entry.kind === "folder")
+    .map((entry) => entry.folder.path ?? (here.virtual ? null : joinPath(here.path, entry.folder.name)))
+    .filter((path): path is string => path != null);
+  moving = { entries, stack: [ROOT], blocked, seq: 0 };
+  $("#move-what").textContent =
+    entries.length === 1 ? `«${entries[0].name}»` : `${entries.length} elementos`;
+  $("#move-error").textContent = "";
+  $("#move-modal").classList.remove("hidden");
+  ($("#move-ok") as HTMLButtonElement).focus();
+  void renderMoveTarget();
+}
+
+function hideMove() {
+  $("#move-modal").classList.add("hidden");
+  moving = null;
+}
+
+/** Whether `path` is a folder that goes, or inside one. */
+function insideMoved(path: string): boolean {
+  return !!moving?.blocked.some((blocked) => path === blocked || path.startsWith(`${blocked}/`));
+}
+
+async function renderMoveTarget() {
+  if (!moving) return;
+  const seq = ++moving.seq;
+  const stack = moving.stack;
+  const crumb = stack[stack.length - 1];
+  const nav = $("#move-path");
+  nav.replaceChildren();
+  stack.forEach((item, index) => {
+    if (index) {
+      const sep = document.createElement("span");
+      sep.className = "crumb-sep";
+      sep.textContent = "›";
+      nav.appendChild(sep);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `crumb${index === stack.length - 1 ? " current" : ""}`;
+    button.textContent = item.name;
+    button.addEventListener("click", () => {
+      if (!moving) return;
+      moving.stack = stack.slice(0, index + 1);
+      void renderMoveTarget();
+    });
+    nav.appendChild(button);
+  });
+  const ok = $("#move-ok") as HTMLButtonElement;
+  ok.disabled = insideMoved(crumb.path);
+  ok.textContent = crumb.id == null ? "Mover a O2 Cloud" : `Mover a «${crumb.name}»`;
+  const list = $("#move-list");
+  list.replaceChildren();
+  list.dataset.empty = "Cargando carpetas…";
+  try {
+    const listing = await invoke<LogicalListing>("list_dir", {
+      folderId: crumb.id,
+      path: crumb.path,
+      virtualPath: null,
+      fresh: false,
+    });
+    if (!moving || seq !== moving.seq) return;
+    list.dataset.empty = "No hay subcarpetas aquí.";
+    const folders = listing.folders
+      .filter((folder) => !folder.name.startsWith("."))
+      .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+    for (const folder of folders) {
+      const path = joinPath(crumb.path, folder.name);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "move-item";
+      button.textContent = `📁 ${folder.name}`;
+      button.disabled = insideMoved(path);
+      if (button.disabled) button.title = "Es lo que se mueve";
+      button.addEventListener("click", () => {
+        if (!moving) return;
+        moving.stack = [...moving.stack, { id: folder.id, name: folder.name, path }];
+        void renderMoveTarget();
+      });
+      list.appendChild(button);
+    }
+  } catch (err) {
+    if (!moving || seq !== moving.seq) return;
+    list.dataset.empty = "";
+    $("#move-error").textContent = String(err).split("\n")[0];
+  }
+}
+
+async function submitMove() {
+  if (!moving) return;
+  const { entries, stack } = moving;
+  const target = stack[stack.length - 1];
+  if (insideMoved(target.path)) return;
+  hideMove();
+  const files = entries.filter((entry): entry is FileEntry => entry.kind === "file");
+  const folders = entries.filter((entry): entry is FolderEntry => entry.kind === "folder");
+  const what = entries.length === 1 ? `«${entries[0].name}»` : `${entries.length} elementos`;
+  const crumb = currentCrumb();
+  const view = crumbKey(crumb);
+  const keys = new Set(entries.map((entry) => entry.key));
+  // Like a delete: the rows go at once, and come back if O2 says no.
+  rememberRemovals(view, keys);
+  removeEntriesFromView(view, keys);
+  state.selected.clear();
+  const where = target.id == null ? "O2 Cloud" : target.path;
+  const operation = queueOperation("move", `${what} → ${where}`, "Moviendo…", true);
+  try {
+    await invoke("move_entries", {
+      files: files.map(({ file }) => fileIds(file)),
+      folders: folders.map(({ folder }) => folder.id),
+      to: target.id,
+    });
+    finishOperation(operation, entries.length === 1 ? "Movido" : "Movidos");
+    toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
+    // The sidebar lists the root's folders.
+    if (folders.length && (target.id == null || state.stack.length === 1)) void refresh({ fresh: true });
+  } catch (error) {
+    finishOperation(operation, String(error), true);
+    reportError(error);
+    forgetRemovals(view, keys);
+    void refresh({ fresh: true });
+  }
+}
+
+/** The folder link on show in «Enlace para compartir», to remove it. */
+let sharedFolderLink: number | null = null;
+
+async function shareEntry(entry: FolderEntry | FileEntry) {
+  if (cantAddress(entry)) return;
+  const { id, splitPath } = addressOf(entry);
+  const operation = queueOperation("cli", entry.name, "Creando el enlace…");
+  try {
+    const link = await invoke<SharedLink>("share_entry", { id, splitPath });
+    finishOperation(operation, "Enlace creado");
+    sharedFolderLink = link.folder ? link.id : null;
+    $("#share-what").textContent = `«${entry.name}»`;
+    ($("#share-url") as HTMLInputElement).value = link.url;
+    $("#share-error").textContent = "";
+    $("#share-remove").classList.toggle("hidden", !link.folder);
+    $("#share-modal").classList.remove("hidden");
+    ($("#share-url") as HTMLInputElement).select();
+  } catch (error) {
+    finishOperation(operation, String(error), true);
+    reportError(error);
+  }
+}
+
+function hideShare() {
+  $("#share-modal").classList.add("hidden");
+  sharedFolderLink = null;
+}
+
+/** Copy the text of `input`, or leave it selected to copy by hand. */
+async function copyFrom(input: HTMLInputElement) {
+  input.select();
+  try {
+    await navigator.clipboard.writeText(input.value);
+    toast("Enlace copiado", "success");
+  } catch {
+    toast("Pulsa ⌘C para copiar el enlace seleccionado.", "error");
+  }
+}
+
+async function removeSharedLink(linkId: number): Promise<boolean> {
+  try {
+    await invoke("unshare_link", { linkId });
+    toast("El enlace ya no funciona", "success");
+    return true;
+  } catch (error) {
+    reportError(error);
+    return false;
+  }
+}
+
+/** «Enlaces compartidos»: the folders with a public link. */
+async function openShares() {
+  const list = $("#shares-list");
+  list.replaceChildren();
+  list.dataset.empty = "Cargando…";
+  $("#shares-error").textContent = "";
+  $("#shares-modal").classList.remove("hidden");
+  try {
+    const links = await invoke<FolderLink[]>("list_shares");
+    list.dataset.empty = "No hay carpetas compartidas.";
+    for (const link of links) {
+      const row = document.createElement("div");
+      row.className = "share-item";
+      const path = document.createElement("span");
+      path.className = "share-path";
+      path.textContent = link.path ?? link.foldername ?? link.url;
+      path.title = `${link.url}${link.uses != null ? ` · ${plural(link.uses, "visita", "visitas")}` : ""}`;
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "secondary-btn";
+      copy.textContent = "Copiar";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(link.url);
+          toast("Enlace copiado", "success");
+        } catch {
+          toast(link.url, "success", 10000);
+        }
+      });
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "danger-btn";
+      remove.textContent = "Quitar";
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        if (await removeSharedLink(link.id)) row.remove();
+        else remove.disabled = false;
+      });
+      row.append(path, copy, remove);
+      list.appendChild(row);
+    }
+  } catch (error) {
+    list.dataset.empty = "";
+    $("#shares-error").textContent = String(error).split("\n")[0];
+  }
+}
+
+function hideShares() {
+  $("#shares-modal").classList.add("hidden");
 }
 
 function createFolder() {
@@ -5589,6 +6097,10 @@ function onKeyDown(event: KeyboardEvent) {
       } else {
         hideSettings();
         hideFolderModal();
+        hideRename();
+        hideMove();
+        hideShare();
+        hideShares();
         hidePhotos();
         if (state.session?.logged_in) hideLoginModal();
       }
@@ -5655,7 +6167,7 @@ function applyPlatformLabels() {
   const titles: Record<string, string> = {
     "back-btn": `Carpeta superior (${SHORTCUT.up})`,
     "refresh-btn": `Recargar (${SHORTCUT.refresh})`,
-    "search-label": `Buscar en esta carpeta (${SHORTCUT.search})`,
+    "search-label": `Buscar en esta carpeta (${SHORTCUT.search}); Intro busca en toda la cuenta`,
     "new-folder-btn": `Nueva carpeta (${SHORTCUT.newFolder})`,
   };
   for (const [id, title] of Object.entries(titles)) {
@@ -5774,6 +6286,7 @@ async function bootstrap() {
     const items: MenuEntry[] = [
       { label: "Archivos…", run: () => void chooseFiles(false) },
       { label: "Carpeta…", run: () => void chooseFiles(true) },
+      { label: "Carpeta como .zip…", run: () => void chooseZipFolders() },
     ];
     if (state.photos.available) {
       items.push("separator", { label: "Desde Fotos…", run: () => void openPhotos() });
@@ -5837,6 +6350,23 @@ async function bootstrap() {
   $("#login-cancel").addEventListener("click", hideLoginModal);
   $("#folder-form").addEventListener("submit", (event) => void submitFolder(event as SubmitEvent));
   $("#folder-cancel").addEventListener("click", hideFolderModal);
+  $("#rename-form").addEventListener("submit", (event) => void submitRename(event as SubmitEvent));
+  $("#rename-cancel").addEventListener("click", hideRename);
+  $("#move-cancel").addEventListener("click", hideMove);
+  $("#move-ok").addEventListener("click", () => void submitMove());
+  $("#share-copy").addEventListener("click", () => void copyFrom($("#share-url") as HTMLInputElement));
+  $("#share-close").addEventListener("click", hideShare);
+  $("#share-remove").addEventListener("click", async () => {
+    if (sharedFolderLink != null && (await removeSharedLink(sharedFolderLink))) hideShare();
+  });
+  $("#shares-close").addEventListener("click", hideShares);
+  // Intro searches the whole account; typing filters the folder shown.
+  $("#search").addEventListener("keydown", (event) => {
+    const key = (event as KeyboardEvent).key;
+    if (key !== "Enter" || (event as KeyboardEvent).isComposing) return;
+    event.preventDefault();
+    searchAccount(($("#search") as HTMLInputElement).value);
+  });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
   $("#settings-library-sync").addEventListener("click", () => void syncUploadLibrary(false));
