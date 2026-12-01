@@ -366,6 +366,8 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(19_723), (2024, 1, 1));
         assert!(stored("IMG_7314.MP4") && stored("a.7z") && !stored("notas.txt"));
+        // Windows doesn't say (the zip is made without checking first).
+        #[cfg(unix)]
         assert!(free_space(&std::env::temp_dir()).is_some_and(|free| free > 0));
     }
 }
