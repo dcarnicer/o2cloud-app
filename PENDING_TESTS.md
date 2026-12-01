@@ -858,6 +858,10 @@ y la papelera, que la CLI no tiene: pedida en
 - [x] `live_organize` pasa con la 1.6.4: zip a la raíz con sus eventos, `find`
       lo encuentra en `/`, `rename`, `share` (enlace https), `mv` a `/` y
       `shares --json`; el zip acaba en la papelera.
+- [x] Un zip de más de 4 GB cortado deja su primera parte en O2: `Proyecto.zip` (6,5 GB) falló con un 504 de O2 tras enviar la `.001`, que
+      apareció un minuto después; el reintento (zip nuevo, otra fecha) dio
+      conflicto, como debe. En la app eso es la pregunta de «otra versión»;
+      «Sobrescribir» la reemplaza. A mano: la parte a la papelera y repetir.
 - [x] Mientras la CLI comprime, la sesión se mantiene viva con un `quota` cada
       5 min: con la CLI a pelo, `Consola` (76,5 GB) tardó 1 h 40 min en
       comprimirse y la sesión había caducado al empezar la subida.
