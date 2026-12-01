@@ -893,8 +893,24 @@ y la papelera, que la CLI no tiene: pedida en
       elementos a otra carpeta; buscar y abrir una carpeta de los
       resultados; compartir una carpeta, copiar el enlace, verla en
       «Enlaces compartidos» y quitarla.
-- [ ] Tests en vivo con creación de carpetas (`live_cli`, `live_download_dir`)
-      cuando se haya vaciado la papelera, y release **v0.5.0**.
+- [x] Papelera (CLI 1.7.0, respuesta al #79): lista, restaura, borra para
+      siempre y vacía. `trash empty` dejó 66 archivos (`left: 66`), casi todos
+      partes de 4 GB; `trash rm` los borró, y la app hace lo mismo si quedan.
+      Con la papelera vacía, `mkdir` volvió a funcionar (8.280 carpetas);
+      confirmado al mantenedor en el #79. `live_trash` pasa.
+- [x] Los 7 tests en vivo pasan con la 1.7.0, incluidos `live_cli` y
+      `live_download_dir` (crean carpeta).
+- [x] Release **v0.5.0** publicada el 1 dic 2026. El primer intento falló en
+      Windows (un test exigía saber el espacio libre, que en Windows no se
+      sabe): se borraron el borrador y la etiqueta, se arregló y se volvió a
+      etiquetar. En el segundo, GitHub canceló el job de macOS sin arrancarlo;
+      `gh run rerun --failed` lo completó. Resultado: 13 assets, checksums OK,
+      `latest.json` con la 0.5.0 y sus 8 firmas iguales a los `.sig`, `.dmg`
+      con el mismo requisito de firma que la app instalada (`c3dcfb53…`),
+      entitlement de Fotos, `codesign --verify` OK, y la CLI 1.7.0 idéntica a
+      la oficial. El feed del actualizador ya da la 0.5.0.
+- [ ] Actualizar desde la app (0.4.1 instalada) y probar en pantalla lo de
+      arriba y la Papelera.
 
 ## Cómo limpiar después de una prueba
 
