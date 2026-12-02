@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,11 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 1.7.0 has `trash` (list, restore, delete for good, empty),
+/// with the app. 1.8.1 waits for an upload O2 didn't answer (a `504` once a
+/// part was sent) to show up in its folder, with a `waiting` event the
+/// upload watchdog gives time to (see `Waiting::Unanswered`). 1.7.1 deletes
+/// one by one what O2's «empty» leaves in the trash, saying what is still
+/// there (exit 6). 1.7.0 has `trash` (list, restore, delete for good, empty),
 /// which the Papelera view uses. 1.6.2–1.6.4 warn about names O2 changes and files there
 /// more than once (the app ignores the warnings). 1.6.1 says a part there twice whose
 /// copies aren't all this file's is that, not another version to
@@ -38,7 +42,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.7.0";
+pub const MIN_VERSION: &str = "1.8.1";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -288,7 +292,7 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     stream: &'static str,
     mut login_window: Option<tokio::sync::oneshot::Sender<()>>,
     progress: Option<Arc<AtomicU64>>,
-    waiting: Option<Arc<AtomicBool>>,
+    waiting: Option<WaitingSlot>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> String {
     let mut lines = BufReader::new(reader).lines();
@@ -308,12 +312,12 @@ async fn collect_stream<R: AsyncRead + Unpin>(
             // Several a second: not worth a log line each.
             continue;
         }
-        // `--json-lines`: a replacement is waiting for O2 to validate a
-        // recent copy (`MED-1017`). It is not a stalled transfer.
-        if let Some(waiting) = waiting.as_ref()
-            && is_waiting(&line)
+        // `--json-lines`: the CLI is waiting for O2, not stalled (see
+        // `Waiting`).
+        if let Some(slot) = waiting.as_ref()
+            && let Some(what) = waiting_event(&line)
         {
-            waiting.store(true, Ordering::Relaxed);
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(what);
         }
         if stream == "stderr"
             && opens_login_window(&line)
@@ -338,13 +342,47 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     collected
 }
 
-/// Whether `line` is a `--json-lines` `waiting` event: the CLI is waiting
-/// for O2 to finish checking a copy uploaded moments ago (`MED-1017`).
-fn is_waiting(line: &str) -> bool {
-    line.starts_with('{')
-        && serde_json::from_str::<serde_json::Value>(line)
-            .map(|event| event["event"] == "waiting")
-            .unwrap_or(false)
+/// What a `--json-lines` `waiting` event says the CLI is waiting for. Data
+/// doesn't move meanwhile, and that is not a stalled transfer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waiting {
+    /// O2 is still checking a copy uploaded moments ago (`MED-1017`), which
+    /// a replacement must wait for (`reason: "validating"`).
+    Validating,
+    /// O2 didn't answer once the whole file or part was sent (a `502`/`504`,
+    /// or the connection died waiting), and may have stored it all the
+    /// same: CLI 1.8.1 looks for it in its folder for up to `patience`
+    /// (`reason: "unanswered"`, `patience_s`) before failing.
+    Unanswered { patience: Duration },
+}
+
+/// Where `run_events` leaves the last `waiting` event, for the caller to
+/// take.
+pub type WaitingSlot = Arc<Mutex<Option<Waiting>>>;
+
+/// How long the CLI waits for an unanswered upload at most (2 min plus 4
+/// per GB, up to 20): for an event without `patience_s`.
+const UNANSWERED_PATIENCE_MAX: Duration = Duration::from_secs(20 * 60);
+
+/// The `waiting` event `line` is, if it is one.
+pub(crate) fn waiting_event(line: &str) -> Option<Waiting> {
+    if !line.starts_with('{') {
+        return None;
+    }
+    let event: serde_json::Value = serde_json::from_str(line).ok()?;
+    if event["event"] != "waiting" {
+        return None;
+    }
+    Some(if event["reason"] == "unanswered" {
+        Waiting::Unanswered {
+            patience: event["patience_s"]
+                .as_u64()
+                .map(Duration::from_secs)
+                .unwrap_or(UNANSWERED_PATIENCE_MAX),
+        }
+    } else {
+        Waiting::Validating
+    })
 }
 
 /// The `bytes` of a `--json-lines` `progress` event, if `line` is one.
@@ -457,7 +495,7 @@ async fn run_watched_with_env(
 }
 
 /// Run a CLI command with `--json-lines`: `progress` events go to
-/// `progress` (bytes sent so far), `waiting` events set `waiting`, `watch`
+/// `progress` (bytes sent so far), `waiting` events to `waiting`, `watch`
 /// is called as in `run_watched`, and the exit code is returned with the
 /// output for the caller to read (the events are in `stdout`).
 pub async fn run_events(
@@ -465,7 +503,7 @@ pub async fn run_events(
     path: &Path,
     args: &[String],
     progress: Arc<AtomicU64>,
-    waiting: Arc<AtomicBool>,
+    waiting: WaitingSlot,
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
     run_inner(
@@ -582,7 +620,7 @@ async fn run_inner(
     args: &[String],
     env: &[(&str, &str)],
     progress: Option<Arc<AtomicU64>>,
-    waiting: Option<Arc<AtomicBool>>,
+    waiting: Option<WaitingSlot>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     mut watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
@@ -953,26 +991,26 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "1.7.2"), cli("bundled", "1.7.4")];
-        assert_eq!(chosen(&found), some("bundled 1.7.4"));
+        let found = [cli("managed", "1.8.2"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("bundled 1.8.4"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "1.8.0"), cli("bundled", "1.7.4")];
-        assert_eq!(chosen(&found), some("managed 1.8.0"));
-        let found = [cli("managed", "1.7.4"), cli("bundled", "1.7.4")];
-        assert_eq!(chosen(&found), some("managed 1.7.4"));
+        let found = [cli("managed", "1.9.0"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("managed 1.9.0"));
+        let found = [cli("managed", "1.8.4"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("managed 1.8.4"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "1.7.2"), cli("bundled", "1.7.4")];
-        assert_eq!(chosen(&found), some("env 1.7.2"));
-        let found = [cli("env", "0.9.0"), cli("bundled", "1.7.4")];
-        assert_eq!(chosen(&found), some("bundled 1.7.4"));
+        let found = [cli("env", "1.8.2"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("env 1.8.2"));
+        let found = [cli("env", "0.9.0"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("bundled 1.8.4"));
         // Unsupported ones (too old, another major) are skipped.
-        let found = [cli("managed", "2.0.0"), cli("bundled", "1.7.4")];
-        assert_eq!(chosen(&found), some("bundled 1.7.4"));
+        let found = [cli("managed", "2.0.0"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("bundled 1.8.4"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "1.7.4"), cli("system", "1.9.0")];
-        assert_eq!(chosen(&found), some("bundled 1.7.4"));
-        let found = [cli("system", "1.7.2")];
-        assert_eq!(chosen(&found), some("system 1.7.2"));
+        let found = [cli("bundled", "1.8.4"), cli("system", "1.9.0")];
+        assert_eq!(chosen(&found), some("bundled 1.8.4"));
+        let found = [cli("system", "1.8.2")];
+        assert_eq!(chosen(&found), some("system 1.8.2"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.4.3"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.4.3"));
@@ -1056,10 +1094,13 @@ mod tests {
         // copy of a part from another version.
         assert!(!version_supported("1.5.1"));
         assert!(!version_supported("1.6.0"));
-        // Always the latest CLI, the one bundled.
+        // Always the latest CLI, the one bundled: 1.7.1 says what emptying
+        // the trash left; 1.8.1 waits for an upload O2 didn't answer.
         assert!(!version_supported("1.6.4"));
-        assert!(version_supported("1.7.0"));
-        assert!(version_supported("1.7.2"));
+        assert!(!version_supported("1.7.0"));
+        assert!(!version_supported("1.8.0"));
+        assert!(version_supported("1.8.1"));
+        assert!(version_supported("1.9.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("2.0.0"));
     }
@@ -1090,18 +1131,38 @@ mod tests {
 
     #[test]
     fn recognizes_waiting_events() {
-        assert!(is_waiting(
-            r#"{"event":"waiting","name":"a.jpg","reason":"validating","code":"MED-1017"}"#
-        ));
+        assert_eq!(
+            waiting_event(
+                r#"{"event":"waiting","name":"a.jpg","reason":"validating","code":"MED-1017"}"#
+            ),
+            Some(Waiting::Validating)
+        );
         // As the CLI writes it, keys in alphabetical order.
-        assert!(is_waiting(
-            r#"{"code":"MED-1017","event":"waiting","name":"a","reason":"validating"}"#
-        ));
-        assert!(is_waiting(
-            r#"{ "event": "waiting", "name": "a.jpg", "reason": "validating" }"#
-        ));
-        assert!(!is_waiting(r#"{"event":"progress","bytes":1}"#));
-        assert!(!is_waiting("→ Uploading a.jpg"));
+        assert_eq!(
+            waiting_event(r#"{"code":"MED-1017","event":"waiting","name":"a","reason":"validating"}"#),
+            Some(Waiting::Validating)
+        );
+        assert_eq!(
+            waiting_event(r#"{ "event": "waiting", "name": "a.jpg", "reason": "validating" }"#),
+            Some(Waiting::Validating)
+        );
+        // 1.8.1: O2 didn't answer once a part was sent.
+        assert_eq!(
+            waiting_event(
+                r#"{"event":"waiting","name":"big.bin.003","patience_s":1080,"reason":"unanswered"}"#
+            ),
+            Some(Waiting::Unanswered {
+                patience: Duration::from_secs(1080)
+            })
+        );
+        assert_eq!(
+            waiting_event(r#"{"event":"waiting","name":"a","reason":"unanswered"}"#),
+            Some(Waiting::Unanswered {
+                patience: UNANSWERED_PATIENCE_MAX
+            })
+        );
+        assert_eq!(waiting_event(r#"{"event":"progress","bytes":1}"#), None);
+        assert_eq!(waiting_event("→ Uploading a.jpg"), None);
     }
 
     #[test]

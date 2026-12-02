@@ -649,6 +649,15 @@ mod tests {
         assert_eq!(left_again, left);
 
         let _ = run(&["rm", "-r", "-y", "/o2app-live-dl"], &[]);
+        // Out of the trash too: it counts toward the folder limit. O2 may
+        // take some seconds to list it there (until then, exit 3).
+        let target = format!("folder:{folder}");
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if run(&["trash", "rm", &target, "-y", "--json"], &[]).0 != 3 {
+                break;
+            }
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -118,8 +118,14 @@ interface TrashOutcome {
 interface TrashEmptied {
   folders: number;
   files: number;
-  freed: number;
-  left: number;
+  /** Bytes; null when the CLI couldn't read the space after. */
+  freed: number | null;
+  /** Items listed afterwards, including any moved there meanwhile. */
+  left: number | null;
+  /** What O2's «empty» left, then deleted one by one (CLI 1.7.1). */
+  purged: number | null;
+  /** What is still there of what was, with why. */
+  not_deleted: { id: number; kind: string; name: string; error: string }[];
 }
 
 /** A folder's public link (`o2cloud shares`). */
@@ -2592,6 +2598,15 @@ function selectionMenu(): MenuEntry[] {
   }
   if (entries.length) {
     items.push({ label: "Mover a…", run: () => void openMove(entries) });
+    // `cp` copies files on O2's side; not folders.
+    if (!folders) {
+      const why = entries.map(cantAddress).find((reason) => reason != null);
+      items.push({
+        label: "Copiar a…",
+        disabled: !!why,
+        run: () => void openMove(entries, "copy"),
+      });
+    }
     items.push("separator");
   }
   items.push({
@@ -2799,7 +2814,9 @@ function updateQueueRow(view: QueueRow, item: TransferProgress) {
             ? "⚙"
             : item.kind === "move"
               ? "→"
-              : "↑";
+              : item.kind === "copy"
+                ? "⧉"
+                : "↑";
   view.name.textContent = `${icon} ${item.name}`;
   view.name.title = item.name;
   // Errors can be long: the first line is shown, all of it on hover.
@@ -3597,7 +3614,7 @@ async function sendPhotos(
  * update). It shares the queue popover so every pending action is visible.
  */
 function queueOperation(
-  kind: "delete" | "library" | "cli" | "move",
+  kind: "delete" | "library" | "cli" | "move" | "copy",
   name: string,
   message: string,
   open = false,
@@ -4921,6 +4938,24 @@ async function uploadPhotos(assets: PhotoAsset[]) {
   }
 }
 
+/** The CLI's report for a bug report (`o2cloud debug-report`), saved where
+ * the user says. Names are replaced and keys left out; nothing is sent. */
+async function saveDebugReport() {
+  const day = new Date().toISOString().slice(0, 10);
+  const dest = await save({
+    title: "Guardar informe de fallo",
+    defaultPath: `o2cloud-informe-${day}.zip`,
+    filters: [{ name: "Zip", extensions: ["zip"] }],
+  });
+  if (!dest) return;
+  try {
+    const saved = await invoke<string>("cli_debug_report", { dest });
+    toast(`Informe guardado en ${saved}. Revísalo antes de adjuntarlo a un issue.`, "success", 10000);
+  } catch (error) {
+    reportError(error);
+  }
+}
+
 /** One file: ask where to save it. Several: ask for a folder; nothing in it is replaced. */
 async function downloadFiles(files: LogicalFile[], into?: string) {
   if (!files.length) return;
@@ -5196,23 +5231,25 @@ function renameInView(entry: FolderEntry | FileEntry, name: string) {
   renderPlaces();
 }
 
-/** «Mover a…»: what goes, the folder being looked at (from the root), and
- * the folders that go (nothing can go into them). */
+/** «Mover a…» and «Copiar a…»: what goes, the folder being looked at (from
+ * the root), and the folders that go (nothing can go into them). */
 let moving: {
+  mode: "move" | "copy";
   entries: (FolderEntry | FileEntry)[];
   stack: Crumb[];
   blocked: string[];
   seq: number;
 } | null = null;
 
-function openMove(entries: (FolderEntry | FileEntry)[]) {
+function openMove(entries: (FolderEntry | FileEntry)[], mode: "move" | "copy" = "move") {
   if (!entries.length) return;
   const here = currentCrumb();
   const blocked = entries
     .filter((entry): entry is FolderEntry => entry.kind === "folder")
     .map((entry) => entry.folder.path ?? (here.virtual ? null : joinPath(here.path, entry.folder.name)))
     .filter((path): path is string => path != null);
-  moving = { entries, stack: [ROOT], blocked, seq: 0 };
+  moving = { mode, entries, stack: [ROOT], blocked: mode === "move" ? blocked : [], seq: 0 };
+  $("#move-title").textContent = mode === "move" ? "Mover a…" : "Copiar a…";
   $("#move-what").textContent =
     entries.length === 1 ? `«${entries[0].name}»` : `${entries.length} elementos`;
   $("#move-error").textContent = "";
@@ -5258,7 +5295,8 @@ async function renderMoveTarget() {
   });
   const ok = $("#move-ok") as HTMLButtonElement;
   ok.disabled = insideMoved(crumb.path);
-  ok.textContent = crumb.id == null ? "Mover a O2 Cloud" : `Mover a «${crumb.name}»`;
+  const verb = moving.mode === "move" ? "Mover" : "Copiar";
+  ok.textContent = crumb.id == null ? `${verb} a O2 Cloud` : `${verb} a «${crumb.name}»`;
   const list = $("#move-list");
   list.replaceChildren();
   list.dataset.empty = "Cargando carpetas…";
@@ -5301,6 +5339,11 @@ async function submitMove() {
   const { entries, stack } = moving;
   const target = stack[stack.length - 1];
   if (insideMoved(target.path)) return;
+  if (moving.mode === "copy") {
+    hideMove();
+    await submitCopy(entries, target);
+    return;
+  }
   hideMove();
   const files = entries.filter((entry): entry is FileEntry => entry.kind === "file");
   const folders = entries.filter((entry): entry is FolderEntry => entry.kind === "folder");
@@ -5329,6 +5372,37 @@ async function submitMove() {
     reportError(error);
     forgetRemovals(view, keys);
     void refresh({ fresh: true });
+  }
+}
+
+/** Copy files into `target` on O2's side (`o2cloud cp`). One copied into
+ * its own folder is named «nombre (copia)». */
+async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
+  const files = entries.filter((entry): entry is FileEntry => entry.kind === "file");
+  if (!files.length) return;
+  const what = files.length === 1 ? `«${files[0].name}»` : `${files.length} archivos`;
+  const where = target.id == null ? "O2 Cloud" : target.path;
+  const operation = queueOperation("copy", `${what} → ${where}`, "Copiando…", true);
+  try {
+    await invoke("copy_entries", {
+      files: files.map((entry) => {
+        const { id, splitPath } = addressOf(entry);
+        return {
+          id,
+          split_path: splitPath,
+          name: entry.file.name,
+          same_folder: folderPathOf(entry.file) === target.path,
+        };
+      }),
+      to: target.id,
+    });
+    finishOperation(operation, files.length === 1 ? "Copiado" : "Copiados");
+    toast(`${what} ${files.length === 1 ? "copiado" : "copiados"} a ${where}`, "success");
+    // The copy shows in the folder being looked at.
+    if (!currentCrumb().virtual && currentCrumb().path === target.path) void refresh({ fresh: true });
+  } catch (error) {
+    finishOperation(operation, String(error), true);
+    reportError(error);
   }
 }
 
@@ -5597,10 +5671,15 @@ async function emptyTrash() {
   if (!ok) return;
   await trashAction(async () => {
     const emptied = await invoke<TrashEmptied>("trash_empty");
+    const stuck = emptied.not_deleted;
+    const first = stuck[0];
     toast(
-      `Papelera vacía: ${plural(emptied.folders, "carpeta", "carpetas")} y ${plural(emptied.files, "archivo", "archivos")}, ${formatSize(emptied.freed)}` +
-        (emptied.left ? `. Quedan ${emptied.left} que O2 no ha borrado.` : "."),
-      emptied.left ? "error" : "success",
+      `Papelera vacía: ${plural(emptied.folders, "carpeta", "carpetas")} y ${plural(emptied.files, "archivo", "archivos")}` +
+        (emptied.freed != null ? `, ${formatSize(emptied.freed)}` : "") +
+        (first
+          ? `. ${stuck.length === 1 ? "Queda 1 que O2 no ha borrado" : `Quedan ${stuck.length} que O2 no ha borrado`} (${first.name}: ${first.error}).`
+          : "."),
+      first ? "error" : "success",
       10000,
     );
   });
@@ -6598,6 +6677,7 @@ async function bootstrap() {
   $("#settings-check-app-update").addEventListener("click", () => void checkAppUpdate());
   $("#settings-install-app-update").addEventListener("click", () => void installAppUpdate());
   $("#settings-check-update").addEventListener("click", () => void checkCliUpdate());
+  $("#settings-debug-report").addEventListener("click", () => void saveDebugReport());
   $("#settings-install-update").addEventListener("click", () => void installCliUpdate());
   $("#settings-login").addEventListener("click", () => {
     hideSettings();

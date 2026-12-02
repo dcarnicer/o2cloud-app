@@ -87,6 +87,7 @@ pub fn run() {
             commands::delete_entries,
             commands::rename_entry,
             commands::move_entries,
+            commands::copy_entries,
             commands::search_account,
             commands::share_entry,
             commands::list_shares,
@@ -97,6 +98,7 @@ pub fn run() {
             commands::trash_empty,
             commands::get_quota,
             commands::check_cli_update,
+            commands::cli_debug_report,
             commands::install_cli_update,
         ])
         .build(tauri::generate_context!())

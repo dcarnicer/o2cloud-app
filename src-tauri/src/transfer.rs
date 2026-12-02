@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -91,6 +91,20 @@ pub(crate) const STALLED_AFTER: Duration = Duration::from_secs(3 * 60);
 /// (O2 stores it before answering).
 pub(crate) const WAITING_LIMIT: Duration = Duration::from_secs(15 * 60);
 
+/// Beyond the CLI's own wait for an upload O2 didn't answer (see
+/// `cli::Waiting::Unanswered`), before it is taken as stalled: its last
+/// look at the folder, which may be slow when O2 is.
+const UNANSWERED_MARGIN: Duration = Duration::from_secs(5 * 60);
+
+/// Added to the error of an upload O2 didn't answer and the CLI didn't
+/// find in the folder after waiting for it. O2 may still be storing it, so
+/// the next attempt waits longer (see `retry_delay`).
+const UNANSWERED_NOTE: &str = "O2 no contestó al recibirlo y no lo ha listado tras esperar";
+
+/// The least wait before trying again an upload O2 didn't answer and
+/// didn't list: sent again too soon, it would go up twice.
+const UNANSWERED_RETRY_MIN: Duration = Duration::from_secs(10 * 60);
+
 /// The waits before each new attempt at a transfer that failed for a reason
 /// that may pass. At least a minute, so that an upload O2 stored despite the
 /// error is in its listings by then (that takes up to 60 s); and long at the
@@ -166,10 +180,15 @@ fn worth_retrying(err: &str) -> bool {
 
 /// How long to wait before trying a failed transfer again, if at all.
 fn retry_delay(err: &str, retries: usize) -> Option<Duration> {
-    RETRY_DELAYS
+    let delay = RETRY_DELAYS
         .get(retries)
         .copied()
-        .filter(|_| worth_retrying(err))
+        .filter(|_| worth_retrying(err))?;
+    Some(if err.contains(UNANSWERED_NOTE) {
+        delay.max(UNANSWERED_RETRY_MIN)
+    } else {
+        delay
+    })
 }
 
 /// What a transfer's row says while it waits to try again. The row shows
@@ -333,46 +352,83 @@ async fn upload_attempt(
 ) -> Result<UploadOutput, String> {
     let args = upload_args(path, folder_id, on_conflict);
     let progress = Arc::new(AtomicU64::new(0));
-    let waiting = Arc::new(AtomicBool::new(false));
+    let waiting: cli::WaitingSlot = Default::default();
     let mut last = 0;
     let mut watchdog = Watchdog::new();
-    let exit = cli::run_events(
+    // The CLI (1.5.1+) gives up a connection that moves nothing for 2
+    // minutes, and waits up to 10 for O2's answer to each part it sent: a
+    // 4 GB part may take minutes. Cutting it here after 3 minutes without
+    // progress made the retry send a part O2 had already taken, but didn't
+    // list yet, a second time. This is only the last resort.
+    let mut limit = WAITING_LIMIT;
+    // How long the CLI said it would look for a part O2 didn't answer for.
+    let mut unanswered: Option<Duration> = None;
+    let ran = cli::run_events(
         app,
         cli_path,
         &args,
         progress.clone(),
         waiting.clone(),
         |_pid| {
-            // The CLI is waiting for O2 to validate a recent copy
-            // (`MED-1017`): a replacement may take up to 2 min per step,
-            // so this is not a stalled transfer.
-            if waiting.swap(false, Ordering::Relaxed) {
-                // The replacement starts after the file is sent: treat it
-                // as a completed upload, with O2's own wait as the limit.
-                last = size;
-                watchdog.moved();
-                sent(
-                    size,
-                    Some("O2 está comprobando una copia reciente; esperando…"),
-                );
+            let event = waiting.lock().unwrap_or_else(|e| e.into_inner()).take();
+            match event {
+                // A replacement waits for O2 to validate a recent copy
+                // (`MED-1017`), up to 2 min per step. It starts after the
+                // file is sent: treat it as a completed upload, with O2's
+                // own wait as the limit.
+                Some(cli::Waiting::Validating) => {
+                    last = size;
+                    watchdog.moved();
+                    sent(
+                        size,
+                        Some("O2 está comprobando una copia reciente; esperando…"),
+                    );
+                }
+                // 1.8.1: O2 didn't answer once the file or a part was sent
+                // (on 2026-12-01, `504` at the end of most 4 GB parts, listed
+                // minutes later). The CLI looks for it in the folder for up
+                // to `patience` (20 min at most), saying nothing meanwhile.
+                Some(cli::Waiting::Unanswered { patience }) => {
+                    watchdog.moved();
+                    limit = limit.max(patience + UNANSWERED_MARGIN);
+                    unanswered = Some(patience);
+                    last = progress.load(Ordering::Relaxed).max(last);
+                    sent(
+                        last,
+                        Some(&format!(
+                            "O2 no ha contestado al recibirlo; esperando a que aparezca \
+                             (hasta {})…",
+                            minutes(patience)
+                        )),
+                    );
+                }
+                None => {}
             }
             let now = progress.load(Ordering::Relaxed);
             if now > last {
                 last = now;
                 watchdog.moved();
+                // Data moves again (the next part): the wait is over, and
+                // the part was found.
+                limit = WAITING_LIMIT;
+                unanswered = None;
                 sent(now, None);
             }
-            // The CLI (1.5.1+) gives up a connection that moves nothing
-            // for 2 minutes, and waits up to 10 for O2's answer to each
-            // part it sent: a 4 GB part may take minutes. Cutting it here
-            // after 3 minutes without progress made the retry send a part
-            // O2 had already taken, but didn't list yet, a second time.
-            // This is only the last resort.
-            watchdog.check(WAITING_LIMIT)
+            watchdog.check(limit)
         },
     )
-    .await?;
-    upload_result(exit.code, &exit.output)
+    .await;
+    let result = ran.and_then(|exit| upload_result(exit.code, &exit.output));
+    // Ended while waiting for a part O2 didn't answer (the CLI didn't find
+    // it, or the watchdog stopped the wait): O2 may still be storing it, so
+    // the next try waits longer. Not for a session to log in again to, nor
+    // a conflict to ask about.
+    result.map_err(|err| match unanswered {
+        Some(patience) if err != cli::SESSION_EXPIRED && !err.starts_with(CONFLICT_PREFIX) => {
+            format!("{err}\n{UNANSWERED_NOTE} {}.", minutes(patience))
+        }
+        _ => err,
+    })
 }
 
 /// How often a long zip makes a light request, so that O2 doesn't end the
@@ -2756,6 +2812,77 @@ mod tests {
         assert!(upload_args(p, None, OnConflict::Skip).contains(&"skip".to_string()));
     }
 
+    /// CLI 1.8.1's wait for an upload O2 didn't answer, against a real
+    /// account: a debug build of the CLI takes the first upload as
+    /// unanswered (`O2CLOUD_FAKE_UNANSWERED=1`, as a `504` once it was
+    /// sent), then finds it in the folder. The app reads its `waiting` event
+    /// and the upload as done. Run with `O2CLOUD_LIVE_DEBUG_CLI=<debug build
+    /// of o2cloud 1.8.1+> cargo test live_unanswered -- --ignored
+    /// --nocapture`. It works in `/o2app-live-unanswered`, deleted for good
+    /// at the end.
+    #[test]
+    #[ignore]
+    fn live_unanswered() {
+        let Ok(cli) = std::env::var("O2CLOUD_LIVE_DEBUG_CLI") else {
+            panic!("set O2CLOUD_LIVE_DEBUG_CLI to a debug build of o2cloud");
+        };
+        let run = |args: &[String], env: &[(&str, &str)]| {
+            let out = std::process::Command::new(&cli)
+                .args(args)
+                .envs(env.iter().copied())
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            (
+                out.status.code().unwrap_or(-1),
+                output(
+                    &String::from_utf8_lossy(&out.stdout),
+                    &String::from_utf8_lossy(&out.stderr),
+                ),
+            )
+        };
+        let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-unanswered", "--json"]), &[]);
+        assert_eq!(code, 0, "{}", out.stderr);
+        let folder: serde_json::Value = cli::parse_json(&out).unwrap();
+        let folder_id = folder["id"].as_u64().unwrap();
+        let dir = std::env::temp_dir().join(format!("o2app-unanswered-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sin-respuesta.txt");
+        std::fs::write(&file, b"O2 no contesta").unwrap();
+
+        let started = Instant::now();
+        let (code, out) = run(
+            &upload_args(&file, Some(folder_id), OnConflict::Ask),
+            &[("O2CLOUD_FAKE_UNANSWERED", "1")],
+        );
+        let waits: Vec<cli::Waiting> = out.stdout.lines().filter_map(cli::waiting_event).collect();
+        println!("waits: {waits:?}, in {:?}", started.elapsed());
+        let result = upload_result(code, &out);
+
+        // To the trash, and out of it.
+        let _ = run(&s(&["rm", "-r", "-y", "/o2app-live-unanswered"]), &[]);
+        let target = format!("folder:{folder_id}");
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_secs(3));
+            if run(&s(&["trash", "rm", &target, "-y", "--json"]), &[]).0 != 3 {
+                break;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // A small file: 2 min, plus 4 per GB.
+        assert!(
+            matches!(waits.as_slice(), [cli::Waiting::Unanswered { patience }]
+                if patience.as_secs() >= 120 && patience.as_secs() < 130),
+            "{waits:?}\n{}",
+            out.stdout
+        );
+        let up = result.expect("found in the folder after the wait");
+        assert_eq!(up.action.as_deref(), Some("uploaded"));
+        assert!(up.id.is_some());
+    }
+
     /// The real CLI against a real account, with the app's own arguments
     /// and parsing. Run with `O2CLOUD_LIVE_CLI=<path to o2cloud 1.x>
     /// cargo test live_cli -- --ignored --nocapture`. It works in a folder
@@ -2856,6 +2983,17 @@ mod tests {
         assert!(*progress.last().unwrap() <= 40 * 1024 * 1024);
 
         let _ = run(&s(&["rm", "-r", "-y", "/o2app-live-test"]), &[]);
+        // Out of the trash too: it counts toward the folder limit. O2 may
+        // take some seconds to list it there (until then, exit 3).
+        if let Some(folder) = folder {
+            let target = format!("folder:{folder}");
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_secs(3));
+                if run(&s(&["trash", "rm", &target, "-y", "--json"]), &[]).0 != 3 {
+                    break;
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3341,6 +3479,13 @@ mod tests {
         // A 504 at the end of a big part is waited for too.
         assert!(retry_delay("API error: Upload failed (status 504 Gateway Timeout): <html>", 5).is_some());
         assert_eq!(retry_delay("Not found: media 7", 0), None);
+        // One the CLI waited for in vain (1.8.1) waits at least 10 min: O2
+        // may still be storing it, and sent again it would go up twice.
+        let unanswered =
+            format!("API error: Upload failed (status 504 Gateway Timeout)\n{UNANSWERED_NOTE} 19 min.");
+        assert_eq!(retry_delay(&unanswered, 0), minutes(10));
+        assert_eq!(retry_delay(&unanswered, 4), minutes(15));
+        assert_eq!(retry_delay(&unanswered, 6), None);
         assert_eq!(gave_up(err.into(), 0), err);
         assert_eq!(gave_up(err.into(), 3), format!("Ha fallado 4 veces: {err}"));
     }

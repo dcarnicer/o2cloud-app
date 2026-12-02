@@ -2098,6 +2098,147 @@ fn walked_into(entry: &walkdir::DirEntry) -> bool {
         && !(entry.depth() > 0 && entry.file_type().is_dir() && o2_refuses(entry.file_name(), true))
 }
 
+/// The most folders an O2 account can have, the root aside, counting those
+/// in the trash until it's emptied (`FOL-1035`). Measured by the CLI's
+/// maintainer (2026-12-01): the 10,001st was refused.
+const MAX_FOLDERS: usize = 10_000;
+
+/// Every folder of the account (`find ""` lists them all, with their paths,
+/// in one call), without its files.
+#[derive(Deserialize)]
+struct AccountFolders {
+    #[serde(default)]
+    folders: Vec<FoundFolder>,
+}
+
+/// A remote path as the folder upload compares names (see
+/// `transfer::name_key`): each step with its accents composed.
+fn path_key(path: &str) -> String {
+    path.split('/')
+        .filter(|step| !step.is_empty())
+        .map(transfer::name_key)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// How many of the folders a folder upload goes through it would create:
+/// `root` itself, as `root_name` in `target_path`, and `dirs` below it,
+/// those not in `existing` (from `path_key`).
+fn folders_to_create(
+    root: &Path,
+    target_path: &str,
+    root_name: &str,
+    dirs: &[&PathBuf],
+    existing: &HashSet<String>,
+) -> usize {
+    let top = join_path(target_path, root_name);
+    let mut count = usize::from(!existing.contains(&path_key(&top)));
+    for dir in dirs {
+        let Ok(rel) = dir.strip_prefix(root) else {
+            continue;
+        };
+        let mut remote = top.clone();
+        for step in rel.iter() {
+            remote = join_path(&remote, &step.to_string_lossy());
+        }
+        if !existing.contains(&path_key(&remote)) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Why an upload that needs `new` folders doesn't fit, if it doesn't: the
+/// account has `live` and the trash `trashed`.
+fn folder_room_problem(live: usize, trashed: usize, new: usize) -> Option<String> {
+    if live + trashed + new <= MAX_FOLDERS {
+        return None;
+    }
+    let trash = if trashed > 0 {
+        format!(
+            " y {} en la papelera (cuentan hasta que se vacía)",
+            plural_es(trashed, "carpeta", "carpetas")
+        )
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "No cabe: esta subida necesita {} nuevas en O2, pero la cuenta ya tiene {}{trash}, y O2 \
+         no deja pasar de {} (FOL-1035): se pararía a medias. Súbela como .zip (Subir › \
+         Carpeta como .zip…), sube menos carpetas a la vez, o haz hueco borrando carpetas y \
+         vaciando la papelera.",
+        plural_es(new, "carpeta", "carpetas"),
+        plural_es(live, "carpeta", "carpetas"),
+        thousands(MAX_FOLDERS),
+    ))
+}
+
+/// `count` and the word, with Spanish thousands («9.884 carpetas»).
+fn plural_es(count: usize, one: &str, many: &str) -> String {
+    format!("{} {}", thousands(count), if count == 1 { one } else { many })
+}
+
+fn thousands(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// Refuse a folder upload that needs more folders than the account has
+/// room for, as `upload-dir` does since CLI 1.7.1 (the app uploads a folder
+/// its own way). If the account can't be listed, the upload goes ahead.
+async fn check_folder_room(
+    app: &AppHandle,
+    cli_path: &Path,
+    root: &Path,
+    target_path: &str,
+    root_name: &str,
+    dirs: &[&PathBuf],
+) -> Result<(), String> {
+    let args = vec!["find".to_string(), String::new(), "--json".to_string()];
+    let account: AccountFolders = match cli::run_json(app, cli_path, &args).await {
+        Ok(account) => account,
+        Err(err) if err == SESSION_EXPIRED => return Err(err),
+        Err(_) => return Ok(()),
+    };
+    let existing: HashSet<String> = account
+        .folders
+        .iter()
+        .map(|folder| path_key(&folder.path))
+        .collect();
+    let new = folders_to_create(root, target_path, root_name, dirs, &existing);
+    if new == 0 {
+        return Ok(());
+    }
+    let live = account.folders.iter().filter(|f| f.path != "/").count();
+    // The trash only if it can make the difference.
+    let trashed = if live + new > MAX_FOLDERS {
+        0
+    } else {
+        let args = vec!["trash".to_string(), "--json".to_string()];
+        cli::run_json::<TrashListing>(app, cli_path, &args)
+            .await
+            .map(|listing| {
+                listing
+                    .items
+                    .iter()
+                    .filter(|item| item.kind == "folder")
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    match folder_room_problem(live, trashed, new) {
+        Some(problem) => Err(problem),
+        None => Ok(()),
+    }
+}
+
 /// What a folder upload from `root` will find in it.
 #[derive(Debug, Default)]
 struct FolderScan {
@@ -2108,6 +2249,8 @@ struct FolderScan {
     left_out: u64,
     /// The folders below `root` it walks into.
     folders: u64,
+    /// Their paths.
+    dirs: Vec<PathBuf>,
     /// Those of them with a file to send, there or below.
     with_files: HashSet<PathBuf>,
 }
@@ -2129,6 +2272,7 @@ fn scan_folder(root: &Path) -> FolderScan {
         if entry.file_type().is_dir() {
             if !refused_below(path) {
                 scan.folders += 1;
+                scan.dirs.push(path.to_path_buf());
             }
         } else if entry.file_type().is_file() {
             let in_refused = path.parent().is_some_and(refused_below);
@@ -2464,6 +2608,24 @@ async fn upload_paths(
             );
         };
         folder_progress(0, "scan", format!("0 de {files_in_folder} archivos"));
+        // Folders it would make: O2 refuses the 10,001st, and an upload
+        // that needs more than there is room for would stop half done.
+        let to_make: Vec<&PathBuf> = scan
+            .dirs
+            .iter()
+            .filter(|dir| !skip_empty || scan.with_files.contains(*dir))
+            .collect();
+        if let Err(err) =
+            check_folder_room(app, &cli_path, &path, &target.path, &root_name, &to_make).await
+        {
+            // The queue puts the job back and waits for a login.
+            if err == SESSION_EXPIRED {
+                return Err(err);
+            }
+            folder_progress(0, "error", err.clone());
+            summary.failed.push(format!("{raw_path}: {err}"));
+            continue;
+        }
         let failed_before = summary.failed.len();
         let found = match target.folder_named(app, &cli_path, &root_name).await {
             Some(folder) => Ok((folder, false)),
@@ -4040,6 +4202,85 @@ pub async fn move_entries(
     }
 }
 
+/// A file to copy: its ID, or for a file the CLI uploaded in parts its path
+/// (the CLI copies every part).
+#[derive(Deserialize)]
+pub struct FileToCopy {
+    id: u64,
+    split_path: Option<String>,
+    name: String,
+    /// Copied into its own folder, where its name is taken: the copy is
+    /// named «nombre (copia)».
+    #[serde(default)]
+    same_folder: bool,
+}
+
+/// The name of a copy made in the file's own folder, where its name is
+/// taken: «foto (copia).jpg».
+fn copy_name(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem} (copia).{ext}"),
+        _ => format!("{name} (copia)"),
+    }
+}
+
+/// Copy files into the folder `to` (its ID; `None`, the root) on O2's side,
+/// with nothing downloaded (`o2cloud cp`), a few at a time. Into their own
+/// folder the copies are named «nombre (copia)». Folders
+/// can't be copied, nor files in parts in the app's old format (their
+/// manifest holds the parts' IDs).
+#[tauri::command]
+pub async fn copy_entries(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    files: Vec<FileToCopy>,
+    to: Option<u64>,
+) -> Result<(), String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
+    let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
+    let mut tasks = JoinSet::new();
+    for file in files {
+        let Ok(permit) = semaphore.clone().acquire_owned().await else {
+            break;
+        };
+        let app = app.clone();
+        let cli_path = cli_path.clone();
+        let mut args = vec![
+            "cp".to_string(),
+            file.split_path.unwrap_or_else(|| file.id.to_string()),
+            to.clone(),
+        ];
+        if file.same_folder {
+            args.extend(["--name".to_string(), copy_name(&file.name)]);
+        }
+        args.push("--json".to_string());
+        tasks.spawn(async move {
+            let _permit = permit;
+            cli::run(&app, &cli_path, &args)
+                .await
+                .map(|_| ())
+                .map_err(|err| format!("{}: {}", file.name, explain_organize_error(&err)))
+        });
+    }
+    let mut errors = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        match joined {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => errors.push(err),
+            Err(err) => errors.push(err.to_string()),
+        }
+    }
+    // Where they went shows them after «Recargar», as after an upload.
+    invalidate_after_upload(&state);
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
 /// What `o2cloud find --json` gives: folders and raw files (parts and
 /// manifests too) whose names have the text, wherever they are.
 #[derive(Deserialize)]
@@ -4360,23 +4601,46 @@ async fn trash_run(
     Err(cli::error_detail(&exit.output.stderr).to_string())
 }
 
-/// What emptying the trash did.
+/// What emptying the trash did (`trash empty --json`).
 #[derive(Deserialize, Serialize, Debug, Default)]
 pub struct TrashEmptied {
     #[serde(default)]
     pub folders: u64,
     #[serde(default)]
     pub files: u64,
+    /// Bytes; `null` when the CLI couldn't read the space after.
     #[serde(default)]
-    pub freed: u64,
-    /// Items still listed afterwards.
+    pub freed: Option<u64>,
+    /// Items listed afterwards, including any moved to the trash meanwhile
+    /// (those are left alone); `null` when it couldn't be listed again.
     #[serde(default)]
-    pub left: u64,
+    pub left: Option<u64>,
+    /// What O2's «empty» left of what was there, then deleted one by one
+    /// (CLI 1.7.1).
+    #[serde(default)]
+    pub purged: Option<u64>,
+    /// What is still there of what was, with why (exit 6).
+    #[serde(default)]
+    pub not_deleted: Vec<NotDeleted>,
+}
+
+/// An item of the trash that emptying it didn't delete.
+#[derive(Deserialize, Serialize, Debug, Default)]
+pub struct NotDeleted {
+    #[serde(default)]
+    pub id: u64,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub error: String,
 }
 
 /// Delete everything in the trash for good. On 2026-12-01 O2's «empty»
-/// took the 666 folders but left the 66 files (big parts, mostly), which
-/// `trash rm` then deleted: what is still there goes that way too.
+/// took the 666 folders but left the 66 files (big parts, mostly); since
+/// 1.7.1 the CLI deletes what it leaves one by one, as `trash rm` does, and
+/// says what is still there (`not_deleted`, exit 6).
 #[tauri::command]
 pub async fn trash_empty(
     app: AppHandle,
@@ -4390,32 +4654,21 @@ pub async fn trash_empty(
         "-y".to_string(),
         "--json".to_string(),
     ];
-    let mut emptied: TrashEmptied = cli::run_json(&app, &cli_path, &args).await?;
-    if emptied.left > 0 {
-        let listing: TrashListing = cli::run_json(
-            &app,
-            &cli_path,
-            &["trash".to_string(), "--json".to_string()],
-        )
-        .await?;
-        let left: Vec<TrashRef> = listing
-            .items
-            .iter()
-            .filter(|item| item.kind == "folder" || item.kind == "file")
-            .map(|item| TrashRef {
-                id: item.id,
-                kind: item.kind.clone(),
-            })
-            .collect();
-        if !left.is_empty() {
-            let mut args = vec!["trash".to_string(), "rm".to_string()];
-            args.extend(trash_targets(&left)?);
-            args.extend(["-y".to_string(), "--json".to_string()]);
-            let outcome = trash_run(&app, &cli_path, &args).await?;
-            emptied.left = outcome.failed.len() as u64;
-        }
+    let exit = cli::run_exit(&app, &cli_path, &args).await?;
+    trash_emptied(exit.code, &exit.output)
+}
+
+/// What `trash empty` ended with, from its exit code and output.
+fn trash_emptied(code: i32, output: &cli::CliOutput) -> Result<TrashEmptied, String> {
+    if (code == 0 || code == 6)
+        && let Ok(emptied) = cli::parse_json::<TrashEmptied>(output)
+    {
+        return Ok(emptied);
     }
-    Ok(emptied)
+    if code == 4 {
+        return Err(SESSION_EXPIRED.into());
+    }
+    Err(cli::error_detail(&output.stderr).to_string())
 }
 
 #[tauri::command]
@@ -4424,6 +4677,39 @@ pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<Sto
     ensure_session(&app, &cli_path).await?;
     let args = vec!["quota".to_string(), "--json".to_string()];
     cli::run_json(&app, &cli_path, &args).await
+}
+
+/// The CLI's report for a bug report (`o2cloud debug-report`), written to
+/// `dest`: its version, the system, its settings without keys and the logs
+/// of its last runs (the app's included), with file and folder names
+/// replaced. Nothing is sent anywhere. No session needed.
+#[tauri::command]
+pub async fn cli_debug_report(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    dest: String,
+) -> Result<String, String> {
+    let cli_path = state.cli.path_or_err()?;
+    // The CLI never writes over a file, and the save dialog has already
+    // asked about replacing one: it writes next to it, then takes its place.
+    let target = PathBuf::from(&dest);
+    let name = target
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "o2cloud-informe.zip".into());
+    let temp = target.with_file_name(format!(".{name}.{}.zip", uuid::Uuid::new_v4()));
+    let args = vec![
+        "debug-report".to_string(),
+        "-o".to_string(),
+        temp.to_string_lossy().to_string(),
+    ];
+    let written = cli::run(&app, &cli_path, &args)
+        .await
+        .and_then(|_| std::fs::rename(&temp, &target).map_err(|e| e.to_string()));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written.map(|_| dest)
 }
 
 #[tauri::command]
@@ -5037,8 +5323,25 @@ mod tests {
         let id = uploaded.id.expect("one file");
         let _ = std::fs::remove_dir_all(zip_path.parent().unwrap());
 
+        let copy_id = std::cell::Cell::new(None::<u64>);
         let cleanup = || {
-            let _ = run(&["rm", &id.to_string()]);
+            // To the trash, and out of it: test files shouldn't linger there.
+            let ids: Vec<u64> = std::iter::once(id).chain(copy_id.get()).collect();
+            for id in &ids {
+                let _ = run(&["rm", &id.to_string()]);
+            }
+            // O2 may take some seconds to list them there (until then,
+            // exit 3: nothing is deleted).
+            let targets: Vec<String> = ids.iter().map(|id| format!("file:{id}")).collect();
+            let mut args = vec!["trash", "rm"];
+            args.extend(targets.iter().map(String::as_str));
+            args.extend(["-y", "--json"]);
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_secs(3));
+                if run(&args).0 != 3 {
+                    break;
+                }
+            }
             let _ = std::fs::remove_dir_all(&dir);
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -5069,6 +5372,20 @@ mod tests {
                 println!("rename to its own name: {err}");
             }
 
+            // A copy, on O2's side, as «Copiar a…» makes one in the file's
+            // own folder: under «nombre (copia)». Again, it's refused.
+            let copy = copy_name(&renamed);
+            let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
+            assert_eq!(code, 0, "{}", out.stderr);
+            let copied: serde_json::Value = cli::parse_json(&out).unwrap();
+            copy_id.set(copied["id"].as_u64());
+            assert_eq!(copied["name"], copy.as_str());
+            assert_eq!(copied["source"].as_u64(), Some(id));
+            let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
+            assert_eq!(code, 5, "{}", out.stdout);
+            let err = explain_organize_error(cli::error_detail(&out.stderr));
+            assert!(err.starts_with("Ya hay un archivo con ese nombre allí."), "{err}");
+
             // A public link to the file.
             let (code, out) = run(&["share", &id.to_string(), "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
@@ -5089,6 +5406,56 @@ mod tests {
         if let Err(panic) = result {
             std::panic::resume_unwind(panic);
         }
+    }
+
+    /// The folder-limit check against the real account: every folder, from
+    /// one `find ""`, and a local copy of one of them with its names
+    /// decomposed (NFD, as a macOS disk has them) and one folder more. Nothing
+    /// is created. `O2CLOUD_LIVE_CLI=… cargo test live_folder_room -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_folder_room() {
+        use unicode_normalization::UnicodeNormalization;
+        let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
+        let started = Instant::now();
+        let out = std::process::Command::new(&cli)
+            .args(["find", "", "--json"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let output = cli::CliOutput {
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::new(),
+        };
+        let account: AccountFolders = cli::parse_json(&output).unwrap();
+        let live = account.folders.iter().filter(|f| f.path != "/").count();
+        println!("{live} folders, listed in {:?}", started.elapsed());
+        assert!(live > 0 && live <= MAX_FOLDERS);
+        let existing: HashSet<String> = account.folders.iter().map(|f| path_key(&f.path)).collect();
+        // A folder with a subfolder, best with an accent in its names.
+        let paths: HashSet<&str> = account.folders.iter().map(|f| f.path.as_str()).collect();
+        let parent_of = |path: &str| path.rsplit_once('/').map(|(p, _)| if p.is_empty() { "/" } else { p }).map(str::to_string);
+        let pick = account
+            .folders
+            .iter()
+            .filter(|f| f.path.matches('/').count() >= 2)
+            .filter(|f| parent_of(&f.path).is_some_and(|p| p != "/" && paths.contains(p.as_str())))
+            .max_by_key(|f| !f.path.is_ascii())
+            .expect("a folder inside another");
+        let top = parent_of(&pick.path).unwrap();
+        let (top_parent, top_name) = top.rsplit_once('/').unwrap();
+        let top_parent = if top_parent.is_empty() { "/" } else { top_parent };
+        let nfd = |name: &str| name.nfd().collect::<String>();
+        let root = std::env::temp_dir()
+            .join(format!("o2-room-{}", std::process::id()))
+            .join(nfd(top_name));
+        let dirs = [root.join(nfd(&pick.name)), root.join("o2app-carpeta-nueva")];
+        let refs: Vec<&PathBuf> = dirs.iter().collect();
+        println!("{} with {} (NFD) and a new one", top, pick.name);
+        assert_eq!(folders_to_create(&root, top_parent, &nfd(top_name), &refs, &existing), 1);
+        assert_eq!(folder_room_problem(live, 0, 1), None);
+        assert!(folder_room_problem(live, 0, MAX_FOLDERS - live + 1).is_some());
     }
 
     #[test]
@@ -5112,8 +5479,39 @@ mod tests {
         .unwrap();
         assert_eq!(
             (emptied.folders, emptied.files, emptied.left),
-            (666, 66, 66)
+            (666, 66, Some(66))
         );
+        // 1.7.1: what O2's empty left is deleted one by one; what is still
+        // there is exit 6, and said with why.
+        let out = |stdout: &str| cli::CliOutput {
+            stdout: stdout.into(),
+            stderr: String::new(),
+        };
+        let purged = trash_emptied(
+            0,
+            &out(r#"{"aborted":false,"emptied":true,"files":66,"folders":666,"freed":33137370191,"left":0,"not_deleted":[],"purged":66,"trash_size":89442621017,"verified":true}"#),
+        )
+        .unwrap();
+        assert_eq!((purged.purged, purged.not_deleted.len()), (Some(66), 0));
+        let stuck = trash_emptied(
+            6,
+            &out(r#"{"aborted":false,"emptied":true,"files":2,"folders":0,"freed":1,"left":1,"not_deleted":[{"error":"in use","id":7,"kind":"file","name":"a.001"}],"purged":1,"trash_size":2,"verified":true}"#),
+        )
+        .unwrap();
+        assert_eq!(stuck.not_deleted[0].name, "a.001");
+        // What the CLI couldn't learn after is `null`.
+        let unknown = trash_emptied(
+            0,
+            &out(r#"{"aborted":false,"emptied":true,"files":1,"folders":2,"freed":null,"left":null,"not_deleted":[],"purged":null,"trash_size":5,"verified":false}"#),
+        )
+        .unwrap();
+        assert_eq!((unknown.freed, unknown.left, unknown.purged), (None, None, None));
+        assert_eq!(stuck.not_deleted[0].error, "in use");
+        let expired = cli::CliOutput {
+            stdout: String::new(),
+            stderr: "Error: Session expired".into(),
+        };
+        assert_eq!(trash_emptied(4, &expired).unwrap_err(), SESSION_EXPIRED);
         // `restore` and `rm` say what was done under their own word.
         let restored: TrashOutcome =
             serde_json::from_str(r#"{"restored":[{"id":1,"kind":"file","name":"a"}],"failed":[],"verified":true,"warnings":["x"]}"#).unwrap();
@@ -5333,8 +5731,54 @@ mod tests {
         assert_eq!((scan.files, scan.left_out), (2, 2), "{scan:?}");
         // a, b, c, c/d, e, f, g: not the hidden one nor the FrontPage one.
         assert_eq!(scan.folders, 7);
+        assert_eq!(scan.dirs.len(), 7);
         assert_eq!(scan.with_files, HashSet::from([root.join("a")]));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn counts_the_folders_an_upload_would_create() {
+        let root = PathBuf::from("/Volumes/X/pueblo");
+        let dirs: Vec<PathBuf> = ["2019", "2019/fiestas", "2020", "Terue\u{301}l"]
+            .iter()
+            .map(|dir| root.join(dir))
+            .collect();
+        let dirs: Vec<&PathBuf> = dirs.iter().collect();
+        let existing = |paths: &[&str]| -> HashSet<String> {
+            paths.iter().map(|path| path_key(path)).collect()
+        };
+        // Nothing there yet: the folder and its 4.
+        assert_eq!(folders_to_create(&root, "/Fotos", "pueblo", &dirs, &existing(&["/", "/Fotos"])), 5);
+        // Part of it there, with its accents composed (NFC) where the disk
+        // has them decomposed: the same folder.
+        let there = existing(&["/", "/Fotos", "/Fotos/pueblo", "/Fotos/pueblo/2019", "/Fotos/pueblo/Teruél"]);
+        assert_eq!(folders_to_create(&root, "/Fotos", "pueblo", &dirs, &there), 2);
+        // To the root.
+        assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/"])), 1);
+        assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/", "/pueblo"])), 0);
+    }
+
+    #[test]
+    fn names_a_copy_in_its_own_folder() {
+        assert_eq!(copy_name("foto.jpg"), "foto (copia).jpg");
+        assert_eq!(copy_name("backup.tar.gz"), "backup.tar (copia).gz");
+        assert_eq!(copy_name("LEEME"), "LEEME (copia)");
+        assert_eq!(copy_name(".bashrc"), ".bashrc (copia)");
+    }
+
+    #[test]
+    fn says_when_a_folder_upload_does_not_fit() {
+        assert_eq!(folder_room_problem(8_280, 0, 1_720), None);
+        let full = folder_room_problem(9_884, 0, 117).unwrap();
+        assert!(
+            full.starts_with("No cabe: esta subida necesita 117 carpetas nuevas en O2, pero la cuenta ya tiene 9.884 carpetas, y O2 no deja pasar de 10.000 (FOL-1035)"),
+            "{full}"
+        );
+        let trash = folder_room_problem(8_927, 957, 117).unwrap();
+        assert!(trash.contains("8.927 carpetas y 957 carpetas en la papelera"), "{trash}");
+        assert!(folder_room_problem(9_999, 0, 1).is_none());
+        assert_eq!(thousands(1_000_000), "1.000.000");
+        assert_eq!(thousands(999), "999");
     }
 
     #[test]

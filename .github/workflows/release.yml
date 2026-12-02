@@ -164,7 +164,7 @@ jobs:
       - name: Bundle the o2cloud CLI (macOS)
         if: matrix.platform == 'macos-latest'
         env:
-          CLI_VERSION: 1.7.0
+          CLI_VERSION: 1.8.1
         run: |
           set -euo pipefail
           base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
@@ -175,9 +175,9 @@ jobs:
           curl -fsSL "$base/o2cloud-x86_64-apple-darwin.tar.gz" \
             -o "$RUNNER_TEMP/o2cloud-x86_64.tar.gz"
 
-          echo "38369c223d2e1a80aecfc2358185fe429235e55e490b68a0948f93ce45329213  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
+          echo "2fa94ed4b9f4cc1a4cbd48e240ba34ba7e101dabf076ae8eaeeba00d5e412510  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
             | shasum -a 256 -c -
-          echo "6b799c2c03831b71b190687e084849f54f940e6453efe1b050191f75e3657cde  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
+          echo "897162dc78b9b46ae80dabb19cc1262c8cf1cb20d5d7c3e711e041eac2937c71  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
             | shasum -a 256 -c -
 
           tar -xzf "$RUNNER_TEMP/o2cloud-aarch64.tar.gz" -C src-tauri/bin/macos-aarch64
@@ -191,8 +191,8 @@ jobs:
         if: matrix.platform == 'windows-latest'
         shell: pwsh
         env:
-          CLI_VERSION: 1.7.0
-          CLI_SHA256: c693a360d5d5751007cb8e2567dbaac41a256649d82023e9bcce9b80471c45bc
+          CLI_VERSION: 1.8.1
+          CLI_SHA256: 22aeb111fb9dec518491f59a97dd7f0068221e45cd274b57138ea1b0b4230c79
         run: |
           $ErrorActionPreference = "Stop"
           $zip = Join-Path $env:RUNNER_TEMP "o2cloud-windows.zip"
@@ -217,10 +217,10 @@ jobs:
       - name: Build the o2cloud CLI (Linux)
         if: matrix.platform == 'ubuntu-22.04'
         env:
-          CLI_COMMIT: c47a2a884bcc8ad1b5802df574297b3500ea5b29
+          CLI_COMMIT: 95552fbcd33bca0bd277f0cebd80dbaf4cb74c03
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v1.7.0 \
+          git clone --depth 1 --branch v1.8.1 \
             https://github.com/danielperez9430/o2cloud-cli.git \
             "$RUNNER_TEMP/o2cloud-cli"
           test "$(git -C "$RUNNER_TEMP/o2cloud-cli" rev-parse HEAD)" = "$CLI_COMMIT"

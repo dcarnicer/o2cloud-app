@@ -909,8 +909,70 @@ y la papelera, que la CLI no tiene: pedida en
       con el mismo requisito de firma que la app instalada (`c3dcfb53…`),
       entitlement de Fotos, `codesign --verify` OK, y la CLI 1.7.0 idéntica a
       la oficial. El feed del actualizador ya da la 0.5.0.
-- [ ] Actualizar desde la app (0.4.1 instalada) y probar en pantalla lo de
-      arriba y la Papelera.
+- [x] Actualizada desde la app a la 0.5.0 (2 dic 2026), y la CLI a la 1.8.1
+      desde Ajustes. Con las dos pasan los 7 tests en vivo y los 105
+      unitarios de la 0.5.0.
+- [ ] Probar en pantalla lo de arriba y la Papelera.
+
+### 32. CLI 1.7.1–1.8.1, «Copiar a…» e informe de fallo — 0.5.1 (2 dic 2026)
+
+Pedido por el usuario: adaptar la app a lo nuevo de la CLI (respuestas del
+mantenedor al #79) y ver qué funciones de la CLI faltan en la app.
+
+- [x] **1.8.1, subida sin respuesta:** tras un `502`/`504` o una conexión
+      muerta con la parte ya enviada, la CLI la busca en la carpeta (2 min
+      más 4 por GB, hasta 20) y avisa con un evento `waiting`
+      (`reason: "unanswered"`, `patience_s`). La app lo distingue del de
+      `MED-1017`, lo dice en la fila («O2 no ha contestado al recibirlo;
+      esperando a que aparezca (hasta N min)…») y amplía el vigilante a esa
+      espera más 5 min (antes cortaba a los 15, y una parte de 4 GB puede
+      esperar 18). Si no aparece, o el vigilante corta la espera, el error lo
+      dice y el reintento espera al menos 10 min (no con la sesión caducada,
+      que sigue pausando la cola). Tests de los eventos y de los plazos.
+- [x] `live_unanswered` (nuevo): CLI 1.8.1 compilada en debug con
+      `O2CLOUD_FAKE_UNANSWERED=1` contra la cuenta: evento `waiting` con
+      `patience_s: 120`, el archivo aparece a los 12,6 s y la app lo da por
+      subido. Carpeta de prueba borrada para siempre.
+- [x] **1.7.1, vaciar papelera:** la CLI borra una a una lo que deja el
+      «vaciar» de O2 y sale con 6 y `not_deleted` si queda algo. La app lee
+      el JSON también con el 6 y dice qué queda y por qué; ya no repite el
+      `trash rm` por su cuenta. Tests con los dos casos y sesión caducada.
+- [x] **Límite de carpetas antes de subir una carpeta** (como `upload-dir`
+      desde la 1.7.1; la app sube carpetas a su manera): cuenta las carpetas
+      que crearía (nombres comparados en NFC, sin las vacías si el ajuste
+      está activo) frente a las de la cuenta (`find ""`, 0,9 s con 8.404) y
+      las de la papelera; si no caben, no empieza y la fila dice cuántas
+      necesita y cuántas hay, y sugiere el .zip. Si no se puede listar la
+      cuenta, sube como antes. Tests; `live_folder_room` (nuevo) con la
+      cuenta real: `/copias/antiguas/fotos` y `fiesta` en NFD
+      cuentan como existentes, solo la carpeta nueva cuenta.
+- [x] **«Copiar a…»** (CLI `cp`, en O2, sin descargar): en el menú de una
+      selección de archivos (no carpetas ni `.o2part`), con el selector de
+      «Mover a…». En su misma carpeta, la copia se llama «nombre (copia)».
+      Un nombre ocupado da «Ya hay un archivo con ese nombre allí».
+      `live_organize` copia el zip con `--name` y comprueba el rechazo.
+- [x] **Ajustes › «Crear informe de fallo…»** (CLI `debug-report -o`):
+      .zip con versión, sistema, ajustes sin claves y registros de las
+      últimas ejecuciones con los nombres cambiados; no se envía. Probado
+      a mano: no lleva el teléfono de la cuenta.
+- [x] Revisión independiente del código (subagente), corregido: la nota de
+      «no contestó» tapaba la sesión caducada (la cola no se pausaba) y se
+      quedaba tras una espera que sí encontró la parte; un corte del
+      vigilante durante la espera no alargaba el reintento; `trash empty`
+      puede dar `freed`/`left`/`purged` a `null`; la sesión caducada en la
+      comprobación de carpetas no pausaba la cola; el informe no se podía
+      guardar encima de otro (la CLI no sobrescribe: se escribe al lado y
+      se renombra). Queda: desde Cámara o Momentos, copiar a la carpeta del
+      propio archivo da «ya hay uno con ese nombre» en vez de «(copia)».
+- [x] CLI 1.8.1 incluida y mínima (`MIN_VERSION`, `release.yml`: hashes de
+      macOS y Windows, commit `95552fb` para Linux; binario arm64 del repo
+      igual al oficial, `1b531fb1…`).
+- [x] Los tests en vivo dejaban sus carpetas en la papelera (cuentan para el
+      límite): borradas para siempre, y ahora todos los que crean algo lo
+      borran también de la papelera.
+- [ ] En la app (pantalla): «Copiar a…» a otra carpeta y a la misma;
+      «Crear informe de fallo…»; vaciar la papelera.
+- [ ] Una subida grande real con los 504 de O2, para contarlo en el #79.
 
 ## Cómo limpiar después de una prueba
 
@@ -919,4 +981,5 @@ y la papelera, que la CLI no tiene: pedida en
 - Si se quiere dejar la biblioteca vacía, borrar:
   - `~/Library/Application Support/es.dabi.o2cloud/library.json`
   - `~/Library/Caches/es.dabi.o2cloud/o2cloud/library/`
-- La papelera de O2 no se puede vaciar desde el CLI; hacerlo desde la web.
+- Las carpetas de prueba en la papelera cuentan para el límite de 10.000: borrarlas
+  para siempre (Papelera de la app, o `o2cloud trash rm folder:<id>`).
