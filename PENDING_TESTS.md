@@ -989,6 +989,16 @@ mantenedor al #79) y ver qué funciones de la CLI faltan en la app.
 - [ ] En la app (pantalla): «Copiar a…» a otra carpeta y a la misma;
       «Crear informe de fallo…»; vaciar la papelera.
 - [ ] Una subida grande real con los 504 de O2, para contarlo en el #79.
+- [x] Release **v0.5.1** publicada el 2 dic 2026. GitHub volvió a cancelar el
+      job de macOS sin arrancarlo («not acquired by Runner… capacity
+      constraints»); `gh run rerun --failed` lo completó. Resultado: 13
+      assets, checksums OK, `latest.json` con la 0.5.1 y sus 8 firmas
+      iguales a los `.sig`, la app (y la del `.dmg`) con el mismo requisito
+      de firma que la instalada (`c3dcfb53…`), entitlement de Fotos,
+      `codesign --verify` OK, y las CLI 1.8.1 arm64 e Intel idénticas a las
+      oficiales. El feed del actualizador ya da la 0.5.1.
+- [ ] Actualizar desde la app (0.5.0 instalada) y probar en pantalla lo de
+      arriba.
 
 ## Cómo limpiar después de una prueba
 
