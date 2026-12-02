@@ -17,6 +17,11 @@ built with Tauri 2 and backed by
   suggests uploading it as a .zip.
 - **Vaciar papelera** says what O2 couldn't delete, and why. The CLI
   (1.7.1) now deletes on its own what O2's «empty» leaves behind.
+- **Cámara holds everything from a photo sync:** what the phone app syncs
+  and what was uploaded from Photos, whatever the names (a `@…_story_…`
+  photo was left out before). Uploads from Photos always go to the root
+  with it, whatever folder is open. Other videos put in the root folder
+  stay in the root.
 - **Copiar a…:** copies files to another folder on O2's side, without
   downloading them. A copy in the same folder is named «nombre (copia)».
 - **Ajustes › Crear informe de fallo…:** saves the CLI's report for a bug

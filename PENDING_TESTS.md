@@ -970,6 +970,22 @@ mantenedor al #79) y ver qué funciones de la CLI faltan en la app.
 - [x] Los tests en vivo dejaban sus carpetas en la papelera (cuentan para el
       límite): borradas para siempre, y ahora todos los que crean algo lo
       borran también de la papelera.
+- [x] **Cámara = todo lo que viene de una sincronización de fotos**
+      (pedido por el usuario el 2 dic: dos fotos `@alguien_story_….jpg`
+      que sincronizó el móvil y el `.mp4` subido desde Fotos no salían en
+      Cámara, porque las reglas por nombre quitan lo que empieza por «@»).
+      Ahora Cámara tiene lo que sincroniza el móvil (sin carpeta: lo que
+      está en la raíz y no en `ls / --folder-only`) y lo subido desde Fotos
+      (biblioteca: fuente `photos`, copia en «/», por ID o nombre), sea cual
+      sea el nombre; el resto de la carpeta raíz (los `.mkv`) se queda en la
+      raíz. Las subidas desde Fotos van siempre a la raíz, abras la carpeta
+      que abras. Si no se puede listar la carpeta raíz, se usan los nombres
+      como antes. Datos reales: de 46.718 archivos del móvil, los nombres
+      quitaban 3; de la carpeta raíz quedan los 4 vídeos de Fotos (el `.mp4`, nuevo) y salen 9
+      `.mkv`. Tests del filtro y de la biblioteca.
+- [ ] En la app (pantalla): ver en Cámara › 2026 las dos fotos y el vídeo
+      `@alguien_story_…`; subir algo desde Fotos con una carpeta abierta y
+      verlo en Cámara.
 - [ ] En la app (pantalla): «Copiar a…» a otra carpeta y a la misma;
       «Crear informe de fallo…»; vaciar la papelera.
 - [ ] Una subida grande real con los 504 de O2, para contarlo en el #79.

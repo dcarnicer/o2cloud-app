@@ -268,6 +268,30 @@ impl UploadLibrary {
         }
     }
 
+    /// The copies in the root of what was uploaded from Photos (from any
+    /// device sharing the library): their IDs, and the names of those
+    /// recorded without one. Cámara shows them with what the phone syncs.
+    pub fn photos_in_root(&self) -> (HashSet<u64>, HashSet<String>) {
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        for entry in self.entries.values() {
+            if !entry.sources.iter().any(|source| source.source == "photos") {
+                continue;
+            }
+            for copy in entry.copies.iter().filter(|copy| copy.folder_path == "/") {
+                match copy.remote_id {
+                    Some(id) => {
+                        ids.insert(id);
+                    }
+                    None => {
+                        names.insert(crate::transfer::name_key(&copy.remote_name));
+                    }
+                }
+            }
+        }
+        (ids, names)
+    }
+
     pub fn lookup_hash(&self, sha256: &str) -> Option<&LibraryEntry> {
         self.entries.get(sha256)
     }
@@ -762,6 +786,36 @@ mod tests {
                 recorded_at: 1,
             }],
         }
+    }
+
+    #[test]
+    fn knows_what_in_the_root_came_from_photos() {
+        let mut library = UploadLibrary {
+            path: PathBuf::from("/tmp/o2cloud-library-photos-test.json"),
+            device_id: "device-a".into(),
+            entries: HashMap::new(),
+            fingerprints: HashMap::new(),
+            snapshots: HashMap::new(),
+            folder_id: None,
+            last_sync: None,
+            pending_snapshot: false,
+        };
+        let mut from_file = entry("c", "DSC_1.JPG", None, "/", 3);
+        from_file.sources[0].source = "file".into();
+        let mut no_id = entry("d", "IMG_0003.MOV", None, "/", 0);
+        no_id.copies[0].remote_id = None;
+        for entry in [
+            entry("a", "IMG_1.MOV", None, "/", 1),
+            entry("b", "IMG_2.HEIC", None, "/Fotos", 2),
+            from_file,
+            no_id,
+        ] {
+            library.entries.insert(entry.sha256.clone(), entry);
+        }
+        let (ids, names) = library.photos_in_root();
+        // Only from Photos, and only what is in the root.
+        assert_eq!(ids, HashSet::from([1]));
+        assert_eq!(names, HashSet::from(["IMG_0003.MOV".to_string()]));
     }
 
     #[test]

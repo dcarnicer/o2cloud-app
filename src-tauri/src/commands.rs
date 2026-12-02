@@ -44,6 +44,9 @@ pub struct AppState {
     /// One library sync at a time.
     library_sync_lock: Mutex<()>,
     all_files: RwLock<AllFilesCache>,
+    /// The IDs of the files in the root folder itself (see `CameraFilter`),
+    /// and when they were listed.
+    root_folder_files: RwLock<Option<(Instant, HashSet<u64>)>>,
 }
 
 impl AppState {
@@ -62,6 +65,7 @@ impl AppState {
             queue: crate::queue::Queue::load(app),
             library_sync_lock: Mutex::new(()),
             all_files: RwLock::new(AllFilesCache::default()),
+            root_folder_files: RwLock::new(None),
         }
     }
 }
@@ -1836,14 +1840,34 @@ pub async fn list_dir(
     let (mut files, mut warnings) = transfer::group_logical_files(listing.files);
     let mut virtual_folders = Vec::new();
 
+    let in_camera = virtual_path
+        .as_deref()
+        .is_some_and(|key| key == "camera" || key.starts_with("camera/"));
+    let at_root = base_folder.is_none()
+        && base_path
+            .as_deref()
+            .map(normalize_path)
+            .as_deref()
+            .map(|p| p == "/")
+            .unwrap_or(true);
+    let filter = if in_camera || (virtual_path.is_none() && at_root && settings.group_camera) {
+        camera_filter(&app, &cli_path, &state, fresh.unwrap_or(false)).await
+    } else {
+        None
+    };
+    let is_camera = |file: &LogicalFile| match &filter {
+        Some(filter) => filter.is_camera(file),
+        None => camera::is_camera_capture(file),
+    };
+
     match virtual_path.as_deref() {
         Some("camera") => {
-            files.retain(camera::is_camera_capture);
+            files.retain(is_camera);
             virtual_folders = year_folders(&files);
             files.clear();
         }
         Some(key) if key.starts_with("camera/") => {
-            files.retain(camera::is_camera_capture);
+            files.retain(is_camera);
             let selected = key.trim_start_matches("camera/");
             if selected != "all" {
                 let year = if selected == "unknown" {
@@ -1855,16 +1879,9 @@ pub async fn list_dir(
             }
         }
         _ => {
-            let at_root = base_folder.is_none()
-                && base_path
-                    .as_deref()
-                    .map(normalize_path)
-                    .as_deref()
-                    .map(|p| p == "/")
-                    .unwrap_or(true);
             if at_root && settings.group_camera {
                 let (camera_files, other): (Vec<_>, Vec<_>) =
-                    files.into_iter().partition(camera::is_camera_capture);
+                    files.into_iter().partition(|file| is_camera(file));
                 if !camera_files.is_empty() {
                     virtual_folders.push(VirtualFolder {
                         key: "camera".into(),
@@ -2406,6 +2423,74 @@ impl UploadTarget {
 fn invalidate_after_upload(state: &AppState) {
     state.listings.mark_all_stale();
     state.all_files.write().unwrap().at = None;
+    *state.root_folder_files.write().unwrap() = None;
+}
+
+/// How long the root folder's file IDs are taken as they were.
+const ROOT_FOLDER_FILES_TTL: Duration = Duration::from_secs(5 * 60);
+
+/// What goes in Cámara: everything that comes from a photo sync, together
+/// (the user's rule, 2026-12-02). The root's listing has the files the
+/// phone app syncs, which have no folder, and the files in the root folder
+/// itself; of these, only what was uploaded from Photos. Any photo or video,
+/// whatever its name: on 2026-12-01 two `@…_story_….jpg` the phone synced
+/// and the `.mp4` uploaded from Photos were left out by the name rules.
+struct CameraFilter {
+    /// Files in the root folder itself (`ls / --folder-only`).
+    in_root_folder: HashSet<u64>,
+    /// Of those, uploaded from Photos (`UploadLibrary::photos_in_root`).
+    photos_ids: HashSet<u64>,
+    photos_names: HashSet<String>,
+}
+
+impl CameraFilter {
+    fn is_camera(&self, file: &LogicalFile) -> bool {
+        if camera::media_kind(&file.name).is_none() {
+            return false;
+        }
+        let ids = || file.normal_id.into_iter().chain(file.parts.iter().map(|part| part.id));
+        !ids().any(|id| self.in_root_folder.contains(&id))
+            || ids().any(|id| self.photos_ids.contains(&id))
+            || self.photos_names.contains(&transfer::name_key(&file.name))
+    }
+}
+
+/// The `CameraFilter` for the root's listing, or none if the root folder
+/// can't be listed (Cámara then goes by names, as before).
+async fn camera_filter(
+    app: &AppHandle,
+    cli_path: &Path,
+    state: &AppState,
+    fresh: bool,
+) -> Option<CameraFilter> {
+    let cached = state
+        .root_folder_files
+        .read()
+        .unwrap()
+        .as_ref()
+        .filter(|(at, _)| !fresh && at.elapsed() < ROOT_FOLDER_FILES_TTL)
+        .map(|(_, ids)| ids.clone());
+    let in_root_folder = match cached {
+        Some(ids) => ids,
+        None => {
+            let args = vec![
+                "ls".to_string(),
+                "/".to_string(),
+                "--folder-only".to_string(),
+                "--json".to_string(),
+            ];
+            let listing: LsResponse = cli::run_json(app, cli_path, &args).await.ok()?;
+            let ids: HashSet<u64> = listing.files.iter().map(|file| file.id).collect();
+            *state.root_folder_files.write().unwrap() = Some((Instant::now(), ids.clone()));
+            ids
+        }
+    };
+    let (photos_ids, photos_names) = state.library.read().unwrap().photos_in_root();
+    Some(CameraFilter {
+        in_root_folder,
+        photos_ids,
+        photos_names,
+    })
 }
 
 fn new_upload_from_receipt(
@@ -5756,6 +5841,41 @@ mod tests {
         // To the root.
         assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/"])), 1);
         assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/", "/pueblo"])), 0);
+    }
+
+    #[test]
+    fn camera_has_what_comes_from_a_photo_sync() {
+        let file = |id: u64, name: &str| LogicalFile {
+            name: name.into(),
+            size: 1,
+            date: None,
+            chunked: false,
+            cli_split: false,
+            manifest_id: None,
+            normal_id: Some(id),
+            parts: vec![],
+            incomplete: false,
+        };
+        // The root folder has 10–13; 10 and 13 were uploaded from Photos.
+        let filter = CameraFilter {
+            in_root_folder: HashSet::from([10, 11, 12, 13]),
+            photos_ids: HashSet::from([10]),
+            photos_names: HashSet::from([transfer::name_key("IMG_0003.MOV")]),
+        };
+        // Synced by the phone (no folder), whatever the name: the case of
+        // 2026-12-01.
+        assert!(filter.is_camera(&file(1, "@alguien_story_2026-12-01_17-14-58.jpg")));
+        assert!(filter.is_camera(&file(2, "ScreenRecording_12-01-2026.mp4")));
+        assert!(filter.is_camera(&file(3, "IMG_0004.HEIC")));
+        // Uploaded from Photos into the root, by ID or (recorded without
+        // one) by name.
+        assert!(filter.is_camera(&file(10, "@alguien_story_2026-12-01_17-14-58.mp4")));
+        assert!(filter.is_camera(&file(13, "IMG_0003.MOV")));
+        // Put in the root folder some other way: not a photo sync.
+        assert!(!filter.is_camera(&file(11, "[Grupo] Serie - 01 [1080p].mkv")));
+        assert!(!filter.is_camera(&file(12, "DSC_0001.JPG")));
+        // Only photos and videos.
+        assert!(!filter.is_camera(&file(4, "notas.txt")));
     }
 
     #[test]

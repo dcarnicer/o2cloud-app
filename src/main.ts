@@ -356,6 +356,10 @@ type MenuEntry =
   | "separator";
 
 const ROOT: Crumb = { id: null, name: "O2 Cloud", path: "/" };
+/** Where uploads from Photos go, whatever folder is open: the root, with
+ * what the phone app syncs, so Cámara has all that comes from a photo sync
+ * (the user's rule, 2026-12-02). */
+const PHOTOS_TARGET = ROOT;
 const CAMERA: Crumb = { id: null, name: "Cámara", path: "/", virtual: "camera" };
 /** What O2 groups photos into by itself (the CLI's `labels`). */
 const MOMENTS: Crumb = { id: null, name: "Momentos", path: "/", virtual: "labels:moments" };
@@ -4693,7 +4697,7 @@ async function loadPhotos() {
     await Promise.all([libraryPromise, listPromise]);
     if (seq !== photosSeq) return;
     try {
-      const crumb = currentCrumb();
+      const crumb = PHOTOS_TARGET;
       const matches = await invoke<PhotoLibraryMatch[]>("library_match_photos", {
         assets: state.photos.assets,
         folderId: crumb.id,
@@ -4718,7 +4722,7 @@ async function loadPhotos() {
 
 function matchPhotoAssets(assets: PhotoAsset[]) {
   if (!assets.length) return;
-  const crumb = currentCrumb();
+  const crumb = PHOTOS_TARGET;
   void invoke<PhotoLibraryMatch[]>("library_match_photos", {
     assets,
     folderId: crumb.id,
@@ -4761,10 +4765,8 @@ async function openPhotos() {
     return;
   }
 
-  const crumb = currentCrumb();
-  const destination = crumb.virtual ? "/" : crumb.path;
   $("#photos-where").textContent =
-    destination === "/" ? "Se subirán a la raíz de O2 Cloud." : `Se subirán a ${destination}.`;
+    "Se subirán a la raíz de O2 Cloud, con la Cámara: todo lo que llega de Fotos y del móvil va junto.";
   state.photos.assets = [];
   state.photos.total = 0;
   state.photos.truncated = false;
@@ -4897,9 +4899,8 @@ async function uploadPhotos(assets: PhotoAsset[]) {
       uploadButton.textContent = uploadLabel;
     }
 
-    const crumb = currentCrumb();
-    if (crumb.id != null) knownEmptyFolders.delete(crumb.id);
-    const destination = crumb.virtual ? "/" : crumb.path;
+    const crumb = PHOTOS_TARGET;
+    const destination = crumb.path;
     const duplicates = assets.filter((asset) => {
       const match = photoMatch(asset);
       return match && !match.in_target && match.copies.length > 0;
