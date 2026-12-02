@@ -4,23 +4,24 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **Papelera:** the sidebar lists O2's trash and restores, deletes for good
-  or empties it (o2cloud CLI 1.7.0, bundled and required). Folders in the
-  trash still count toward O2's limit of about 10,000 folders an account.
-- **Organize and find:** «Renombrar…» and «Mover a…» from the selection's
-  menu; Enter in the search box searches the whole account; «Compartir
-  enlace…» and «Enlaces compartidos» for public links.
-- **Subir carpeta como .zip:** a folder goes up as one `.zip`, using no
-  folders from O2's limit. The app makes the zip itself (fast: photos and
-  videos aren't compressed again), keeps it until it's in O2, and resumes
-  its parts when O2 answers 504 at the end of a big part.
-- **Folder uploads:** leave out what O2 always rejects (`.tmp`, FrontPage's
-  `_vti_cnf`) and, by default, folders with nothing to upload; go into a
-  folder already in O2 whatever the encoding of its accents, instead of
-  making a twin; and say in Spanish why O2 refused a file (`MED-1050`,
-  `MED-1000`) or a new folder (`FOL-1035`, the folder limit).
-- Transfers that may pass are tried again for longer (up to about 45
-  minutes), and a zip keeps the O2 session alive while it's made.
+- **o2cloud CLI 1.8.1, bundled and required.** When O2 doesn't answer at
+  the end of a big part (a `504`) but stores it anyway, the CLI now waits
+  for it to show up instead of failing. The app gives the CLI that time
+  and says so on the row («esperando a que aparezca»), instead of taking
+  the wait for a stalled transfer. If the part doesn't show up, the next
+  try waits at least 10 minutes, so it isn't sent twice.
+- **Folder uploads check the folder limit first.** An O2 account holds
+  10,000 folders, and those in the trash count. A folder upload that
+  needs more than there is room for no longer starts and stops half done.
+  It says how many folders it needs and how many the account has, and
+  suggests uploading it as a .zip.
+- **Vaciar papelera** says what O2 couldn't delete, and why. The CLI
+  (1.7.1) now deletes on its own what O2's «empty» leaves behind.
+- **Copiar a…:** copies files to another folder on O2's side, without
+  downloading them. A copy in the same folder is named «nombre (copia)».
+- **Ajustes › Crear informe de fallo…:** saves the CLI's report for a bug
+  report as a .zip. It has file and folder names replaced and no keys, and
+  is sent nowhere.
 
 ## Downloads
 
@@ -29,7 +30,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.7.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.8.1 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 
