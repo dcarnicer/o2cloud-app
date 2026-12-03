@@ -6,6 +6,7 @@ mod download_dir;
 mod library;
 mod photos;
 mod queue;
+mod sync_dir;
 mod transfer;
 mod types;
 mod zipper;
@@ -99,6 +100,8 @@ pub fn run() {
             commands::get_quota,
             commands::check_cli_update,
             commands::cli_debug_report,
+            commands::check_local_files,
+            commands::sync_plan,
             commands::install_cli_update,
         ])
         .build(tauri::generate_context!())

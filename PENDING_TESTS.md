@@ -1000,6 +1000,52 @@ mantenedor al #79) y ver qué funciones de la CLI faltan en la app.
 - [ ] Actualizar desde la app (0.5.0 instalada) y probar en pantalla lo de
       arriba.
 
+### 33. Comprobar con `fix` y «Sincronizar carpeta» — sin publicar (3 dic 2026)
+
+Decisiones del usuario (3 dic, una a una en diálogos): `fix` «comprobar y
+preguntar»; sincronización «como se comporte la CLI»; la app no sincroniza si
+el ensayo crearía gemelas por los acentos, y issue en la CLI (abierta como
+[o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84),
+en español a petición suya). #69 cerrada con comentario; #79 espera a la
+subida real del disco externo.
+
+- [x] Antes de subir archivos o carpetas, `fix --json` (solo lee) y, si
+      encuentra algo, «Reparar y subir» / «Subir sin reparar» / «Cancelar».
+      Medido: 4.670 archivos multimedia de las 4 carpetas pendientes del
+      disco externo en 40 s, nada que reparar; `backup` (12.536) en 1 min 43 s,
+      13 extensiones equivocadas (8 BMP y 3 TIFF como `.jpg`, un GIF y un
+      PNG cambiados). De los 369 rechazos de `backup`, el resto no es cosa de
+      `fix`.
+- [x] «Reparar…» en una subida fallida que O2 rechazó por su contenido:
+      la misma comprobación y pregunta, y vuelve a subirla (con su nombre
+      nuevo si cambia). Tests de lectura del JSON de `fix` (formas reales de
+      la 1.8.1: PNG como `.jpg`, nombre entre comillas, `damaged`).
+- [x] «Sincronizar carpeta…» (`upload-dir --update [--delete --delete-max
+      N] --json-lines`): ensayo primero; gemelas por acentos detectadas con
+      `find ""` y rechazadas; con borrados, pregunta si quitarlos; trabajo
+      de cola (`sync` en `queue.json`). `live_sync` (nuevo) contra la
+      cuenta: el ensayo NFD marca la gemela; un archivo nuevo, uno cambiado
+      y uno borrado dan subir 1, actualizar 1 y quitar 1, y la ejecución lo
+      hace. Carpeta de prueba borrada para siempre.
+- [x] Revisión independiente del código (subagente), corregido: `fix` sale
+      con 2 (no 6) si algo no se pudo reparar, con su lista: la app la leía
+      como error y cancelaba la subida tras renombrar; y lo que eliges tú no
+      lo renombra nunca (se dice «renómbralo tú»). Una sincronización rompía
+      los avisos de fin de las demás subidas (su resultado no es un resumen
+      de subida). Borrados que la CLI retiene (`delete_withheld`) salían
+      como «Sincronizada»: ahora lo dice y queda como fallida. El ensayo con
+      `--delete` lo rechaza la CLI en carpetas vacías, con nombres que O2
+      cambia o raíces de disco: ahora se ensaya sin él y se dice por qué.
+      La sincronización pasa antes la comprobación de `fix`; las gemelas
+      también se buscan sin emoji (O2 los quita); se avisa de las copias
+      repetidas que `--delete` también tira; se cuentan bien carpetas
+      borradas y borrados fallidos; un disco que se va a mitad deja el
+      trabajo esperando.
+- [x] Los 10 tests en vivo pasan con la 1.8.1 (con `live_sync`), en paralelo
+      a la subida del disco externo; 116 unitarios.
+- [ ] En la app (pantalla): subir una carpeta con un PNG llamado `.jpg` y ver
+      la pregunta; «Sincronizar carpeta…» con algo cambiado y algo borrado.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

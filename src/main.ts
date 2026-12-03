@@ -4,7 +4,7 @@ import { join } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { confirm, open, save } from "@tauri-apps/plugin-dialog";
+import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
@@ -2651,6 +2651,7 @@ function backgroundMenu(): MenuEntry[] {
     { label: "Subir archivos…", run: () => void chooseFiles(false) },
     { label: "Subir carpeta…", run: () => void chooseFiles(true) },
     { label: "Subir carpeta como .zip…", run: () => void chooseZipFolders() },
+    { label: "Sincronizar carpeta…", run: () => void chooseSyncFolder() },
   ];
   if (state.photos.available) {
     items.push({ label: "Subir desde Fotos…", run: () => void openPhotos() });
@@ -2689,6 +2690,7 @@ interface QueueRow {
   detail: HTMLDivElement;
   cancel: HTMLButtonElement;
   retry: HTMLButtonElement;
+  repair: HTMLButtonElement;
 }
 
 // Rows are updated in place, so the bar animates between updates and an
@@ -2780,6 +2782,17 @@ function createQueueRow(): QueueRow {
       retryJobs([id]);
     }
   });
+  // For a file O2 refused for what's in it: `fix` it on the disk, then again.
+  const repair = document.createElement("button");
+  repair.type = "button";
+  repair.className = "link-btn queue-repair hidden";
+  repair.textContent = "Reparar…";
+  repair.title = "Comprueba qué tiene el archivo y, si tú quieres, lo repara en tu disco y lo vuelve a subir";
+  repair.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const job = repair.dataset.id ? jobOf(repair.dataset.id) : undefined;
+    if (job) void repairJob(job);
+  });
   // Cancels a running job, or takes a waiting or failed one out of the queue.
   const cancel = document.createElement("button");
   cancel.type = "button";
@@ -2790,7 +2803,7 @@ function createQueueRow(): QueueRow {
   });
   const actions = document.createElement("span");
   actions.className = "queue-actions";
-  actions.append(retry, cancel);
+  actions.append(repair, retry, cancel);
   top.append(name, message, actions);
 
   const bar = document.createElement("div");
@@ -2802,7 +2815,7 @@ function createQueueRow(): QueueRow {
   const detail = document.createElement("div");
   detail.className = "queue-detail";
   row.append(top, bar, detail);
-  return { row, name, message, fill, detail, cancel, retry };
+  return { row, name, message, fill, detail, cancel, retry, repair };
 }
 
 function updateQueueRow(view: QueueRow, item: TransferProgress) {
@@ -2850,6 +2863,12 @@ function updateQueueRow(view: QueueRow, item: TransferProgress) {
     : canRetry && folderOf(item.id) !== null
       ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
       : "";
+
+  const failedJob = canRetry ? jobOf(item.id) : undefined;
+  const canRepair =
+    failedJob?.spec.kind === "upload_path" && !failedJob.spec.zip && refusedForContent(item.message);
+  view.repair.classList.toggle("hidden", !canRepair);
+  view.repair.dataset.id = canRepair ? item.id : "";
 
   const job = queueJobs.get(item.id);
   const canRemove = job !== undefined && (job.state !== "done" || !!job.conflicts?.length);
@@ -3095,6 +3114,9 @@ type JobSpec =
       known_sha256?: string | null;
       /** A folder sent as one .zip (`o2cloud upload-zip`). */
       zip?: boolean;
+      /** «Sincronizar carpeta»: the CLI's `upload-dir --update`, and
+       * `--delete` (up to `delete_max` items) if so. */
+      sync?: { delete: boolean; delete_max: number | null } | null;
     }
   | { kind: "upload_photo"; asset_id: string; folder_id: number | null; folder_path: string }
   | { kind: "download"; args: Record<string, unknown> }
@@ -3502,6 +3524,13 @@ function jobFinished(event: JobFinished) {
   // Back in the queue, waiting for a login or its disk: not over.
   if (event.session_expired || event.missing) return;
   const spec = event.spec;
+  if (spec.kind === "upload_path" && spec.sync) {
+    // Its detail is a sync's outcome, said on its own.
+    toast(`«${spec.path.split(/[\\/]/).filter(Boolean).pop()}»: ${event.message}`, event.ok ? "success" : "error", 10000);
+    refreshUploadFolder(event.id, spec);
+    reportTallies(event.id);
+    return;
+  }
   if (isUploadSpec(spec)) {
     const summary = event.detail as UploadSummary | null;
     if (summary) {
@@ -4058,6 +4087,180 @@ async function uploadPaths(
   );
 }
 
+/** Whether an upload's error is O2 refusing a file for what's in it, or for
+ * an extension that isn't what it is: what `o2cloud fix` may repair. */
+function refusedForContent(error: string): boolean {
+  return /MED-1000|MED-1050|O2 no acepta|O2 no lo acepta|O2 no ha podido leer|perfil de color/.test(error);
+}
+
+/** «Reparar…» on a failed upload: what `fix` finds in its file or folder,
+ * repaired on the disk if the user says so, then uploaded again (with its
+ * new name, if a file chosen on its own was renamed). */
+async function repairJob(job: QueueJob) {
+  if (job.spec.kind !== "upload_path") return;
+  const spec = job.spec;
+  let problems: LocalProblem[];
+  try {
+    problems = await invoke<LocalProblem[]>("check_local_files", { paths: [spec.path], apply: false });
+  } catch (error) {
+    reportError(error);
+    return;
+  }
+  const repairable = problems.filter((p) => canRepair(p, [spec.path]));
+  if (!repairable.length) {
+    await message(
+      problems.length
+        ? describeLocalProblems(problems, [spec.path])
+        : "No hay nada que se pueda reparar: la extensión es la correcta y el perfil de color se lee bien. O2 lo rechaza por otra causa (vacío, dañado o incompleto).",
+      { title: "Reparar", kind: "info" },
+    );
+    return;
+  }
+  const choice = await message(
+    `${describeLocalProblems(problems, [spec.path])}\n\n«Reparar y reintentar» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y vuelve a subir.`,
+    { title: "Reparar", kind: "warning", buttons: { ok: "Reparar y reintentar", cancel: "Cancelar" } },
+  );
+  if (!(choice === "Ok" || choice === "Reparar y reintentar")) return;
+  try {
+    const done = await invoke<LocalProblem[]>("check_local_files", { paths: [spec.path], apply: true });
+    const fixed = done.filter((p) => p.fixed);
+    const failed = done.filter((p) => p.error);
+    toast(
+      `Reparados ${fixed.length} de ${repairable.length}.` +
+        (failed.length ? ` No se pudo con ${failed.length}: ${baseName(failed[0].path)}: ${failed[0].error}` : ""),
+      failed.length ? "error" : "success",
+      10000,
+    );
+    const renamed = fixed.find((p) => p.path === spec.path && p.rename_to)?.rename_to;
+    if (renamed) {
+      // The job's file has another name now: a new job for it.
+      await invoke("queue_remove", { id: job.id });
+      await addJobs([{ spec: { ...spec, path: renamed }, name: baseName(renamed) }]);
+    } else {
+      retryJobs([job.id]);
+    }
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+/** A local file `o2cloud fix` finds O2 would refuse or rename. */
+interface LocalProblem {
+  path: string;
+  problem: "extension" | "mislabelled" | "damaged" | "name" | string;
+  fixed: boolean;
+  rename_to: string | null;
+  named_as: string | null;
+  is: string | null;
+  error: string | null;
+}
+
+/** The last step of a path, for messages. */
+function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() || path;
+}
+
+/** Whether `fix --apply` can repair it: not a damaged colour profile, and
+ * not the name of a file or folder chosen itself (`fix` never renames what
+ * it's given). */
+function canRepair(problem: LocalProblem, chosen: string[]): boolean {
+  return problem.problem !== "damaged" && !(problem.problem === "name" && chosen.includes(problem.path));
+}
+
+/** What `fix` found, said in Spanish: one line per kind, with an example. */
+function describeLocalProblems(problems: LocalProblem[], chosen: string[] = []): string {
+  const manual = problems.filter((p) => p.problem === "name" && chosen.includes(p.path));
+  problems = problems.filter((p) => !manual.includes(p));
+  const of = (kind: string) => problems.filter((p) => p.problem === kind);
+  const lines: string[] = [];
+  const extension = of("extension");
+  if (extension.length) {
+    const e = extension[0];
+    lines.push(
+      `• ${plural(extension.length, "archivo", "archivos")} con la extensión equivocada (p. ej. ${baseName(e.path)} es ${e.is ?? "otra cosa"}${e.rename_to ? `: pasaría a ${baseName(e.rename_to)}` : ""}). O2 puede rechazarlos.`,
+    );
+  }
+  const mislabelled = of("mislabelled");
+  if (mislabelled.length) {
+    lines.push(
+      `• ${plural(mislabelled.length, "JPEG", "JPEG")} con un perfil de color que O2 no lee (MED-1000; p. ej. ${baseName(mislabelled[0].path)}). Se corrige el perfil sin tocar la imagen.`,
+    );
+  }
+  const name = of("name");
+  if (name.length) {
+    lines.push(
+      `• ${plural(name.length, "nombre", "nombres")} que O2 cambia (comillas alrededor, un punto al final; p. ej. ${baseName(name[0].path)}): no los volvería a encontrar y los subiría cada vez.`,
+    );
+  }
+  const damaged = of("damaged");
+  if (damaged.length) {
+    lines.push(
+      `• ${plural(damaged.length, "JPEG", "JPEG")} con el perfil de color dañado (p. ej. ${baseName(damaged[0].path)}): no se puede reparar sin riesgo; guárdalos de nuevo desde un editor de fotos. O2 los rechazará.`,
+    );
+  }
+  for (const p of manual) {
+    lines.push(
+      `• ${baseName(p.path)}: O2 lo guardaría con otro nombre${p.rename_to ? `; renómbralo tú a ${baseName(p.rename_to)}` : ""} (lo que eliges no se renombra solo).`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Before an upload, look for what O2 would refuse or rename (`o2cloud
+ * fix`, which only reads) and offer to repair it on the disk: the user's
+ * choice (2026-12-03), nothing changes without it. The paths to upload,
+ * with any renamed one's new name, or null to upload nothing. */
+async function offerLocalRepairs(paths: string[]): Promise<string[] | null> {
+  const checkId = queueOperation("library", "Comprobando qué rechazará O2", "Leyendo los archivos…", false);
+  let problems: LocalProblem[];
+  try {
+    problems = await invoke<LocalProblem[]>("check_local_files", { paths, apply: false });
+    finishOperation(checkId, problems.length ? `${problems.length} por reparar` : "Nada que reparar");
+  } catch (error) {
+    // The upload goes as before; O2 says what it refuses.
+    finishOperation(checkId, "No se pudo comprobar", true);
+    console.error(error);
+    return paths;
+  }
+  const repairable = problems.filter((p) => canRepair(p, paths));
+  if (!problems.length) return paths;
+  const text =
+    `En lo que vas a subir hay archivos que O2 rechazará o guardará con otro nombre:\n\n${describeLocalProblems(problems, paths)}` +
+    (repairable.length
+      ? "\n\n«Reparar y subir» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y luego sube."
+      : "");
+  const choice = repairable.length
+    ? await message(text, {
+        title: "Antes de subir",
+        kind: "warning",
+        buttons: { yes: "Reparar y subir", no: "Subir sin reparar", cancel: "Cancelar" },
+      })
+    : await message(text, {
+        title: "Antes de subir",
+        kind: "warning",
+        buttons: { ok: "Subir igualmente", cancel: "Cancelar" },
+      });
+  if (choice === "Cancel" || choice === "Cancelar") return null;
+  if (!(choice === "Yes" || choice === "Reparar y subir")) return paths;
+  try {
+    const done = await invoke<LocalProblem[]>("check_local_files", { paths, apply: true });
+    const fixed = done.filter((p) => p.fixed);
+    const failed = done.filter((p) => p.error);
+    toast(
+      `Reparados ${fixed.length} de ${repairable.length}.` +
+        (failed.length ? ` No se pudo con ${failed.length}: ${baseName(failed[0].path)}: ${failed[0].error}` : ""),
+      failed.length ? "error" : "success",
+      10000,
+    );
+    // A file chosen on its own may now have another name.
+    const renamed = new Map(fixed.filter((p) => p.rename_to).map((p) => [p.path, p.rename_to as string]));
+    return paths.map((path) => renamed.get(path) ?? path);
+  } catch (error) {
+    reportError(error);
+    return null;
+  }
+}
+
 /**
  * Hash local photos/videos and ask about files already anywhere in O2 before
  * opening the upload queue. Folders are checked by the normal target-folder
@@ -4069,6 +4272,9 @@ async function prepareUploadPaths(paths: string[]) {
     showLoginModal();
     return;
   }
+  const repaired = await offerLocalRepairs(paths);
+  if (!repaired) return;
+  paths = repaired;
   const crumb = currentCrumb();
   // The check hashes files before the upload queue starts, which can take a
   // while on a slow disk. Show it as an operation with live progress instead
@@ -4140,6 +4346,145 @@ async function chooseFiles(folder: boolean) {
   if (!selected) return;
   const paths = Array.isArray(selected) ? selected : [selected];
   await prepareUploadPaths(paths);
+}
+
+/** What «Sincronizar carpeta» would do (the CLI's dry run). */
+interface SyncPlan {
+  upload: number;
+  update: number;
+  resume: number;
+  unchanged: number;
+  older: number;
+  new_folders: number;
+  delete_files: number;
+  delete_folders: number;
+  delete_items: number;
+  delete_examples: string[];
+  beyond_limits: number;
+  /** Extra identical copies of a file that `--delete` also trashes. */
+  duplicates: number;
+  /** Why `--delete` can't be used here, if it can't (the CLI's words). */
+  delete_refused: string | null;
+  twins: string[];
+  warnings: string[];
+}
+
+/** «Sincronizar carpeta…»: a local folder into the folder shown, as the
+ * CLI's `upload-dir --update` does it (the user's choice, 2026-12-03): new
+ * and changed files go up, the old copies to O2's trash; and, if the user
+ * says so after seeing the list, what the disk no longer has goes to the
+ * trash too (`--delete`, at most what was shown). A dry run first. */
+async function chooseSyncFolder() {
+  if (!state.session?.logged_in) {
+    showLoginModal();
+    return;
+  }
+  const crumb = currentCrumb();
+  if (crumb.virtual) {
+    toast("Abre la carpeta de O2 en la que sincronizar (o la raíz).", "info");
+    return;
+  }
+  const selected = await open({ directory: true, multiple: false, title: "Elige la carpeta que sincronizar" });
+  if (!selected || Array.isArray(selected)) return;
+  const repaired = await offerLocalRepairs([selected]);
+  if (!repaired) return;
+  const path = repaired[0];
+  const name = baseName(path);
+  const where = crumb.path === "/" ? "O2 Cloud" : crumb.path;
+  const target = joinPath(crumb.path, name);
+  const checkId = queueOperation("cli", `Sincronizar ${name}`, "Comparando con O2 (ensayo: no cambia nada)…", true);
+  let plan: SyncPlan;
+  try {
+    plan = await invoke<SyncPlan>("sync_plan", {
+      path,
+      folderId: crumb.id,
+      folderPath: crumb.path,
+      delete: true,
+    });
+    finishOperation(checkId, "Comparada");
+  } catch (error) {
+    finishOperation(checkId, String(error), true);
+    reportError(error);
+    return;
+  }
+  if (plan.twins.length) {
+    await message(
+      `No sincronizo «${name}»: ${plural(plan.twins.length, "archivo se subiría", "archivos se subirían")} otra vez junto a una copia que O2 ya tiene con el mismo nombre, pero con los acentos escritos de otra forma (p. ej. ${plan.twins[0]}). La CLI aún no los empareja (pedido en o2cloud-cli#84).\n\n«Subir carpeta» sí los empareja: sube lo que falta sin duplicar, aunque no actualiza lo cambiado.`,
+      { title: "Sincronizar carpeta", kind: "warning" },
+    );
+    return;
+  }
+  const deletions = plan.delete_items;
+  const toSend = plan.upload + plan.update + plan.resume;
+  if (plan.delete_refused && !toSend) {
+    toast(`«${name}» ya está al día en ${target}.`, "success");
+    return;
+  }
+  if (!toSend && !deletions) {
+    toast(`«${name}» ya está al día en ${target}.`, "success");
+    return;
+  }
+  const lines = [
+    `Sincronizar «${name}» con ${target}:`,
+    "",
+    `• ${plural(plan.upload, "archivo nuevo", "archivos nuevos")} que subir${plan.new_folders ? ` (${plural(plan.new_folders, "carpeta nueva", "carpetas nuevas")})` : ""}.`,
+  ];
+  if (plan.update) {
+    lines.push(`• ${plural(plan.update, "archivo cambiado", "archivos cambiados")} que actualizar: la versión de O2 va a la papelera.`);
+  }
+  if (plan.resume) lines.push(`• ${plural(plan.resume, "archivo", "archivos")} a medias que terminar.`);
+  if (plan.unchanged) lines.push(`• ${plural(plan.unchanged, "archivo igual", "archivos iguales")}: no se tocan.`);
+  if (plan.older) lines.push(`• ${plural(plan.older, "archivo más nuevo", "archivos más nuevos")} en O2 que en el disco: no se tocan.`);
+  if (plan.beyond_limits) lines.push(`• ${plural(plan.beyond_limits, "archivo", "archivos")} por encima de los límites de O2: no se suben.`);
+  if (deletions) {
+    const examples = plan.delete_examples.join(", ");
+    lines.push(
+      "",
+      `Y en O2 hay ${plural(plan.delete_files, "archivo", "archivos")} y ${plural(plan.delete_folders, "carpeta", "carpetas")} que ya no están en el disco (p. ej. ${examples}). «Sincronizar y quitar lo borrado» los manda a la papelera de O2 (60 días); «Sincronizar sin quitar nada» los deja.`,
+    );
+    if (plan.duplicates) {
+      lines.push(
+        `Con eso también irían a la papelera ${plural(plan.duplicates, "copia repetida", "copias repetidas")} (iguales) de archivos que están más de una vez con su nombre.`,
+      );
+    }
+    if (plan.warnings.some((w) => w.includes("more than half"))) {
+      lines.push("Ojo: es más de la mitad de lo que hay en esa carpeta de O2. ¿Seguro que es la carpeta correcta?");
+    }
+  }
+  if (plan.delete_refused) {
+    lines.push("", `No se puede quitar de O2 lo que ya no esté en el disco: ${plan.delete_refused}`);
+  }
+  lines.push("", "Se añade a la cola de transferencias.");
+  const choice = deletions
+    ? await message(lines.join("\n"), {
+        title: "Sincronizar carpeta",
+        kind: "warning",
+        buttons: { yes: "Sincronizar y quitar lo borrado", no: "Sincronizar sin quitar nada", cancel: "Cancelar" },
+      })
+    : await message(lines.join("\n"), {
+        title: "Sincronizar carpeta",
+        kind: "info",
+        buttons: { ok: "Sincronizar", cancel: "Cancelar" },
+      });
+  if (choice === "Cancel" || choice === "Cancelar") return;
+  const withDelete = deletions > 0 && (choice === "Yes" || choice === "Sincronizar y quitar lo borrado");
+  if (!toSend && !withDelete) return;
+  await addJobs(
+    [
+      {
+        spec: {
+          kind: "upload_path" as const,
+          path,
+          folder_id: crumb.id,
+          folder_path: crumb.path,
+          sync: { delete: withDelete, delete_max: withDelete ? deletions : null },
+        },
+        name,
+      },
+    ],
+    crumbKey(crumb),
+  );
+  toast(`«${name}» se sincronizará con ${where}.`, "info");
 }
 
 /** Choose local folders and send each as one .zip to the folder shown. */
@@ -6578,6 +6923,7 @@ async function bootstrap() {
       { label: "Archivos…", run: () => void chooseFiles(false) },
       { label: "Carpeta…", run: () => void chooseFiles(true) },
       { label: "Carpeta como .zip…", run: () => void chooseZipFolders() },
+      { label: "Sincronizar carpeta…", run: () => void chooseSyncFolder() },
     ];
     if (state.photos.available) {
       items.push("separator", { label: "Desde Fotos…", run: () => void openPhotos() });

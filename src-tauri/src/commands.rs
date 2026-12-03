@@ -97,7 +97,7 @@ fn normalize_path(path: &str) -> String {
     }
 }
 
-fn join_path(parent: &str, name: &str) -> String {
+pub(crate) fn join_path(parent: &str, name: &str) -> String {
     if parent == "/" {
         format!("/{name}")
     } else {
@@ -1957,7 +1957,7 @@ async fn create_folder_inner(
 /// deleted for good (checked on 2026-12-01: 957 folders taken to the trash
 /// freed none; emptying it did). Said in Spanish, with what to do; the
 /// CLI's words (with its own hint since 1.7.0) stay below.
-fn explain_folder_limit(err: &str) -> String {
+pub(crate) fn explain_folder_limit(err: &str) -> String {
     if err.contains("FOL-1035") {
         format!(
             "O2 no deja crear más carpetas: la cuenta ha llegado a su máximo (unas 10.000, \
@@ -2130,7 +2130,7 @@ struct AccountFolders {
 
 /// A remote path as the folder upload compares names (see
 /// `transfer::name_key`): each step with its accents composed.
-fn path_key(path: &str) -> String {
+pub(crate) fn path_key(path: &str) -> String {
     path.split('/')
         .filter(|step| !step.is_empty())
         .map(transfer::name_key)
@@ -3787,6 +3787,40 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
             JobSpec::UploadPath {
                 path,
                 folder_id,
+                sync: Some(sync),
+                ..
+            } => {
+                ensure_session(app, &cli_path).await?;
+                let local = Path::new(path);
+                if !local.exists() {
+                    return Ok(Outcome {
+                        missing: true,
+                        ..Outcome::default()
+                    });
+                }
+                let result = crate::sync_dir::run(
+                    app, &cli_path, local, *folder_id, sync, &job.id, &job.name,
+                )
+                .await;
+                invalidate_after_upload(&state);
+                // The disk went away meanwhile: wait for it.
+                if !local.exists() {
+                    return Ok(Outcome {
+                        missing: true,
+                        ..Outcome::default()
+                    });
+                }
+                let result = result?;
+                Ok(Outcome {
+                    ok: result.failed.is_empty() && result.withheld.is_none(),
+                    message: crate::sync_dir::outcome_message(&result),
+                    detail: serde_json::to_value(&result).ok(),
+                    ..Outcome::default()
+                })
+            }
+            JobSpec::UploadPath {
+                path,
+                folder_id,
                 folder_path,
                 on_conflict,
                 zip: true,
@@ -3811,6 +3845,7 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
                 on_conflict,
                 known_sha256,
                 zip: false,
+                sync: None,
             } => {
                 let mut partial =
                     PartialTracker::new(app, &cli_path, &job.id, job.partials.clone());
@@ -4762,6 +4797,99 @@ pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<Sto
     ensure_session(&app, &cli_path).await?;
     let args = vec!["quota".to_string(), "--json".to_string()];
     cli::run_json(&app, &cli_path, &args).await
+}
+
+/// A local file (or folder) `o2cloud fix` finds O2 would refuse, or keep
+/// under another name.
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+pub struct LocalProblem {
+    pub path: String,
+    /// `extension` (it isn't what its extension says), `mislabelled` (a JPEG
+    /// whose colour profile O2 can't read, `MED-1000`; repairable), `damaged`
+    /// (the same, not repairable safely) or `name` (quotes around it, a
+    /// final dot: O2 keeps it under another name).
+    pub problem: String,
+    #[serde(default)]
+    pub fixed: bool,
+    /// Its path once renamed; none for a repair in place.
+    #[serde(default)]
+    pub rename_to: Option<String>,
+    /// What its extension says and what it is («JPEG», «PNG»).
+    #[serde(default)]
+    pub named_as: Option<String>,
+    #[serde(default)]
+    pub is: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Look in local files and folders for what O2 would refuse or keep under
+/// another name (`o2cloud fix`: photos, videos, audio and PDFs whose
+/// extension is wrong, JPEGs whose colour profile O2 can't read, names with
+/// quotes around them or a final dot). With `apply`, rename and repair them
+/// on the disk, keeping their dates; the user confirms first. No session
+/// needed.
+#[tauri::command]
+pub async fn check_local_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    apply: bool,
+) -> Result<Vec<LocalProblem>, String> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cli_path = state.cli.path_or_err()?;
+    let mut args = vec!["fix".to_string()];
+    args.extend(paths);
+    if apply {
+        args.push("--apply".into());
+    }
+    args.push("--json".into());
+    let exit = cli::run_exit(&app, &cli_path, &args).await?;
+    local_problems(exit.code, &exit.output)
+}
+
+/// What `fix --json` found, from its output: it prints its list also when
+/// some couldn't be renamed or repaired (each with its `error`), and exits
+/// 2 then; without a list, the error.
+fn local_problems(code: i32, output: &cli::CliOutput) -> Result<Vec<LocalProblem>, String> {
+    if code != 4
+        && output.stdout.trim_start().starts_with('[')
+        && let Ok(problems) = cli::parse_json::<Vec<LocalProblem>>(output)
+    {
+        return Ok(problems);
+    }
+    if code == 4 {
+        return Err(SESSION_EXPIRED.into());
+    }
+    Err(cli::error_detail(&output.stderr).to_string())
+}
+
+/// What «Sincronizar carpeta» would do with the local folder `path` in the
+/// O2 folder `folder_path` (`folder_id`): the CLI's dry run of `upload-dir
+/// --update`, with `--delete` if asked, and what would go up twice for the
+/// accents of its names (see `sync_dir`). Nothing changes.
+#[tauri::command]
+pub async fn sync_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    folder_id: Option<u64>,
+    folder_path: String,
+    delete: bool,
+) -> Result<crate::sync_dir::SyncPlan, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    crate::sync_dir::plan(
+        &app,
+        &cli_path,
+        Path::new(&path),
+        folder_id,
+        &normalize_path(&folder_path),
+        delete,
+    )
+    .await
 }
 
 /// The CLI's report for a bug report (`o2cloud debug-report`), written to
@@ -5876,6 +6004,42 @@ mod tests {
         assert!(!filter.is_camera(&file(12, "DSC_0001.JPG")));
         // Only photos and videos.
         assert!(!filter.is_camera(&file(4, "notas.txt")));
+    }
+
+    #[test]
+    fn reads_what_fix_finds() {
+        let out = |stdout: &str| cli::CliOutput {
+            stdout: stdout.into(),
+            stderr: String::new(),
+        };
+        // As CLI 1.8.1 gives it (checked with a PNG named .jpg and a name in
+        // quotes).
+        let found = local_problems(
+            0,
+            &out(r#"[
+  {"fixed": false, "path": "e/\"citado.txt\"", "problem": "name", "rename_to": "e/citado.txt", "stored_as": "citado.txt"},
+  {"fixed": false, "is": "PNG", "named_as": "JPEG", "path": "d/foto.jpg", "problem": "extension", "rename_to": "d/foto.png"},
+  {"chunks": 3, "fixed": false, "path": "d/b.jpg", "problem": "damaged"}
+]"#),
+        )
+        .unwrap();
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[1].rename_to.as_deref(), Some("d/foto.png"));
+        assert_eq!((found[1].named_as.as_deref(), found[1].is.as_deref()), (Some("JPEG"), Some("PNG")));
+        assert_eq!(found[2].problem, "damaged");
+        assert_eq!(local_problems(0, &out("[]")).unwrap().len(), 0);
+        // Some couldn't be repaired: exit 2, with the list.
+        let partly = local_problems(
+            2,
+            &out(r#"[{"fixed": false, "path": "\"a.txt\"", "problem": "name", "rename_to": "a.txt", "error": "a path given to fix isn't renamed"}]"#),
+        )
+        .unwrap();
+        assert_eq!(partly[0].error.as_deref(), Some("a path given to fix isn't renamed"));
+        let failed = cli::CliOutput {
+            stdout: String::new(),
+            stderr: "Error: no such file: x".into(),
+        };
+        assert_eq!(local_problems(2, &failed).unwrap_err(), "no such file: x");
     }
 
     #[test]

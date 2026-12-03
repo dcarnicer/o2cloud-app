@@ -87,6 +87,10 @@ pub enum JobSpec {
         /// no folders from O2's limit.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         zip: bool,
+        /// «Sincronizar carpeta»: the CLI's `upload-dir --update`, with
+        /// `--delete` if so (see `sync_dir`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sync: Option<crate::sync_dir::SyncSpec>,
     },
     /// An item of the Photos library.
     UploadPhoto {
@@ -665,6 +669,7 @@ mod tests {
                 on_conflict: None,
                 known_sha256: None,
                 zip: false,
+                sync: None,
             },
             name: id.into(),
             size: 0,
@@ -688,6 +693,24 @@ mod tests {
 
     fn states(view: &QueueView) -> Vec<(String, JobState)> {
         view.jobs.iter().map(|j| (j.id.clone(), j.state)).collect()
+    }
+
+    #[test]
+    fn a_sync_is_an_upload_that_says_how() {
+        let sync: JobSpec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/d","folder_id":3,"folder_path":"/F","sync":{"delete":true,"delete_max":12}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            &sync,
+            JobSpec::UploadPath { sync: Some(spec), .. } if spec.delete && spec.delete_max == Some(12)
+        ));
+        assert_eq!(sync.lane(), Lane::Upload);
+        // Older queues have none, and plain uploads don't write it.
+        let plain: JobSpec =
+            serde_json::from_str(r#"{"kind":"upload_path","path":"/d","folder_id":null,"folder_path":"/"}"#).unwrap();
+        assert!(matches!(plain, JobSpec::UploadPath { sync: None, .. }));
+        assert!(!serde_json::to_string(&plain).unwrap().contains("sync"));
     }
 
     #[test]

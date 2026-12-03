@@ -1029,6 +1029,7 @@ button:disabled {
 }
 
 .queue-cancel,
+.queue-repair,
 .queue-retry {
   font-size: 11px;
 }
