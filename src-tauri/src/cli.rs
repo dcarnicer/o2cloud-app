@@ -16,7 +16,10 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 1.8.1 waits for an upload O2 didn't answer (a `504` once a
+/// with the app. 1.8.2 matches local names with the cloud's however their
+/// accents are encoded (NFD on a macOS disk, NFC in O2; o2cloud-cli#84),
+/// which «Sincronizar carpeta» relies on, and no longer garbles a file
+/// renamed to a name with accents or «ñ». 1.8.1 waits for an upload O2 didn't answer (a `504` once a
 /// part was sent) to show up in its folder, with a `waiting` event the
 /// upload watchdog gives time to (see `Waiting::Unanswered`). 1.7.1 deletes
 /// one by one what O2's «empty» leaves in the trash, saying what is still
@@ -42,7 +45,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.8.1";
+pub const MIN_VERSION: &str = "1.8.2";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -991,7 +994,7 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "1.8.2"), cli("bundled", "1.8.4")];
+        let found = [cli("managed", "1.8.3"), cli("bundled", "1.8.4")];
         assert_eq!(chosen(&found), some("bundled 1.8.4"));
         // Nor the other way round; a tie keeps the managed one.
         let found = [cli("managed", "1.9.0"), cli("bundled", "1.8.4")];
@@ -999,8 +1002,8 @@ mod tests {
         let found = [cli("managed", "1.8.4"), cli("bundled", "1.8.4")];
         assert_eq!(chosen(&found), some("managed 1.8.4"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "1.8.2"), cli("bundled", "1.8.4")];
-        assert_eq!(chosen(&found), some("env 1.8.2"));
+        let found = [cli("env", "1.8.3"), cli("bundled", "1.8.4")];
+        assert_eq!(chosen(&found), some("env 1.8.3"));
         let found = [cli("env", "0.9.0"), cli("bundled", "1.8.4")];
         assert_eq!(chosen(&found), some("bundled 1.8.4"));
         // Unsupported ones (too old, another major) are skipped.
@@ -1009,8 +1012,8 @@ mod tests {
         // The system's only when the app has none.
         let found = [cli("bundled", "1.8.4"), cli("system", "1.9.0")];
         assert_eq!(chosen(&found), some("bundled 1.8.4"));
-        let found = [cli("system", "1.8.2")];
-        assert_eq!(chosen(&found), some("system 1.8.2"));
+        let found = [cli("system", "1.8.3")];
+        assert_eq!(chosen(&found), some("system 1.8.3"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.4.3"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.4.3"));
@@ -1099,7 +1102,9 @@ mod tests {
         assert!(!version_supported("1.6.4"));
         assert!(!version_supported("1.7.0"));
         assert!(!version_supported("1.8.0"));
-        assert!(version_supported("1.8.1"));
+        // 1.8.2 matches names however their accents are encoded.
+        assert!(!version_supported("1.8.1"));
+        assert!(version_supported("1.8.2"));
         assert!(version_supported("1.9.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("2.0.0"));

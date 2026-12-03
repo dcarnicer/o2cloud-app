@@ -1057,6 +1057,26 @@ subida real del disco externo.
       quedó guardado. Ni la CLI ni la app lo reintentaban: la app sí desde
       ahora (siguiente versión).
 
+### 34. CLI 1.8.2 y reintento de los 408 — 0.5.3 (3 dic 2026)
+
+El mantenedor respondió a la #84 con la 1.8.2 (en una hora): `upload`,
+`upload-dir` y su `--delete`, y las rutas de la nube, emparejan los nombres
+sea cual sea la codificación de sus acentos; y arregla que renombrar un
+archivo con tildes o «ñ» lo corrompía (`maÃ±ana`), lo que afectaba a
+«Renombrar…» de la app.
+
+- [x] Buscado en la cuenta `Ã` y `Â`: ningún nombre corrompido.
+- [x] Con la 1.8.2 mínima, la app ya no busca gemelas por los acentos antes
+      de sincronizar (lo hace la CLI): fuera `twins` y su `find ""`.
+      `live_sync`: la carpeta en NFD frente a la de O2 en NFC sale igual
+      (0 por subir, 0 carpetas nuevas; con su misma fecha, si no `--update`
+      la ve más nueva, como debe).
+- [x] La app reintenta los `408 Request Timeout` de O2 (sección 33).
+- [x] CLI 1.8.2 incluida y mínima (`release.yml`: hashes de macOS y Windows,
+      commit `bffbd09`; binario arm64 del repo igual al oficial, `2a4296c6…`).
+      115 unitarios y los 10 en vivo pasan con la 1.8.2 (`live_unanswered`
+      con la 1.8.2 en debug).
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

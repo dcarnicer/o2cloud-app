@@ -3,12 +3,12 @@
 //! New and changed files go up (the cloud's old copy to O2's trash); with
 //! `--delete`, what the local folder no longer has goes to O2's trash too,
 //! within the CLI's own limits. A dry run comes first, for the user to see
-//! and confirm, and to refuse a sync that would make twins: the CLI matches
-//! names byte for byte, so a folder whose accents are decomposed on the disk
-//! (NFD, macOS) and composed in O2 (NFC) would all go up again
-//! (o2cloud-cli#84). Its `--delete` already keeps such names.
+//! and confirm. Since 1.8.2 (o2cloud-cli#84) the CLI matches names however
+//! their accents are encoded (decomposed on a macOS disk, composed in O2);
+//! before, such a folder would all have gone up again, and 0.5.2 refused
+//! those syncs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -58,35 +58,25 @@ pub struct SyncPlan {
     /// nothing to upload, a name O2 changes, a drive's root…); the plan is
     /// then without it.
     pub delete_refused: Option<String>,
-    /// Local paths that would go up again next to a copy O2 has under the
-    /// same name with its accents encoded otherwise.
-    pub twins: Vec<String>,
     /// The CLI's warnings (deletions held back, over its limits…).
     pub warnings: Vec<String>,
 }
 
 /// A dry-run `file` event: what it would do with one local file, or (with
 /// `--delete`) one cloud file or folder.
-fn take_plan_event(plan: &mut SyncPlan, event: &Value, uploads: &mut Vec<(String, bool)>) {
+fn take_plan_event(plan: &mut SyncPlan, event: &Value) {
     plan.duplicates += event["duplicates"].as_array().map_or(0, |d| d.len() as u64);
-    match event["action"].as_str() {
-        Some("upload") => {
-            if let Some(local) = event["local"].as_str() {
-                uploads.push((local.to_string(), event["folderid"].is_null()));
-            }
-        }
-        Some("delete") => {
-            plan.delete_items += event["files"].as_u64().unwrap_or(0)
-                + event["folders"].as_u64().unwrap_or(0);
-            if plan.delete_examples.len() < 5
-                && let Some(cloud) = event["cloud"].as_str()
-            {
-                let folder = event["folder"].as_bool().unwrap_or(false);
-                plan.delete_examples
-                    .push(format!("{cloud}{}", if folder { "/" } else { "" }));
-            }
-        }
-        _ => {}
+    if event["action"] != "delete" {
+        return;
+    }
+    plan.delete_items +=
+        event["files"].as_u64().unwrap_or(0) + event["folders"].as_u64().unwrap_or(0);
+    if plan.delete_examples.len() < 5
+        && let Some(cloud) = event["cloud"].as_str()
+    {
+        let folder = event["folder"].as_bool().unwrap_or(false);
+        plan.delete_examples
+            .push(format!("{cloud}{}", if folder { "/" } else { "" }));
     }
 }
 
@@ -102,38 +92,6 @@ fn take_plan_summary(plan: &mut SyncPlan, summary: &Value) {
     plan.beyond_limits = n("beyond_limits");
     plan.delete_files = n("delete");
     plan.delete_folders = n("delete_folders");
-}
-
-/// Of the files a dry run would upload as new (`local`, and whether its
-/// folder is new to the CLI), those O2 already has, or whose folder it
-/// already has, with the accents of the name encoded otherwise: what the
-/// CLI would upload a second time. `remote_root` is where the local folder
-/// goes in O2; `cloud_files` and `cloud_folders` are the account's paths
-/// as `path_key` gives them.
-pub fn twins(
-    uploads: &[(String, bool)],
-    remote_root: &str,
-    cloud_files: &HashSet<String>,
-    cloud_folders: &HashSet<String>,
-) -> Vec<String> {
-    // As O2 keeps names: accents composed, and without what is beyond
-    // Unicode's BMP (emoji), which it drops.
-    let key = |path: &str| {
-        let bmp: String = path.chars().filter(|&c| (c as u32) <= 0xFFFF).collect();
-        crate::commands::path_key(&bmp)
-    };
-    uploads
-        .iter()
-        .filter(|(local, new_folder)| {
-            let remote = format!("{}/{}", remote_root.trim_end_matches('/'), local);
-            if cloud_files.contains(&key(&remote)) {
-                return true;
-            }
-            let parent = remote.rsplit_once('/').map_or("/", |(p, _)| p);
-            *new_folder && cloud_folders.contains(&key(parent))
-        })
-        .map(|(local, _)| local.clone())
-        .collect()
 }
 
 /// The CLI's arguments for a sync of `local` into the O2 folder `folder_id`
@@ -160,36 +118,20 @@ fn sync_args(local: &Path, folder_id: Option<u64>, spec: &SyncSpec, dry_run: boo
     args
 }
 
-/// Every file and folder of the account, by `path_key` (one `find ""`).
-#[derive(Deserialize)]
-struct AccountPaths {
-    #[serde(default)]
-    folders: Vec<PathOnly>,
-    #[serde(default)]
-    files: Vec<PathOnly>,
-}
-
-#[derive(Deserialize)]
-struct PathOnly {
-    #[serde(default)]
-    path: Option<String>,
-}
-
-/// What syncing `local` into `folder_path` (`folder_id`) would do, with
+/// What syncing `local` into the O2 folder `folder_id` would do, with
 /// `--delete` to see what it would take to the trash. Nothing changes.
 pub async fn plan(
     app: &AppHandle,
     cli_path: &Path,
     local: &Path,
     folder_id: Option<u64>,
-    folder_path: &str,
     delete: bool,
 ) -> Result<SyncPlan, String> {
-    match dry_run(app, cli_path, local, folder_id, folder_path, delete).await {
+    match dry_run(app, cli_path, local, folder_id, delete).await {
         // Some checks the CLI makes only with `--delete` (an empty folder,
         // a name O2 changes, a drive's root): the sync can still go without.
         Err(err) if delete && err.contains("--delete") => {
-            let mut plan = dry_run(app, cli_path, local, folder_id, folder_path, false).await?;
+            let mut plan = dry_run(app, cli_path, local, folder_id, false).await?;
             plan.delete_refused = Some(err);
             Ok(plan)
         }
@@ -202,7 +144,6 @@ async fn dry_run(
     cli_path: &Path,
     local: &Path,
     folder_id: Option<u64>,
-    folder_path: &str,
     delete: bool,
 ) -> Result<SyncPlan, String> {
     let spec = SyncSpec {
@@ -216,14 +157,13 @@ async fn dry_run(
     })
     .await?;
     let mut plan = SyncPlan::default();
-    let mut uploads = Vec::new();
     let mut error = None;
     while let Ok(line) = lines.try_recv() {
         let Ok(event) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
         match event["event"].as_str() {
-            Some("file") => take_plan_event(&mut plan, &event, &mut uploads),
+            Some("file") => take_plan_event(&mut plan, &event),
             Some("summary") => take_plan_summary(&mut plan, &event),
             Some("error") => {
                 error = Some((
@@ -250,28 +190,6 @@ async fn dry_run(
         .filter_map(|line| line.trim().strip_prefix("⚠ "))
         .map(str::to_string)
         .collect();
-    if !uploads.is_empty() {
-        let find = vec!["find".to_string(), String::new(), "--json".to_string()];
-        let account: AccountPaths = cli::run_json(app, cli_path, &find).await?;
-        let keys = |paths: &[PathOnly]| -> HashSet<String> {
-            paths
-                .iter()
-                .filter_map(|p| p.path.as_deref())
-                .map(crate::commands::path_key)
-                .collect()
-        };
-        let name = local
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let remote_root = crate::commands::join_path(folder_path, &name);
-        plan.twins = twins(
-            &uploads,
-            &remote_root,
-            &keys(&account.files),
-            &keys(&account.folders),
-        );
-    }
     Ok(plan)
 }
 
@@ -535,7 +453,8 @@ mod tests {
 
     /// The CLI's dry run and real run of a sync against a real account,
     /// read as the app reads them: a folder with its accents decomposed
-    /// (NFD) where O2 has them composed is refused as twins; a changed file
+    /// (NFD) where O2 has them composed is the same folder (CLI 1.8.2,
+    /// o2cloud-cli#84: nothing to upload again); a changed file
     /// is updated and a deleted one goes to the trash with `--delete`. It
     /// works in `/o2app-live-sync`, deleted for good at the end. Run with
     /// `O2CLOUD_LIVE_CLI=… cargo test live_sync -- --ignored --nocapture`.
@@ -565,20 +484,19 @@ mod tests {
                 .collect();
             (code, events)
         };
-        let dry = |local: &Path, folder: u64, delete: bool| -> (SyncPlan, Vec<(String, bool)>) {
+        let dry = |local: &Path, folder: u64, delete: bool| -> SyncPlan {
             let spec = SyncSpec { delete, delete_max: None };
             let (code, events) = events(sync_args(local, Some(folder), &spec, true));
             assert_eq!(code, 0, "{events:?}");
             let mut plan = SyncPlan::default();
-            let mut uploads = Vec::new();
             for event in &events {
                 match event["event"].as_str() {
-                    Some("file") => take_plan_event(&mut plan, event, &mut uploads),
+                    Some("file") => take_plan_event(&mut plan, event),
                     Some("summary") => take_plan_summary(&mut plan, event),
                     _ => {}
                 }
             }
-            (plan, uploads)
+            plan
         };
 
         let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-sync", "--json"]));
@@ -598,33 +516,33 @@ mod tests {
             // O2 lists a new upload some seconds later.
             std::thread::sleep(Duration::from_secs(15));
 
-            // The same folder with the accent decomposed: twins, refused.
+            // The same folder with the accent decomposed: the same to the
+            // CLI (1.8.2), nothing to upload again.
             let nfd: String = nfc.nfd().collect();
             let second = tmp.join("nfd").join("disco");
             std::fs::create_dir_all(second.join(&nfd)).unwrap();
             std::fs::write(second.join(&nfd).join("a.txt"), "hola").unwrap();
-            let (plan, uploads) = dry(&second, folder, false);
-            let account = |kind: &str| -> HashSet<String> {
-                let (_, out) = run(&s(&["find", "", "--json"]));
-                serde_json::from_str::<Value>(&out).unwrap()[kind]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter_map(|e| e["path"].as_str())
-                    .map(crate::commands::path_key)
-                    .collect()
-            };
-            let found = twins(&uploads, "/o2app-live-sync/disco", &account("files"), &account("folders"));
-            println!("NFD plan: {plan:?}; twins {found:?}");
-            assert_eq!(found.len(), 1, "{uploads:?}");
+            // With the date of the one uploaded: newer, `--update` would
+            // send it again, as it should.
+            let date = std::fs::metadata(first.join(&nfc).join("a.txt"))
+                .and_then(|m| m.modified())
+                .unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(second.join(&nfd).join("a.txt"))
+                .and_then(|f| f.set_modified(date))
+                .unwrap();
+            let plan = dry(&second, folder, false);
+            println!("NFD plan: {plan:?}");
+            assert_eq!((plan.upload, plan.new_folders, plan.unchanged), (0, 0, 1), "{plan:?}");
 
             // Back on the first: a changed file, a new one, one deleted.
             std::fs::write(first.join("b.txt"), "dos, más largo").unwrap();
             std::fs::write(first.join("d.txt"), "nuevo").unwrap();
             std::fs::remove_file(first.join("c.txt")).unwrap();
-            let (plan, uploads) = dry(&first, folder, true);
+            let plan = dry(&first, folder, true);
             println!("plan: {plan:?}");
-            assert_eq!((plan.upload, plan.update, plan.delete_items), (1, 1, 1), "{uploads:?}");
+            assert_eq!((plan.upload, plan.update, plan.delete_items), (1, 1, 1), "{plan:?}");
             assert_eq!(plan.delete_examples, ["c.txt"]);
             let spec = SyncSpec { delete: true, delete_max: Some(plan.delete_items) };
             let (code, events) = events(sync_args(&first, Some(folder), &spec, false));
@@ -673,49 +591,22 @@ mod tests {
     #[test]
     fn reads_a_dry_run() {
         let mut plan = SyncPlan::default();
-        let mut uploads = Vec::new();
         for line in [
             r#"{"event":"file","dry_run":true,"local":"a/x.jpg","action":"upload","folderid":null,"size":1}"#,
             r#"{"event":"file","dry_run":true,"local":"y.jpg","action":"update","folderid":5,"size":1,"duplicates":[11,12]}"#,
             r#"{"event":"file","dry_run":true,"action":"delete","cloud":"viejo","id":9,"folder":true,"files":3,"folders":2}"#,
             r#"{"event":"file","dry_run":true,"action":"delete","cloud":"z.txt","id":10,"folder":false,"files":1,"folders":0}"#,
         ] {
-            take_plan_event(&mut plan, &serde_json::from_str(line).unwrap(), &mut uploads);
+            take_plan_event(&mut plan, &serde_json::from_str(line).unwrap());
         }
         take_plan_summary(
             &mut plan,
             &serde_json::from_str(r#"{"event":"summary","dry_run":true,"upload":1,"update":1,"resume":0,"unchanged":4,"older":0,"differs":0,"conflicts":0,"empty":0,"beyond_limits":0,"new_folders":1,"delete":4,"delete_folders":2}"#).unwrap(),
         );
-        assert_eq!(uploads, [("a/x.jpg".to_string(), true)]);
         assert_eq!((plan.upload, plan.update, plan.unchanged, plan.new_folders), (1, 1, 4, 1));
         assert_eq!((plan.delete_files, plan.delete_folders, plan.delete_items), (4, 2, 6));
         assert_eq!(plan.delete_examples, ["viejo/", "z.txt"]);
         assert_eq!(plan.duplicates, 2);
-    }
-
-    #[test]
-    fn finds_what_would_go_up_twice() {
-        use crate::commands::path_key;
-        let set = |paths: &[&str]| paths.iter().map(|p| path_key(p)).collect::<HashSet<_>>();
-        // O2 has the folder with its accent composed (NFC).
-        let folders = set(&["/", "/Fotos", "/Fotos/pueblo", "/Fotos/pueblo/Teru\u{e9}l"]);
-        let files = set(&["/Fotos/pueblo/Teru\u{e9}l/1.jpg"]);
-        let uploads = vec![
-            // On the disk decomposed (NFD): the CLI sees a new folder.
-            ("Terue\u{301}l/1.jpg".to_string(), true),
-            ("Terue\u{301}l/2.jpg".to_string(), true),
-            // Really new.
-            ("nueva/3.jpg".to_string(), true),
-            ("4.jpg".to_string(), false),
-        ];
-        assert_eq!(
-            twins(&uploads, "/Fotos/pueblo", &files, &folders),
-            ["Terue\u{301}l/1.jpg", "Terue\u{301}l/2.jpg"]
-        );
-        // O2 drops emoji from names: with them too.
-        let folders = set(&["/", "/F", "/F/Teru\u{e9}l "]);
-        let uploads = vec![("Terue\u{301}l \u{1F389}/1.jpg".to_string(), true)];
-        assert_eq!(twins(&uploads, "/F", &HashSet::new(), &folders).len(), 1);
     }
 
     #[test]

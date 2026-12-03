@@ -4365,7 +4365,6 @@ interface SyncPlan {
   duplicates: number;
   /** Why `--delete` can't be used here, if it can't (the CLI's words). */
   delete_refused: string | null;
-  twins: string[];
   warnings: string[];
 }
 
@@ -4395,23 +4394,11 @@ async function chooseSyncFolder() {
   const checkId = queueOperation("cli", `Sincronizar ${name}`, "Comparando con O2 (ensayo: no cambia nada)…", true);
   let plan: SyncPlan;
   try {
-    plan = await invoke<SyncPlan>("sync_plan", {
-      path,
-      folderId: crumb.id,
-      folderPath: crumb.path,
-      delete: true,
-    });
+    plan = await invoke<SyncPlan>("sync_plan", { path, folderId: crumb.id, delete: true });
     finishOperation(checkId, "Comparada");
   } catch (error) {
     finishOperation(checkId, String(error), true);
     reportError(error);
-    return;
-  }
-  if (plan.twins.length) {
-    await message(
-      `No sincronizo «${name}»: ${plural(plan.twins.length, "archivo se subiría", "archivos se subirían")} otra vez junto a una copia que O2 ya tiene con el mismo nombre, pero con los acentos escritos de otra forma (p. ej. ${plan.twins[0]}). La CLI aún no los empareja (pedido en o2cloud-cli#84).\n\n«Subir carpeta» sí los empareja: sube lo que falta sin duplicar, aunque no actualiza lo cambiado.`,
-      { title: "Sincronizar carpeta", kind: "warning" },
-    );
     return;
   }
   const deletions = plan.delete_items;

@@ -4867,29 +4867,19 @@ fn local_problems(code: i32, output: &cli::CliOutput) -> Result<Vec<LocalProblem
 }
 
 /// What «Sincronizar carpeta» would do with the local folder `path` in the
-/// O2 folder `folder_path` (`folder_id`): the CLI's dry run of `upload-dir
-/// --update`, with `--delete` if asked, and what would go up twice for the
-/// accents of its names (see `sync_dir`). Nothing changes.
+/// O2 folder `folder_id`: the CLI's dry run of `upload-dir --update`, with
+/// `--delete` if asked (see `sync_dir`). Nothing changes.
 #[tauri::command]
 pub async fn sync_plan(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
     folder_id: Option<u64>,
-    folder_path: String,
     delete: bool,
 ) -> Result<crate::sync_dir::SyncPlan, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    crate::sync_dir::plan(
-        &app,
-        &cli_path,
-        Path::new(&path),
-        folder_id,
-        &normalize_path(&folder_path),
-        delete,
-    )
-    .await
+    crate::sync_dir::plan(&app, &cli_path, Path::new(&path), folder_id, delete).await
 }
 
 /// The CLI's report for a bug report (`o2cloud debug-report`), written to
