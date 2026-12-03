@@ -173,7 +173,10 @@ fn worth_retrying(err: &str) -> bool {
             let code = err[at + marker.len()..].get(..3);
             matches!(
                 code.and_then(|c| c.parse::<u16>().ok()),
-                Some(429 | 500..=599)
+                // 408: O2's front gave up waiting for the request before
+                // taking it (42 of 109 files on 2026-12-03, each a few
+                // seconds in): nothing was stored, so it can go again.
+                Some(408 | 429 | 500..=599)
             )
         })
 }
@@ -3457,6 +3460,9 @@ mod tests {
             "I/O error: Cannot write to /a: No space left on device"
         ));
         assert!(!worth_retrying("API error: Upload failed (status 5"));
+        assert!(worth_retrying(
+            "API error: Upload failed (status 408 Request Timeout): <!DOCTYPE HTML PUBLIC"
+        ));
     }
 
     #[test]

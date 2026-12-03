@@ -1000,7 +1000,7 @@ mantenedor al #79) y ver qué funciones de la CLI faltan en la app.
 - [ ] Actualizar desde la app (0.5.0 instalada) y probar en pantalla lo de
       arriba.
 
-### 33. Comprobar con `fix` y «Sincronizar carpeta» — sin publicar (3 dic 2026)
+### 33. Comprobar con `fix` y «Sincronizar carpeta» — 0.5.2 (3 dic 2026)
 
 Decisiones del usuario (3 dic, una a una en diálogos): `fix` «comprobar y
 preguntar»; sincronización «como se comporte la CLI»; la app no sincroniza si
@@ -1045,6 +1045,17 @@ subida real del disco externo.
       a la subida del disco externo; 116 unitarios.
 - [ ] En la app (pantalla): subir una carpeta con un PNG llamado `.jpg` y ver
       la pregunta; «Sincronizar carpeta…» con algo cambiado y algo borrado.
+- [x] Release **v0.5.2** publicada el 3 dic 2026, a la primera: 13 assets,
+      checksums OK, `latest.json` con la 0.5.2 y sus firmas iguales a los
+      `.sig`, la app (y la del `.dmg`) con el requisito de firma `c3dcfb53…`,
+      entitlement de Fotos, `codesign --verify` OK, CLI 1.8.1 oficiales. El
+      feed del actualizador ya da la 0.5.2.
+- [x] O2 respondió `408 Request Timeout` («Server timeout waiting for the
+      HTTP request from the client») a 42 de 109 archivos de
+      `juegos` (CLI `upload-dir`, 2 a la vez), a los
+      pocos segundos de empezar cada uno; en el segundo intento a 22. Nada
+      quedó guardado. Ni la CLI ni la app lo reintentaban: la app sí desde
+      ahora (siguiente versión).
 
 ## Cómo limpiar después de una prueba
 
