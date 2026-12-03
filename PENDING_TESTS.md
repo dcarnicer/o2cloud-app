@@ -1076,6 +1076,14 @@ archivo con tildes o «ñ» lo corrompía (`maÃ±ana`), lo que afectaba a
       commit `bffbd09`; binario arm64 del repo igual al oficial, `2a4296c6…`).
       115 unitarios y los 10 en vivo pasan con la 1.8.2 (`live_unanswered`
       con la 1.8.2 en debug).
+- [x] Release **v0.5.3** publicada el 3 dic 2026, a la primera: 13 assets,
+      checksums OK, `latest.json` con la 0.5.3 y sus firmas iguales a los
+      `.sig`, la app (y la del `.dmg`) con el requisito de firma `c3dcfb53…`,
+      entitlement de Fotos, `codesign --verify` OK, CLI 1.8.2 arm64 e Intel
+      idénticas a las oficiales. El feed del actualizador ya da la 0.5.3.
+- [x] #84 contestada (texto aprobado por el usuario) y cerrada.
+- [ ] Actualizar desde la app y probar en pantalla «Sincronizar carpeta…» y
+      la comprobación antes de subir (sección 33).
 
 ## Cómo limpiar después de una prueba
 
