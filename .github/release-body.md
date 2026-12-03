@@ -4,18 +4,15 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **Checked before uploading:** the app runs the CLI's `fix` (it only
-  reads) on what you upload. If it finds photos or videos whose extension
-  isn't what they are, JPEGs O2 can't read (`MED-1000`) or names O2
-  changes, it asks: «Reparar y subir» repairs them on your disk (contents
-  and dates kept), «Subir sin reparar» or «Cancelar». A failed upload that
-  O2 refused for its contents has «Reparar…».
-- **Sincronizar carpeta…** (Subir menu): makes a folder in O2 match a
-  folder on your disk, as the CLI's `upload-dir --update` does. New and
-  changed files go up, and O2's old copies go to the trash. A dry run is
-  shown first. If O2 has things your disk no longer has, you choose
-  whether they go to the trash too. It won't sync a folder whose accented
-  names would go up a second time (o2cloud-cli#84).
+- **o2cloud CLI 1.8.2, bundled and required.** It matches the names on
+  your disk with O2's however their accents are encoded (macOS disks
+  decompose them). Before, «Sincronizar carpeta» refused such folders
+  because the CLI would have uploaded them a second time; now it syncs
+  them. Renaming a file to a name with accents or «ñ» no longer garbles
+  it (`maÃ±ana`).
+- When O2 times out waiting for an upload request (`408`), the app now
+  tries again, as it does for a `5xx`. On 2026-12-03 that happened to
+  dozens of files in one folder upload; none of them had been stored.
 
 ## Downloads
 
@@ -24,7 +21,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.8.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.8.2 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 
