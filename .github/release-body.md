@@ -4,29 +4,18 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **o2cloud CLI 1.8.1, bundled and required.** When O2 doesn't answer at
-  the end of a big part (a `504`) but stores it anyway, the CLI now waits
-  for it to show up instead of failing. The app gives the CLI that time
-  and says so on the row («esperando a que aparezca»), instead of taking
-  the wait for a stalled transfer. If the part doesn't show up, the next
-  try waits at least 10 minutes, so it isn't sent twice.
-- **Folder uploads check the folder limit first.** An O2 account holds
-  10,000 folders, and those in the trash count. A folder upload that
-  needs more than there is room for no longer starts and stops half done.
-  It says how many folders it needs and how many the account has, and
-  suggests uploading it as a .zip.
-- **Vaciar papelera** says what O2 couldn't delete, and why. The CLI
-  (1.7.1) now deletes on its own what O2's «empty» leaves behind.
-- **Cámara holds everything from a photo sync:** what the phone app syncs
-  and what was uploaded from Photos, whatever the names (a `@…_story_…`
-  photo was left out before). Uploads from Photos always go to the root
-  with it, whatever folder is open. Other videos put in the root folder
-  stay in the root.
-- **Copiar a…:** copies files to another folder on O2's side, without
-  downloading them. A copy in the same folder is named «nombre (copia)».
-- **Ajustes › Crear informe de fallo…:** saves the CLI's report for a bug
-  report as a .zip. It has file and folder names replaced and no keys, and
-  is sent nowhere.
+- **Checked before uploading:** the app runs the CLI's `fix` (it only
+  reads) on what you upload. If it finds photos or videos whose extension
+  isn't what they are, JPEGs O2 can't read (`MED-1000`) or names O2
+  changes, it asks: «Reparar y subir» repairs them on your disk (contents
+  and dates kept), «Subir sin reparar» or «Cancelar». A failed upload that
+  O2 refused for its contents has «Reparar…».
+- **Sincronizar carpeta…** (Subir menu): makes a folder in O2 match a
+  folder on your disk, as the CLI's `upload-dir --update` does. New and
+  changed files go up, and O2's old copies go to the trash. A dry run is
+  shown first. If O2 has things your disk no longer has, you choose
+  whether they go to the trash too. It won't sync a folder whose accented
+  names would go up a second time (o2cloud-cli#84).
 
 ## Downloads
 
