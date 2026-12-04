@@ -744,7 +744,7 @@ pub type ExistingFiles = HashMap<String, Vec<u64>>;
 /// O2 keeps a name as it was sent, and a disk from macOS has them
 /// decomposed (NFD: «a» and the accent) where the same folder uploaded
 /// from elsewhere has them composed (NFC): compared as they are, a folder
-/// went up again as a twin (`/Fotos/pueblo`: 2,377 files in 105 folders).
+/// went up again as a twin (a real case: 2,377 files in 105 folders).
 pub fn name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     name.nfc().collect()
