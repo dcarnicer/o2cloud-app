@@ -1085,6 +1085,40 @@ archivo con tildes o «ñ» lo corrompía (`maÃ±ana`), lo que afectaba a
 - [ ] Actualizar desde la app y probar en pantalla «Sincronizar carpeta…» y
       la comprobación antes de subir (sección 33).
 
+### 35. «Saltar todos» de una vez — 0.5.4 (4 dic 2026)
+
+Al subir una tarjeta de cámara con muchos archivos ya en O2, «Saltar todos»
+solo desmarcaba las casillas y había que pulsar «Continuar» después; y el
+botón de transferencias (que cuenta solo lo que sube) parecía contar
+también los saltados. Comprobado con la cola guardada: los que esperaban
+eran justo los que no estaban en O2 (ni por nombre y tamaño ni por hash).
+
+- [x] «Ya está en O2»: «Saltar todos» (botón principal) y «Subir todos»
+      cierran y lo hacen; al marcar alguno el principal pasa a «Subir el
+      marcado» / «Subir los N marcados»; «Marcar todos» marca todos, a medias
+      sale indeterminada y se oculta con un solo archivo («Saltar» /
+      «Subir otra copia»). «Cancelar» y Escape no encolan nada.
+- [x] El texto dice cuántos otros van a la cola igualmente, y al cerrar un
+      aviso: «N archivos a la cola; M saltados porque ya estaban en O2.»
+- [x] «Otra versión en O2»: «Ignorar todos» (principal), «Sobrescribir
+      todos» y «Sobrescribir los marcados»; Escape ignora todos. En todos
+      los casos se avisa a la cola (`queue_conflicts_answered`).
+- [x] Escape cierra el diálogo antes que el panel de transferencias que la
+      comprobación de duplicados abre detrás (antes hacían falta dos).
+      Sin diálogo, Escape sigue cerrando el panel.
+- [x] Probado en Chrome headless contra `vite preview`, con el IPC de Tauri
+      simulado (soltar archivos → `library_check_paths` → diálogo →
+      `queue_add`), sin tocar la app instalada, que estaba subiendo.
+      115 unitarios pasan.
+- [x] Release **v0.5.4** publicada el 4 dic 2026, a la primera: 13 assets,
+      checksums OK (y la descarga pública igual), `latest.json` con la 0.5.4
+      y sus firmas iguales a los `.sig`, la app (y la del `.dmg`) con el
+      requisito de firma `c3dcfb53…`, entitlement de Fotos, `codesign
+      --verify` OK, universal, CLI 1.8.2 arm64 e Intel idénticas a las
+      oficiales. El feed del actualizador ya da la 0.5.4.
+- [ ] Actualizar desde la app y ver el diálogo con una subida real que
+      tenga duplicados.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.
