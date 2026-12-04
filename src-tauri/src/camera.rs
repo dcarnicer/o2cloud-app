@@ -41,8 +41,6 @@ pub fn is_obvious_non_camera(name: &str) -> bool {
         "wallpaper",
         "temp",
         "welcome",
-        "some.wallpaper",
-        "[grupo]",
         "@",
     ];
     if PREFIXES.iter().any(|prefix| lower.starts_with(prefix)) {
@@ -129,8 +127,6 @@ mod tests {
             "WhatsApp Image 2024-01-01 at 10.00.00.jpeg",
             "ScreenRecording_2026.mp4",
             "wp1234567.jpg",
-            "[Grupo] episodio.mkv_snapshot_01.jpg",
-            "Some.Wallpaper.jpg",
             "@instagram_reel.mp4",
             "welcome.png",
         ] {
