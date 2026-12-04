@@ -4318,21 +4318,41 @@ async function prepareUploadPaths(paths: string[]) {
 
   let uploadDuplicates = new Set<string>();
   if (duplicates.length) {
-    const choice = await askLibraryConflict(duplicates, crumb.virtual ? "/" : crumb.path);
+    const choice = await askLibraryConflict(
+      duplicates,
+      crumb.virtual ? "/" : crumb.path,
+      paths.length - duplicates.length,
+    );
     if (choice.kind === "cancel") return;
     uploadDuplicates = choice.upload;
   }
 
   const remaining: string[] = [];
   const hashes: (string | null)[] = [];
+  let onlyFiles = true;
   paths.forEach((path, index) => {
     if (duplicateIndexes.has(index) && !uploadDuplicates.has(String(index))) return;
     remaining.push(path);
     hashes.push(checks?.[index]?.sha256 ?? null);
+    if (!checks?.[index]?.is_file) onlyFiles = false;
   });
   if (!remaining.length) {
     toast("No hay nada que subir: ya estaba todo en O2.", "success");
     return;
+  }
+  // The transfers button then counts only what goes up: say so, with
+  // what was left out.
+  const skipped = duplicates.length - uploadDuplicates.size;
+  if (skipped) {
+    toast(
+      (onlyFiles
+        ? plural(remaining.length, "archivo", "archivos")
+        : plural(remaining.length, "elemento", "elementos")) +
+        " a la cola; " +
+        `${plural(skipped, "saltado porque ya estaba", "saltados porque ya estaban")} en O2.`,
+      "info",
+      8000,
+    );
   }
   await uploadPaths(remaining, hashes, undefined, crumb);
 }
@@ -4796,17 +4816,58 @@ type ConflictChoice =
 
 let conflictResolve: ((choice: ConflictChoice) => void) | null = null;
 
-/** Ask, file by file, which duplicates to upload again. */
+/** A conflict dialog's checkboxes (not «Marcar todos»). */
+function conflictBoxes(listId: string, checkedOnly = false): HTMLInputElement[] {
+  return [
+    ...$(listId).querySelectorAll<HTMLInputElement>(
+      checkedOnly ? 'input[type="checkbox"]:checked' : 'input[type="checkbox"]',
+    ),
+  ];
+}
+
+/**
+ * Keep a conflict dialog's buttons in step with its checkboxes: with none
+ * ticked the main button skips them all, with some it does `act` with those
+ * (and skips the rest); «Marcar todos» shows whether all, some or none are.
+ */
+function syncConflictDialog(prefix: "library" | "upload", skip: [string, string], act: string) {
+  const boxes = conflictBoxes(`#${prefix}-conflict-list`);
+  const ticked = boxes.filter((box) => box.checked).length;
+  const all = $(`#${prefix}-conflict-all`) as HTMLInputElement;
+  all.checked = ticked > 0 && ticked === boxes.length;
+  all.indeterminate = ticked > 0 && ticked < boxes.length;
+  all.parentElement?.classList.toggle("hidden", boxes.length < 2);
+  $(`#${prefix}-conflict-continue`).textContent = !ticked
+    ? skip[boxes.length === 1 ? 0 : 1]
+    : `${act} ${ticked === 1 ? "el marcado" : `los ${ticked.toLocaleString("es-ES")} marcados`}`;
+}
+
+function syncLibraryConflict() {
+  syncConflictDialog("library", ["Saltar", "Saltar todos"], "Subir");
+}
+
+function syncUploadConflicts() {
+  syncConflictDialog("upload", ["Ignorar", "Ignorar todos"], "Sobrescribir");
+}
+
+/** Ask, file by file, which duplicates to upload again. `others`: how many
+ * of the chosen go to the queue in any case. */
 function askLibraryConflict(
   items: ConflictItem[],
   destination: string,
+  others = 0,
 ): Promise<ConflictChoice> {
   if (conflictResolve) conflictResolve({ kind: "cancel" });
   const where = destination === "/" ? "la raíz de O2 Cloud" : destination;
+  const rest = others
+    ? ` ${others === 1 ? "El otro elemento va" : `Los otros ${others.toLocaleString("es-ES")} van`} a la cola igualmente.`
+    : "";
   $("#library-conflict-text").textContent =
-    items.length === 1
-      ? `«${items[0].name}» ya está en O2 en otra carpeta. Marca «Subir copia» si quieres subir otra copia a ${where}; si no, se saltará.`
-      : `${items.length} elementos ya están en O2 en otras carpetas. Marca cuáles quieres subir de nuevo a ${where}; los demás se saltarán.`;
+    (items.length === 1
+      ? `«${items[0].name}» ya está en O2 en otra carpeta. Sáltalo o sube otra copia a ${where}.`
+      : `${items.length.toLocaleString("es-ES")} archivos ya están en O2 en otras carpetas. Sáltalos, súbelos todos de nuevo a ${where} o marca solo los que quieras subir.`) +
+    rest;
+  $("#library-conflict-upload").textContent = items.length === 1 ? "Subir otra copia" : "Subir todos";
 
   const list = $("#library-conflict-list");
   list.replaceChildren();
@@ -4830,6 +4891,7 @@ function askLibraryConflict(
     row.append(check, copy);
     list.appendChild(row);
   }
+  syncLibraryConflict();
 
   $("#library-conflict-modal").classList.remove("hidden");
   return new Promise((resolve) => {
@@ -4848,8 +4910,9 @@ function askUploadConflicts(conflicts: UploadConflict[], destination: string): P
   const where = destination === "/" ? "la raíz de O2 Cloud" : destination;
   $("#upload-conflict-text").textContent =
     conflicts.length === 1
-      ? `«${conflicts[0].name}» ya está en ${where} con otro tamaño. Márcalo para sobrescribirlo (la versión de O2 irá a la papelera); si no, se ignorará.`
-      : `${conflicts.length} archivos ya están en ${where} con otro tamaño. Marca los que quieras sobrescribir (las versiones de O2 irán a la papelera); los demás se ignorarán.`;
+      ? `«${conflicts[0].name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de O2 irá a la papelera).`
+      : `${conflicts.length.toLocaleString("es-ES")} archivos ya están en ${where} con otro tamaño. Ignóralos, sobrescríbelos todos (las versiones de O2 irán a la papelera) o marca solo los que quieras sobrescribir.`;
+  $("#upload-conflict-overwrite").textContent = conflicts.length === 1 ? "Sobrescribir" : "Sobrescribir todos";
   const list = $("#upload-conflict-list");
   list.replaceChildren();
   for (const conflict of conflicts) {
@@ -4871,47 +4934,31 @@ function askUploadConflicts(conflicts: UploadConflict[], destination: string): P
     row.append(check, copy);
     list.appendChild(row);
   }
+  syncUploadConflicts();
   $("#upload-conflict-modal").classList.remove("hidden");
   return new Promise((resolve) => {
     uploadConflictResolve = resolve;
   });
 }
 
-function setAllUploadConflicts(checked: boolean) {
-  for (const box of $("#upload-conflict-list").querySelectorAll<HTMLInputElement>(
-    'input[type="checkbox"]',
-  )) {
-    box.checked = checked;
-  }
-}
-
-function finishUploadConflicts() {
-  const overwrite: string[] = [];
-  for (const box of $("#upload-conflict-list").querySelectorAll<HTMLInputElement>(
-    'input[type="checkbox"]:checked',
-  )) {
-    if (box.dataset.local) overwrite.push(box.dataset.local);
-  }
+/** Close the «Otra versión en O2» dialog overwriting all, or those ticked
+ * (none: all ignored). */
+function finishUploadConflicts(all = false) {
+  const overwrite = conflictBoxes("#upload-conflict-list", !all)
+    .map((box) => box.dataset.local)
+    .filter((local): local is string => !!local);
   $("#upload-conflict-modal").classList.add("hidden");
   const resolve = uploadConflictResolve;
   uploadConflictResolve = null;
   resolve?.(overwrite);
 }
 
-function setAllConflictChoices(checked: boolean) {
-  for (const box of $("#library-conflict-list").querySelectorAll<HTMLInputElement>(
-    'input[type="checkbox"]',
-  )) {
-    box.checked = checked;
-  }
-}
-
-function finishLibraryConflict(kind: "cancel" | "continue") {
+/** Close the «Ya está en O2» dialog: cancelled, uploading all again, or
+ * those ticked (none: all skipped). */
+function finishLibraryConflict(kind: "cancel" | "all" | "ticked") {
   const upload = new Set<string>();
-  if (kind === "continue") {
-    for (const box of $("#library-conflict-list").querySelectorAll<HTMLInputElement>(
-      'input[type="checkbox"]:checked',
-    )) {
+  if (kind !== "cancel") {
+    for (const box of conflictBoxes("#library-conflict-list", kind === "ticked")) {
       if (box.dataset.id) upload.add(box.dataset.id);
     }
   }
@@ -6706,15 +6753,16 @@ function onKeyDown(event: KeyboardEvent) {
   }
 
   if (key === "Escape") {
+    // What is on top first: a dialog covers the transfers popover (the
+    // duplicate check opens it right before asking).
     if (menuOpen()) hideMenu();
-    else if (transfersOpen()) closeTransfers();
     else if (anyModalOpen()) {
       if (conflictResolve) {
         // Cancel the duplicate prompt but leave the Photos view open.
         finishLibraryConflict("cancel");
       } else if (uploadConflictResolve) {
-        // Escape skips them all, as Continuar with nothing ticked does.
-        setAllUploadConflicts(false);
+        // Escape ignores them all, ticked or not.
+        for (const box of conflictBoxes("#upload-conflict-list")) box.checked = false;
         finishUploadConflicts();
       } else {
         hideSettings();
@@ -6727,7 +6775,8 @@ function onKeyDown(event: KeyboardEvent) {
         hidePhotos();
         if (state.session?.logged_in) hideLoginModal();
       }
-    } else if (event.target === search && search.value) {
+    } else if (transfersOpen()) closeTransfers();
+    else if (event.target === search && search.value) {
       search.value = "";
       state.filter = "";
       renderListing();
@@ -7103,15 +7152,26 @@ async function bootstrap() {
   $("#photos-upload").addEventListener("click", photosUploadSelected);
 
   // Upload-library conflicts
+  // «Saltar todos» / «Subir todos» (and «Ignorar todos» / «Sobrescribir
+  // todos») do it at once; ticking some turns the main button into doing
+  // it with those.
   $("#library-conflict-cancel").addEventListener("click", () => finishLibraryConflict("cancel"));
-  $("#library-conflict-skip").addEventListener("click", () => setAllConflictChoices(false));
-  $("#library-conflict-upload").addEventListener("click", () => setAllConflictChoices(true));
-  $("#library-conflict-continue").addEventListener("click", () =>
-    finishLibraryConflict("continue"),
-  );
-  $("#upload-conflict-skip").addEventListener("click", () => setAllUploadConflicts(false));
-  $("#upload-conflict-overwrite").addEventListener("click", () => setAllUploadConflicts(true));
-  $("#upload-conflict-continue").addEventListener("click", finishUploadConflicts);
+  $("#library-conflict-upload").addEventListener("click", () => finishLibraryConflict("all"));
+  $("#library-conflict-continue").addEventListener("click", () => finishLibraryConflict("ticked"));
+  $("#library-conflict-list").addEventListener("change", syncLibraryConflict);
+  $("#library-conflict-all").addEventListener("change", (event) => {
+    const checked = (event.target as HTMLInputElement).checked;
+    for (const box of conflictBoxes("#library-conflict-list")) box.checked = checked;
+    syncLibraryConflict();
+  });
+  $("#upload-conflict-overwrite").addEventListener("click", () => finishUploadConflicts(true));
+  $("#upload-conflict-continue").addEventListener("click", () => finishUploadConflicts());
+  $("#upload-conflict-list").addEventListener("change", syncUploadConflicts);
+  $("#upload-conflict-all").addEventListener("change", (event) => {
+    const checked = (event.target as HTMLInputElement).checked;
+    for (const box of conflictBoxes("#upload-conflict-list")) box.checked = checked;
+    syncUploadConflicts();
+  });
 
   // Close menus and the transfers popover when clicking elsewhere.
   document.addEventListener("mousedown", (event) => {
