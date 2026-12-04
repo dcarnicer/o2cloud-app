@@ -4,15 +4,17 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **o2cloud CLI 1.8.2, bundled and required.** It matches the names on
-  your disk with O2's however their accents are encoded (macOS disks
-  decompose them). Before, «Sincronizar carpeta» refused such folders
-  because the CLI would have uploaded them a second time; now it syncs
-  them. Renaming a file to a name with accents or «ñ» no longer garbles
-  it (`maÃ±ana`).
-- When O2 times out waiting for an upload request (`408`), the app now
-  tries again, as it does for a `5xx`. On 2026-12-03 that happened to
-  dozens of files in one folder upload; none of them had been stored.
+- **«Saltar todos» skips at once.** In «Ya está en O2» (files already
+  elsewhere in O2), «Saltar todos» and «Subir todos» now close the dialog
+  and do it; before, «Saltar todos» only unticked the boxes and
+  «Continuar» had to be pressed after it. Ticking some files turns the
+  main button into «Subir los N marcados», and «Marcar todos» ticks them
+  all to leave a few out. «Otra versión en O2» works the same with
+  «Ignorar todos» and «Sobrescribir todos».
+- The dialog says how many of the other files go to the queue anyway,
+  and a notice after it says how many were queued and how many skipped:
+  the transfers button counts only what goes up.
+- Escape closes the dialog on top before the transfers list behind it.
 
 ## Downloads
 
