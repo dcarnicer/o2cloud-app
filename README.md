@@ -359,8 +359,9 @@ needs updating.
 
 Release builds bundle `o2cloud` **1.9.1** on every platform:
 
-- **macOS:** the official Apple Silicon and Intel binaries, so the universal
-  app has the right one in each slice.
+- **macOS:** the official Apple Silicon and Intel binaries combined into one
+  universal `o2cloud`, so the app has no Intel-only executable and macOS 28
+  doesn't warn about it.
 - **Windows:** the official `o2cloud.exe`. Local Windows builds do not bundle
   it and download it on first run.
 - **Linux:** compiled from source at tag `v1.9.1`, pinned to commit
@@ -528,23 +529,30 @@ What a manual run showed with three videos of 4.4–7.2 GB on an "Optimize Mac S
 
 ## Building the bundled CLI
 
-Use the official release asset:
+Use the official release assets and combine them into one universal binary:
 
 ```bash
 gh release download v1.9.1 --repo danielperez9430/o2cloud-cli \
-  --pattern o2cloud-aarch64-apple-darwin.tar.gz
-tar -xzf o2cloud-aarch64-apple-darwin.tar.gz
-cp o2cloud /path/to/o2cloud-app/src-tauri/bin/macos-aarch64/o2cloud
+  --pattern 'o2cloud-*-apple-darwin.tar.gz'
+mkdir -p src-tauri/bin/macos /tmp/o2cloud-arm /tmp/o2cloud-intel
+tar -xzf o2cloud-aarch64-apple-darwin.tar.gz -C /tmp/o2cloud-arm
+tar -xzf o2cloud-x86_64-apple-darwin.tar.gz -C /tmp/o2cloud-intel
+lipo -create /tmp/o2cloud-arm/o2cloud /tmp/o2cloud-intel/o2cloud \
+  -output src-tauri/bin/macos/o2cloud
 ```
 
-Or build it from source:
+Or build both architectures from source and combine them:
 
 ```bash
 git clone https://github.com/danielperez9430/o2cloud-cli.git
 cd o2cloud-cli
 git checkout v1.9.1
-cargo build --release
-cp target/release/o2cloud /path/to/o2cloud-app/src-tauri/bin/macos-aarch64/o2cloud
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo build --release --target aarch64-apple-darwin
+cargo build --release --target x86_64-apple-darwin
+lipo -create target/aarch64-apple-darwin/release/o2cloud \
+  target/x86_64-apple-darwin/release/o2cloud \
+  -output /path/to/o2cloud-app/src-tauri/bin/macos/o2cloud
 ```
 
 ## Project layout

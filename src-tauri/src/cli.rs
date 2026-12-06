@@ -154,10 +154,10 @@ pub fn exe_name() -> &'static str {
 }
 
 fn bundled_dir() -> String {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        "macos-aarch64".into()
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        "macos-x86_64".into()
+    if cfg!(target_os = "macos") {
+        // One universal CLI (arm64 + x86_64): Intel-only components in a
+        // universal app make macOS warn that Intel support ends in macOS 28.
+        "macos".into()
     } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         "windows-x86_64".into()
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -1086,6 +1086,12 @@ mod tests {
             with_speed_limit(&args(&["upload", "/a"]), (0, 0)),
             args(&["upload", "/a"])
         );
+    }
+
+    #[test]
+    fn uses_one_universal_cli_on_macos() {
+        #[cfg(target_os = "macos")]
+        assert_eq!(bundled_dir(), "macos");
     }
 
     #[test]

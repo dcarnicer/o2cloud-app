@@ -1142,6 +1142,23 @@ la espera por el bloqueo de sesión. La app exige la 1.9.1 y muestra
 - [ ] Probar la 1.9.1 en Windows (pila y bloqueo de sesión).
 - [ ] Actualizar desde la app y comprobar que el aviso ofrece la 0.5.5.
 
+### 37. macOS 28 y el CLI Intel — 0.5.6 (6 dic 2026)
+
+macOS 27 avisa de que el soporte para apps Intel termina en macOS 28
+([Apple 102527](https://support.apple.com/es-es/102527)). En la 0.5.5 el
+único Mach-O solo-Intel del bundle era el CLI x86_64 que se empaquetaba
+junto al arm64; la app y el resto de componentes ya eran universales.
+
+- [x] Los dos binarios oficiales de `o2cloud` se combinan con `lipo` en un
+      único `src-tauri/bin/macos/o2cloud` universal.
+- [x] La app busca `bin/macos/o2cloud`; el bundle de prueba no contiene
+      ningún ejecutable solo-Intel (solo el `.app` universal y el CLI
+      universal).
+- [x] `cargo test` (128) y `npm run build` con el CLI universal.
+- [ ] Instalar la 0.5.6 y comprobar que macOS 27 ya no la marca en
+      Ajustes › General › Información › Apps para Intel.
+- [ ] Probar el CLI universal en un Mac Intel.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

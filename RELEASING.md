@@ -99,8 +99,8 @@ Optional macOS universal smoke test:
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-# The repo tracks the arm64 CLI; CI downloads both. To test locally, place the
-# Intel CLI at src-tauri/bin/macos-x86_64/o2cloud too.
+# The repo tracks the universal CLI at src-tauri/bin/macos/o2cloud; CI
+# rebuilds it from both official assets.
 # Sign as CI does: import the certificate into a keychain in the search list
 # (see "The macOS signing certificate"), or use APPLE_SIGNING_IDENTITY=- for
 # an ad-hoc build that loses the Photos permission on every rebuild.
@@ -303,7 +303,8 @@ release. Bump the version.
 
 The workflow pins `o2cloud` 1.9.1 in three places:
 
-- macOS download URLs and SHA-256 hashes;
+- macOS download URLs and SHA-256 hashes, combined with `lipo` into one
+  universal `bin/macos/o2cloud` (no Intel-only component in the universal app);
 - Windows download URL and SHA-256 hash;
 - Linux source tag and commit (`038fabb`), built on Ubuntu 22.04.
 

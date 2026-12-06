@@ -4,12 +4,16 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **«Añadido» column.** The file list shows when each file was added to
-  the account (the web's "added date"), next to its own date, and sorts
-  by it. A rename or move doesn't change it; a copy is added when it is
-  made. A file uploaded in parts uses its first part's date. Cached
-  listings from older versions still read; they fill in on the next
-  refresh.
+- **No Intel-only component on macOS.** 0.5.5 bundled the CLI twice,
+  for Apple Silicon and Intel. macOS 27 warned that the Intel copy would
+  not work in macOS 28. Both official binaries are now combined into one
+  universal `o2cloud`, so the app has no Intel-only executable.
+- **«Añadido» column** (0.5.5). The file list shows when each file was
+  added to the account (the web's "added date"), next to its own date,
+  and sorts by it. A rename or move doesn't change it; a copy is added
+  when it is made. A file uploaded in parts uses its first part's date.
+  Cached listings from older versions still read; they fill in on the
+  next refresh.
 - **CLI 1.9.1.** Bundled and required. 1.9.0 adds the `added` date to
   `ls` and `find --json` and has `upload-dir --update` list what it
   changed (the app already shows its own dry run and counts). 1.9.1

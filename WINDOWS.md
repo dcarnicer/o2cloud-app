@@ -101,8 +101,8 @@ también se omiten los que tienen el atributo *hidden* o *system* (`desktop.ini`
   `current.json` y cambió a `source: managed`.
 - `version_of` y las ejecuciones del CLI no muestran consola.
 - `tauri.windows.conf.json` deja `bundle.resources` vacío en Windows, para no
-  meter el binario de macOS (`bin/macos-aarch64/o2cloud`, 5,5 MB) en el
-  instalador. En macOS se sigue incluyendo el binario correspondiente.
+  meter el binario universal de macOS (`bin/macos/o2cloud`) en el instalador.
+  En macOS se sigue incluyendo ese binario.
 
 ### Lo que sigue siendo exclusivo de macOS
 
