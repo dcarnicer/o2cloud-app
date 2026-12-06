@@ -4543,6 +4543,170 @@ fn search_result(found: FindOutput) -> SearchResult {
     }
 }
 
+/// What «Inicio» shows: the newest files in the account, what takes the
+/// space by kind, and how many folders it has of the 10,000 O2 allows.
+#[derive(Serialize)]
+pub struct HomeOverview {
+    pub recent: Vec<FoundFile>,
+    pub kinds: Vec<SpaceByKind>,
+    /// From `du` (CLI 2.0); none if it couldn't be read.
+    pub folders: Option<FolderLimit>,
+}
+
+/// The bytes and files of one kind (`photos`, `videos`, `music`,
+/// `documents`, `other`).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SpaceByKind {
+    pub kind: &'static str,
+    pub bytes: u64,
+    pub files: u64,
+}
+
+/// `du`'s `folder_limit`: folders in the account (the trash's too) and
+/// O2's maximum.
+#[derive(Deserialize, Serialize, Debug, PartialEq)]
+pub struct FolderLimit {
+    pub used: u64,
+    pub max: u64,
+    /// Folders the trash lists; none if it couldn't be listed.
+    #[serde(default)]
+    pub trash: Option<u64>,
+    /// The trash may hold more than it lists.
+    #[serde(default)]
+    pub at_least: bool,
+}
+
+/// How many recent files «Inicio» lists.
+const RECENT_FILES: usize = 8;
+
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "xls", "xlsx", "ods", "csv", "ppt", "pptx",
+    "odp", "pages", "numbers", "key", "epub",
+];
+const AUDIO_EXTENSIONS: &[&str] = &[
+    "mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "wma", "aiff", "aif", "alac",
+];
+
+/// A file's kind for «Qué ocupa espacio», by its name (an app part by the
+/// file it's a part of).
+fn space_kind(name: &str) -> &'static str {
+    let name = name.split(".o2part.").next().unwrap_or(name);
+    match crate::camera::media_kind(name) {
+        Some("picture") => return "photos",
+        Some("video") => return "videos",
+        _ => {}
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+    if AUDIO_EXTENSIONS.contains(&ext.as_str()) {
+        "music"
+    } else if DOCUMENT_EXTENSIONS.contains(&ext.as_str()) {
+        "documents"
+    } else {
+        "other"
+    }
+}
+
+/// The space by kind, biggest first; kinds with nothing are left out.
+fn space_by_kind(files: &[RemoteFile]) -> Vec<SpaceByKind> {
+    let mut kinds: Vec<SpaceByKind> = ["photos", "videos", "music", "documents", "other"]
+        .into_iter()
+        .map(|kind| SpaceByKind {
+            kind,
+            bytes: 0,
+            files: 0,
+        })
+        .collect();
+    for file in files {
+        // A manifest isn't a file of its own.
+        if file.name.ends_with(".o2manifest.json") || file.name.ends_with(".o2split.json") {
+            continue;
+        }
+        let kind = space_kind(&file.name);
+        let entry = kinds.iter_mut().find(|k| k.kind == kind).unwrap();
+        entry.bytes += file.size.unwrap_or(0);
+        // A file in parts counts once: by its first part.
+        if !file.name.contains(".o2part.") || file.name.ends_with(".o2part.001") {
+            entry.files += 1;
+        }
+    }
+    kinds.retain(|k| k.files > 0 || k.bytes > 0);
+    kinds.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    kinds
+}
+
+/// The newest files by when they were added, grouped as in a folder.
+fn recent_files(files: &[RemoteFile], limit: usize) -> Vec<FoundFile> {
+    let mut newest: Vec<&RemoteFile> = files.iter().filter(|f| f.added.is_some()).collect();
+    newest.sort_by(|a, b| b.added.cmp(&a.added));
+    // Enough raw files for `limit` whole ones, a file in parts being many.
+    let mut taken = Vec::new();
+    let mut whole = 0;
+    for file in newest {
+        if whole >= limit && !file.name.contains(".o2part.") {
+            break;
+        }
+        if !file.name.contains(".o2part.") && !file.name.ends_with(".o2manifest.json") {
+            whole += 1;
+        }
+        taken.push(file.clone());
+    }
+    let found = search_result(FindOutput {
+        folders: Vec::new(),
+        files: taken,
+    });
+    let mut recent = found.files;
+    recent.sort_by(|a, b| b.file.added.cmp(&a.file.added));
+    recent.truncate(limit);
+    recent
+}
+
+/// What «Inicio» shows, from the whole account's listing (cached as for
+/// Cámara) and `du -d 0` for the folders.
+#[tauri::command]
+pub async fn home_overview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    fresh: bool,
+) -> Result<HomeOverview, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let files = fetch_all_files(&app, &state, &cli_path, fresh).await?;
+    let args = vec![
+        "du".to_string(),
+        "-d".to_string(),
+        "0".to_string(),
+        "--json".to_string(),
+    ];
+    let folders = match cli::run_json(&app, &cli_path, &args).await {
+        Ok(run) => serde_json::from_value(run.summary["folder_limit"].clone()).ok(),
+        Err(err) if err == SESSION_EXPIRED => return Err(err),
+        Err(_) => None,
+    };
+    Ok(HomeOverview {
+        recent: recent_files(&files, RECENT_FILES),
+        kinds: space_by_kind(&files),
+        folders,
+    })
+}
+
+/// How many files «Recientes» lists.
+const RECENT_VIEW_FILES: usize = 300;
+
+/// «Recientes»: the files added to the account last, newest first, from
+/// the whole account's listing.
+#[tauri::command]
+pub async fn recent_account_files(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    fresh: bool,
+) -> Result<Vec<FoundFile>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let files = fetch_all_files(&app, &state, &cli_path, fresh).await?;
+    Ok(recent_files(&files, RECENT_VIEW_FILES))
+}
+
 /// A public link (`o2cloud share --json`).
 #[derive(Deserialize, Serialize)]
 pub struct SharedLink {
@@ -5962,6 +6126,71 @@ mod tests {
         assert_eq!(deleted.done.len(), 1, "{}", out.stdout);
         assert!(in_trash(&run).is_none());
         let _ = std::fs::remove_file(&local);
+    }
+
+    fn remote(name: &str, path: &str, size: u64, added: Option<&str>) -> RemoteFile {
+        RemoteFile {
+            id: size,
+            name: name.into(),
+            size: Some(size),
+            date: None,
+            added: added.map(str::to_string),
+            path: Some(path.into()),
+        }
+    }
+
+    #[test]
+    fn says_what_takes_the_space() {
+        let files = [
+            remote("a.jpg", "/a.jpg", 100, None),
+            remote("b.HEIC", "/F/b.HEIC", 50, None),
+            remote("c.mov", "/c.mov", 400, None),
+            remote("d.mp3", "/M/d.mp3", 10, None),
+            remote("e.pdf", "/e.pdf", 5, None),
+            remote("f.zip", "/f.zip", 1, None),
+            // A file the app sent in parts counts once, with all its bytes.
+            remote("big.mkv.o2part.001", "/V/big.mkv.o2part.001", 300, None),
+            remote("big.mkv.o2part.002", "/V/big.mkv.o2part.002", 200, None),
+            remote("big.mkv.o2manifest.json", "/V/big.mkv.o2manifest.json", 2, None),
+        ];
+        let kinds = space_by_kind(&files);
+        let got: Vec<(&str, u64, u64)> = kinds.iter().map(|k| (k.kind, k.bytes, k.files)).collect();
+        assert_eq!(
+            got,
+            [
+                ("videos", 900, 2),
+                ("photos", 150, 2),
+                ("music", 10, 1),
+                ("documents", 5, 1),
+                ("other", 1, 1)
+            ]
+        );
+        // Nothing of a kind: left out.
+        let only = space_by_kind(&[remote("a.jpg", "/a.jpg", 1, None)]);
+        assert_eq!(only.len(), 1);
+        assert!(space_by_kind(&[]).is_empty());
+    }
+
+    #[test]
+    fn lists_the_newest_files_first() {
+        let files = [
+            remote("old.jpg", "/old.jpg", 1, Some("2024-01-01T00:00:00Z")),
+            remote("new.pdf", "/Docs/new.pdf", 2, Some("2026-12-01T10:00:00Z")),
+            remote("mid.txt", "/mid.txt", 3, Some("2025-06-01T00:00:00Z")),
+            remote("unknown.txt", "/unknown.txt", 4, None),
+            // In parts, as the app sends them: one file.
+            remote("v.mkv.o2part.001", "/V/v.mkv.o2part.001", 5, Some("2026-11-30T00:00:00Z")),
+            remote("v.mkv.o2part.002", "/V/v.mkv.o2part.002", 6, Some("2026-11-30T00:00:01Z")),
+            remote("v.mkv.o2manifest.json", "/V/v.mkv.o2manifest.json", 7, Some("2026-11-30T00:00:02Z")),
+        ];
+        let recent = recent_files(&files, 3);
+        let names: Vec<&str> = recent.iter().map(|f| f.file.name.as_str()).collect();
+        assert_eq!(names, ["new.pdf", "v.mkv", "mid.txt"]);
+        assert_eq!(recent[0].folder_path, "/Docs");
+        assert!(recent_files(&files, 10).iter().all(|f| f.file.name != "unknown.txt"));
+        // The app's hidden folder isn't shown.
+        let hidden = [remote("x.json", "/.o2cloud-gui/x.json", 1, Some("2026-12-02T00:00:00Z"))];
+        assert!(recent_files(&hidden, 3).is_empty());
     }
 
     #[test]

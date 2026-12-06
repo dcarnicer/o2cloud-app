@@ -8,10 +8,13 @@ import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
+import { icon, type IconName } from "./icons";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
 const IS_MAC = /Mac/i.test(navigator.userAgent);
 const IS_WINDOWS = /Windows/i.test(navigator.userAgent);
+// The top bar is the title bar on macOS: it leaves room for its buttons.
+document.documentElement.classList.toggle("mac", IS_MAC);
 
 const SHORTCUT = {
   refresh: IS_MAC ? "⌘R" : "Ctrl+R",
@@ -372,6 +375,10 @@ const PEOPLE: Crumb = { id: null, name: "Personas", path: "/", virtual: "labels:
 /** What O2 files as music or documents, wherever it is. */
 const MUSIC: Crumb = { id: null, name: "Música", path: "/", virtual: "media:music" };
 const DOCUMENTS: Crumb = { id: null, name: "Documentos", path: "/", virtual: "media:documents" };
+/** «Inicio»: space, folders, the trash and the newest files at a glance. */
+const HOME: Crumb = { id: null, name: "Inicio", path: "/", virtual: "home" };
+/** «Recientes»: the files added to the account last, newest first. */
+const RECENT: Crumb = { id: null, name: "Recientes", path: "/", virtual: "recent" };
 const PAGE = 500;
 const PHOTO_PAGE = 300;
 /** O2's per-file limit; the Photos view can filter to the files that hit it. */
@@ -392,7 +399,7 @@ const knownEmptyFolders = new Map<number, number>();
 const EMPTY_FOLDER_GRACE_MS = 2 * 60_000;
 
 const state = {
-  stack: [ROOT] as Crumb[],
+  stack: [HOME] as Crumb[],
   listing: null as LogicalListing | null,
   /** Folders at the root, listed in the sidebar. */
   rootFolders: [] as RemoteFolder[],
@@ -408,6 +415,8 @@ const state = {
   loading: false,
   visibleLimit: PAGE,
   sort: loadSort(),
+  /** Recientes' own order (newest first), apart from the folders'. */
+  recentSort: { key: "added", dir: -1 } as { key: SortKey; dir: 1 | -1 },
   filter: "",
   selected: new Set<string>(),
   /** Where a Shift range starts, and the row the arrow keys move from. */
@@ -451,6 +460,12 @@ const $ = <T extends HTMLElement>(selector: string): T => {
 
 function currentCrumb(): Crumb {
   return state.stack[state.stack.length - 1];
+}
+
+/** Whether the view is O2 Cloud's root folder (not Inicio or Recientes,
+ * which are on their own too). */
+function atRoot(): boolean {
+  return state.stack.length === 1 && !state.stack[0].virtual;
 }
 
 function crumbKey(crumb: Crumb): string {
@@ -724,6 +739,7 @@ function renderSession() {
     badge.classList.remove("offline");
     text.textContent = "Conectado";
     badge.title = [
+      "Conectado",
       state.session.phone,
       state.session.storage ? storageLabel(state.session.storage) : null,
     ]
@@ -733,7 +749,7 @@ function renderSession() {
     badge.classList.add("offline");
     badge.classList.remove("online");
     text.textContent = "Sin sesión";
-    badge.title = "Pulsa para iniciar sesión";
+    badge.title = "Sin sesión: pulsa para iniciar sesión";
   }
 }
 
@@ -743,17 +759,35 @@ function storageLabel(storage: StorageSpace): string {
     : `${formatSize(storage.used)} de ${formatSize(storage.quota)}`;
 }
 
+/** The account's space, last read (`quota`). */
+let lastQuota: StorageSpace | null = null;
+
+/** How full the account is, 0–100; null without a limit. */
+function usedPercent(quota: StorageSpace): number | null {
+  if (quota.nolimit || quota.quota <= 0) return null;
+  return Math.min(100, (quota.used / quota.quota) * 100);
+}
+
+/** A percentage as the cards show it: «0,1 %» when small, whole otherwise. */
+function formatPercent(percent: number): string {
+  const digits = percent > 0 && percent < 10 ? 1 : 0;
+  return `${percent.toLocaleString("es-ES", { maximumFractionDigits: digits })} %`;
+}
+
 async function refreshQuota() {
   const text = $("#quota-text");
   const bar = $("#quota-bar");
   try {
     const quota = await invoke<StorageSpace>("get_quota");
+    lastQuota = quota;
     text.textContent = storageLabel(quota);
-    const limited = !quota.nolimit && quota.quota > 0;
-    bar.classList.toggle("hidden", !limited);
-    if (limited) {
-      $("#quota-fill").style.width = `${Math.min(100, (quota.used / quota.quota) * 100)}%`;
+    const percent = usedPercent(quota);
+    bar.classList.toggle("hidden", percent == null);
+    $("#quota-percent").textContent = percent == null ? "" : formatPercent(percent);
+    if (percent != null) {
+      $("#quota-fill").style.width = `${percent}%`;
     }
+    if (currentCrumb().virtual === "home") renderHomeSpace();
     $("#quota").title = [
       quota.free ? `Libre: ${formatSize(quota.free)}` : "",
       quota.softdeleted ? `En la papelera: ${formatSize(quota.softdeleted)}` : "",
@@ -762,30 +796,34 @@ async function refreshQuota() {
       .join(" · ");
   } catch {
     text.textContent = "—";
+    $("#quota-percent").textContent = "";
     bar.classList.add("hidden");
   }
 }
 
 // ---------- Sidebar and path bar ----------
 
-type Place = { icon: string; label: string; stack: Crumb[]; active: boolean; run?: () => void };
+type Place = { icon: IconName; label: string; stack: Crumb[]; active: boolean; run?: () => void };
 
 /** The sidebar: where files are, then what O2 groups by itself. */
 function renderPlaces() {
   const top = state.stack[1];
-  const places: Place[] = [
-    { icon: "☁", label: "O2 Cloud", stack: [ROOT], active: state.stack.length === 1 },
-  ];
+  const view = currentCrumb().virtual;
+  fillPlaces($("#home-nav"), [
+    { icon: "home", label: "Inicio", stack: [HOME], active: view === "home" },
+    { icon: "clock", label: "Recientes", stack: [RECENT], active: view === "recent" },
+  ]);
+  const places: Place[] = [{ icon: "cloud", label: "O2 Cloud", stack: [ROOT], active: atRoot() }];
   if (state.settings.group_camera) {
     places.push({
-      icon: "📷",
+      icon: "camera",
       label: "Cámara",
       stack: [ROOT, CAMERA],
       active: top?.virtual?.startsWith("camera") ?? false,
     });
   }
   // A label opened from one of these keeps its place highlighted.
-  const grouped = (items: (readonly [string, Crumb])[]): Place[] =>
+  const grouped = (items: (readonly [IconName, Crumb])[]): Place[] =>
     items.map(([icon, crumb]) => ({
       icon,
       label: crumb.name,
@@ -794,7 +832,7 @@ function renderPlaces() {
     }));
   for (const folder of state.rootFolders) {
     places.push({
-      icon: "📁",
+      icon: "folder",
       label: folder.name,
       stack: [ROOT, { id: folder.id, name: folder.name, path: joinPath("/", folder.name) }],
       active: top?.id === folder.id,
@@ -813,18 +851,18 @@ function renderPlaces() {
   fillPlaces(
     $("#memories"),
     grouped([
-      ["✨", MOMENTS],
-      ["📍", PLACES],
-      ["👤", PEOPLE],
+      ["sparkles", MOMENTS],
+      ["pin", PLACES],
+      ["person", PEOPLE],
     ]),
   );
   fillPlaces($("#library"), [
     ...grouped([
-      ["🎵", MUSIC],
-      ["📄", DOCUMENTS],
+      ["music", MUSIC],
+      ["file", DOCUMENTS],
     ]),
-    { icon: "🔗", label: "Enlaces compartidos", stack: [], active: false, run: () => void openShares() },
-    { icon: "🗑", label: "Papelera", stack: [], active: false, run: () => void openTrash() },
+    { icon: "link", label: "Enlaces compartidos", stack: [], active: false, run: () => void openShares() },
+    { icon: "trash", label: "Papelera", stack: [], active: false, run: () => void openTrash() },
   ]);
 }
 
@@ -835,13 +873,13 @@ function fillPlaces(nav: HTMLElement, places: Place[]) {
     button.className = `place${place.active ? " active" : ""}`;
     if (place.active) button.setAttribute("aria-current", "page");
     button.title = place.label;
-    const icon = document.createElement("span");
-    icon.className = "place-icon";
-    icon.textContent = place.icon;
+    const glyph = document.createElement("span");
+    glyph.className = "place-icon";
+    glyph.appendChild(icon(place.icon));
     const label = document.createElement("span");
     label.className = "place-label";
     label.textContent = place.label;
-    button.append(icon, label);
+    button.append(glyph, label);
     button.addEventListener("click", () => (place.run ? place.run() : navigate(place.stack)));
     nav.appendChild(button);
   }
@@ -903,6 +941,17 @@ function openFolder(folder: RemoteFolder) {
   ]);
 }
 
+/** Open a folder by its path, with a crumb for each folder above it. */
+function openFolderPath(path: string) {
+  const stack: Crumb[] = [ROOT];
+  let parent = "/";
+  for (const name of path.split("/").filter(Boolean)) {
+    parent = joinPath(parent, name);
+    stack.push({ id: null, name, path: parent });
+  }
+  navigate(stack);
+}
+
 function openVirtualFolder(folder: VirtualFolder) {
   navigate([
     ...state.stack,
@@ -939,8 +988,13 @@ function dateOf(entry: Entry, key: "date" | "added" = "date"): number | null {
 }
 
 /** By the chosen column; unknown dates last; then by name. */
+/** The view's order: Recientes keeps its own, newest first to start. */
+function currentSort(): { key: SortKey; dir: 1 | -1 } {
+  return currentCrumb().virtual === "recent" ? state.recentSort : state.sort;
+}
+
 function compareEntries(a: Entry, b: Entry): number {
-  const { key, dir } = state.sort;
+  const { key, dir } = currentSort();
   if (key === "size") {
     const diff = sizeOf(a) - sizeOf(b);
     if (diff) return diff * dir;
@@ -973,7 +1027,8 @@ let entriesCache = {
 function visibleEntries(): Entry[] {
   const listing = state.listing;
   if (!listing) return [];
-  const signature = `${state.sort.key}:${state.sort.dir}:${state.filter}:${musicView}`;
+  const sort = currentSort();
+  const signature = `${sort.key}:${sort.dir}:${state.filter}:${musicView}`;
   if (entriesCache.listing === listing && entriesCache.signature === signature) {
     return entriesCache.entries;
   }
@@ -1077,23 +1132,27 @@ function parentPath(path: string): string {
   return `/${parts.slice(0, -1).join("/")}`;
 }
 
-const FILE_ICONS: [RegExp, string][] = [
-  [IMAGE_NAME, "🖼️"],
-  [VIDEO_NAME, "🎬"],
-  [AUDIO_NAME, "🎵"],
-  [/\.(zip|rar|7z|tar|gz|tgz|bz2|xz|dmg|iso)$/i, "🗜️"],
-  [/\.pdf$/i, "📕"],
+const FILE_ICONS: [RegExp, IconName][] = [
+  [IMAGE_NAME, "photo"],
+  [VIDEO_NAME, "video"],
+  [AUDIO_NAME, "music"],
+  [/\.(zip|rar|7z|tar|gz|tgz|bz2|xz|dmg|iso)$/i, "archive"],
 ];
 
-function entryIcon(entry: Entry): string {
+/** A file's icon by its name. */
+function fileIcon(name: string): IconName {
+  return FILE_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? "file";
+}
+
+function entryIcon(entry: Entry): IconName {
   if (entry.kind === "virtual") {
-    if (entry.folder.kind === "music-album") return "💿";
-    if (entry.folder.kind === "music-folder") return "📁";
-    return entry.folder.kind === "camera" ? "📷" : entry.folder.kind === "year" ? "🗓️" : "🗂️";
+    if (entry.folder.kind === "music-album") return "disc";
+    if (entry.folder.kind === "music-folder") return "folder";
+    return entry.folder.kind === "camera" ? "camera" : entry.folder.kind === "year" ? "calendar" : "folder";
   }
-  if (entry.kind === "folder") return "📁";
-  if (entry.file.chunked) return "🧩";
-  return FILE_ICONS.find(([pattern]) => pattern.test(entry.name))?.[1] ?? "📄";
+  if (entry.kind === "folder") return "folder";
+  if (entry.file.chunked) return "parts";
+  return fileIcon(entry.name);
 }
 
 function makeAction(
@@ -1151,15 +1210,15 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   const nameCell = cell("col-name");
   const wrap = document.createElement("div");
   wrap.className = "name-wrap";
-  const icon = document.createElement("span");
-  icon.className = "row-icon";
-  icon.textContent = entryIcon(entry);
-  if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, icon, entry.file);
+  const glyph = document.createElement("span");
+  glyph.className = `row-icon icon-${entryIcon(entry)}`;
+  glyph.appendChild(icon(entryIcon(entry)));
+  if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = entry.name;
   name.title = entry.kind === "virtual" ? entry.folder.name : entry.name;
-  wrap.append(icon, name);
+  wrap.append(glyph, name);
   const musicFolderRow = entry.kind === "virtual" && entry.folder.kind === "music-folder";
   const musicAlbumRow = entry.kind === "virtual" && entry.folder.kind === "music-album";
   if (musicFolderRow) {
@@ -1325,13 +1384,25 @@ function renderSortHeaders() {
     (state.listing.folders.length > 0 || state.listing.files.length > 0) &&
     !(currentCrumb().virtual ?? "").startsWith(MUSIC_ALBUM);
   for (const button of document.querySelectorAll<HTMLButtonElement>(".sort")) {
-    const active = sortable && button.dataset.sort === state.sort.key;
-    button.classList.toggle("asc", active && state.sort.dir === 1);
-    button.classList.toggle("desc", active && state.sort.dir === -1);
+    const sort = currentSort();
+    const active = sortable && button.dataset.sort === sort.key;
+    button.classList.toggle("asc", active && sort.dir === 1);
+    button.classList.toggle("desc", active && sort.dir === -1);
   }
 }
 
 function renderListing() {
+  const home = currentCrumb().virtual === "home";
+  $("#home").classList.toggle("hidden", !home);
+  document.querySelector(".content")?.classList.toggle("at-home", home);
+  if (home) {
+    $("#load-more-wrap").classList.add("hidden");
+    $("#empty-state").classList.add("hidden");
+    $("#loading-state").classList.add("hidden");
+    $("#refresh-line").classList.toggle("hidden", !(state.loading && home));
+    renderLabelViews();
+    return;
+  }
   const listing = state.listing;
   const tbody = $("#file-list");
   tbody.replaceChildren();
@@ -1381,6 +1452,8 @@ function emptyTexts(view: string): [string, string] {
       return ["No hay música en O2 Cloud.", "Usa «Subir»: aparecerá aquí en unos segundos."];
     case "media:documents":
       return ["No hay documentos en O2 Cloud.", "Usa «Subir»: aparecerán aquí en unos segundos."];
+    case "recent":
+      return ["Todavía no hay archivos.", "Usa «Subir»: los últimos que añadas aparecerán aquí."];
     default:
       if (view.startsWith(MUSIC_FOLDER)) {
         return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado."];
@@ -1696,7 +1769,8 @@ function renderLabelViews() {
   const playable = inMusic()
     ? !!state.listing?.files.length
     : !!state.listing?.files.some(isAudio);
-  $("#play-music-btn").classList.toggle("hidden", !playable);
+  // Inicio and Recientes are for finding files, not a playlist.
+  $("#play-music-btn").classList.toggle("hidden", !playable || view === "home" || view === "recent");
   // Nothing goes into a moment or place (O2 makes them), and none of these
   // views is a folder to create one in. Música and Documentos take uploads:
   // they go to O2 Cloud's root, and O2 files them there by their kind.
@@ -1706,7 +1780,7 @@ function renderLabelViews() {
   );
   $("#new-folder-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith("media:"),
+    view.startsWith("label") || view.startsWith("media:") || view === "home" || view === "recent",
   );
   const special = moments || showMap;
   const filter = normalize(state.filter.trim());
@@ -1714,7 +1788,7 @@ function renderLabelViews() {
   // Loading, or nothing to show: the table's place says so (its loading
   // and empty states), without the table.
   const statesOnly = special && (!state.listing || shown.length === 0);
-  $("#table-wrap").classList.toggle("hidden", special && !statesOnly);
+  $("#table-wrap").classList.toggle("hidden", (special && !statesOnly) || view === "home");
   document.querySelector(".file-table")?.classList.toggle("hidden", special);
   $("#cards").classList.toggle("hidden", !moments || statesOnly);
   $("#map-wrap").classList.toggle("hidden", !showMap || statesOnly);
@@ -2639,7 +2713,8 @@ function groupedView(): "labels" | "media" | null {
   if (view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM)) {
     return "labels";
   }
-  if (view.startsWith("media:")) return "media";
+  // Inicio and Recientes upload to the root, as Música and Documentos.
+  if (view.startsWith("media:") || view === "home" || view === "recent") return "media";
   // Search results: nothing goes in.
   if (view.startsWith(SEARCH)) return "labels";
   return null;
@@ -3811,7 +3886,7 @@ function removeEntriesFromView(view: string, keys: Set<string>) {
     (file) => !keys.has(fileKey(file)),
   );
   entriesCache.listing = null;
-  if (state.stack.length === 1 && !currentCrumb().virtual) {
+  if (atRoot()) {
     state.rootFolders = state.listing.folders;
   }
   renderListing();
@@ -3845,6 +3920,10 @@ const pendingListings = new Map<string, boolean>();
  * search of the whole account. */
 async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing> {
   const view = crumb.virtual ?? "";
+  if (view === "recent") {
+    const files = await invoke<LogicalFile[]>("recent_account_files", { fresh });
+    return { path: "/", folders: [], files, warnings: [], virtual_folders: [], stale: false };
+  }
   if (!view.startsWith(SEARCH)) {
     return invoke<LogicalListing>("list_dir", {
       folderId: crumb.id,
@@ -3866,6 +3945,167 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
   };
 }
 
+// ---------- Inicio ----------
+
+interface HomeOverview {
+  recent: LogicalFile[];
+  kinds: { kind: "photos" | "videos" | "music" | "documents" | "other"; bytes: number; files: number }[];
+  folders: { used: number; max: number; trash: number | null; at_least: boolean } | null;
+}
+
+const KIND_LABELS: Record<HomeOverview["kinds"][number]["kind"], [string, IconName]> = {
+  photos: ["Fotos", "photo"],
+  videos: ["Vídeos", "video"],
+  music: ["Música", "music"],
+  documents: ["Documentos", "file"],
+  other: ["Otros", "archive"],
+};
+
+let home: HomeOverview | null = null;
+let homeError: string | null = null;
+let homeSeq = 0;
+
+/** Load what Inicio shows: the overview, the space and the root's folders
+ * (for the sidebar, as the root's listing would). */
+async function refreshHome(fresh: boolean) {
+  const seq = ++homeSeq;
+  homeError = null;
+  state.loading = !home;
+  renderPathbar();
+  renderPlaces();
+  renderListing();
+  renderHome();
+  void refreshQuota();
+  void invoke<LogicalListing>("list_dir", { folderId: null, path: "/", virtualPath: null, fresh })
+    .then((listing) => {
+      state.rootFolders = listing.folders;
+      renderPlaces();
+    })
+    .catch(() => {});
+  try {
+    const overview = await withTimeout(
+      invoke<HomeOverview>("home_overview", { fresh }),
+      "O2 está tardando demasiado en listar la cuenta. Vuelve a intentarlo.",
+    );
+    if (seq !== homeSeq) return;
+    home = overview;
+  } catch (error) {
+    if (seq !== homeSeq) return;
+    homeError = String(error);
+    reportError(error, 9000);
+  } finally {
+    if (seq === homeSeq) {
+      state.loading = false;
+      if (!state.session?.logged_in) void refreshSession(false);
+      if (currentCrumb().virtual === "home") renderHome();
+    }
+  }
+}
+
+function renderHome() {
+  renderHomeSpace();
+  $("#home-loading").classList.toggle("hidden", !(state.loading && !home));
+  $("#folder-subtitle").textContent = "";
+
+  const folders = home?.folders;
+  $("#home-folders").textContent = folders
+    ? `${folders.used.toLocaleString("es-ES")} de ${folders.max.toLocaleString("es-ES")}`
+    : "—";
+  $("#home-folders-note").textContent = folders
+    ? folders.trash
+      ? `${folders.at_least ? "Al menos " : ""}${plural(folders.trash, "en la papelera", "en la papelera")}`
+      : "O2 permite hasta 10.000"
+    : "";
+
+  const body = $("#home-recent");
+  body.replaceChildren();
+  for (const file of home?.recent ?? []) body.appendChild(homeRecentRow(file));
+  $("#home-recent-empty").classList.toggle("hidden", !home || home.recent.length > 0);
+  if (homeError && !home) $("#home-recent-empty").textContent = homeError;
+
+  const kinds = $("#home-kinds");
+  kinds.replaceChildren();
+  const total = (home?.kinds ?? []).reduce((sum, kind) => sum + kind.bytes, 0);
+  for (const kind of home?.kinds ?? []) {
+    const [label, glyph] = KIND_LABELS[kind.kind];
+    const li = document.createElement("li");
+    li.className = `home-kind kind-${kind.kind}`;
+    const head = document.createElement("div");
+    head.className = "home-kind-head";
+    const name = document.createElement("span");
+    name.className = "home-kind-name";
+    name.append(icon(glyph, 16), label);
+    const size = document.createElement("span");
+    size.className = "home-kind-size";
+    size.textContent = formatSize(kind.bytes);
+    head.append(name, size);
+    const bar = document.createElement("span");
+    bar.className = "home-kind-bar";
+    const fill = document.createElement("span");
+    fill.style.width = `${total ? Math.max(1, (kind.bytes / total) * 100) : 0}%`;
+    bar.appendChild(fill);
+    const count = document.createElement("span");
+    count.className = "home-kind-count";
+    count.textContent = plural(kind.files, "archivo", "archivos");
+    li.append(head, bar, count);
+    kinds.appendChild(li);
+  }
+}
+
+/** The space card: used of the quota, and the ring. */
+function renderHomeSpace() {
+  const quota = lastQuota;
+  $("#home-space").textContent = quota ? formatSize(quota.used) : "—";
+  $("#home-space-note").textContent = quota && !quota.nolimit ? `de ${formatSize(quota.quota)}` : "";
+  const percent = quota ? usedPercent(quota) : null;
+  const ring = $("#home-ring");
+  ring.style.setProperty("--used", `${percent ?? 0}`);
+  ring.classList.toggle("hidden", percent == null);
+  $("#home-ring-text").textContent = percent == null ? "" : formatPercent(percent);
+  ring.setAttribute("aria-label", percent == null ? "" : `${formatPercent(percent)} usado`);
+  $("#home-trash").textContent = quota
+    ? quota.softdeleted
+      ? formatSize(quota.softdeleted)
+      : "Vacía"
+    : "—";
+}
+
+function homeRecentRow(file: LogicalFile): HTMLTableRowElement {
+  const tr = document.createElement("tr");
+  const nameCell = document.createElement("td");
+  const wrap = document.createElement("div");
+  wrap.className = "name-wrap";
+  const glyph = document.createElement("span");
+  glyph.className = `row-icon icon-${fileIcon(file.name)}`;
+  glyph.appendChild(icon(file.chunked ? "parts" : fileIcon(file.name)));
+  if (previewable(file)) {
+    const id = file.normal_id!;
+    void fileThumbnail(id).then((thumbnail) => showRowThumbnail(glyph, thumbnail, id));
+  }
+  const name = document.createElement("span");
+  name.className = "name-text";
+  name.textContent = file.name;
+  name.title = file.name;
+  wrap.append(glyph, name);
+  nameCell.appendChild(wrap);
+  const folder = document.createElement("td");
+  folder.className = "muted home-folder";
+  folder.textContent = file.folder_path === "/" ? "O2 Cloud" : lastSegment(file.folder_path ?? "/");
+  folder.title = file.folder_path ?? "/";
+  const size = document.createElement("td");
+  size.className = "num muted";
+  size.textContent = formatSize(file.size);
+  const added = document.createElement("td");
+  added.className = "muted";
+  added.textContent = formatAgo(timeOf(file.added ?? null));
+  added.title = formatDate(file.added ?? null);
+  tr.append(nameCell, folder, size, added);
+  // Opens the folder it is in.
+  tr.addEventListener("dblclick", () => void openFolderPath(file.folder_path ?? "/"));
+  tr.title = "Doble clic: abrir su carpeta";
+  return tr;
+}
+
 /** Search the whole account for names with `text` (`o2cloud find`). */
 function searchAccount(text: string) {
   const query = text.trim();
@@ -3879,6 +4119,10 @@ function searchAccount(text: string) {
 /** List the current folder. `fresh` skips the backend's listing cache. */
 async function refresh(options: { fresh?: boolean } = {}) {
   const crumb = currentCrumb();
+  if (crumb.virtual === "home") {
+    await refreshHome(options.fresh ?? false);
+    return;
+  }
   const view = crumbKey(crumb);
   if (listingsInFlight.has(view)) {
     // Back to a view whose listing is on its way: show that it's loading,
@@ -3959,7 +4203,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
     if (listing.path && listing.path !== crumb.path && listing.path !== "/") {
       crumb.path = listing.path;
     }
-    if (state.stack.length === 1) state.rootFolders = listing.folders;
+    if (atRoot()) state.rootFolders = listing.folders;
     // Forget selected rows that are gone.
     const keys = new Set(visibleEntries().map((entry) => entry.key));
     state.selected = new Set([...state.selected].filter((key) => keys.has(key)));
@@ -4719,9 +4963,9 @@ function createPhotoRow(
   thumbnail.className = "photos-thumb";
   thumbnail.alt = "";
 
-  const icon = document.createElement("span");
-  icon.className = "photos-icon";
-  icon.textContent = asset.media_type === "video" ? "🎬" : "🖼";
+  const glyph = document.createElement("span");
+  glyph.className = "photos-icon";
+  glyph.appendChild(icon(asset.media_type === "video" ? "video" : "photo", 16));
 
   const name = document.createElement("span");
   name.className = "photos-name";
@@ -4752,7 +4996,7 @@ function createPhotoRow(
   }
   badge.title = copyPaths.join("\n");
 
-  row.append(check, thumbnail, icon, name, meta, size, badge);
+  row.append(check, thumbnail, glyph, name, meta, size, badge);
   if (photoThumbnails.has(asset.id)) void loadPhotoThumbnail(asset.id, thumbnail);
   else observePhotoThumbnail(asset.id, thumbnail);
   return row;
@@ -5755,7 +5999,7 @@ async function submitMove() {
     finishOperation(operation, entries.length === 1 ? "Movido" : "Movidos");
     toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
     // The sidebar lists the root's folders.
-    if (folders.length && (target.id == null || state.stack.length === 1)) void refresh({ fresh: true });
+    if (folders.length && (target.id == null || atRoot())) void refresh({ fresh: true });
   } catch (error) {
     finishOperation(operation, String(error), true);
     reportError(error);
@@ -5959,8 +6203,17 @@ function renderTrashList() {
     });
     const name = document.createElement("span");
     name.className = "share-path";
-    const icon = item.kind === "folder" ? "📁" : item.mediatype === "picture" ? "🖼" : item.mediatype === "video" ? "🎬" : item.mediatype === "audio" ? "🎵" : "📄";
-    name.textContent = `${icon} ${item.name || item.id}`;
+    const kind: IconName =
+      item.kind === "folder"
+        ? "folder"
+        : item.mediatype === "picture"
+          ? "photo"
+          : item.mediatype === "video"
+            ? "video"
+            : item.mediatype === "audio"
+              ? "music"
+              : "file";
+    name.append(icon(kind, 16), ` ${item.name || item.id}`);
     name.title = item.kind === "folder" ? `${item.name}: vuelve con todo lo que tenía` : item.name;
     const meta = document.createElement("span");
     meta.className = "trash-meta";
@@ -6139,7 +6392,7 @@ async function submitFolder(event: SubmitEvent) {
       if (!state.listing.folders.some((item) => item.id === folder.id)) {
         state.listing.folders.push(folder);
       }
-      if (state.stack.length === 1 && !state.rootFolders.some((item) => item.id === folder.id)) {
+      if (atRoot() && !state.rootFolders.some((item) => item.id === folder.id)) {
         state.rootFolders.push(folder);
       }
     } else if (!state.listing && crumbKey(currentCrumb()) === view) {
@@ -6153,7 +6406,7 @@ async function submitFolder(event: SubmitEvent) {
         virtual_folders: [],
         stale: false,
       };
-      if (state.stack.length === 1 && !state.rootFolders.some((item) => item.id === folder.id)) {
+      if (atRoot() && !state.rootFolders.some((item) => item.id === folder.id)) {
         state.rootFolders.push(folder);
       }
     }
@@ -6995,6 +7248,21 @@ async function bootstrap() {
   $("#selection-download").addEventListener("click", downloadSelected);
   $("#selection-trash").addEventListener("click", () => void trashEntries(selectedEntries()));
   $("#selection-clear").addEventListener("click", clearSelection);
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-icon]")) {
+    slot.appendChild(icon(slot.dataset.icon as IconName, Number(slot.dataset.size ?? 18)));
+  }
+  const showSpace = () => {
+    const scroll = () => $("#home-space-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (currentCrumb().virtual === "home") scroll();
+    else {
+      navigate([HOME]);
+      requestAnimationFrame(scroll);
+    }
+  };
+  $("#quota-more").addEventListener("click", showSpace);
+  $("#home-space-more").addEventListener("click", showSpace);
+  $("#home-trash-open").addEventListener("click", () => void openTrash());
+  $("#home-recent-all").addEventListener("click", () => navigate([RECENT]));
   $("#select-all").addEventListener("change", (event) => {
     if ((event.target as HTMLInputElement).checked) selectAll();
     else clearSelection();
@@ -7003,11 +7271,15 @@ async function bootstrap() {
     button.addEventListener("click", () => {
       const key = button.dataset.sort as SortKey;
       // Names A→Z first; sizes and dates largest/newest first.
-      state.sort =
-        state.sort.key === key
-          ? { key, dir: state.sort.dir === 1 ? -1 : 1 }
-          : { key, dir: key === "name" ? 1 : -1 };
-      saveSort();
+      const sort = currentSort();
+      const next: typeof sort =
+        sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === "name" ? 1 : -1 };
+      if (currentCrumb().virtual === "recent") {
+        state.recentSort = next;
+      } else {
+        state.sort = next;
+        saveSort();
+      }
       renderListing();
     });
   }

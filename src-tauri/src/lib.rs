@@ -90,6 +90,8 @@ pub fn run() {
             commands::move_entries,
             commands::copy_entries,
             commands::search_account,
+            commands::home_overview,
+            commands::recent_account_files,
             commands::share_entry,
             commands::list_shares,
             commands::unshare_link,

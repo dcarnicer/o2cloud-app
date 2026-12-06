@@ -10,24 +10,38 @@
 
   <body>
     <div id="app">
-      <header class="topbar">
-        <h1 class="brand">
-          <span class="brand-mark">O2</span>
-          <span class="brand-name">Cloud</span>
-        </h1>
-
-        <button id="session-badge" class="badge" title="Estado de la sesión">
-          <span class="dot"></span>
-          <span id="session-text">Comprobando…</span>
+      <header class="topbar" data-tauri-drag-region>
+        <button
+          id="back-btn"
+          class="icon-btn small"
+          title="Carpeta superior (⌘↑)"
+          aria-label="Carpeta superior"
+        >
+          <span data-icon="back"></span>
         </button>
-
-        <div class="spacer"></div>
-
-        <div id="quota" class="quota">
-          <span id="quota-text">—</span>
-          <span id="quota-bar" class="quota-bar hidden"><span id="quota-fill"></span></span>
-        </div>
-
+        <nav id="breadcrumbs" class="pathbar" aria-label="Ruta"></nav>
+        <div class="spacer" data-tauri-drag-region></div>
+        <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta">
+          <span data-icon="search" data-size="16"></span>
+          <input
+            id="search"
+            type="search"
+            placeholder="Buscar (Intro: en toda la cuenta)"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+        <div class="spacer" data-tauri-drag-region></div>
+        <button id="refresh-btn" class="icon-btn small" title="Recargar (⌘R)" aria-label="Recargar">
+          <span data-icon="refresh"></span>
+        </button>
+        <button id="new-folder-btn" class="icon-btn" title="Nueva carpeta (⇧⌘N)" aria-label="Nueva carpeta">
+          <span data-icon="folder-plus" data-size="18"></span>
+        </button>
+        <button id="upload-btn" class="primary-btn" aria-haspopup="menu">
+          <span data-icon="upload" data-size="16"></span> Subir
+        </button>
+        <span class="topbar-sep" aria-hidden="true"></span>
         <button
           id="transfers-btn"
           class="icon-btn transfers-btn"
@@ -35,23 +49,43 @@
           aria-label="Transferencias"
           aria-expanded="false"
         >
-          <span aria-hidden="true">⇅</span>
+          <span data-icon="transfers"></span>
           <span id="transfers-count" class="count-badge hidden">0</span>
           <span id="transfers-progress" class="transfers-progress hidden">
             <span id="transfers-progress-fill"></span>
           </span>
         </button>
-        <button id="settings-btn" class="icon-btn" title="Ajustes" aria-label="Ajustes">⚙</button>
+        <button id="settings-btn" class="icon-btn" title="Ajustes" aria-label="Ajustes"><span data-icon="settings"></span></button>
       </header>
 
       <main class="layout">
         <aside class="sidebar">
+          <div class="sidebar-head">
+            <h1 class="brand">
+              <span class="brand-mark">O2</span>
+              <span class="brand-name">Cloud</span>
+            </h1>
+            <button id="session-badge" class="badge status-dot" title="Comprobando la sesión…">
+              <span class="dot"></span>
+              <span id="session-text" class="sr-only">Comprobando…</span>
+            </button>
+          </div>
+          <nav id="home-nav" class="places" aria-label="Inicio"></nav>
           <h2 class="sidebar-label" id="places-title">Ubicaciones</h2>
           <nav id="places" class="places" aria-labelledby="places-title"></nav>
           <h2 class="sidebar-label" id="memories-title">Recuerdos</h2>
           <nav id="memories" class="places" aria-labelledby="memories-title"></nav>
           <h2 class="sidebar-label" id="library-title">Biblioteca</h2>
           <nav id="library" class="places" aria-labelledby="library-title"></nav>
+          <div id="quota" class="sidebar-storage">
+            <div class="storage-head">
+              <span>Almacenamiento</span>
+              <span id="quota-percent" class="storage-percent"></span>
+            </div>
+            <span id="quota-bar" class="quota-bar hidden"><span id="quota-fill"></span></span>
+            <span id="quota-text" class="storage-text">—</span>
+            <button id="quota-more" class="link-btn storage-more" type="button">Ver qué ocupa</button>
+          </div>
         </aside>
 
         <section class="content" id="content">
@@ -59,37 +93,7 @@
             <div id="drop-text" class="drop-overlay-inner">Suelta para subir a O2 Cloud</div>
           </div>
 
-          <div class="toolbar">
-            <button
-              id="back-btn"
-              class="icon-btn small"
-              title="Carpeta superior (⌘↑)"
-              aria-label="Carpeta superior"
-            >
-              ‹
-            </button>
-            <nav id="breadcrumbs" class="pathbar" aria-label="Ruta"></nav>
-            <div class="spacer"></div>
-            <button id="refresh-btn" class="icon-btn small" title="Recargar (⌘R)" aria-label="Recargar">
-              ↻
-            </button>
-            <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta">
-              <span aria-hidden="true">⌕</span>
-              <input
-                id="search"
-                type="search"
-                placeholder="Buscar (Intro: en toda la cuenta)"
-                autocomplete="off"
-                spellcheck="false"
-              />
-            </label>
-          </div>
-
           <div class="actionbar">
-            <button id="upload-btn" class="primary-btn" aria-haspopup="menu">＋ Subir ▾</button>
-            <button id="new-folder-btn" class="secondary-btn" title="Nueva carpeta (⇧⌘N)">
-              Nueva carpeta
-            </button>
             <button id="play-music-btn" class="primary-btn hidden" title="Reproducir la selección o desde la primera (Intro)">
               ▶ Reproducir
             </button>
@@ -123,6 +127,63 @@
           </div>
 
           <div id="warnings" class="warnings hidden"></div>
+
+          <section id="home" class="home hidden" aria-label="Inicio">
+            <div class="home-cards">
+              <article class="home-card">
+                <div class="home-card-body">
+                  <p class="home-card-label">Espacio</p>
+                  <p id="home-space" class="home-card-value">—</p>
+                  <p id="home-space-note" class="home-card-note"></p>
+                  <button id="home-space-more" class="link-btn" type="button">Ver qué ocupa</button>
+                </div>
+                <div id="home-ring" class="home-ring" role="img" aria-label="Espacio usado">
+                  <span id="home-ring-text"></span>
+                </div>
+              </article>
+              <article class="home-card">
+                <div class="home-card-body">
+                  <p class="home-card-label">Carpetas</p>
+                  <p id="home-folders" class="home-card-value">—</p>
+                  <p id="home-folders-note" class="home-card-note"></p>
+                </div>
+                <span class="home-card-icon" data-icon="folder" data-size="22"></span>
+              </article>
+              <article class="home-card">
+                <div class="home-card-body">
+                  <p class="home-card-label">Papelera</p>
+                  <p id="home-trash" class="home-card-value">—</p>
+                  <button id="home-trash-open" class="link-btn" type="button">Abrir papelera</button>
+                </div>
+                <span class="home-card-icon danger" data-icon="trash" data-size="22"></span>
+              </article>
+            </div>
+            <div class="home-grid">
+              <section class="home-panel" aria-labelledby="home-recent-title">
+                <header class="home-panel-head">
+                  <h2 id="home-recent-title">Recientes <span class="muted">— añadidos a la cuenta</span></h2>
+                  <button id="home-recent-all" class="link-btn" type="button">Ver todos</button>
+                </header>
+                <table class="home-recent">
+                  <thead>
+                    <tr><th>Nombre</th><th>Carpeta</th><th class="num">Tamaño</th><th>Añadido</th></tr>
+                  </thead>
+                  <tbody id="home-recent"></tbody>
+                </table>
+                <p id="home-recent-empty" class="muted home-empty hidden">Todavía no hay archivos.</p>
+              </section>
+              <section id="home-space-panel" class="home-panel" aria-labelledby="home-space-title">
+                <header class="home-panel-head">
+                  <h2 id="home-space-title">Qué ocupa espacio</h2>
+                </header>
+                <ul id="home-kinds" class="home-kinds"></ul>
+              </section>
+            </div>
+            <div id="home-loading" class="empty-state hidden">
+              <div class="spinner"></div>
+              <p>Cargando…</p>
+            </div>
+          </section>
 
           <ul id="cards" class="cards hidden" aria-label="Momentos"></ul>
 
