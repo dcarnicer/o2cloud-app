@@ -1119,7 +1119,7 @@ eran justo los que no estaban en O2 (ni por nombre y tamaño ni por hash).
 - [ ] Actualizar desde la app y ver el diálogo con una subida real que
       tenga duplicados.
 
-### 36. CLI 1.9.1 y «Añadido» — pendiente (6 dic 2026)
+### 36. CLI 1.9.1 y «Añadido» — 0.5.5 (6 dic 2026)
 
 La 1.9.0 añade `added` a `ls` y `find --json` (cuándo se añadió el archivo a
 la cuenta; un renombrado o un movimiento no lo cambia) y hace que
@@ -1130,11 +1130,17 @@ la espera por el bloqueo de sesión. La app exige la 1.9.1 y muestra
 - [x] `cargo test` (127, 10 en vivo ignorados) y `npm run build` con la 1.9.1.
 - [x] Un listado viejo sin `added` se sigue leyendo; los archivos en partes
       toman la fecha de alta de su primera parte.
+- [x] Release **v0.5.5** publicada el 6 dic 2026, a la primera: 13 assets,
+      checksums OK (y la descarga pública igual), `latest.json` con la 0.5.5
+      y las URLs de la release, universal arm64/x86_64 con CLI 1.9.1 en las
+      dos rebanadas, `codesign --verify` OK y entitlement de Fotos. El feed
+      del actualizador ya da la 0.5.5.
 - [ ] En una cuenta real: ordenar por «Añadido», comprobar que un renombrado
       no cambia la fecha y que una copia sí.
 - [ ] Repasar el listado de un archivo subido en partes y la caché de 1.8.2
       tras actualizar.
 - [ ] Probar la 1.9.1 en Windows (pila y bloqueo de sesión).
+- [ ] Actualizar desde la app y comprobar que el aviso ofrece la 0.5.5.
 
 ## Cómo limpiar después de una prueba
 

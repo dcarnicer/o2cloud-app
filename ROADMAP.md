@@ -2,11 +2,11 @@
 
 ## Ahora
 
-- **0.5.5:** empaquetar el CLI **1.9.1** y la columna ordenable
+- **0.5.5 publicada** (6 dic 2026): CLI **1.9.1** y la columna ordenable
   **«Añadido»** (`added` en `ls`/`find --json`; un renombrado o un
-  movimiento no cambia la fecha). El código está en `main`; falta la
-  release y la validación en vivo.
-- Validar 1.9.1 en Windows y Linux y cerrar lo que queda en
+  movimiento no cambia la fecha).
+- Validar 1.9.1 en una cuenta real, en Windows y en Linux, y comprobar la
+  actualización desde la app; lo que queda está en
   [`PENDING_TESTS.md`](PENDING_TESTS.md).
 
 ## Después: CLI 2.0 y remozado de la app
