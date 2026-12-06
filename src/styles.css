@@ -2774,14 +2774,27 @@ button.home-card:hover {
   --kind: var(--warning);
 }
 
+/* Buttons and selectors in the action bar: one height, the top bar's. */
 .actionbar .primary-btn,
 .actionbar .secondary-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 14px;
   box-shadow: none;
+}
+
+.actionbar .segmented {
+  box-sizing: border-box;
+  height: 34px;
+}
+
+.actionbar .segmented button {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding-block: 0;
 }
 
 /* Inicio has nothing for the action bar: Subir is in the top bar. */
