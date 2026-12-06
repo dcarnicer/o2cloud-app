@@ -4,17 +4,16 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **«Saltar todos» skips at once.** In «Ya está en O2» (files already
-  elsewhere in O2), «Saltar todos» and «Subir todos» now close the dialog
-  and do it; before, «Saltar todos» only unticked the boxes and
-  «Continuar» had to be pressed after it. Ticking some files turns the
-  main button into «Subir los N marcados», and «Marcar todos» ticks them
-  all to leave a few out. «Otra versión en O2» works the same with
-  «Ignorar todos» and «Sobrescribir todos».
-- The dialog says how many of the other files go to the queue anyway,
-  and a notice after it says how many were queued and how many skipped:
-  the transfers button counts only what goes up.
-- Escape closes the dialog on top before the transfers list behind it.
+- **«Añadido» column.** The file list shows when each file was added to
+  the account (the web's "added date"), next to its own date, and sorts
+  by it. A rename or move doesn't change it; a copy is added when it is
+  made. A file uploaded in parts uses its first part's date. Cached
+  listings from older versions still read; they fill in on the next
+  refresh.
+- **CLI 1.9.1.** Bundled and required. 1.9.0 adds the `added` date to
+  `ls` and `find --json` and has `upload-dir --update` list what it
+  changed (the app already shows its own dry run and counts). 1.9.1
+  fixes the Windows stack and a run that waited for the session lock.
 
 ## Downloads
 
