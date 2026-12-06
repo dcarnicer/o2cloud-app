@@ -1155,6 +1155,11 @@ junto al arm64; la app y el resto de componentes ya eran universales.
       ningún ejecutable solo-Intel (solo el `.app` universal y el CLI
       universal).
 - [x] `cargo test` (128) y `npm run build` con el CLI universal.
+- [x] Release **v0.5.6** publicada el 6 dic 2026, a la primera: 13 assets,
+      checksums OK (y la descarga pública igual), `latest.json` con la 0.5.6,
+      app universal y CLI universal 1.9.1, sin ningún Mach-O solo-Intel;
+      `codesign --verify` OK y entitlement de Fotos. El feed del actualizador
+      ya da la 0.5.6.
 - [ ] Instalar la 0.5.6 y comprobar que macOS 27 ya no la marca en
       Ajustes › General › Información › Apps para Intel.
 - [ ] Probar el CLI universal en un Mac Intel.

@@ -2,11 +2,12 @@
 
 ## Ahora
 
-- **0.5.5 publicada** (6 dic 2026): CLI **1.9.1** y la columna ordenable
+- **0.5.6 publicada** (6 dic 2026): CLI **1.9.1**, columna ordenable
   **«Añadido»** (`added` en `ls`/`find --json`; un renombrado o un
-  movimiento no cambia la fecha).
-- Validar 1.9.1 en una cuenta real, en Windows y en Linux, y comprobar la
-  actualización desde la app; lo que queda está en
+  movimiento no cambia la fecha) y un solo `o2cloud` universal, sin
+  componente solo-Intel (el aviso de macOS 28).
+- Validar 1.9.1 en una cuenta real, en Windows, en Linux y en un Mac Intel;
+  comprobar también la actualización desde la app. Lo que queda está en
   [`PENDING_TESTS.md`](PENDING_TESTS.md).
 
 ## Después: CLI 2.0 y remozado de la app
