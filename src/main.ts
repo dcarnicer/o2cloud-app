@@ -1558,7 +1558,9 @@ function watchRowThumbnail(row: HTMLTableRowElement, icon: HTMLElement, file: Lo
 }
 
 function showRowThumbnail(icon: HTMLElement, thumbnail: FileThumbnail | null, id: number) {
-  if (!thumbnail?.thumbnail || !icon.isConnected) return;
+  // A row being drawn isn't in the page yet: a thumbnail already known goes
+  // in now; one that loads after its row is gone is dropped (`onload`).
+  if (!thumbnail?.thumbnail) return;
   const image = new Image();
   image.className = "row-thumb";
   image.alt = "";
