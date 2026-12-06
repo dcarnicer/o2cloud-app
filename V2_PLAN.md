@@ -4,6 +4,12 @@ Rama `cli-v2-ux`, creada desde `main` después de `b88bc06` (CLI 1.9.1 y
 columna «Añadido»). La 1.x sigue siendo la versión que usa la app hasta que
 termine la migración.
 
+> **Cambio de plan (dic 2026):** sin transición. La app pasa directamente a
+> la 2.0.1 y deja de leer la 1.x (`SUPPORTED_MAJOR = 2`): volver atrás es
+> instalar la versión anterior de la app, que trae su propio CLI. Las fases
+> de abajo quedan como inventario; el estado está en
+> [`ROADMAP.md`](ROADMAP.md).
+
 ## Objetivo
 
 1. Leer el esquema 2 del CLI sin romper la app durante la transición.

@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-/// A folder as returned by `o2cloud ls --json`.
+/// A folder as returned by `o2cloud ls --json`: an item of `kind`
+/// `folder`, whose `ids` hold its one ID.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFolder {
+    /// `ids` from the CLI; `id` in the app's own listing cache.
+    #[serde(rename(deserialize = "ids"), alias = "id", deserialize_with = "first_id")]
     pub id: u64,
     /// O2 keeps a folder created with a name of only emoji with none
     /// (CLI 1.6.0 lists it with an empty one): it shows as «(sin nombre)».
@@ -14,9 +17,13 @@ pub struct RemoteFolder {
     pub size: u64,
 }
 
-/// A media item as returned by `o2cloud ls --json`.
+/// A file as returned by `o2cloud ls --json`: an item of `kind` `file`.
+/// The app uploads files over 4 GB in its own chunks, each a file of one
+/// ID; a file the CLI split (`ids` with several) is listed by its first.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFile {
+    /// `ids` from the CLI; `id` in the app's own listing cache.
+    #[serde(rename(deserialize = "ids"), alias = "id", deserialize_with = "first_id")]
     pub id: u64,
     /// `null` or missing reads as empty: one odd file doesn't fail a list.
     #[serde(default, deserialize_with = "null_as_empty")]
@@ -34,7 +41,7 @@ pub struct RemoteFile {
     pub path: Option<String>,
 }
 
-/// Raw JSON shape produced by `o2cloud ls --json`.
+/// A folder's listing (`o2cloud ls --json`): its path, folders and files.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LsResponse {
     #[serde(default)]
@@ -43,6 +50,18 @@ pub struct LsResponse {
     pub folders: Vec<RemoteFolder>,
     #[serde(default)]
     pub files: Vec<RemoteFile>,
+}
+
+impl LsResponse {
+    /// From an `ls`/`find --json` run: its folder and file items, and the
+    /// path in its summary.
+    pub fn from_run(run: &crate::cli::Run) -> Result<Self, String> {
+        Ok(Self {
+            path: run.summary["path"].as_str().unwrap_or_default().to_string(),
+            folders: run.items_of("folder")?,
+            files: run.items_of("file")?,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -105,6 +124,7 @@ pub struct Location {
 /// A song for the player.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "first_id")]
     pub id: u64,
     pub name: String,
     #[serde(default)]
@@ -269,15 +289,16 @@ pub struct StorageSpace {
     pub used: u64,
     #[serde(default)]
     pub free: u64,
-    /// Bytes in the trash.
-    #[serde(default)]
+    /// Bytes in the trash (`trash` in the CLI's JSON).
+    #[serde(default, alias = "trash")]
     pub softdeleted: u64,
     /// The plan has no storage limit.
     #[serde(default)]
     pub nolimit: bool,
 }
 
-/// Raw shape produced by `o2cloud status --json`.
+/// The account item of `o2cloud status --json`, with the summary's
+/// `storage` (see `from_run`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct StatusOutput {
     #[serde(default)]
@@ -292,26 +313,57 @@ pub struct StatusOutput {
     pub renews_silently: bool,
     #[serde(default)]
     pub storage: Option<StorageSpace>,
+    /// Where the session is kept: `keychain` or `file`.
+    #[serde(default)]
+    pub stored: Option<String>,
 }
 
-/// Raw shape produced by `o2cloud mkdir --json`.
-#[derive(Debug, Clone, Deserialize)]
+impl StatusOutput {
+    pub fn from_run(run: &crate::cli::Run) -> Result<Self, String> {
+        let mut status: StatusOutput = run
+            .items_of::<StatusOutput>("account")?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        if status.storage.is_none() && !run.summary["storage"].is_null() {
+            status.storage = serde_json::from_value(run.summary["storage"].clone()).ok();
+        }
+        Ok(status)
+    }
+}
+
+/// The folder `o2cloud mkdir --json` made or found: the last of the
+/// path's folders it lists, each `created` or `exists`.
+#[derive(Debug, Clone)]
 pub struct MkdirOutput {
     pub id: u64,
-    #[serde(default)]
     pub created: bool,
 }
 
-/// Raw shape produced by `o2cloud upload --json`. From 0.9.0 on, a file the
-/// CLI splits (over its 4 GB limit) has `parts` instead of `id`; the app
-/// chunks first, so it always expects one `id`, but parse both shapes so a
-/// future CLI cannot turn this into a confusing "missing field" error.
+impl MkdirOutput {
+    pub fn from_run(run: &crate::cli::Run) -> Result<Self, String> {
+        let last = run
+            .items
+            .iter()
+            .rev()
+            .find(|item| item["kind"] == "folder")
+            .ok_or("El CLI no devolvió la carpeta.")?;
+        Ok(Self {
+            id: last["ids"][0]
+                .as_u64()
+                .ok_or("El CLI no devolvió el ID de la carpeta.")?,
+            created: last["action"] == "created",
+        })
+    }
+}
+
+/// A file's item from `o2cloud upload --json` (or its `item` event). `ids`
+/// has one ID, or one per part for a file the CLI split (over its 4 GB
+/// limit); the app chunks first, so it expects one.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UploadOutput {
     #[serde(default)]
-    pub id: Option<u64>,
-    #[serde(default)]
-    pub parts: Vec<u64>,
+    pub ids: Vec<u64>,
     /// What the CLI did: `uploaded`, `updated`, `skipped`, `differs`…
     #[serde(default)]
     pub action: Option<String>,
@@ -327,17 +379,15 @@ pub struct UploadOutput {
 impl UploadOutput {
     /// The single media ID, or a clear error when the CLI split the upload.
     pub fn single_id(&self) -> Result<u64, String> {
-        if let Some(id) = self.id {
-            return Ok(id);
-        }
-        if !self.parts.is_empty() {
-            return Err(format!(
+        match self.ids.as_slice() {
+            [id] => Ok(*id),
+            [] => Err("El CLI no devolvió el ID del archivo subido.".into()),
+            parts => Err(format!(
                 "El CLI ha dividido el archivo en {} partes por superar su límite de 4 GB. \
                  La app trocea los archivos antes de subirlos; actualiza la app.",
-                self.parts.len()
-            ));
+                parts.len()
+            )),
         }
-        Err("El CLI no devolvió el ID del archivo subido.".into())
     }
 }
 
@@ -350,6 +400,8 @@ pub struct SessionStatus {
     pub session: Option<String>,
     pub renews_silently: bool,
     pub storage: Option<StorageSpace>,
+    /// Where the CLI keeps the session: `keychain` or `file`.
+    pub stored: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -373,6 +425,24 @@ pub struct TransferProgress {
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub message: String,
+}
+
+/// The first of an item's `ids` (a file or folder has one; a file the CLI
+/// split, one per part), or a single ID as the app stores it itself.
+pub(crate) fn first_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Ids {
+        One(u64),
+        Many(Vec<u64>),
+    }
+    match Ids::deserialize(deserializer)? {
+        Ids::One(id) => Ok(id),
+        Ids::Many(ids) => ids
+            .first()
+            .copied()
+            .ok_or_else(|| serde::de::Error::custom("an item without ids")),
+    }
 }
 
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
@@ -427,7 +497,7 @@ mod tests {
     #[test]
     fn a_folder_with_no_name_is_listed() {
         let listing: LsResponse = serde_json::from_str(
-            r#"{"path":"/","folders":[{"id":7,"name":""},{"id":8},{"id":9,"name":null},{"id":10,"name":"Fotos"}],"files":[]}"#,
+            r#"{"path":"/","folders":[{"ids":[7],"name":""},{"ids":[8]},{"ids":[9],"name":null},{"ids":[10],"name":"Fotos"}],"files":[]}"#,
         )
         .unwrap();
         let names: Vec<&str> = listing.folders.iter().map(|f| f.name.as_str()).collect();
@@ -440,7 +510,7 @@ mod tests {
     #[test]
     fn a_file_with_no_name_still_reads() {
         let files: Vec<RemoteFile> =
-            serde_json::from_str(r#"[{"id":1,"name":null},{"id":2},{"id":3,"name":"a"}]"#).unwrap();
+            serde_json::from_str(r#"[{"ids":[1],"name":null},{"ids":[2]},{"ids":[3],"name":"a"}]"#).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["", "", "a"]);
     }

@@ -214,6 +214,8 @@ interface SessionStatus {
   session: string | null;
   renews_silently: boolean;
   storage: StorageSpace | null;
+  /** Where the CLI keeps the session (CLI 2.0): `keychain` or `file`. */
+  stored?: string | null;
 }
 
 interface Settings {
@@ -6258,6 +6260,7 @@ function populateSettings() {
       state.session.storage
         ? `Almacenamiento: ${storageLabel(state.session.storage)}`
         : "",
+      sessionStoredLabel(state.session.stored),
     ].filter(Boolean);
     for (const line of lines) {
       const div = document.createElement("div");
@@ -6267,6 +6270,21 @@ function populateSettings() {
   } else {
     sessionDetails.textContent = "No hay sesión iniciada.";
   }
+}
+
+/** Where the session is kept, as Settings says it. */
+function sessionStoredLabel(stored?: string | null): string {
+  if (stored === "keychain") {
+    const platform = navigator.userAgent;
+    const keychain = /Mac/.test(platform)
+      ? "el Llavero de macOS"
+      : /Windows/.test(platform)
+        ? "el Administrador de credenciales de Windows"
+        : "el llavero del sistema";
+    return `Guardada en ${keychain}`;
+  }
+  if (stored === "file") return "Guardada en un archivo de la configuración del CLI (auth.json)";
+  return "";
 }
 
 /** A speed limit (bytes a second) as Settings shows it, in MB/s. */

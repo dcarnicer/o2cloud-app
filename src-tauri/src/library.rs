@@ -620,8 +620,7 @@ pub async fn ensure_folder(app: &AppHandle, cli_path: &Path) -> Result<u64, Stri
         LIBRARY_FOLDER.to_string(),
     ];
     let output = cli::run(app, cli_path, &args).await?;
-    let created: MkdirOutput = cli::parse_json(&output)?;
-    Ok(created.id)
+    Ok(MkdirOutput::from_run(&cli::parse_run(&output)?)?.id)
 }
 
 pub async fn list_snapshots(
@@ -634,7 +633,7 @@ pub async fn list_snapshots(
         "--json".to_string(),
         folder_id.to_string(),
     ];
-    let listing: LsResponse = cli::run_json(app, cli_path, &args).await?;
+    let listing = LsResponse::from_run(&cli::run_json(app, cli_path, &args).await?)?;
     Ok(listing
         .files
         .into_iter()
@@ -700,7 +699,10 @@ pub async fn upload_snapshot(
         "--json".to_string(),
     ];
     let output = cli::run(app, cli_path, &args).await?;
-    let uploaded: UploadOutput = cli::parse_json(&output)?;
+    let uploaded: Vec<UploadOutput> = cli::parse_run(&output)?.items_of("file")?;
+    let uploaded = uploaded
+        .first()
+        .ok_or("El CLI no informó del archivo subido.")?;
     Ok((name, Some(uploaded.single_id()?), size))
 }
 

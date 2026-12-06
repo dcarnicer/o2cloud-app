@@ -54,7 +54,7 @@ Files uploaded with older versions keep their `.o2part.NNN` + `.o2manifest.json`
 - **Upload conflicts:** when O2 already has the same name with another size, the app shows both sizes and dates and asks, per file, whether to overwrite (the old copy goes to O2's trash) or skip, instead of silently creating `name (1)`.
 - **Accessibility:** dialogs trap focus and are announced, notifications are live regions, primary buttons keep 5.9:1 contrast, and the key views were checked with axe-core with no violations left.
 - **Virtual "Cámara" folder**: groups photos/videos by year at the UI level without moving anything in O2. It holds everything that comes from a photo sync, together and whatever the names: what the phone app syncs (files with no folder, which O2 lists in the root) and what was uploaded from Photos (known from the upload library, from any Mac sharing it). Uploads from Photos always go to the root for that, whatever folder is open. Other photos and videos in the root folder itself stay in the root. If the root folder can't be listed (`ls / --folder-only`), it goes by names as before (screenshots, WhatsApp, Telegram, screen recordings and wallpapers left out).
-- CLI manager: shows the current CLI version/origin, checks GitHub releases, downloads a new binary, tries it against the account and keeps the current CLI if it cannot list files. It only offers updates within the supported CLI major version (1.x).
+- CLI manager: shows the current CLI version/origin, checks GitHub releases, downloads a new binary, tries it against the account and keeps the current CLI if it cannot list files. It only offers updates within the supported CLI major version (2.x).
 - **Subir desde Fotos (macOS)**: a Photos view lists the library's videos, photos or both, filters by name, type, album, favorites, date range and size (including «más de 4 GB»), loads thumbnails and pages of 300, marks what is already in O2, can select only the pending ones, and exports the selected originals — iCloud-only ones included — straight into the chunked upload. The date range is prefilled with the last month and enabled with the «Por fecha» checkbox; «Limpiar» removes it. Files already in the target folder with the same name and size are skipped before downloading them from iCloud, and a download can be cancelled while it runs.
 - **Shared upload library**: every upload records its SHA-256 in a hidden `/.o2cloud-gui/library/` folder in O2. Each device writes an immutable snapshot and merges the snapshots from the others, so a photo or video uploaded from another Mac is recognised before exporting it again. An optional Settings toggle also hashes non-media files before upload, so renamed documents are matched by content too. If a match is only in another folder, the app lists the duplicates and asks, file by file, whether to skip each one or upload another copy. Settings shows the library, syncs it, reconciles it against the account, forgets this device's copy and can index `.o2manifest.json` or `.o2split.json` files to recover their hashes.
 - Settings for camera grouping, the optional preflight hashing of non-media files, and the slideshow's music (two CC0 piano pieces or none).
@@ -76,7 +76,7 @@ Tested on macOS 27 (Apple Silicon) against a real O2 Spain account:
 - Upload library: a snapshot was uploaded to, listed in, downloaded from and deleted from the real `/.o2cloud-gui/library/` folder; merge, fingerprint and prune unit tests pass. Syncing between two physical devices still needs an end-to-end run.
 - macOS bundle: the debug `.app` carries `NSPhotoLibraryUsageDescription` and `LSMinimumSystemVersion` 10.15, so the Photos permission is declared where TCC looks for it.
 
-The bundled CLI is now **1.9.1**, and the app requires 1.9.1 or later within 1.x.
+The bundled CLI is now **2.0.1**, and the app requires 2.0.1 or later within 2.x.
 The 0.2.1 macOS bundle was smoke-tested (app 0.2.1, CLI 1.3.1 in both slices);
 the 1.3.1–1.9.1 account checks are tracked in
 [`PENDING_TESTS.md`](PENDING_TESTS.md).
@@ -126,7 +126,7 @@ Pending validation tests are tracked in [`PENDING_TESTS.md`](PENDING_TESTS.md). 
 - macOS 10.15 or later, Windows 10/11 or Linux.
 - Rust 1.85+ and Node 22+ to build.
 - An O2 Cloud / Movistar Cloud account.
-- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 1.9.1 on macOS, Windows and Linux, and the app needs 1.9.1 or later within 1.x (Settings only offers updates within 1.x); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
+- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 2.0.1 on macOS, Windows and Linux, and the app needs 2.0.1 or later within 2.x (Settings only offers updates within 2.x); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
 - On Windows: Microsoft Edge WebView2 Runtime (included in Windows 10/11; the installer can bootstrap it) and the Visual Studio 2022 Build Tools with the «Desktop development with C++» workload for the MSVC Rust target.
 - On Linux: WebKitGTK 4.1 and GTK 3 development packages; the full `apt` command is in [`LINUX.md`](LINUX.md).
 - For «Subir desde Fotos»: permission to read the Photos library (macOS only).
@@ -238,8 +238,16 @@ install 0.2.5 by hand once. The key and the release steps are in
 
 ## CLI management
 
-The app requires `o2cloud` **1.9.1 or newer within 1.x**; release builds bundle
-**1.9.1**. 1.0 made the app rely on exit codes, JSON errors and
+The app requires `o2cloud` **2.0.1 or newer within 2.x**; release builds bundle
+**2.0.1**. 2.0 changed every `--json` output to one shape (schema 2,
+[`docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/master/docs/SCHEMA.md)):
+`items` with a `kind`, `ids` always a list, a `summary`, and the error as an
+object with its `code`, last; `--json-lines` gives `item` and `end` events.
+The app reads only that schema and no longer runs a 1.x CLI. 2.0 also ends
+a run cleanly on SIGTERM (`cancelled`, exit 130), which the app sends first
+when a transfer is cancelled, and says where it keeps the session (the
+system's keychain, or `auth.json`), which Settings shows. 2.0.1 keeps a file
+uploaded moments ago listed and found after a share. Before 2.0: 1.0 made the app rely on exit codes, JSON errors and
 `--on-conflict`; 1.1 added labels; 1.2 added `media`, labels' covers,
 locations and thumbnails, and lists a file as soon as it is uploaded. 1.2.1
 stops re-uploading names with emoji (O2 drops characters outside Unicode's
@@ -292,7 +300,7 @@ was sent, for it to show up in its folder (2 min plus 4 per GB, up to 20),
 with a `waiting` event (`reason: "unanswered"`): the app shows it on the
 row and doesn't take the wait for a stall, and if it didn't show up waits
 at least 10 minutes before trying again. 1.8.2 matches local names with O2's however their accents are encoded ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84)) in `upload`, `upload-dir` and its `--delete`, and cloud paths too, and no longer garbles a file renamed to a name with accents or «ñ» (`maÃ±ana`; none on the account). 1.9.0 adds `added` to `ls` and `find --json` (when a file was added to the account, unchanged by a rename or move; the app shows it as «Añadido» and sorts by it) and has `upload-dir --update` list what it changed (the app already shows its own dry run and counts). 1.9.1 fixes a Windows stack overflow and a run that waited for the session lock.
-Settings only offers updates within the supported major version (1.x), and
+Settings only offers updates within the supported major version (2.x), and
 older CLIs are detected but not used. On startup the app asks GitHub for the
 latest CLI; if it's newer, a notification links to Settings with
 «Actualizar CLI» ready (not when `O2CLOUD_CLI` is set, and nothing is said
@@ -348,7 +356,7 @@ it against the account when there is an active session and makes it current.
 
 On Linux, the published 0.9.0–0.12.0 binaries required GLIBC 2.43; since
 0.13 they need GLIBC 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 or newer). On
-older systems build `o2cloud-cli` 1.9.1 from source and place the binary at
+older systems build `o2cloud-cli` 2.0.1 from source and place the binary at
 `src-tauri/bin/linux-x86_64/o2cloud`; [`LINUX.md`](LINUX.md) has the
 commands.
 
@@ -357,15 +365,15 @@ needs updating.
 
 ### Bundled CLI
 
-Release builds bundle `o2cloud` **1.9.1** on every platform:
+Release builds bundle `o2cloud` **2.0.1** on every platform:
 
 - **macOS:** the official Apple Silicon and Intel binaries combined into one
   universal `o2cloud`, so the app has no Intel-only executable and macOS 28
   doesn't warn about it.
 - **Windows:** the official `o2cloud.exe`. Local Windows builds do not bundle
   it and download it on first run.
-- **Linux:** compiled from source at tag `v1.9.1`, pinned to commit
-  `038fabb`, because the official 0.13.3+ binary needs GLIBC 2.39 and the app
+- **Linux:** compiled from source at tag `v2.0.1`, pinned to commit
+  `f08c6e9`, because the official 0.13.3+ binary needs GLIBC 2.39 and the app
   still supports Ubuntu 22.04 (GLIBC 2.35). The official binary works on
   Ubuntu 24.04 and later.
 
@@ -373,7 +381,7 @@ Each release build passes a platform-specific config
 (`src-tauri/tauri.{macos,windows,linux}.release.conf.json`) so an installer only
 contains its own CLI binary.
 
-The 1.9.1 CLI includes the fix for accounts with negative `creationdate`
+The 2.0.1 CLI includes the fix for accounts with negative `creationdate`
 values ([o2cloud-cli#8](https://github.com/danielperez9430/o2cloud-cli/pull/8)),
 the download/ID/SAPI fixes from 0.9.0, the by-ID/path fast path from 0.10.0,
 the linear `ls` from 0.11.0, the file-list cache from 0.12.0, the pre-1970
@@ -385,7 +393,8 @@ lookup of recent uploads from 1.4.1, the `download-dir` name fixes from
 1.4.2 and 1.4.3, the thumbnails and song tags from 1.5.0, the by-name
 matching and rename fixes from 1.8.2, and the `added` date and
 `upload-dir --update` change lines from 1.9.0. 1.9.1 fixes a Windows stack
-overflow and waiting for the session lock. No local patch is applied.
+overflow and waiting for the session lock. 2.0 brings the schema-2 JSON
+above, and 2.0.1 its fixes. No local patch is applied.
 
 With `--json`, the payload (including new IDs) is a single JSON value on
 stdout; progress stays on stderr.
@@ -394,7 +403,7 @@ stdout; progress stays on stderr.
 
 - O2's 4 GB per-file limit is enforced server-side. Chunking is a workaround, not a bypass.
 - O2 allows about **10,000 folders per account**. Past that, creating one fails with `FOL-1035` ("Maximum folder count reached for user"), so folder uploads stop creating their subfolders. Folders in the trash still count until the trash is emptied from O2's website (the CLI can't): on 2026-12-01 an account refused new folders at 9,884, and moving 957 empty folders to the trash freed none. The app explains the error in Spanish. Deep trees (backups, app data, photo catalogue previews) use up the limit fast; zip them before uploading.
-- A web session ends after a while without use. CLI 1.x reports it with exit code 4 (no login window); the app maps it to its own sign-in prompt.
+- A web session ends after a while without use. The CLI reports it with exit code 4 (no login window); the app maps it to its own sign-in prompt.
 - Changes made outside the app (phone, web) show up after the refresh button, or after 5 minutes.
 - A stale saved listing is shown with a «Pulsa Recargar» notice instead of refreshing automatically. Two large listing responses in quick succession can lose the second one in WKWebView, so the refresh is left to an explicit user action.
 - Overwriting a file uploaded moments earlier can take up to 2 minutes per replacement step while O2 validates the recent copy (`MED-1017`); CLI 1.2.2+ waits for it instead of failing. If O2 takes longer, the CLI reports the error.

@@ -142,7 +142,7 @@ pub fn save_settings(
 async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionStatus, String> {
     let args = vec!["status".to_string(), "--json".to_string()];
     let output = cli::run(app, path, &args).await?;
-    let status: StatusOutput = cli::parse_json(&output)?;
+    let status = StatusOutput::from_run(&cli::parse_run(&output)?)?;
     Ok(session_status(status, output.text().to_string()))
 }
 
@@ -155,6 +155,7 @@ fn session_status(status: StatusOutput, raw: String) -> SessionStatus {
         session: status.session,
         renews_silently: status.renews_silently,
         storage: status.storage,
+        stored: status.stored,
     }
 }
 
@@ -361,7 +362,7 @@ async fn fetch_listing(
     // crashes on macOS. Refuse before spawning it; the frontend then asks for
     // a new login with the app's window.
     ensure_session(app, cli_path).await?;
-    let listing: LsResponse = cli::run_json(app, cli_path, &args).await?;
+    let listing = LsResponse::from_run(&cli::run_json(app, cli_path, &args).await?)?;
     state.listings.put(key, listing.clone());
     Ok(CachedListing {
         listing,
@@ -417,7 +418,9 @@ async fn fetch_all_files(
     let args = vec!["ls".to_string(), "-a".to_string(), "--json".to_string()];
     // Same as `fetch_listing`: never let `ls` open the CLI login window.
     ensure_session(app, cli_path).await?;
-    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args).await?;
+    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+        .await?
+        .items_of("file")?;
     let files: Vec<RemoteFile> = files
         .into_iter()
         .filter(|file| {
@@ -1276,7 +1279,9 @@ async fn media_files(
     }
     if kind == "documents" {
         let args = vec!["media".to_string(), kind.to_string(), "--json".to_string()];
-        let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args).await?;
+        let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+            .await?
+            .items_of("file")?;
         return Ok(media_listing(files));
     }
     let songs = shown_songs(cli_songs(app, cli_path).await?);
@@ -1303,7 +1308,7 @@ async fn cli_songs(app: &AppHandle, cli_path: &Path) -> Result<Vec<CliSong>, Str
         "music".to_string(),
         "--json".to_string(),
     ];
-    cli::run_json(app, cli_path, &args).await
+    cli::run_json(app, cli_path, &args).await?.items_of("file")
 }
 
 /// The songs to show: not those in hidden folders, as `shown_media`.
@@ -1471,7 +1476,9 @@ async fn music_folder_files(
         "music".to_string(),
         "--json".to_string(),
     ];
-    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args).await?;
+    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+        .await?
+        .items_of("file")?;
     let in_folder = files
         .into_iter()
         .filter(|f| folder_of(f.path.as_deref().unwrap_or("/")) == folder)
@@ -1565,7 +1572,7 @@ pub async fn music_tracks(
         "music".to_string(),
         "--json".to_string(),
     ];
-    let songs: Vec<serde_json::Value> = cli::run_json(&app, &cli_path, &args).await?;
+    let songs = cli::run_json(&app, &cli_path, &args).await?.items;
     Ok(tracks_of(songs))
 }
 
@@ -1610,8 +1617,10 @@ pub async fn label_slides(
     }
     let cli_path = state.cli.path_or_err()?;
     let args = vec!["labels".to_string(), id, "--json".to_string()];
-    let label: SlideSource = cli::run_json(&app, &cli_path, &args).await?;
-    Ok(slides_of(label))
+    let files = cli::run_json(&app, &cli_path, &args)
+        .await?
+        .items_of("file")?;
+    Ok(slides_of(SlideSource { files }))
 }
 
 #[derive(serde::Deserialize)]
@@ -1622,6 +1631,7 @@ struct SlideSource {
 
 #[derive(serde::Deserialize)]
 struct SlideFile {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     id: u64,
     #[serde(default)]
     name: Option<String>,
@@ -1652,16 +1662,11 @@ fn slides_of(label: SlideSource) -> Vec<Slide> {
         .collect()
 }
 
-/// One label with its photos, as `o2cloud labels <id> --json` gives it.
-#[derive(serde::Deserialize)]
-struct LabelWithFiles {
-    #[serde(default)]
-    files: Vec<RemoteFile>,
-}
 
 /// A label as `o2cloud labels --json` describes it.
 #[derive(serde::Deserialize)]
 struct CliLabel {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     id: u64,
     #[serde(default)]
     name: Option<String>,
@@ -1688,7 +1693,9 @@ async fn label_folders(
         kind.to_string(),
         "--json".to_string(),
     ];
-    let labels: Vec<CliLabel> = cli::run_json(app, cli_path, &args).await?;
+    let labels: Vec<CliLabel> = cli::run_json(app, cli_path, &args)
+        .await?
+        .items_of("label")?;
     Ok(label_listing(kind, labels))
 }
 
@@ -1737,9 +1744,10 @@ fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
 /// stay where they are in O2's folders).
 async fn label_files(app: &AppHandle, cli_path: &Path, id: &str) -> Result<LogicalListing, String> {
     let args = vec!["labels".to_string(), id.to_string(), "--json".to_string()];
-    let label: LabelWithFiles = cli::run_json(app, cli_path, &args).await?;
-    let named = label
-        .files
+    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+        .await?
+        .items_of("file")?;
+    let named = files
         .into_iter()
         .filter(|f| !f.name.is_empty())
         .collect();
@@ -1943,7 +1951,7 @@ async fn create_folder_inner(
     let output = cli::run(app, cli_path, &args)
         .await
         .map_err(|err| explain_folder_limit(&err))?;
-    let created: MkdirOutput = cli::parse_json(&output)?;
+    let created = MkdirOutput::from_run(&cli::parse_run(&output)?)?;
     let folder = RemoteFolder {
         id: created.id,
         name: name.to_string(),
@@ -2129,6 +2137,14 @@ struct AccountFolders {
     folders: Vec<FoundFolder>,
 }
 
+impl AccountFolders {
+    fn from_run(run: &cli::Run) -> Result<Self, String> {
+        Ok(Self {
+            folders: run.items_of("folder")?,
+        })
+    }
+}
+
 /// A remote path as the folder upload compares names (see
 /// `transfer::name_key`): each step with its accents composed.
 pub(crate) fn path_key(path: &str) -> String {
@@ -2220,7 +2236,10 @@ async fn check_folder_room(
     dirs: &[&PathBuf],
 ) -> Result<(), String> {
     let args = vec!["find".to_string(), String::new(), "--json".to_string()];
-    let account: AccountFolders = match cli::run_json(app, cli_path, &args).await {
+    let account = match cli::run_json(app, cli_path, &args)
+        .await
+        .and_then(|run| AccountFolders::from_run(&run))
+    {
         Ok(account) => account,
         Err(err) if err == SESSION_EXPIRED => return Err(err),
         Err(_) => return Ok(()),
@@ -2240,8 +2259,9 @@ async fn check_folder_room(
         0
     } else {
         let args = vec!["trash".to_string(), "--json".to_string()];
-        cli::run_json::<TrashListing>(app, cli_path, &args)
+        cli::run_json(app, cli_path, &args)
             .await
+            .and_then(|run| TrashListing::from_run(&run))
             .map(|listing| {
                 listing
                     .items
@@ -2480,7 +2500,10 @@ async fn camera_filter(
                 "--folder-only".to_string(),
                 "--json".to_string(),
             ];
-            let listing: LsResponse = cli::run_json(app, cli_path, &args).await.ok()?;
+            let listing = cli::run_json(app, cli_path, &args)
+                .await
+                .and_then(|run| LsResponse::from_run(&run))
+                .ok()?;
             let ids: HashSet<u64> = listing.files.iter().map(|file| file.id).collect();
             *state.root_folder_files.write().unwrap() = Some((Instant::now(), ids.clone()));
             ids
@@ -3282,6 +3305,7 @@ async fn download_file(
 /// The thumbnail and preview of one file, from `o2cloud thumbnails`.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct FileThumbnail {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     pub id: u64,
     /// O2's kind: "picture", "video", "file"…
     #[serde(default, rename = "type")]
@@ -3311,7 +3335,9 @@ pub async fn file_thumbnails(
     let mut args = vec!["thumbnails".to_string()];
     args.extend(ids.iter().take(THUMBNAILS_PER_CALL).map(u64::to_string));
     args.push("--json".into());
-    let thumbnails: Vec<FileThumbnail> = cli::run_json(&app, &cli_path, &args).await?;
+    let thumbnails: Vec<FileThumbnail> = cli::run_json(&app, &cli_path, &args)
+        .await?
+        .items_of("file")?;
     Ok(only_o2_links(thumbnails))
 }
 
@@ -4412,8 +4438,18 @@ struct FindOutput {
     files: Vec<RemoteFile>,
 }
 
+impl FindOutput {
+    fn from_run(run: &cli::Run) -> Result<Self, String> {
+        Ok(Self {
+            folders: run.items_of("folder")?,
+            files: run.items_of("file")?,
+        })
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone)]
 pub struct FoundFolder {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     pub id: u64,
     pub name: String,
     pub path: String,
@@ -4457,7 +4493,7 @@ pub async fn search_account(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec!["find".to_string(), query, "--json".to_string()];
-    let found: FindOutput = cli::run_json(&app, &cli_path, &args).await?;
+    let found = FindOutput::from_run(&cli::run_json(&app, &cli_path, &args).await?)?;
     Ok(search_result(found))
 }
 
@@ -4510,13 +4546,28 @@ fn search_result(found: FindOutput) -> SearchResult {
 /// A public link (`o2cloud share --json`).
 #[derive(Deserialize, Serialize)]
 pub struct SharedLink {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     pub id: u64,
     pub url: String,
     #[serde(default)]
     pub path: Option<String>,
     /// True for a folder's link, which `unshare` can remove.
-    #[serde(default)]
+    #[serde(default, skip_deserializing)]
     pub folder: bool,
+}
+
+impl SharedLink {
+    /// The link item, `folder` when it points to one (`target_kind`).
+    fn from_run(run: &cli::Run) -> Result<Self, String> {
+        let item = run
+            .items
+            .iter()
+            .find(|item| item["kind"] == "link")
+            .ok_or("El CLI no devolvió el enlace.")?;
+        let mut link = SharedLink::deserialize(item).map_err(|e| e.to_string())?;
+        link.folder = item["target_kind"] == "folder";
+        Ok(link)
+    }
 }
 
 /// Make a public link to a file or folder (`o2cloud share`). Anyone with
@@ -4535,6 +4586,7 @@ pub async fn share_entry(
     let args = vec!["share".to_string(), target, "--json".to_string()];
     cli::run_json(&app, &cli_path, &args)
         .await
+        .and_then(|run| SharedLink::from_run(&run))
         .map_err(|err| explain_organize_error(&err))
 }
 
@@ -4542,6 +4594,7 @@ pub async fn share_entry(
 /// can be listed and removed.
 #[derive(Deserialize, Serialize)]
 pub struct FolderLink {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     pub id: u64,
     pub url: String,
     #[serde(default)]
@@ -4550,7 +4603,8 @@ pub struct FolderLink {
     pub folderid: Option<u64>,
     #[serde(default)]
     pub path: Option<String>,
-    #[serde(default)]
+    /// The folder's name (`name` in the CLI's JSON).
+    #[serde(default, alias = "name")]
     pub foldername: Option<String>,
 }
 
@@ -4562,7 +4616,9 @@ pub async fn list_shares(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec!["shares".to_string(), "--json".to_string()];
-    cli::run_json(&app, &cli_path, &args).await
+    cli::run_json(&app, &cli_path, &args)
+        .await?
+        .items_of("link")
 }
 
 /// Remove a folder's public link, by the link's ID (`o2cloud unshare`).
@@ -4585,13 +4641,15 @@ pub async fn unshare_link(
 /// inside a trashed folder isn't listed: it comes back with the folder.
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct TrashItem {
+    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
     pub id: u64,
     /// `folder`, `file`, or `unknown` for one the CLI can't handle.
     pub kind: String,
     #[serde(default)]
     pub name: String,
-    /// `picture`, `video`, `audio`, `file`; none for a folder.
-    #[serde(default)]
+    /// `picture`, `video`, `audio`, `file`; none for a folder (`type` in
+    /// the CLI's JSON).
+    #[serde(default, rename(deserialize = "type"))]
     pub mediatype: Option<String>,
     #[serde(default)]
     pub size: Option<u64>,
@@ -4604,6 +4662,7 @@ pub struct TrashItem {
 
 #[derive(Deserialize, Serialize, Debug)]
 pub struct TrashListing {
+    #[serde(default)]
     pub items: Vec<TrashItem>,
     /// Bytes, from `quota`: what is inside trashed folders too.
     #[serde(default)]
@@ -4613,6 +4672,15 @@ pub struct TrashListing {
     /// The listing stopped early.
     #[serde(default)]
     pub truncated: bool,
+}
+
+impl TrashListing {
+    /// From `trash --json`: its items, and the summary's figures.
+    fn from_run(run: &cli::Run) -> Result<Self, String> {
+        let mut listing: TrashListing = run.summary_as()?;
+        listing.items = run.all_items()?;
+        Ok(listing)
+    }
 }
 
 /// An item of the trash as the CLI takes it, with its kind: a folder and a
@@ -4641,14 +4709,42 @@ fn trash_targets(items: &[TrashRef]) -> Result<Vec<String>, String> {
 
 /// What `trash restore` and `trash rm` say: what went right, and the rest
 /// with why.
-#[derive(Deserialize, Serialize, Debug, Default)]
+#[derive(Serialize, Debug, Default)]
 pub struct TrashOutcome {
-    #[serde(default, alias = "restored", alias = "deleted")]
     pub done: Vec<serde_json::Value>,
-    #[serde(default)]
+    /// `name` and `error` (its message) of each that failed.
     pub failed: Vec<serde_json::Value>,
-    #[serde(default)]
     pub warnings: Vec<String>,
+}
+
+impl TrashOutcome {
+    /// From `trash restore|rm --json`: each item `restored`/`purged`, or
+    /// `failed` with its error; the summary's `warnings`.
+    fn from_run(run: &cli::Run) -> Self {
+        let (failed, done): (Vec<_>, Vec<_>) = run
+            .items
+            .iter()
+            .cloned()
+            .partition(|item| item["action"] == "failed");
+        Self {
+            done,
+            failed: failed
+                .into_iter()
+                .map(|item| {
+                    serde_json::json!({
+                        "name": item["name"],
+                        "error": cli::item_error(&item),
+                    })
+                })
+                .collect(),
+            warnings: run.summary["warnings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|w| w.as_str().map(str::to_string).unwrap_or_else(|| w.to_string()))
+                .collect(),
+        }
+    }
 }
 
 /// What is in O2's trash.
@@ -4660,7 +4756,7 @@ pub async fn trash_list(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec!["trash".to_string(), "--json".to_string()];
-    cli::run_json(&app, &cli_path, &args).await
+    TrashListing::from_run(&cli::run_json(&app, &cli_path, &args).await?)
 }
 
 /// Bring items back where they were (a folder with all it had; O2 renames
@@ -4707,9 +4803,9 @@ async fn trash_run(
 ) -> Result<TrashOutcome, String> {
     let exit = cli::run_exit(app, cli_path, args).await?;
     if (exit.code == 0 || exit.code == 6)
-        && let Ok(outcome) = cli::parse_json::<TrashOutcome>(&exit.output)
+        && let Ok(run) = cli::parse_run(&exit.output)
     {
-        return Ok(outcome);
+        return Ok(TrashOutcome::from_run(&run));
     }
     if exit.code == 4 {
         return Err(SESSION_EXPIRED.into());
@@ -4722,7 +4818,8 @@ async fn trash_run(
     Err(cli::error_detail(&exit.output.stderr).to_string())
 }
 
-/// What emptying the trash did (`trash empty --json`).
+/// What emptying the trash did (`trash empty --json`): its summary, and
+/// the items it couldn't delete.
 #[derive(Deserialize, Serialize, Debug, Default)]
 pub struct TrashEmptied {
     #[serde(default)]
@@ -4741,8 +4838,26 @@ pub struct TrashEmptied {
     #[serde(default)]
     pub purged: Option<u64>,
     /// What is still there of what was, with why (exit 6).
-    #[serde(default)]
+    #[serde(default, skip_deserializing)]
     pub not_deleted: Vec<NotDeleted>,
+}
+
+impl TrashEmptied {
+    fn from_run(run: &cli::Run) -> Result<Self, String> {
+        let mut emptied: TrashEmptied = run.summary_as()?;
+        emptied.not_deleted = run
+            .items
+            .iter()
+            .filter(|item| item["action"] == "failed")
+            .map(|item| NotDeleted {
+                id: item["ids"][0].as_u64().unwrap_or_default(),
+                kind: item["kind"].as_str().unwrap_or_default().to_string(),
+                name: item["name"].as_str().unwrap_or_default().to_string(),
+                error: cli::item_error(item),
+            })
+            .collect();
+        Ok(emptied)
+    }
 }
 
 /// An item of the trash that emptying it didn't delete.
@@ -4782,7 +4897,7 @@ pub async fn trash_empty(
 /// What `trash empty` ended with, from its exit code and output.
 fn trash_emptied(code: i32, output: &cli::CliOutput) -> Result<TrashEmptied, String> {
     if (code == 0 || code == 6)
-        && let Ok(emptied) = cli::parse_json::<TrashEmptied>(output)
+        && let Ok(emptied) = cli::parse_run(output).and_then(|run| TrashEmptied::from_run(&run))
     {
         return Ok(emptied);
     }
@@ -4797,20 +4912,23 @@ pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<Sto
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec!["quota".to_string(), "--json".to_string()];
-    cli::run_json(&app, &cli_path, &args).await
+    cli::run_json(&app, &cli_path, &args).await?.summary_as()
 }
 
 /// A local file (or folder) `o2cloud fix` finds O2 would refuse, or keep
 /// under another name.
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
 pub struct LocalProblem {
+    /// The local path (`local` in the CLI's JSON).
+    #[serde(rename(deserialize = "local"))]
     pub path: String,
     /// `extension` (it isn't what its extension says), `mislabelled` (a JPEG
     /// whose colour profile O2 can't read, `MED-1000`; repairable), `damaged`
     /// (the same, not repairable safely) or `name` (quotes around it, a
     /// final dot: O2 keeps it under another name).
     pub problem: String,
-    #[serde(default)]
+    /// Set from the item's `action` (`fixed`), see `local_problems`.
+    #[serde(default, skip_deserializing)]
     pub fixed: bool,
     /// Its path once renamed; none for a repair in place.
     #[serde(default)]
@@ -4820,7 +4938,8 @@ pub struct LocalProblem {
     pub named_as: Option<String>,
     #[serde(default)]
     pub is: Option<String>,
-    #[serde(default)]
+    /// Why it couldn't be fixed (the message of the item's `error`).
+    #[serde(default, skip_deserializing)]
     pub error: Option<String>,
 }
 
@@ -4856,9 +4975,17 @@ pub async fn check_local_files(
 /// 2 then; without a list, the error.
 fn local_problems(code: i32, output: &cli::CliOutput) -> Result<Vec<LocalProblem>, String> {
     if code != 4
-        && output.stdout.trim_start().starts_with('[')
-        && let Ok(problems) = cli::parse_json::<Vec<LocalProblem>>(output)
+        && let Ok(run) = cli::parse_run(output)
+        // Some couldn't be fixed: `invalid` with them in the list.
+        && run.error.as_ref().is_none_or(|e| {
+            e.code == "invalid" && run.summary["failed"].as_u64().unwrap_or(0) > 0
+        })
+        && let Ok(mut problems) = run.all_items::<LocalProblem>()
     {
+        for (problem, item) in problems.iter_mut().zip(&run.items) {
+            problem.fixed = item["action"] == "fixed";
+            problem.error = item["error"].is_object().then(|| cli::item_error(item));
+        }
         return Ok(problems);
     }
     if code == 4 {
@@ -4941,7 +5068,10 @@ pub async fn install_cli_update(
     };
     if session_active(&app, &new_path).await.map_err(rejected)? {
         let test_args = vec!["ls".to_string(), "--json".to_string()];
-        match cli::run_json::<LsResponse>(&app, &new_path, &test_args).await {
+        match cli::run_json(&app, &new_path, &test_args)
+            .await
+            .and_then(|run| LsResponse::from_run(&run))
+        {
             Ok(_) => {}
             // The session expired while testing. That says nothing about the
             // new CLI; the next login exercises it.
@@ -4960,12 +5090,22 @@ pub async fn install_cli_update(
 
 #[cfg(test)]
 mod tests {
+    /// A `--json` run from the CLI's stdout.
+    #[cfg(test)]
+    fn run_of(stdout: &str) -> cli::Run {
+        cli::parse_run(&cli::CliOutput {
+            stdout: stdout.into(),
+            stderr: String::new(),
+        })
+        .unwrap()
+    }
+
 
     #[test]
     fn lists_labels_as_virtual_folders() {
         let labels: Vec<CliLabel> = serde_json::from_str(
-            r#"[{"id":7,"name":"Un día como hoy, hace 1 año","kind":"moment","count":4,"date":"2026-11-26T03:41:00Z","items":[1,2,3,4]},
-                {"id":8,"name":null,"count":2,"date":null}]"#,
+            r#"[{"ids":[7],"name":"Un día como hoy, hace 1 año","kind":"moment","count":4,"date":"2026-11-26T03:41:00Z","items":[1,2,3,4]},
+                {"ids":[8],"name":null,"count":2,"date":null}]"#,
         )
         .unwrap();
         let listing = label_listing("moments", labels);
@@ -4980,7 +5120,7 @@ mod tests {
         assert_eq!(folders[1].name, "8");
         // The CLI's cover and location come through.
         let places: Vec<CliLabel> = serde_json::from_str(
-            r#"[{"id":9,"name":"Vigo","count":3,"thumbnail":"https://cloud.o2online.es/t","location":{"lat":42.2,"lon":-8.7}}]"#,
+            r#"[{"ids":[9],"name":"Vigo","count":3,"thumbnail":"https://cloud.o2online.es/t","location":{"lat":42.2,"lon":-8.7}}]"#,
         )
         .unwrap();
         let place = &label_listing("places", places).virtual_folders[0];
@@ -5003,12 +5143,12 @@ mod tests {
     #[test]
     fn music_tracks_for_the_player() {
         let songs: Vec<serde_json::Value> = serde_json::from_str(
-            r#"[{"id":1,"name":"a.mp3","path":"/Música/a.mp3","duration":2.24,"url":"https://cloud.o2online.es/sapi/download/audio?k=1","size":9},
-                {"id":2,"name":"b.mp3","path":"/.o2cloud-gui/b.mp3","url":"https://cloud.o2online.es/x"},
-                {"id":3,"name":"c.mp3","path":"/c.mp3","url":"https://evil.example/c.mp3"},
-                {"id":4,"name":"d.mp3","path":"/d.mp3","url":null},
-                {"id":5,"name":"e.mp3","path":"/Mix/e.mp3","duration":180,"url":"https://cloud.o2online.es/e","title":"E","artist":"A","album":"Mix","track":2,"genre":"Pop"},
-                {"id":6,"name":"f.mp3","path":"/Mix/f.mp3","url":"https://evil.example/f","artist":"B","album":"Mix","track":1}]"#,
+            r#"[{"ids":[1],"name":"a.mp3","path":"/Música/a.mp3","duration":2.24,"url":"https://cloud.o2online.es/sapi/download/audio?k=1","size":9},
+                {"ids":[2],"name":"b.mp3","path":"/.o2cloud-gui/b.mp3","url":"https://cloud.o2online.es/x"},
+                {"ids":[3],"name":"c.mp3","path":"/c.mp3","url":"https://evil.example/c.mp3"},
+                {"ids":[4],"name":"d.mp3","path":"/d.mp3","url":null},
+                {"ids":[5],"name":"e.mp3","path":"/Mix/e.mp3","duration":180,"url":"https://cloud.o2online.es/e","title":"E","artist":"A","album":"Mix","track":2,"genre":"Pop"},
+                {"ids":[6],"name":"f.mp3","path":"/Mix/f.mp3","url":"https://evil.example/f","artist":"B","album":"Mix","track":1}]"#,
         )
         .unwrap();
         let tracks = tracks_of(songs);
@@ -5033,18 +5173,18 @@ mod tests {
     fn slides_and_media() {
         let label: SlideSource = serde_json::from_str(
             r#"{"files":[
-                {"id":1,"name":"a.jpg","type":"picture","preview":"https://cloud.o2online.es/p?k=1"},
-                {"id":2,"name":"b.mp4","type":"video","preview":"https://cloud.o2online.es/p?k=2"},
-                {"id":3,"name":"c.jpg","type":"picture","preview":null},
-                {"id":4,"name":"d.jpg","type":"picture","preview":"https://evil.example/p"}]}"#,
+                {"ids":[1],"name":"a.jpg","type":"picture","preview":"https://cloud.o2online.es/p?k=1"},
+                {"ids":[2],"name":"b.mp4","type":"video","preview":"https://cloud.o2online.es/p?k=2"},
+                {"ids":[3],"name":"c.jpg","type":"picture","preview":null},
+                {"ids":[4],"name":"d.jpg","type":"picture","preview":"https://evil.example/p"}]}"#,
         )
         .unwrap();
         let slides = slides_of(label);
         assert_eq!(slides.iter().map(|s| s.id).collect::<Vec<_>>(), vec![1]);
         let files: Vec<RemoteFile> = serde_json::from_str(
-            r#"[{"id":1,"name":"song.mp3","size":10,"path":"/Música/song.mp3"},
-                {"id":2,"name":"x.json","size":5,"path":"/.o2cloud-gui/library/x.json"},
-                {"id":3,"name":".hidden.pdf","size":5,"path":"/.hidden.pdf"}]"#,
+            r#"[{"ids":[1],"name":"song.mp3","size":10,"path":"/Música/song.mp3"},
+                {"ids":[2],"name":"x.json","size":5,"path":"/.o2cloud-gui/library/x.json"},
+                {"ids":[3],"name":".hidden.pdf","size":5,"path":"/.hidden.pdf"}]"#,
         )
         .unwrap();
         let names: Vec<_> = media_listing(files)
@@ -5062,13 +5202,13 @@ mod tests {
         // As in /Videos: IMG_0002.MOV in two of the app's parts.
         let files: Vec<RemoteFile> = serde_json::from_str(
             r#"[
-            {"id":10,"name":"IMG_0002.MOV.o2manifest.json","size":569,"path":"/Videos/IMG_0002.MOV.o2manifest.json"},
-            {"id":11,"name":"IMG_0002.MOV.o2part.001","size":3670016000,"path":"/Videos/IMG_0002.MOV.o2part.001"},
-            {"id":12,"name":"IMG_0002.MOV.o2part.002","size":2914064220,"path":"/Videos/IMG_0002.MOV.o2part.002"},
-            {"id":20,"name":"big.iso.001","size":4194303936,"path":"/isos/big.iso.001"},
-            {"id":21,"name":"big.iso.002","size":40,"path":"/isos/big.iso.002"},
-            {"id":30,"name":"IMG_0002.MOV.o2part.001","size":5,"path":"/otra/IMG_0002.MOV.o2part.001"},
-            {"id":40,"name":"a.jpg","size":7,"path":"/a.jpg"}
+            {"ids":[10],"name":"IMG_0002.MOV.o2manifest.json","size":569,"path":"/Videos/IMG_0002.MOV.o2manifest.json"},
+            {"ids":[11],"name":"IMG_0002.MOV.o2part.001","size":3670016000,"path":"/Videos/IMG_0002.MOV.o2part.001"},
+            {"ids":[12],"name":"IMG_0002.MOV.o2part.002","size":2914064220,"path":"/Videos/IMG_0002.MOV.o2part.002"},
+            {"ids":[20],"name":"big.iso.001","size":4194303936,"path":"/isos/big.iso.001"},
+            {"ids":[21],"name":"big.iso.002","size":40,"path":"/isos/big.iso.002"},
+            {"ids":[30],"name":"IMG_0002.MOV.o2part.001","size":5,"path":"/otra/IMG_0002.MOV.o2part.001"},
+            {"ids":[40],"name":"a.jpg","size":7,"path":"/a.jpg"}
             ]"#,
         )
         .unwrap();
@@ -5104,7 +5244,9 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let files: Vec<RemoteFile> = serde_json::from_slice(&out.stdout).unwrap();
+        let files: Vec<RemoteFile> = run_of(&String::from_utf8_lossy(&out.stdout))
+            .items_of("file")
+            .unwrap();
         let index = RemoteIndex::new(&files);
         let manifests: Vec<&RemoteFile> = files
             .iter()
@@ -5146,7 +5288,9 @@ mod tests {
             out.stdout
         };
         let files: Vec<RemoteFile> =
-            serde_json::from_slice(&run(&["ls".into(), "-a".into(), "--json".into()])).unwrap();
+            run_of(&String::from_utf8_lossy(&run(&["ls".into(), "-a".into(), "--json".into()])))
+                .items_of("file")
+                .unwrap();
         let pick = |ext: &[&str]| -> Vec<u64> {
             files
                 .iter()
@@ -5170,7 +5314,11 @@ mod tests {
         );
         args.push("--json".into());
         let started = std::time::Instant::now();
-        let got = only_o2_links(serde_json::from_slice(&run(&args)).unwrap());
+        let got = only_o2_links(
+            run_of(&String::from_utf8_lossy(&run(&args)))
+                .items_of("file")
+                .unwrap(),
+        );
         println!(
             "asked {} ({} photos, {} videos, {} PDFs), got {} in {:?}",
             args.len() - 2,
@@ -5203,9 +5351,9 @@ mod tests {
     #[test]
     fn reads_thumbnails_and_keeps_only_o2_links() {
         let raw = r#"[
-            {"id":1,"type":"picture","thumbnail":"https://cloud.o2online.es/sapi/download/picture?k=s","preview":"https://cloud.o2online.es/sapi/download/picture?k=b"},
-            {"id":2,"type":"file","thumbnail":null,"preview":null},
-            {"id":3,"type":"video","thumbnail":"https://evil.example/t","preview":"http://cloud.o2online.es/p"}
+            {"ids":[1],"type":"picture","thumbnail":"https://cloud.o2online.es/sapi/download/picture?k=s","preview":"https://cloud.o2online.es/sapi/download/picture?k=b"},
+            {"ids":[2],"type":"file","thumbnail":null,"preview":null},
+            {"ids":[3],"type":"video","thumbnail":"https://evil.example/t","preview":"http://cloud.o2online.es/p"}
         ]"#;
         let thumbnails = only_o2_links(serde_json::from_str(raw).unwrap());
         assert_eq!(thumbnails.len(), 3);
@@ -5237,11 +5385,11 @@ mod tests {
         assert_eq!(folder_of("/a.mp3"), "/");
         assert_eq!(folder_of("a.mp3"), "/");
         let files: Vec<RemoteFile> = serde_json::from_str(
-            r#"[{"id":1,"name":"a.mp3","size":10,"path":"/musica/Queen/a.mp3"},
-                {"id":2,"name":"b.mp3","size":20,"path":"/musica/Queen/b.mp3"},
-                {"id":3,"name":"c.mp3","size":5,"path":"/musica/c.mp3"},
-                {"id":4,"name":"d.mp3","path":"/d.mp3"},
-                {"id":5,"name":"x.mp3","size":1,"path":"/.o2cloud-gui/x.mp3"}]"#,
+            r#"[{"ids":[1],"name":"a.mp3","size":10,"path":"/musica/Queen/a.mp3"},
+                {"ids":[2],"name":"b.mp3","size":20,"path":"/musica/Queen/b.mp3"},
+                {"ids":[3],"name":"c.mp3","size":5,"path":"/musica/c.mp3"},
+                {"ids":[4],"name":"d.mp3","path":"/d.mp3"},
+                {"ids":[5],"name":"x.mp3","size":1,"path":"/.o2cloud-gui/x.mp3"}]"#,
         )
         .unwrap();
         let folders = music_folders(&shown_media(files));
@@ -5265,19 +5413,19 @@ mod tests {
     fn groups_music_by_album() {
         let songs: Vec<CliSong> = serde_json::from_str(
             r#"[
-            {"id":1,"name":"b.mp3","size":10,"path":"/musica/Queen/GH/b.mp3","artist":"Queen","album":"Greatest Hits","track":2},
-            {"id":2,"name":"c.mp3","size":10,"path":"/musica/Queen/GH/c.mp3","artist":"Queen","album":"Greatest hits","track":1},
-            {"id":3,"name":"a.mp3","size":1,"path":"/musica/Queen/GH/a.mp3","album":"Greatest Hits"},
-            {"id":4,"name":"abba.mp3","size":5,"path":"/musica/ABBA/GH/abba.mp3","artist":"ABBA","album":"Greatest Hits","track":1},
-            {"id":5,"name":"x1.mp3","size":1,"path":"/x1.mp3","artist":"Bee Gees","album":"Best","track":1},
-            {"id":6,"name":"x2.mp3","size":1,"path":"/x2.mp3","artist":"Cher","album":"Best","track":1},
-            {"id":7,"name":"n1.mp3","size":3,"path":"/Now 50/CD1/n1.mp3","artist":"A","album":"Now 50","track":1},
-            {"id":8,"name":"n2.mp3","size":3,"path":"/Now 50/CD1/n2.mp3","artist":"B","album":"Now 50","track":2},
-            {"id":9,"name":"n3.mp3","size":3,"path":"/Now 50/CD2/n3.mp3","artist":"C","album":"Now 50","track":1},
-            {"id":10,"name":"n4.mp3","size":3,"path":"/Now 50/CD2/n4.mp3","artist":"A","album":"Now 50","track":2},
-            {"id":11,"name":"u.mp3","size":2,"path":"/u.mp3","title":null,"artist":null,"album":null,"track":null,"genre":null},
-            {"id":12,"name":"v.mp3","size":2,"path":"/v.mp3","artist":"Queen","title":"V"},
-            {"id":13,"name":"h.mp3","size":1,"path":"/.o2cloud-gui/h.mp3","artist":"Queen","album":"Greatest Hits","track":3}
+            {"ids":[1],"name":"b.mp3","size":10,"path":"/musica/Queen/GH/b.mp3","artist":"Queen","album":"Greatest Hits","track":2},
+            {"ids":[2],"name":"c.mp3","size":10,"path":"/musica/Queen/GH/c.mp3","artist":"Queen","album":"Greatest hits","track":1},
+            {"ids":[3],"name":"a.mp3","size":1,"path":"/musica/Queen/GH/a.mp3","album":"Greatest Hits"},
+            {"ids":[4],"name":"abba.mp3","size":5,"path":"/musica/ABBA/GH/abba.mp3","artist":"ABBA","album":"Greatest Hits","track":1},
+            {"ids":[5],"name":"x1.mp3","size":1,"path":"/x1.mp3","artist":"Bee Gees","album":"Best","track":1},
+            {"ids":[6],"name":"x2.mp3","size":1,"path":"/x2.mp3","artist":"Cher","album":"Best","track":1},
+            {"ids":[7],"name":"n1.mp3","size":3,"path":"/Now 50/CD1/n1.mp3","artist":"A","album":"Now 50","track":1},
+            {"ids":[8],"name":"n2.mp3","size":3,"path":"/Now 50/CD1/n2.mp3","artist":"B","album":"Now 50","track":2},
+            {"ids":[9],"name":"n3.mp3","size":3,"path":"/Now 50/CD2/n3.mp3","artist":"C","album":"Now 50","track":1},
+            {"ids":[10],"name":"n4.mp3","size":3,"path":"/Now 50/CD2/n4.mp3","artist":"A","album":"Now 50","track":2},
+            {"ids":[11],"name":"u.mp3","size":2,"path":"/u.mp3","title":null,"artist":null,"album":null,"track":null,"genre":null},
+            {"ids":[12],"name":"v.mp3","size":2,"path":"/v.mp3","artist":"Queen","title":"V"},
+            {"ids":[13],"name":"h.mp3","size":1,"path":"/.o2cloud-gui/h.mp3","artist":"Queen","album":"Greatest Hits","track":3}
             ]"#,
         )
         .unwrap();
@@ -5335,8 +5483,8 @@ mod tests {
     fn albums_without_tags() {
         // An older CLI: no tags, so one «Sin álbum» with every song.
         let songs: Vec<CliSong> = serde_json::from_str(
-            r#"[{"id":1,"name":"a.mp3","size":1,"path":"/a.mp3"},
-                {"id":2,"name":"b.mp3","size":2,"path":"/m/b.mp3"}]"#,
+            r#"[{"ids":[1],"name":"a.mp3","size":1,"path":"/a.mp3"},
+                {"ids":[2],"name":"b.mp3","size":2,"path":"/m/b.mp3"}]"#,
         )
         .unwrap();
         let albums = music_albums(&shown_songs(songs));
@@ -5344,15 +5492,15 @@ mod tests {
         assert_eq!((albums[0].name.as_str(), albums[0].files), ("Sin álbum", 2));
         // Several artists without track numbers in one folder: a compilation.
         let songs: Vec<CliSong> = serde_json::from_str(
-            r#"[{"id":1,"name":"a.mp3","path":"/a.mp3","artist":"A","album":"Mix"},
-                {"id":2,"name":"b.mp3","path":"/b.mp3","artist":"B","album":"Mix"},
-                {"id":3,"name":"c.mp3","path":"/c.mp3","album":"Mix"}]"#,
+            r#"[{"ids":[1],"name":"a.mp3","path":"/a.mp3","artist":"A","album":"Mix"},
+                {"ids":[2],"name":"b.mp3","path":"/b.mp3","artist":"B","album":"Mix"},
+                {"ids":[3],"name":"c.mp3","path":"/c.mp3","album":"Mix"}]"#,
         )
         .unwrap();
         assert_eq!(album_keys(&songs), ["varios artistas\u{1f}mix"; 3]);
         // No artist at all: an album of its own, with none shown.
         let songs: Vec<CliSong> =
-            serde_json::from_str(r#"[{"id":1,"name":"a.mp3","path":"/a.mp3","album":"Mix"}]"#)
+            serde_json::from_str(r#"[{"ids":[1],"name":"a.mp3","path":"/a.mp3","album":"Mix"}]"#)
                 .unwrap();
         let albums = music_albums(&songs);
         assert_eq!(albums[0].key, "media:music-album:\u{1f}mix");
@@ -5378,15 +5526,16 @@ mod tests {
             String::from_utf8(out.stdout).unwrap()
         };
         for kind in ["moments", "places", "people"] {
-            let labels: Vec<CliLabel> =
-                serde_json::from_str(&run(&["labels", "--kind", kind, "--json"])).unwrap();
+            let labels: Vec<CliLabel> = run_of(&run(&["labels", "--kind", kind, "--json"]))
+                .items_of("label")
+                .unwrap();
             let listing = label_listing(kind, labels);
             println!("{kind}: {} folders", listing.virtual_folders.len());
             if let Some(first) = listing.virtual_folders.first() {
                 let id = first.key.trim_start_matches("label:");
-                let label: LabelWithFiles =
-                    serde_json::from_str(&run(&["labels", id, "--json"])).unwrap();
-                let (files, _) = transfer::group_logical_files(label.files);
+                let label: Vec<RemoteFile> =
+                    run_of(&run(&["labels", id, "--json"])).items_of("file").unwrap();
+                let (files, _) = transfer::group_logical_files(label);
                 println!(
                     "  first: {} photos listed, {} files shown",
                     first.files,
@@ -5394,18 +5543,17 @@ mod tests {
                 );
                 assert_eq!(first.files as usize, files.len());
                 assert!(files.iter().all(|f| f.normal_id.is_some()));
-                let label: SlideSource =
-                    serde_json::from_str(&run(&["labels", id, "--json"])).unwrap();
-                println!("  slides: {}", slides_of(label).len());
+                let files = run_of(&run(&["labels", id, "--json"])).items_of("file").unwrap();
+                println!("  slides: {}", slides_of(SlideSource { files }).len());
             }
         }
         for kind in ["music", "documents"] {
             let files: Vec<RemoteFile> =
-                serde_json::from_str(&run(&["media", kind, "--json"])).unwrap();
+                run_of(&run(&["media", kind, "--json"])).items_of("file").unwrap();
             println!("{kind}: {} shown", media_listing(files).files.len());
         }
         let songs: Vec<CliSong> =
-            serde_json::from_str(&run(&["media", "music", "--json"])).unwrap();
+            run_of(&run(&["media", "music", "--json"])).items_of("file").unwrap();
         let songs = shown_songs(songs);
         let untagged = songs.iter().filter(|s| s.tags.album.is_none()).count();
         let albums = music_albums(&songs);
@@ -5524,7 +5672,7 @@ mod tests {
         zipper::build(&plan, &zip_path, |_| {}, &cancel).unwrap();
         let (code, out) = run(&["upload", zip_path.to_str().unwrap(), "--json-lines"]);
         let uploaded = transfer::upload_result(code, &out).expect(&out.stderr);
-        let id = uploaded.id.expect("one file");
+        let id = uploaded.single_id().expect("one file");
         let _ = std::fs::remove_dir_all(zip_path.parent().unwrap());
 
         let copy_id = std::cell::Cell::new(None::<u64>);
@@ -5554,7 +5702,9 @@ mod tests {
             for _ in 0..12 {
                 let (code, out) = run(&["find", &tag, "--json"]);
                 assert_eq!(code, 0, "{}", out.stderr);
-                let result = search_result(cli::parse_json::<FindOutput>(&out).unwrap());
+                let result = search_result(
+                    FindOutput::from_run(&cli::parse_run(&out).unwrap()).unwrap(),
+                );
                 found = result.files.into_iter().find(|f| f.file.name == zip);
                 if found.is_some() {
                     break;
@@ -5581,10 +5731,12 @@ mod tests {
             let copy = copy_name(&renamed);
             let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
-            let copied: serde_json::Value = cli::parse_json(&out).unwrap();
-            copy_id.set(copied["id"].as_u64());
+            let copy_run = cli::parse_run(&out).unwrap();
+            let copied = &copy_run.items[0];
+            copy_id.set(copied["ids"][0].as_u64());
+            assert_eq!(copied["action"], "copied");
             assert_eq!(copied["name"], copy.as_str());
-            assert_eq!(copied["source"].as_u64(), Some(id));
+            assert_eq!(copied["source_ids"][0].as_u64(), Some(id));
             let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
             assert_eq!(code, 5, "{}", out.stdout);
             let err = explain_organize_error(cli::error_detail(&out.stderr));
@@ -5593,7 +5745,7 @@ mod tests {
             // A public link to the file.
             let (code, out) = run(&["share", &id.to_string(), "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
-            let link: SharedLink = cli::parse_json(&out).unwrap();
+            let link = SharedLink::from_run(&cli::parse_run(&out).unwrap()).unwrap();
             assert!(link.url.starts_with("https://"), "{}", link.url);
             assert!(!link.folder);
 
@@ -5604,7 +5756,7 @@ mod tests {
             // The folders' links read as the app expects.
             let (code, out) = run(&["shares", "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
-            let _: Vec<FolderLink> = cli::parse_json(&out).unwrap();
+            let _: Vec<FolderLink> = cli::parse_run(&out).unwrap().items_of("link").unwrap();
         }));
         cleanup();
         if let Err(panic) = result {
@@ -5632,7 +5784,7 @@ mod tests {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::new(),
         };
-        let account: AccountFolders = cli::parse_json(&output).unwrap();
+        let account = AccountFolders::from_run(&cli::parse_run(&output).unwrap()).unwrap();
         let live = account.folders.iter().filter(|f| f.path != "/").count();
         println!("{live} folders, listed in {:?}", started.elapsed());
         assert!(live > 0 && live <= MAX_FOLDERS);
@@ -5667,8 +5819,8 @@ mod tests {
         // `trash --json` on 2026-12-01 (one folder, one file).
         let listing: TrashListing = serde_json::from_str(
             r#"{"files":1,"folders":1,"items":[
-                {"deleted":"2026-12-01T17:31:30Z","deleted_ms":1796146290052,"expires":"2027-01-30T17:31:30Z","expires_ms":1801330290052,"id":38019563,"kind":"folder","mediatype":null,"name":"Proyecto","origin":null,"size":null},
-                {"deleted":"2026-12-01T17:27:06Z","id":1625906602,"kind":"file","mediatype":"file","name":"Proyecto.zip.001","size":4194304000}],
+                {"deleted":"2026-12-01T17:31:30Z","deleted_ms":1796146290052,"expires":"2027-01-30T17:31:30Z","expires_ms":1801330290052,"ids":[38019563],"kind":"folder","mediatype":null,"name":"Proyecto","origin":null,"size":null},
+                {"deleted":"2026-12-01T17:27:06Z","ids":[1625906602],"kind":"file","mediatype":"file","name":"Proyecto.zip.001","size":4194304000}],
                 "trash_expiry_minutes":86400,"trash_size":122579991208,"truncated":false}"#,
         )
         .unwrap();
@@ -5693,20 +5845,21 @@ mod tests {
         };
         let purged = trash_emptied(
             0,
-            &out(r#"{"aborted":false,"emptied":true,"files":66,"folders":666,"freed":33137370191,"left":0,"not_deleted":[],"purged":66,"trash_size":89442621017,"verified":true}"#),
+            &out(r#"{"schema":2,"command":"trash empty","run":"r","items":[],"summary":{"emptied":true,"files":66,"folders":666,"freed":33137370191,"left":0,"failed":0,"purged":66,"trash_size":89442621017,"verified":true}}"#),
         )
         .unwrap();
         assert_eq!((purged.purged, purged.not_deleted.len()), (Some(66), 0));
         let stuck = trash_emptied(
             6,
-            &out(r#"{"aborted":false,"emptied":true,"files":2,"folders":0,"freed":1,"left":1,"not_deleted":[{"error":"in use","id":7,"kind":"file","name":"a.001"}],"purged":1,"trash_size":2,"verified":true}"#),
+            &out(r#"{"schema":2,"command":"trash empty","run":"r","items":[{"kind":"file","action":"failed","ids":[7],"name":"a.001","error":{"code":"api_error","message":"in use","retryable":false,"status":null,"sapi_code":null}}],"summary":{"emptied":true,"files":2,"folders":0,"freed":1,"left":1,"failed":1,"purged":1,"trash_size":2,"verified":true},"error":{"code":"partial_failure","message":"1 not deleted","retryable":false,"exit_code":6,"status":null,"sapi_code":null}}"#),
         )
         .unwrap();
         assert_eq!(stuck.not_deleted[0].name, "a.001");
+        assert_eq!((stuck.not_deleted[0].id, stuck.not_deleted[0].kind.as_str()), (7, "file"));
         // What the CLI couldn't learn after is `null`.
         let unknown = trash_emptied(
             0,
-            &out(r#"{"aborted":false,"emptied":true,"files":1,"folders":2,"freed":null,"left":null,"not_deleted":[],"purged":null,"trash_size":5,"verified":false}"#),
+            &out(r#"{"schema":2,"command":"trash empty","run":"r","items":[],"summary":{"emptied":true,"files":1,"folders":2,"freed":null,"left":null,"failed":0,"purged":null,"trash_size":5,"verified":false}}"#),
         )
         .unwrap();
         assert_eq!((unknown.freed, unknown.left, unknown.purged), (None, None, None));
@@ -5717,12 +5870,16 @@ mod tests {
         };
         assert_eq!(trash_emptied(4, &expired).unwrap_err(), SESSION_EXPIRED);
         // `restore` and `rm` say what was done under their own word.
-        let restored: TrashOutcome =
-            serde_json::from_str(r#"{"restored":[{"id":1,"kind":"file","name":"a"}],"failed":[],"verified":true,"warnings":["x"]}"#).unwrap();
-        let deleted: TrashOutcome =
-            serde_json::from_str(r#"{"deleted":[{"id":1}],"failed":[{"id":2,"error":"e"}],"verified":true,"aborted":false}"#).unwrap();
-        assert_eq!((restored.done.len(), restored.warnings.len()), (1, 1));
+        let restored = TrashOutcome::from_run(&run_of(
+            r#"{"schema":2,"command":"trash restore","run":"r","items":[{"kind":"file","action":"restored","ids":[1],"name":"a","folderid":3,"path":"/a"}],"summary":{"restored":1,"failed":0,"verified":true,"warnings":["x"]}}"#,
+        ));
+        let deleted = TrashOutcome::from_run(&run_of(
+            r#"{"schema":2,"command":"trash rm","run":"r","items":[{"kind":"file","action":"purged","ids":[1],"name":"a"},{"kind":"file","action":"failed","ids":[2],"name":"b","error":{"code":"api_error","message":"e","retryable":false,"status":409,"sapi_code":"FOL-1036"}}],"summary":{"purged":1,"failed":1,"verified":true},"error":{"code":"partial_failure","message":"1 failed","retryable":false,"exit_code":6,"status":null,"sapi_code":null}}"#,
+        ));
+        assert_eq!((restored.done.len(), restored.warnings.as_slice()), (1, &["x".to_string()][..]));
         assert_eq!((deleted.done.len(), deleted.failed.len()), (1, 1));
+        assert_eq!(deleted.failed[0]["name"], "b");
+        assert_eq!(deleted.failed[0]["error"], "e (FOL-1036)");
         // A folder and a file can share an ID: the CLI gets the kind too.
         let refs = [
             TrashRef {
@@ -5771,13 +5928,13 @@ mod tests {
         std::fs::write(&local, "papelera").unwrap();
         let (code, out) = run(&["upload", local.to_str().unwrap(), "--json"]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let id = cli::parse_json::<serde_json::Value>(&out).unwrap()["id"]
+        let id = cli::parse_run(&out).unwrap().items[0]["ids"][0]
             .as_u64()
             .unwrap();
         let in_trash = |run: &dyn Fn(&[&str]) -> (i32, cli::CliOutput)| {
             let (code, out) = run(&["trash", "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
-            let listing: TrashListing = cli::parse_json(&out).unwrap();
+            let listing = TrashListing::from_run(&cli::parse_run(&out).unwrap()).unwrap();
             listing.items.into_iter().find(|item| item.id == id)
         };
 
@@ -5793,7 +5950,7 @@ mod tests {
         let target = format!("file:{id}");
         let (code, out) = run(&["trash", "restore", &target, "--json"]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let restored: TrashOutcome = cli::parse_json(&out).unwrap();
+        let restored = TrashOutcome::from_run(&cli::parse_run(&out).unwrap());
         assert_eq!(restored.done.len(), 1, "{}", out.stdout);
         assert!(in_trash(&run).is_none());
 
@@ -5801,10 +5958,27 @@ mod tests {
         assert_eq!(code, 0, "{}", out.stderr);
         let (code, out) = run(&["trash", "rm", &target, "-y", "--json"]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let deleted: TrashOutcome = cli::parse_json(&out).unwrap();
+        let deleted = TrashOutcome::from_run(&cli::parse_run(&out).unwrap());
         assert_eq!(deleted.done.len(), 1, "{}", out.stdout);
         assert!(in_trash(&run).is_none());
         let _ = std::fs::remove_file(&local);
+    }
+
+    #[test]
+    fn reads_a_shared_link() {
+        let link = |target_kind: &str| {
+            SharedLink::from_run(&run_of(&format!(
+                r#"{{"schema":2,"command":"share","run":"r","items":[{{"kind":"link","action":"shared","ids":[5],"url":"https://cloud.o2online.es/s/x","path":"/F","target_kind":"{target_kind}","target_ids":[9]}}],"summary":{{}}}}"#
+            )))
+            .unwrap()
+        };
+        let folder = link("folder");
+        assert_eq!((folder.id, folder.url.as_str()), (5, "https://cloud.o2online.es/s/x"));
+        assert!(folder.folder);
+        assert!(!link("file").folder);
+        // Without the link item: an error, not an empty link.
+        let none = run_of(r#"{"schema":2,"command":"share","run":"r","items":[],"summary":{}}"#);
+        assert!(SharedLink::from_run(&none).is_err());
     }
 
     #[test]
@@ -6005,29 +6179,57 @@ mod tests {
             stdout: stdout.into(),
             stderr: String::new(),
         };
-        // As CLI 1.8.1 gives it (checked with a PNG named .jpg and a name in
-        // quotes).
+        let fix_run = |items: &str, summary: &str, error: Option<&str>| {
+            let error = error.map(|e| format!(r#","error":{e}"#)).unwrap_or_default();
+            format!(r#"{{"schema":2,"command":"fix","run":"r","items":[{items}],"summary":{summary}{error}}}"#)
+        };
+        // As CLI 2.0 gives it: a PNG named .jpg and a name in quotes.
         let found = local_problems(
             0,
-            &out(r#"[
-  {"fixed": false, "path": "e/\"citado.txt\"", "problem": "name", "rename_to": "e/citado.txt", "stored_as": "citado.txt"},
-  {"fixed": false, "is": "PNG", "named_as": "JPEG", "path": "d/foto.jpg", "problem": "extension", "rename_to": "d/foto.png"},
-  {"chunks": 3, "fixed": false, "path": "d/b.jpg", "problem": "damaged"}
-]"#),
+            &out(&fix_run(
+                r#"{"kind":"file","local":"/d/e/\"citado.txt\"","problem":"name","action":"found","rename_to":"/d/e/citado.txt","stored_as":"citado.txt"},
+                   {"kind":"file","local":"/d/foto.jpg","problem":"extension","action":"found","is":"PNG","named_as":"JPEG","rename_to":"/d/foto.png"},
+                   {"kind":"file","local":"/d/b.jpg","problem":"damaged","action":"found","chunks":3}"#,
+                r#"{"checked":3,"found":3,"fixed":0,"failed":0}"#,
+                None,
+            )),
         )
         .unwrap();
         assert_eq!(found.len(), 3);
-        assert_eq!(found[1].rename_to.as_deref(), Some("d/foto.png"));
+        assert_eq!(found[0].path, "/d/e/\"citado.txt\"");
+        assert!(!found[0].fixed);
+        assert_eq!(found[1].rename_to.as_deref(), Some("/d/foto.png"));
         assert_eq!((found[1].named_as.as_deref(), found[1].is.as_deref()), (Some("JPEG"), Some("PNG")));
         assert_eq!(found[2].problem, "damaged");
-        assert_eq!(local_problems(0, &out("[]")).unwrap().len(), 0);
-        // Some couldn't be repaired: exit 2, with the list.
+        assert_eq!(found[2].error, None);
+        let none = fix_run("", r#"{"checked":1,"found":0,"fixed":0,"failed":0}"#, None);
+        assert_eq!(local_problems(0, &out(&none)).unwrap().len(), 0);
+        // Applied: one fixed, one not; exit 2, with the list.
         let partly = local_problems(
             2,
-            &out(r#"[{"fixed": false, "path": "\"a.txt\"", "problem": "name", "rename_to": "a.txt", "error": "a path given to fix isn't renamed"}]"#),
+            &out(&fix_run(
+                r#"{"kind":"file","local":"/d/b.jpg","problem":"mislabelled","action":"fixed"},
+                   {"kind":"file","local":"/d/\"a.txt\"","problem":"name","action":"failed","rename_to":"/d/a.txt","error":{"code":"invalid","message":"a path given to fix isn't renamed","retryable":false,"status":null,"sapi_code":null}}"#,
+                r#"{"checked":2,"found":2,"fixed":1,"failed":1}"#,
+                Some(r#"{"code":"invalid","message":"1 file couldn't be fixed","retryable":false,"exit_code":2,"status":null,"sapi_code":null}"#),
+            )),
         )
         .unwrap();
-        assert_eq!(partly[0].error.as_deref(), Some("a path given to fix isn't renamed"));
+        assert!(partly[0].fixed);
+        assert_eq!(partly[1].error.as_deref(), Some("a path given to fix isn't renamed"));
+        assert!(!partly[1].fixed);
+        // A mistake in the command line is `invalid` too, with no list: an
+        // error, not «nothing found».
+        let wrong = fix_run(
+            "",
+            "{}",
+            Some(r#"{"code":"invalid","message":"unexpected argument '--x'","retryable":false,"exit_code":2,"status":null,"sapi_code":null}"#),
+        );
+        let wrong = cli::CliOutput {
+            stdout: wrong,
+            stderr: "Error: unexpected argument '--x'".into(),
+        };
+        assert_eq!(local_problems(2, &wrong).unwrap_err(), "unexpected argument '--x'");
         let failed = cli::CliOutput {
             stdout: String::new(),
             stderr: "Error: no such file: x".into(),
@@ -6198,22 +6400,25 @@ mod tests {
 
     #[test]
     fn session_is_active_only_when_o2_accepts_it() {
-        let active: StatusOutput = serde_json::from_str(
-            r#"{
+        let active = StatusOutput::from_run(&run_of(
+            r#"{"schema":2,"command":"status","run":"r","items":[{
+                "kind": "account",
                 "logged_in": true,
                 "phone": "+34600000000",
                 "since": "2026-10-30T00:00:00Z",
                 "session": "active",
                 "renews_silently": true,
-                "storage": {
+                "login": "web",
+                "stored": "keychain",
+                "profile": null
+            }],"summary":{"storage": {
                     "quota": 10995116277760,
                     "used": 1073741824,
                     "free": 10994042535936,
-                    "softdeleted": 0,
+                    "trash": 0,
                     "nolimit": false
-                }
-            }"#,
-        )
+            }}}"#,
+        ))
         .unwrap();
         let status = session_status(active, String::new());
         assert!(status.logged_in);
@@ -6221,14 +6426,18 @@ mod tests {
         let storage = status.storage.unwrap();
         assert_eq!(storage.used, 1073741824);
         assert_eq!(storage.quota, 10995116277760);
+        assert_eq!(status.stored.as_deref(), Some("keychain"));
 
-        let expired: StatusOutput = serde_json::from_str(
-            r#"{"logged_in": true, "session": "expired", "renews_silently": true}"#,
-        )
+        let expired = StatusOutput::from_run(&run_of(
+            r#"{"schema":2,"command":"status","run":"r","items":[{"kind":"account","logged_in": true, "session": "expired", "renews_silently": true}],"summary":{}}"#,
+        ))
         .unwrap();
         assert!(!session_status(expired, String::new()).logged_in);
 
-        let not_logged: StatusOutput = serde_json::from_str(r#"{"logged_in": false}"#).unwrap();
+        let not_logged = StatusOutput::from_run(&run_of(
+            r#"{"schema":2,"command":"status","run":"r","items":[{"kind":"account","logged_in":false}],"summary":{}}"#,
+        ))
+        .unwrap();
         assert!(!session_status(not_logged, String::new()).logged_in);
     }
 }

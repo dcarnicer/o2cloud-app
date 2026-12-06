@@ -270,7 +270,7 @@ async fn cli_upload_full(
                 && let Some(id) = find_uploaded(app, cli_path, folder_id, &name, size).await?
             {
                 return Ok(UploadOutput {
-                    id: Some(id),
+                    ids: vec![id],
                     ..Default::default()
                 });
             }
@@ -290,9 +290,9 @@ async fn cli_upload_full(
     }
 }
 
-/// Upload a file with the CLI's native split and `--skip-existing`. The CLI
-/// skips the parts already in the folder, so retrying is safe. Returns the
-/// full `parts` list, including skipped parts.
+/// Upload a file with the CLI's native split and `--on-conflict skip`. The
+/// CLI skips the parts already in the folder, so retrying is safe. Returns
+/// every part's ID (`ids`), the skipped ones included.
 async fn cli_upload_split(
     app: &AppHandle,
     cli_path: &Path,
@@ -465,7 +465,7 @@ fn upload_args(path: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> 
 }
 
 /// What an `upload --json-lines` run ended with, from its exit code and
-/// events.
+/// events: the file's `item`, and the run's `error` in its `end`.
 pub(crate) fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, String> {
     let events: Vec<serde_json::Value> = output
         .stdout
@@ -473,26 +473,24 @@ pub(crate) fn upload_result(code: i32, output: &cli::CliOutput) -> Result<Upload
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
     let last = |kind: &str| events.iter().rev().find(|e| e["event"] == kind);
-    if let Some(error) = last("error") {
-        let code = error["code"].as_str().unwrap_or_default();
-        if code == "session_expired" || code == "not_logged_in" {
+    if let Some(error) = last("end").map(|end| &end["error"]).filter(|e| e.is_object()) {
+        let error: cli::RunError = serde_json::from_value(error.clone()).unwrap_or_default();
+        if error.session_ended() {
             return Err(cli::SESSION_EXPIRED.into());
         }
-        if code != "conflict" {
-            return Err(explain_rejection(
-                error["message"].as_str().unwrap_or("error"),
-            ));
+        if error.code != "conflict" {
+            return Err(explain_rejection(&error.message));
         }
     }
-    match (code, last("file")) {
+    let file = last("item").filter(|item| item["kind"] == "file");
+    match (code, file) {
         (0, Some(file)) => {
             let output: UploadOutput =
                 serde_json::from_value(file.clone()).map_err(|e| e.to_string())?;
-            match output.action.as_deref() {
+            match (output.action.as_deref(), file["reason"].as_str()) {
                 // Resuming a split upload found parts that aren't this
-                // file's: of another size or date (CLI 1.5.1+), or a part
-                // there twice.
-                Some("differs") => Err(format!(
+                // file's: of another size or date, or a part there twice.
+                (Some("skipped"), Some("differs")) => Err(format!(
                     "En esta carpeta ya hay partes de {} que no son de este archivo \
                      (de otra versión, o alguna repetida); bórralas o cambia el nombre \
                      antes de subir este.",
@@ -501,19 +499,21 @@ pub(crate) fn upload_result(code: i32, output: &cli::CliOutput) -> Result<Upload
                 _ => Ok(output),
             }
         }
-        // Since 1.6.1, a part in the folder more than once whose copies
-        // aren't all this file's is a conflict with the reason in `error`:
-        // not another version to overwrite, but a copy to trash by hand.
+        // Another version in the cloud (`existing`): the frontend asks what
+        // to do, with the cloud's copy as `cloud`.
         (cli::EXIT_CONFLICT, Some(file))
-            if file["action"] == "conflict" && file["error"].is_string() =>
+            if file["action"] == "conflict" && file["existing"].is_object() =>
         {
-            Err(explain_rejection(
-                file["error"].as_str().unwrap_or_default(),
-            ))
+            let mut conflict = file.clone();
+            conflict["cloud"] = file["existing"].clone();
+            Err(format!("{CONFLICT_PREFIX}{conflict}"))
         }
-        (cli::EXIT_CONFLICT, Some(file)) if file["action"] == "conflict" => {
-            Err(format!("{CONFLICT_PREFIX}{file}"))
-        }
+        // A part in the folder more than once whose copies aren't all this
+        // file's: a conflict with nothing `existing`, the reason in `error`.
+        // Not another version to overwrite, but a copy to trash by hand.
+        (cli::EXIT_CONFLICT, Some(file)) if file["action"] == "conflict" => Err(
+            explain_rejection(file["error"]["message"].as_str().unwrap_or("conflict")),
+        ),
         (0, None) => Err("El CLI no informó del archivo subido.".into()),
         _ => Err(explain_rejection(cli::error_detail(&output.stderr))),
     }
@@ -733,8 +733,7 @@ pub async fn current_folder_files(
     if let Some(id) = folder_id {
         args.push(id.to_string());
     }
-    let listing: crate::types::LsResponse = cli::run_json(app, cli_path, &args).await?;
-    Ok(listing.files)
+    cli::run_json(app, cli_path, &args).await?.items_of("file")
 }
 
 /// Files already in a folder: the sizes seen for each name (`name_key`).
@@ -1492,10 +1491,10 @@ async fn upload_cli_split(
         },
     )
     .await?;
-    if output.parts.len() != pieces.len() {
+    if output.ids.len() != pieces.len() {
         return Err(format!(
             "El CLI devolvió {} partes y la app esperaba {total_parts}; actualiza la app.",
-            output.parts.len()
+            output.ids.len()
         ));
     }
 
@@ -2625,10 +2624,11 @@ mod tests {
 
     #[test]
     fn a_part_there_twice_is_not_another_version() {
-        let start = r#"{"event":"start","command":"upload","files":1,"bytes":250,"schema":1}"#;
-        let file = r#"{"event":"file","local":"/d/big","name":"big","folderid":1,"size":250,"skipped":true,"action":"conflict","error":"big.001 is in this folder 2 times (IDs 12, 11), and not all of them match this file; move the ones that don't to the trash (`o2cloud rm <id>`)"}"#;
+        let start = r#"{"event":"start","schema":2,"command":"upload","run":"r","dry_run":false,"files":1,"bytes":250}"#;
+        let file = r#"{"event":"item","kind":"file","action":"conflict","ids":[],"local":"/d/big","name":"big","path":"/x/big","folderid":1,"size":250,"error":{"code":"conflict","message":"big.001 is in this folder 2 times (IDs 12, 11), and not all of them match this file; move the ones that don't to the trash (`o2cloud rm <id>`)","retryable":false,"status":null,"sapi_code":null}}"#;
+        let end = r#"{"event":"end","summary":{"files":1,"conflict":1},"error":{"code":"conflict","message":"1 file(s) already there","retryable":false,"exit_code":5,"status":null,"sapi_code":null}}"#;
         let out = cli::CliOutput {
-            stdout: format!("{start}\n{file}\n"),
+            stdout: format!("{start}\n{file}\n{end}\n"),
             stderr: String::new(),
         };
         let err = upload_result(cli::EXIT_CONFLICT, &out).unwrap_err();
@@ -2662,35 +2662,56 @@ mod tests {
         }
     }
 
+    /// One upload's events, as CLI 2.0 prints them: `start`, the file's
+    /// `item`, then `end` with `error` if it failed.
+    fn upload_events(item: &str, error: Option<&str>) -> String {
+        let start = r#"{"event":"start","schema":2,"command":"upload","run":"r","dry_run":false,"files":1,"bytes":4}"#;
+        let end = match error {
+            Some(error) => format!(r#"{{"event":"end","summary":{{"files":1}},"error":{error}}}"#),
+            None => r#"{"event":"end","summary":{"files":1}}"#.to_string(),
+        };
+        format!("{start}\n{item}\n{end}\n")
+    }
+
     #[test]
     fn reads_upload_events() {
-        let start = r#"{"event":"start","command":"upload","files":1,"bytes":4,"schema":1}"#;
-        let summary = r#"{"event":"summary","files":1}"#;
         // Uploaded, with the CLI's SHA-256.
+        let done = upload_events(
+            r#"{"event":"item","kind":"file","action":"uploaded","ids":[7],"name":"a.txt","path":"/a.txt","folderid":1,"local":"/d/a.txt","size":4,"sha256":"abc"}"#,
+            None,
+        );
         let done = format!(
-            "{start}\n{{\"event\":\"progress\",\"name\":\"a.txt\",\"bytes\":4,\"size\":4}}\n\
-             {{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"uploaded\",\"id\":7,\"ids\":[7],\"sha256\":\"abc\"}}\n{summary}\n"
+            "{}{{\"event\":\"progress\",\"local\":\"/d/a.txt\",\"bytes\":4,\"size\":4}}\n",
+            done
         );
         let out = upload_result(0, &output(&done, "")).unwrap();
-        assert_eq!((out.id, out.sha256.as_deref()), (Some(7), Some("abc")));
+        assert_eq!((out.single_id(), out.sha256.as_deref()), (Ok(7), Some("abc")));
         // Already there: the cloud's ID.
-        let skipped = format!(
-            "{start}\n{{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"skipped\",\"id\":8}}\n{summary}\n"
+        let skipped = upload_events(
+            r#"{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[8],"name":"a.txt","size":4}"#,
+            None,
         );
-        assert_eq!(upload_result(0, &output(&skipped, "")).unwrap().id, Some(8));
+        assert_eq!(upload_result(0, &output(&skipped, "")).unwrap().ids, [8]);
+        // Split: every part's ID.
+        let split = upload_events(
+            r#"{"event":"item","kind":"file","action":"uploaded","ids":[1,2,3],"name":"big.iso","size":4}"#,
+            None,
+        );
+        assert_eq!(upload_result(0, &output(&split, "")).unwrap().ids, [1, 2, 3]);
         // Another version's parts when resuming: never taken for ours.
-        let differs = format!(
-            "{start}\n{{\"event\":\"file\",\"name\":\"big.iso\",\"action\":\"differs\",\"parts\":[1,2]}}\n{summary}\n"
+        let differs = upload_events(
+            r#"{"event":"item","kind":"file","action":"skipped","reason":"differs","ids":[1,2],"name":"big.iso","size":4}"#,
+            None,
         );
         let err = upload_result(0, &output(&differs, "")).unwrap_err();
         assert!(
             err.contains("partes de big.iso que no son de este archivo"),
             "{err}"
         );
-        // A conflict: exit 5, then asked about.
-        let conflict = format!(
-            "{start}\n{{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"conflict\",\"size\":8,\"cloud\":{{\"size\":4,\"id\":7}}}}\n{summary}\n\
-             {{\"event\":\"error\",\"code\":\"conflict\",\"message\":\"1 file(s)…\",\"exit_code\":5}}\n"
+        // A conflict: exit 5, then asked about, with the cloud's copy.
+        let conflict = upload_events(
+            r#"{"event":"item","kind":"file","action":"conflict","ids":[],"name":"a.txt","local":"/d/a.txt","folderid":3,"size":8,"modified":"2026-01-02T00:00:00Z","error":{"code":"conflict","message":"this folder already has a.txt with another size (4 B there, 8 B here): not uploaded.","retryable":false,"status":null,"sapi_code":null},"existing":{"size":4,"modified":"2025-01-01T00:00:00Z","ids":[7]}}"#,
+            Some(r#"{"code":"conflict","message":"1 file(s)…","retryable":false,"exit_code":5,"status":null,"sapi_code":null}"#),
         );
         let err = upload_result(cli::EXIT_CONFLICT, &output(&conflict, "")).unwrap_err();
         let c = conflict_of(&err).expect("a conflict");
@@ -2698,24 +2719,33 @@ mod tests {
             (c["size"].as_u64(), c["cloud"]["size"].as_u64()),
             (Some(8), Some(4))
         );
+        assert_eq!(c["cloud"]["modified"], "2025-01-01T00:00:00Z");
         assert!(
             conflict_message(&c).contains("8 B aquí"),
             "{}",
             conflict_message(&c)
         );
         // The session: the app's own message, which opens its login.
-        let expired = r#"{"event":"error","code":"session_expired","message":"Session expired: …","exit_code":4}"#;
+        let expired = r#"{"event":"end","summary":{},"error":{"code":"session_expired","message":"Session expired: …","retryable":false,"exit_code":4,"status":null,"sapi_code":null}}"#;
         assert_eq!(
             upload_result(4, &output(expired, "")).unwrap_err(),
             cli::SESSION_EXPIRED
         );
+        let not_logged_in = expired.replace("session_expired", "not_logged_in");
+        assert_eq!(
+            upload_result(4, &output(&not_logged_in, "")).unwrap_err(),
+            cli::SESSION_EXPIRED
+        );
         // A network failure keeps the CLI's words, which retries look for.
-        let network = r#"{"event":"error","code":"network","message":"HTTP request failed: timed out [run 1]","exit_code":7}"#;
+        let network = r#"{"event":"end","summary":{},"error":{"code":"network","message":"HTTP request failed: timed out [run 1]","retryable":true,"exit_code":7,"status":null,"sapi_code":null}}"#;
         let err = upload_result(7, &output(network, "")).unwrap_err();
         assert!(worth_retrying(&err), "{err}");
         // No events at all (a crash): stderr's error.
         let err = upload_result(1, &output("", "→ Uploading a\nError: boom")).unwrap_err();
         assert_eq!(err, "boom");
+        // Exit 0 without the file's item.
+        let err = upload_result(0, &output(&upload_events("", None), "")).unwrap_err();
+        assert_eq!(err, "El CLI no informó del archivo subido.");
     }
 
     #[test]
@@ -2724,7 +2754,8 @@ mod tests {
         let cli = "API error: Upload rejected: MED-1050: Invalid media — it's a HEIC image \
                    named .jpg: `o2cloud fix <file> --apply` renames it to .heic";
         let event = serde_json::json!({
-            "event": "error", "code": "api", "message": cli, "exit_code": 1
+            "event": "end", "summary": {},
+            "error": {"code": "api_error", "message": cli, "retryable": false, "exit_code": 1}
         });
         let err = upload_result(1, &output(&event.to_string(), "")).unwrap_err();
         let (first, rest) = err.split_once('\n').expect("two lines");
@@ -2852,8 +2883,7 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-unanswered", "--json"]), &[]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let folder: serde_json::Value = cli::parse_json(&out).unwrap();
-        let folder_id = folder["id"].as_u64().unwrap();
+        let folder_id = crate::types::MkdirOutput::from_run(&cli::parse_run(&out).unwrap()).unwrap().id;
         let dir = std::env::temp_dir().join(format!("o2app-unanswered-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("sin-respuesta.txt");
@@ -2888,7 +2918,7 @@ mod tests {
         );
         let up = result.expect("found in the folder after the wait");
         assert_eq!(up.action.as_deref(), Some("uploaded"));
-        assert!(up.id.is_some());
+        assert!(up.single_id().is_ok());
     }
 
     /// The real CLI against a real account, with the app's own arguments
@@ -2918,8 +2948,7 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-test", "--json"]), &[]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let folder: serde_json::Value = cli::parse_json(&out).unwrap();
-        let folder = folder["id"].as_u64();
+        let folder = Some(crate::types::MkdirOutput::from_run(&cli::parse_run(&out).unwrap()).unwrap().id);
         let dir = std::env::temp_dir().join(format!("o2app-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.txt");
@@ -2935,7 +2964,7 @@ mod tests {
             up.sha256.as_deref(),
             Some(hex::encode(Sha256::digest(b"hola")).as_str())
         );
-        let first_id = up.id.unwrap();
+        let first_id = up.single_id().unwrap();
         wait();
 
         // The same again: skipped, with the cloud's ID.
@@ -2943,8 +2972,8 @@ mod tests {
         let up = upload_result(code, &out).unwrap();
         println!("again: {:?}", up);
         assert_eq!(
-            (up.action.as_deref(), up.id),
-            (Some("skipped"), Some(first_id))
+            (up.action.as_deref(), up.single_id()),
+            (Some("skipped"), Ok(first_id))
         );
 
         // Another size: a conflict for the user, then overwritten.
@@ -2967,7 +2996,7 @@ mod tests {
         let (code, out) = run(&upload_args(&big, folder, OnConflict::Skip), &parts);
         let up = upload_result(code, &out).unwrap();
         println!("in parts: {:?}", up);
-        assert_eq!(up.parts.len(), 3);
+        assert_eq!(up.ids.len(), 3);
         wait();
         std::fs::write(&big, vec![2u8; 260]).unwrap();
         let (code, out) = run(&upload_args(&big, folder, OnConflict::Skip), &parts);
@@ -3319,25 +3348,27 @@ mod tests {
     #[test]
     fn reads_the_upload_receipt() {
         let output = cli::CliOutput {
-            stdout: "{\"id\": 1544124548, \"name\": \"movie.mkv\", \"folderid\": 12, \"size\": 1048576, \"skipped\": false}\n".into(),
+            stdout: r#"{"schema":2,"command":"upload","run":"r","items":[{"kind":"file","action":"uploaded","ids":[1544124548],"name":"movie.mkv","folderid":12,"size":1048576}],"summary":{"files":1,"uploaded":1}}"#.into(),
             stderr: "→ Uploading movie.mkv (1.0 MB)...\n✓ Uploaded successfully (id: 1544124548)\n".into(),
         };
-        let uploaded: UploadOutput = cli::parse_json(&output).unwrap();
-        assert_eq!(uploaded.single_id().unwrap(), 1544124548);
+        let uploaded: Vec<UploadOutput> = cli::parse_run(&output).unwrap().items_of("file").unwrap();
+        assert_eq!(uploaded[0].single_id().unwrap(), 1544124548);
     }
 
     #[test]
     fn reports_a_cli_split_upload_instead_of_a_missing_id() {
-        // 0.9.0 splits files over its 4 GB limit and returns `parts` instead
-        // of `id`. The app chunks below that limit, so this should not
-        // happen; if it does, say why instead of failing on `id`.
+        // The CLI splits files over its 4 GB limit and gives each part's
+        // ID. The app chunks below that limit, so this should not happen;
+        // if it does, say why instead of taking the first part for it.
         let output = cli::CliOutput {
-            stdout: "{\"name\": \"movie.mkv\", \"folderid\": 12, \"size\": 5000000000, \"skipped\": false, \"parts\": [1544124548, 1544124549]}\n".into(),
+            stdout: r#"{"schema":2,"command":"upload","run":"r","items":[{"kind":"file","action":"uploaded","ids":[1544124548,1544124549],"name":"movie.mkv","folderid":12,"size":5000000000}],"summary":{"files":1,"uploaded":1}}"#.into(),
             stderr: String::new(),
         };
-        let uploaded: UploadOutput = cli::parse_json(&output).unwrap();
-        let err = uploaded.single_id().unwrap_err();
+        let uploaded: Vec<UploadOutput> = cli::parse_run(&output).unwrap().items_of("file").unwrap();
+        let err = uploaded[0].single_id().unwrap_err();
         assert!(err.contains("2 partes"), "{err}");
+        let none = UploadOutput::default();
+        assert!(none.single_id().unwrap_err().contains("no devolvió"));
     }
 
     #[test]

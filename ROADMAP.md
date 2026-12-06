@@ -10,24 +10,21 @@
   comprobar también la actualización desde la app. Lo que queda está en
   [`PENDING_TESTS.md`](PENDING_TESTS.md).
 
-## Después: CLI 2.0 y remozado de la app
+## En curso: CLI 2.0 y remozado de la app
 
-La migración al **esquema 2** del CLI y la revisión de UX/UI van juntas,
-pero **no se empiezan todavía**. La app seguirá en 1.9.x mientras tanto y
-rechaza 2.x a propósito (`SUPPORTED_MAJOR = 1`), así que Ajustes no ofrecerá
-la 2.0.
+La app pasa a leer solo el **esquema 2** del CLI: exige la 2.0.1 o
+posterior dentro de 2.x (`SUPPORTED_MAJOR = 2`) y la incluye en las
+releases. Sin adaptador para la 1.x: quien necesite volver atrás instala la
+versión anterior de la app, que trae su CLI.
 
-Cuando arranque:
+- Hecho: todos los comandos leídos como `items`/`summary`/`error` y los
+  eventos `item`/`end`; cancelar una transferencia termina el CLI con
+  SIGTERM (`cancelled`, salida 130) antes de matarlo; los errores de cada
+  archivo con su código de O2; Ajustes dice dónde se guarda la sesión.
+- Después, en el mismo PR: el rediseño de Inicio, Archivos y Fotos, en
+  oscuro, con lo que abre la 2.0 («Recientes», `du`, filtros de `find`).
 
-- adaptador para leer esquema 1.x y 2.0 durante la transición;
-- migración por dominios: listados, papelera, enlaces, acciones y
-  transferencias;
-- mejoras de uso que abre la 2.0: «Recientes», filtros de `find`, `du` y
-  espejo O2 → disco;
-- revisión general de la ventana, densidad, barra superior, panel de
-  transferencias, estados vacíos y accesibilidad.
-
-El plan detallado, el inventario de comandos y las fases están en
+El plan original, el inventario de comandos y las fases están en
 [`V2_PLAN.md`](V2_PLAN.md).
 
 ## Más adelante

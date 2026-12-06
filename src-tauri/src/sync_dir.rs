@@ -62,37 +62,57 @@ pub struct SyncPlan {
     pub warnings: Vec<String>,
 }
 
-/// A dry-run `file` event: what it would do with one local file, or (with
+/// Whether an `upload-dir` item is one of `--delete`'s: a cloud file or
+/// folder, with no local path.
+fn is_delete_item(event: &Value) -> bool {
+    !event["rel"].is_string() && !event["local"].is_string()
+}
+
+/// A dry-run `item` event: what it would do with one local file, or (with
 /// `--delete`) one cloud file or folder.
 fn take_plan_event(plan: &mut SyncPlan, event: &Value) {
     plan.duplicates += event["duplicates"].as_array().map_or(0, |d| d.len() as u64);
-    if event["action"] != "delete" {
+    if event["action"] == "skipped" {
+        match event["reason"].as_str() {
+            Some("older") => plan.older += 1,
+            _ => plan.unchanged += 1,
+        }
+    }
+    if !(event["action"] == "deleted" && is_delete_item(event)) {
         return;
     }
     plan.delete_items +=
         event["files"].as_u64().unwrap_or(0) + event["folders"].as_u64().unwrap_or(0);
     if plan.delete_examples.len() < 5
-        && let Some(cloud) = event["cloud"].as_str()
+        && let Some(cloud) = event["path"].as_str().or(event["name"].as_str())
     {
-        let folder = event["folder"].as_bool().unwrap_or(false);
+        let folder = event["kind"] == "folder";
         plan.delete_examples
             .push(format!("{cloud}{}", if folder { "/" } else { "" }));
     }
 }
 
-/// The counts of a dry run's `summary` event.
+/// The counts of a dry run's summary (in its `end` event); `unchanged` and
+/// `older` come from the items' `reason`.
 fn take_plan_summary(plan: &mut SyncPlan, summary: &Value) {
     let n = |key: &str| summary[key].as_u64().unwrap_or(0);
-    plan.upload = n("upload");
-    plan.update = n("update");
-    plan.resume = n("resume");
-    plan.unchanged = n("unchanged");
-    plan.older = n("older");
+    plan.upload = n("uploaded");
+    plan.update = n("updated");
+    plan.resume = n("resumed");
     plan.new_folders = n("new_folders");
     plan.beyond_limits = n("beyond_limits");
-    plan.delete_files = n("delete");
-    plan.delete_folders = n("delete_folders");
+    plan.delete_files = n("deleted");
+    plan.delete_folders = n("deleted_folders");
 }
+
+/// The error of an `end` event, if the run failed.
+fn end_error(event: &Value) -> Option<cli::RunError> {
+    event["error"]
+        .is_object()
+        .then(|| serde_json::from_value(event["error"].clone()).unwrap_or_default())
+}
+
+use cli::item_error;
 
 /// The CLI's arguments for a sync of `local` into the O2 folder `folder_id`
 /// (`None`, the root).
@@ -163,23 +183,18 @@ async fn dry_run(
             continue;
         };
         match event["event"].as_str() {
-            Some("file") => take_plan_event(&mut plan, &event),
-            Some("summary") => take_plan_summary(&mut plan, &event),
-            Some("error") => {
-                error = Some((
-                    event["code"].as_str().unwrap_or("").to_string(),
-                    event["message"].as_str().unwrap_or("error").to_string(),
-                ))
+            Some("item") => take_plan_event(&mut plan, &event),
+            Some("end") => {
+                take_plan_summary(&mut plan, &event["summary"]);
+                error = end_error(&event);
             }
             _ => {}
         }
     }
     if exit.code != 0 {
         return Err(match error {
-            Some((code, _)) if code == "session_expired" || code == "not_logged_in" => {
-                cli::SESSION_EXPIRED.into()
-            }
-            Some((_, message)) => crate::commands::explain_folder_limit(&message),
+            Some(error) if error.session_ended() => cli::SESSION_EXPIRED.into(),
+            Some(error) => crate::commands::explain_folder_limit(&error.message),
             None => cli::error_detail(&exit.output.stderr).to_string(),
         });
     }
@@ -213,7 +228,7 @@ struct Progress {
     withheld: Option<String>,
     /// A `waiting` event since the last look: how long the CLI may wait.
     waiting: Option<Option<Duration>>,
-    error: Option<(String, String)>,
+    error: Option<cli::RunError>,
 }
 
 impl Progress {
@@ -221,7 +236,12 @@ impl Progress {
         let Ok(event) = serde_json::from_str::<Value>(line) else {
             return false;
         };
-        let local = event["local"].as_str().unwrap_or("").to_string();
+        // A file in flight and its item, by the path the CLI gives both.
+        let local = event["rel"]
+            .as_str()
+            .or(event["local"].as_str())
+            .unwrap_or("")
+            .to_string();
         match event["event"].as_str() {
             Some("start") => {
                 self.started = true;
@@ -235,53 +255,39 @@ impl Progress {
             Some("waiting") => {
                 self.waiting = Some(event["patience_s"].as_u64().map(Duration::from_secs));
             }
-            Some("summary") => {
-                if let Some(why) = event["delete_withheld"].as_str().filter(|w| !w.is_empty()) {
+            Some("end") => {
+                let summary = &event["summary"];
+                if let Some(why) = summary["delete_withheld"].as_str().filter(|w| !w.is_empty()) {
                     self.withheld = Some(why.to_string());
                 }
+                self.error = end_error(&event);
             }
-            Some("file") => {
+            Some("item") => {
                 let action = event["action"].as_str().unwrap_or("");
                 // `--delete`: a cloud file or folder (with what it held).
-                if local.is_empty() && event["cloud"].is_string() {
-                    let cloud = event["cloud"].as_str().unwrap_or("?");
+                if is_delete_item(&event) {
+                    let cloud = event["path"].as_str().or(event["name"].as_str()).unwrap_or("?");
                     if action == "deleted" {
                         self.deleted += event["files"].as_u64().unwrap_or(0);
                         self.deleted_folders += event["folders"].as_u64().unwrap_or(0);
                     } else {
-                        let error = event["error"].as_str().unwrap_or("error");
-                        self.failed.push(format!("{cloud}: {error}"));
+                        self.failed.push(format!("{cloud}: {}", item_error(&event)));
                     }
                     return true;
                 }
                 self.in_flight.remove(&local);
                 self.files_done += 1;
-                match action {
-                    "uploaded" | "updated" | "skipped" | "older" | "empty" | "differs" => {
-                        match action {
-                            "uploaded" => self.uploaded += 1,
-                            "updated" => self.updated += 1,
-                            "older" => self.older += 1,
-                            _ => self.unchanged += 1,
-                        }
-                        self.bytes_finished += event["size"].as_u64().unwrap_or(0);
-                    }
+                match (action, event["reason"].as_str()) {
+                    ("uploaded", _) => self.uploaded += 1,
+                    ("updated", _) => self.updated += 1,
+                    ("skipped", Some("older")) => self.older += 1,
+                    ("skipped", _) => self.unchanged += 1,
                     _ => {
-                        let what = if local.is_empty() {
-                            event["cloud"].as_str().unwrap_or("?").to_string()
-                        } else {
-                            local
-                        };
-                        let error = event["error"].as_str().unwrap_or("error");
-                        self.failed.push(format!("{what}: {error}"));
+                        self.failed.push(format!("{local}: {}", item_error(&event)));
+                        return true;
                     }
                 }
-            }
-            Some("error") => {
-                self.error = Some((
-                    event["code"].as_str().unwrap_or("").to_string(),
-                    event["message"].as_str().unwrap_or("error").to_string(),
-                ));
+                self.bytes_finished += event["size"].as_u64().unwrap_or(0);
             }
             _ => return false,
         }
@@ -418,12 +424,12 @@ pub async fn run(
     }
     if exit.code != 0 {
         match &progress.error {
-            Some((code, _)) if code == "session_expired" || code == "not_logged_in" => {
+            Some(error) if error.session_ended() => {
                 return Err(cli::SESSION_EXPIRED.into());
             }
             // Some files failed: the rest are done.
-            Some((code, _)) if code == "partial_failure" => {}
-            Some((_, message)) => return Err(crate::commands::explain_folder_limit(message)),
+            Some(error) if error.code == "partial_failure" => {}
+            Some(error) => return Err(crate::commands::explain_folder_limit(&error.message)),
             None => return Err(cli::error_detail(&exit.output.stderr).to_string()),
         }
     }
@@ -491,8 +497,8 @@ mod tests {
             let mut plan = SyncPlan::default();
             for event in &events {
                 match event["event"].as_str() {
-                    Some("file") => take_plan_event(&mut plan, event),
-                    Some("summary") => take_plan_summary(&mut plan, event),
+                    Some("item") => take_plan_event(&mut plan, event),
+                    Some("end") => take_plan_summary(&mut plan, &event["summary"]),
                     _ => {}
                 }
             }
@@ -501,7 +507,9 @@ mod tests {
 
         let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-sync", "--json"]));
         assert_eq!(code, 0, "{out}");
-        let folder = serde_json::from_str::<Value>(&out).unwrap()["id"].as_u64().unwrap();
+        let folder = serde_json::from_str::<Value>(&out).unwrap()["items"][0]["ids"][0]
+            .as_u64()
+            .unwrap();
         let tmp = std::env::temp_dir().join(format!("o2app-sync-{}", std::process::id()));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // O2 gets «canción» composed, from a first upload.
@@ -543,7 +551,7 @@ mod tests {
             let plan = dry(&first, folder, true);
             println!("plan: {plan:?}");
             assert_eq!((plan.upload, plan.update, plan.delete_items), (1, 1, 1), "{plan:?}");
-            assert_eq!(plan.delete_examples, ["c.txt"]);
+            assert_eq!(plan.delete_examples, ["/o2app-live-sync/disco/c.txt"]);
             let spec = SyncSpec { delete: true, delete_max: Some(plan.delete_items) };
             let (code, events) = events(sync_args(&first, Some(folder), &spec, false));
             let mut progress = Progress::default();
@@ -592,20 +600,24 @@ mod tests {
     fn reads_a_dry_run() {
         let mut plan = SyncPlan::default();
         for line in [
-            r#"{"event":"file","dry_run":true,"local":"a/x.jpg","action":"upload","folderid":null,"size":1}"#,
-            r#"{"event":"file","dry_run":true,"local":"y.jpg","action":"update","folderid":5,"size":1,"duplicates":[11,12]}"#,
-            r#"{"event":"file","dry_run":true,"action":"delete","cloud":"viejo","id":9,"folder":true,"files":3,"folders":2}"#,
-            r#"{"event":"file","dry_run":true,"action":"delete","cloud":"z.txt","id":10,"folder":false,"files":1,"folders":0}"#,
+            r#"{"event":"item","kind":"file","action":"uploaded","ids":[],"name":"x.jpg","path":"/F/a/x.jpg","folderid":null,"local":"/d/a/x.jpg","rel":"a/x.jpg","size":1}"#,
+            r#"{"event":"item","kind":"file","action":"updated","ids":[],"name":"y.jpg","path":"/F/y.jpg","folderid":5,"local":"/d/y.jpg","rel":"y.jpg","size":1,"duplicates":[11,12]}"#,
+            r#"{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[3],"name":"s1.jpg","local":"/d/s1.jpg","rel":"s1.jpg","size":1}"#,
+            r#"{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[4],"name":"s2.jpg","local":"/d/s2.jpg","rel":"s2.jpg","size":1}"#,
+            r#"{"event":"item","kind":"file","action":"skipped","reason":"empty","ids":[],"name":"e.txt","local":"/d/e.txt","rel":"e.txt","size":0}"#,
+            r#"{"event":"item","kind":"file","action":"skipped","reason":"older","ids":[5],"name":"o.jpg","local":"/d/o.jpg","rel":"o.jpg","size":1}"#,
+            r#"{"event":"item","kind":"folder","action":"deleted","ids":[9],"name":"viejo","path":"/F/viejo","files":3,"folders":2}"#,
+            r#"{"event":"item","kind":"file","action":"deleted","ids":[10],"name":"z.txt","path":"/F/z.txt","files":1,"folders":0}"#,
         ] {
             take_plan_event(&mut plan, &serde_json::from_str(line).unwrap());
         }
         take_plan_summary(
             &mut plan,
-            &serde_json::from_str(r#"{"event":"summary","dry_run":true,"upload":1,"update":1,"resume":0,"unchanged":4,"older":0,"differs":0,"conflicts":0,"empty":0,"beyond_limits":0,"new_folders":1,"delete":4,"delete_folders":2}"#).unwrap(),
+            &serde_json::from_str(r#"{"files":6,"uploaded":1,"updated":1,"resumed":0,"skipped":4,"conflict":0,"failed":0,"bytes":null,"beyond_limits":0,"new_folders":1,"deleted":4,"deleted_folders":2}"#).unwrap(),
         );
-        assert_eq!((plan.upload, plan.update, plan.unchanged, plan.new_folders), (1, 1, 4, 1));
+        assert_eq!((plan.upload, plan.update, plan.unchanged, plan.older, plan.new_folders), (1, 1, 3, 1, 1));
         assert_eq!((plan.delete_files, plan.delete_folders, plan.delete_items), (4, 2, 6));
-        assert_eq!(plan.delete_examples, ["viejo/", "z.txt"]);
+        assert_eq!(plan.delete_examples, ["/F/viejo/", "/F/z.txt"]);
         assert_eq!(plan.duplicates, 2);
     }
 
@@ -613,15 +625,15 @@ mod tests {
     fn reads_a_run() {
         let mut progress = Progress::default();
         for line in [
-            r#"{"event":"start","command":"upload-dir","files":3,"bytes":30,"schema":1}"#,
-            r#"{"event":"progress","local":"a.jpg","bytes":5,"size":10}"#,
+            r#"{"event":"start","schema":2,"command":"upload-dir","run":"r","dry_run":false,"files":3,"bytes":30}"#,
+            r#"{"event":"progress","rel":"a.jpg","bytes":5,"size":10}"#,
             r#"{"event":"waiting","name":"b.bin.002","reason":"unanswered","patience_s":600}"#,
-            r#"{"event":"file","local":"a.jpg","action":"uploaded","size":10,"ids":[1]}"#,
-            r#"{"event":"file","local":"b.jpg","action":"updated","size":10,"replaced":[2]}"#,
-            r#"{"event":"file","local":"c.jpg","action":"failed","error":"MED-1050"}"#,
-            r#"{"event":"file","action":"deleted","cloud":"old","folder":true,"files":2,"folders":1}"#,
-            r#"{"event":"file","action":"failed","cloud":"x.txt","folder":false,"files":1,"folders":0,"error":"FOL-1036"}"#,
-            r#"{"event":"summary","files":3,"uploaded":1,"deleted":2,"delete_withheld":"the account changed meanwhile"}"#,
+            r#"{"event":"item","kind":"file","action":"uploaded","ids":[1],"name":"a.jpg","local":"/d/a.jpg","rel":"a.jpg","size":10}"#,
+            r#"{"event":"item","kind":"file","action":"updated","ids":[3],"name":"b.jpg","local":"/d/b.jpg","rel":"b.jpg","size":10,"replaced":[2]}"#,
+            r#"{"event":"item","kind":"file","action":"failed","ids":[],"name":"c.jpg","local":"/d/c.jpg","rel":"c.jpg","size":10,"error":{"code":"api_error","message":"Upload rejected","retryable":false,"status":400,"sapi_code":"MED-1050"}}"#,
+            r#"{"event":"item","kind":"folder","action":"deleted","ids":[7],"name":"old","path":"/F/old","files":2,"folders":1}"#,
+            r#"{"event":"item","kind":"file","action":"failed","ids":[8],"name":"x.txt","path":"/F/x.txt","files":1,"folders":0,"error":{"code":"api_error","message":"Delete failed: FOL-1036","retryable":false,"status":400,"sapi_code":"FOL-1036"}}"#,
+            r#"{"event":"end","summary":{"files":3,"uploaded":1,"updated":1,"failed":1,"deleted":2,"deleted_folders":1,"delete_failed":1,"delete_withheld":"the account changed meanwhile"},"error":{"code":"partial_failure","message":"1 of 3 failed","retryable":false,"exit_code":6,"status":null,"sapi_code":null}}"#,
         ] {
             assert!(progress.take(line));
         }
@@ -630,7 +642,17 @@ mod tests {
         assert_eq!((progress.uploaded, progress.updated, progress.files_done), (1, 1, 3));
         // A folder counts with what it held; a failed deletion isn't a file done.
         assert_eq!((progress.deleted, progress.deleted_folders), (2, 1));
-        assert_eq!(progress.failed, ["c.jpg: MED-1050", "x.txt: FOL-1036"]);
+        assert_eq!(
+            progress.failed,
+            ["c.jpg: Upload rejected (MED-1050)", "/F/x.txt: Delete failed: FOL-1036"]
+        );
         assert_eq!(progress.bytes_done(), 20);
+        assert_eq!(progress.error.as_ref().map(|e| e.code.as_str()), Some("partial_failure"));
+        // Skipped files: already there, or newer in the cloud.
+        let mut skipped = Progress::default();
+        skipped.take(r#"{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[1],"rel":"s.jpg","size":4}"#);
+        skipped.take(r#"{"event":"item","kind":"file","action":"skipped","reason":"older","ids":[2],"rel":"o.jpg","size":4}"#);
+        assert_eq!((skipped.unchanged, skipped.older, skipped.files_done), (1, 1, 2));
+        assert!(skipped.failed.is_empty());
     }
 }

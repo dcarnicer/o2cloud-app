@@ -38,8 +38,8 @@ pub struct Progress {
     pub manifests: BTreeSet<PathBuf>,
     /// The app's manifests of files the CLI split (and joined).
     pub split_manifests: BTreeSet<PathBuf>,
-    /// The `error` event the run ended with: its code and message.
-    pub error: Option<(String, String)>,
+    /// The error the run ended with (in its `end` event).
+    pub error: Option<cli::RunError>,
 }
 
 impl Progress {
@@ -48,7 +48,12 @@ impl Progress {
         let Ok(event) = serde_json::from_str::<Value>(line) else {
             return false;
         };
-        let local = event["local"].as_str().unwrap_or("").to_string();
+        // A file in flight and its item, by the path the CLI gives both.
+        let key = event["rel"]
+            .as_str()
+            .or(event["local"].as_str())
+            .unwrap_or("")
+            .to_string();
         match event["event"].as_str() {
             Some("start") => {
                 self.started = true;
@@ -57,20 +62,20 @@ impl Progress {
             }
             Some("progress") => {
                 self.in_flight
-                    .insert(local, event["bytes"].as_u64().unwrap_or(0));
+                    .insert(key, event["bytes"].as_u64().unwrap_or(0));
             }
-            Some("file") => {
-                self.in_flight.remove(&local);
+            Some("item") => {
+                self.in_flight.remove(&key);
                 self.files_done += 1;
                 match event["action"].as_str() {
-                    Some(action @ ("downloaded" | "skipped")) => {
-                        if action == "downloaded" {
-                            self.downloaded += 1;
-                        } else {
+                    Some(action @ ("downloaded" | "updated" | "skipped")) => {
+                        if action == "skipped" {
                             self.skipped += 1;
+                        } else {
+                            self.downloaded += 1;
                         }
                         self.bytes_finished += event["size"].as_u64().unwrap_or(0);
-                        if let Some(path) = event["path"].as_str() {
+                        if let Some(path) = event["local"].as_str() {
                             if path.ends_with(".o2manifest.json") {
                                 self.manifests.insert(PathBuf::from(path));
                             } else if path.ends_with(".o2split.json") {
@@ -79,20 +84,18 @@ impl Progress {
                         }
                     }
                     _ => {
-                        let cloud = event["cloud"]
+                        let cloud = event["path"]
                             .as_str()
                             .or_else(|| event["name"].as_str())
                             .unwrap_or("?");
-                        let error = event["error"].as_str().unwrap_or("error");
-                        self.failed.push(format!("{cloud}: {error}"));
+                        self.failed.push(format!("{cloud}: {}", cli::item_error(&event)));
                     }
                 }
             }
-            Some("error") => {
-                self.error = Some((
-                    event["code"].as_str().unwrap_or("").to_string(),
-                    event["message"].as_str().unwrap_or("error").to_string(),
-                ));
+            Some("end") => {
+                self.error = event["error"]
+                    .is_object()
+                    .then(|| serde_json::from_value(event["error"].clone()).unwrap_or_default());
             }
             _ => return false,
         }
@@ -187,12 +190,12 @@ pub async fn download_folder(
 
     if exit.code != 0 {
         match &progress.error {
-            Some((code, _)) if code == "session_expired" || code == "not_logged_in" => {
+            Some(error) if error.session_ended() => {
                 return Err(cli::SESSION_EXPIRED.into());
             }
             // Some files failed: the rest are there, and joined below.
-            Some((code, _)) if code == "partial_failure" => {}
-            Some((_, message)) => return Err(message.clone()),
+            Some(error) if error.code == "partial_failure" => {}
+            Some(error) => return Err(error.message.clone()),
             None => return Err(cli::error_detail(&exit.output.stderr).to_string()),
         }
     }
@@ -395,29 +398,35 @@ mod tests {
         let mut p = Progress::default();
         assert!(!p.take("→ Downloading /Fotos"));
         assert!(p.take(
-            r#"{"event":"start","command":"download-dir","files":3,"bytes":300,"schema":1}"#
+            r#"{"event":"start","schema":2,"command":"download-dir","run":"r","dry_run":false,"files":4,"bytes":400}"#
         ));
-        assert_eq!((p.started, p.files_total, p.bytes_total), (true, 3, 300));
-        p.take(r#"{"event":"progress","local":"Fotos/a.jpg","bytes":40,"size":100}"#);
-        p.take(r#"{"event":"progress","local":"Fotos/b.jpg","bytes":10,"size":100}"#);
+        assert_eq!((p.started, p.files_total, p.bytes_total), (true, 4, 400));
+        p.take(r#"{"event":"progress","rel":"Fotos/a.jpg","bytes":40,"size":100}"#);
+        p.take(r#"{"event":"progress","rel":"Fotos/b.jpg","bytes":10,"size":100}"#);
         assert_eq!(p.bytes_done(), 50);
-        p.take(r#"{"event":"file","local":"Fotos/a.jpg","path":"/d/Fotos/a.jpg","cloud":"/Fotos/a.jpg","size":100,"action":"downloaded"}"#);
+        p.take(r#"{"event":"item","kind":"file","action":"downloaded","ids":[1],"name":"a.jpg","path":"/Fotos/a.jpg","local":"/d/Fotos/a.jpg","rel":"Fotos/a.jpg","size":100}"#);
         assert_eq!((p.files_done, p.downloaded, p.bytes_done()), (1, 1, 110));
-        p.take(r#"{"event":"file","local":"Fotos/b.jpg","cloud":"/Fotos/b.jpg","size":100,"action":"failed","error":"HTTP request failed"}"#);
-        p.take(r#"{"event":"file","local":"Fotos/big.mkv.o2manifest.json","path":"/d/Fotos/big.mkv.o2manifest.json","size":100,"action":"skipped"}"#);
-        assert_eq!((p.files_done, p.skipped), (3, 1));
+        p.take(r#"{"event":"item","kind":"file","action":"failed","ids":[2],"name":"b.jpg","path":"/Fotos/b.jpg","local":"/d/Fotos/b.jpg","rel":"Fotos/b.jpg","size":100,"error":{"code":"network","message":"HTTP request failed","retryable":true,"status":null,"sapi_code":null}}"#);
+        p.take(r#"{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[3],"name":"big.mkv.o2manifest.json","path":"/Fotos/big.mkv.o2manifest.json","local":"/d/Fotos/big.mkv.o2manifest.json","rel":"Fotos/big.mkv.o2manifest.json","size":100}"#);
+        // `--update`: a newer copy in the cloud replaced the local one.
+        p.take(r#"{"event":"item","kind":"file","action":"updated","ids":[4],"name":"c.jpg","path":"/Fotos/c.jpg","local":"/d/Fotos/c.jpg","rel":"Fotos/c.jpg","size":100}"#);
+        assert_eq!((p.files_done, p.downloaded, p.skipped), (4, 2, 1));
         assert_eq!(p.failed, ["/Fotos/b.jpg: HTTP request failed"]);
         assert!(
             p.manifests
                 .contains(Path::new("/d/Fotos/big.mkv.o2manifest.json"))
         );
         // Never past the total, even if sizes disagree.
-        assert!(p.bytes_done() <= 300);
-        p.take(r#"{"event":"error","code":"partial_failure","message":"1 of 3 files failed to download","exit_code":6}"#);
+        assert!(p.bytes_done() <= 400);
+        p.take(r#"{"event":"end","summary":{"files":4,"downloaded":1,"updated":1,"skipped":1,"failed":1,"bytes":200},"error":{"code":"partial_failure","message":"1 of 4 files failed to download","retryable":false,"exit_code":6,"status":null,"sapi_code":null}}"#);
         assert_eq!(
-            p.error.as_ref().map(|e| e.0.as_str()),
+            p.error.as_ref().map(|e| e.code.as_str()),
             Some("partial_failure")
         );
+        // A run that ended well has no error.
+        let mut ok = Progress::default();
+        ok.take(r#"{"event":"end","summary":{"files":0}}"#);
+        assert!(ok.error.is_none());
     }
 
     fn manifest_for(dir: &Path, name: &str, parts: &[&[u8]]) -> PathBuf {
@@ -532,12 +541,15 @@ mod tests {
 
         let (code, stdout, stderr) = run(&["mkdir", "-p", "/o2app-live-dl", "--json"], &[]);
         assert_eq!(code, 0, "{stderr}");
-        let created: Value = cli::parse_json(&cli::CliOutput {
+        let created = cli::parse_run(&cli::CliOutput {
             stdout,
             stderr: String::new(),
         })
         .unwrap();
-        let folder = created["id"].as_u64().unwrap().to_string();
+        let folder = created.items.last().unwrap()["ids"][0]
+            .as_u64()
+            .unwrap()
+            .to_string();
 
         // A plain file, one with emoji (O2 drops them from the name), one the
         // CLI splits, and two in the app's own parts with their manifests:

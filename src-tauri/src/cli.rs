@@ -16,7 +16,11 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 1.9.1 fixes a Windows stack overflow and a run that waited
+/// with the app. 2.0 prints one JSON shape for every command (schema 2:
+/// `items`, `summary`, `error`; `ids` always a list), which the app reads
+/// with `Run`, and its `--json-lines` events are `start`, `item`,
+/// `progress`, `waiting`, `retry`, `phase` and `end`. 2.0.1 finds a file
+/// uploaded moments ago after a share was made. 1.9.1 fixes a Windows stack overflow and a run that waited
 /// for another to release the session lock; 1.9.0 gives `added` (when a file
 /// was added to the account, which a rename or move doesn't change) in
 /// `ls`/`find --json`, shown and sorted by the folder view, and has
@@ -50,12 +54,12 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.9.1";
+pub const MIN_VERSION: &str = "2.0.1";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
 /// app is updated for it.
-pub const SUPPORTED_MAJOR: u64 = 1;
+pub const SUPPORTED_MAJOR: u64 = 2;
 
 /// Returned when O2 no longer accepts the stored session. The frontend opens
 /// the app's login window when it sees this.
@@ -569,6 +573,34 @@ impl Drop for RunningChild {
     }
 }
 
+/// How long a CLI asked to stop has to end its run before it's killed.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
+/// Stop a CLI run: asked first (SIGTERM; CLI 2.0 then ends its output as
+/// `cancelled`, exit 130, and leaves what it was writing as it does on
+/// Ctrl-C), killed if it hasn't ended within `STOP_GRACE`. Windows has no
+/// such signal: killed there.
+async fn stop(child: &mut tokio::process::Child) {
+    stop_within(child, STOP_GRACE).await;
+}
+
+async fn stop_within(child: &mut tokio::process::Child, grace: Duration) {
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        // SAFETY: a plain signal to a process this app started and still
+        // waits for, so its PID can't have been reused.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        }
+        if tokio::time::timeout(grace, child.wait()).await.is_ok() {
+            return;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = grace;
+    let _ = child.kill().await;
+}
+
 /// Stop every CLI process still running (the app is quitting).
 pub fn stop_children() {
     let pids = std::mem::take(&mut *CHILDREN.lock().unwrap_or_else(|e| e.into_inner()));
@@ -696,7 +728,7 @@ async fn run_inner(
                 if let Some(pid) = pid
                     && let ControlFlow::Break(reason) = watch(pid)
                 {
-                    let _ = child.kill().await;
+                    stop(&mut child).await;
                     return Err(reason);
                 }
             }
@@ -726,24 +758,126 @@ pub fn error_detail(output: &str) -> &str {
     }
 }
 
-/// Parse the JSON value a `--json` command printed. Progress and human
-/// messages stay on stderr, but skip any leading text just in case.
-pub fn parse_json<T: for<'de> Deserialize<'de>>(output: &CliOutput) -> Result<T, String> {
-    let raw = output.text();
+/// What went wrong with one item (`action` `failed` or `conflict`): its
+/// error's message, with O2's code (`MED-1050`…) if the message lacks it.
+pub fn item_error(item: &serde_json::Value) -> String {
+    let error = &item["error"];
+    let message = error["message"]
+        .as_str()
+        .or(error.as_str())
+        .unwrap_or("error");
+    match error["sapi_code"].as_str() {
+        Some(code) if !message.contains(code) => format!("{message} ({code})"),
+        _ => message.to_string(),
+    }
+}
+
+/// The JSON schema the app reads (CLI 2.x, `docs/SCHEMA.md`).
+pub const SCHEMA: u64 = 2;
+
+/// An error as the CLI reports it: the run's (`error`, last) or an item's.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct RunError {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub retryable: bool,
+    /// The process's exit status; only on the run's error.
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    /// The HTTP status and SAPI code O2 answered, when there was one.
+    #[serde(default)]
+    pub status: Option<u16>,
+    #[serde(default)]
+    pub sapi_code: Option<String>,
+}
+
+impl RunError {
+    /// Whether the session ended: the app opens its login window then.
+    pub fn session_ended(&self) -> bool {
+        matches!(self.code.as_str(), "session_expired" | "not_logged_in")
+    }
+
+    /// What the app shows for it.
+    pub fn to_message(&self) -> String {
+        if self.session_ended() {
+            SESSION_EXPIRED.to_string()
+        } else {
+            self.message.clone()
+        }
+    }
+}
+
+/// What a `--json` run printed: one object, the same for every command:
+/// `{"schema":2,"command","run","items":[…],"summary":{…},"error"?}`.
+#[derive(Debug, Default, Deserialize)]
+pub struct Run {
+    #[serde(default)]
+    pub schema: u64,
+    #[serde(default)]
+    pub items: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub summary: serde_json::Value,
+    #[serde(default)]
+    pub error: Option<RunError>,
+}
+
+impl Run {
+    /// The items of `kind` (`file`, `folder`, `link`…), read as `T`.
+    pub fn items_of<T: for<'de> Deserialize<'de>>(&self, kind: &str) -> Result<Vec<T>, String> {
+        self.items
+            .iter()
+            .filter(|item| item["kind"] == kind)
+            .map(|item| {
+                T::deserialize(item).map_err(|e| format!("JSON inválido del CLI ({kind}): {e}"))
+            })
+            .collect()
+    }
+
+    /// Every item, read as `T`.
+    pub fn all_items<T: for<'de> Deserialize<'de>>(&self) -> Result<Vec<T>, String> {
+        self.items
+            .iter()
+            .map(|item| T::deserialize(item).map_err(|e| format!("JSON inválido del CLI: {e}")))
+            .collect()
+    }
+
+    /// The summary, read as `T`.
+    pub fn summary_as<T: for<'de> Deserialize<'de>>(&self) -> Result<T, String> {
+        T::deserialize(&self.summary).map_err(|e| format!("JSON inválido del CLI (summary): {e}"))
+    }
+}
+
+/// Parse what a `--json` command printed: one schema-2 object. Progress
+/// and human messages stay on stderr. The run's own error, if any, is
+/// left in `error` for the caller (see `run_json`).
+pub fn parse_run(output: &CliOutput) -> Result<Run, String> {
+    let raw = output.stdout.trim();
     // What the CLI printed isn't repeated in the error: it can hold
     // signed links to files.
     let json_start = raw
-        .find(['{', '['])
-        .ok_or_else(|| "El CLI no devolvió JSON.".to_string())?;
-    serde_json::from_str(&raw[json_start..]).map_err(|e| format!("JSON inválido del CLI: {e}"))
+        .find('{')
+        .ok_or_else(|| error_detail(&output.stderr).to_string())?;
+    let run: Run = serde_json::from_str(&raw[json_start..])
+        .map_err(|e| format!("JSON inválido del CLI: {e}"))?;
+    if run.schema != SCHEMA {
+        return Err(format!(
+            "El CLI respondió con el esquema {} y la app necesita el CLI 2.0 o posterior; actualízalo desde Ajustes.",
+            run.schema
+        ));
+    }
+    Ok(run)
 }
 
-pub async fn run_json<T: for<'de> Deserialize<'de>>(
-    app: &AppHandle,
-    path: &Path,
-    args: &[String],
-) -> Result<T, String> {
-    parse_json(&run(app, path, args).await?)
+/// Run a `--json` command, failing with its error if it had one.
+pub async fn run_json(app: &AppHandle, path: &Path, args: &[String]) -> Result<Run, String> {
+    let run = parse_run(&self::run(app, path, args).await?)?;
+    match &run.error {
+        Some(error) => Err(error.to_message()),
+        None => Ok(run),
+    }
 }
 
 fn asset_name_for_platform() -> Option<&'static str> {
@@ -999,26 +1133,26 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "1.9.2"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
+        let found = [cli("managed", "2.0.2"), cli("bundled", "2.0.3")];
+        assert_eq!(chosen(&found), some("bundled 2.0.3"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "1.9.4"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("managed 1.9.4"));
-        let found = [cli("managed", "1.9.3"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("managed 1.9.3"));
+        let found = [cli("managed", "2.0.4"), cli("bundled", "2.0.3")];
+        assert_eq!(chosen(&found), some("managed 2.0.4"));
+        let found = [cli("managed", "2.0.3"), cli("bundled", "2.0.3")];
+        assert_eq!(chosen(&found), some("managed 2.0.3"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "1.9.2"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("env 1.9.2"));
-        let found = [cli("env", "0.9.0"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
+        let found = [cli("env", "2.0.2"), cli("bundled", "2.0.3")];
+        assert_eq!(chosen(&found), some("env 2.0.2"));
+        let found = [cli("env", "1.9.1"), cli("bundled", "2.0.3")];
+        assert_eq!(chosen(&found), some("bundled 2.0.3"));
         // Unsupported ones (too old, another major) are skipped.
-        let found = [cli("managed", "2.0.0"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
+        let found = [cli("managed", "3.0.0"), cli("bundled", "2.0.3")];
+        assert_eq!(chosen(&found), some("bundled 2.0.3"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "1.9.3"), cli("system", "1.9.4")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
-        let found = [cli("system", "1.9.2")];
-        assert_eq!(chosen(&found), some("system 1.9.2"));
+        let found = [cli("bundled", "2.0.3"), cli("system", "2.0.4")];
+        assert_eq!(chosen(&found), some("bundled 2.0.3"));
+        let found = [cli("system", "2.0.2")];
+        assert_eq!(chosen(&found), some("system 2.0.2"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.4.3"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.4.3"));
@@ -1094,42 +1228,62 @@ mod tests {
         assert_eq!(bundled_dir(), "macos");
     }
 
+    /// A shell that loops until stopped; `on_term` is its SIGTERM trap.
+    #[cfg(unix)]
+    fn looping_shell(on_term: &str) -> tokio::process::Child {
+        tokio::process::Command::new("/bin/sh")
+            .args(["-c", &format!("trap '{on_term}' TERM; while :; do sleep 0.05; done")])
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stopped_cli_ends_its_run_itself() {
+        // As CLI 2.0 does on SIGTERM: ends its output, exit 130.
+        let mut child = looping_shell("exit 130");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let started = std::time::Instant::now();
+        stop_within(&mut child, Duration::from_secs(10)).await;
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(child.wait().await.unwrap().code(), Some(130));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_cli_that_does_not_stop_is_killed() {
+        let mut child = looping_shell("");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let started = std::time::Instant::now();
+        stop_within(&mut child, Duration::from_millis(300)).await;
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        // Killed: no exit code.
+        assert_eq!(child.wait().await.unwrap().code(), None);
+    }
+
     #[test]
-    fn requires_cli_1_x() {
-        assert!(!version_supported("0.12.0"));
+    fn requires_cli_2() {
         assert!(!version_supported("0.15.4"));
         assert!(!version_supported("not-a-version"));
-        // Thumbnails by ID and song tags came in 1.5.
-        assert!(!version_supported("1.1.0"));
-        assert!(!version_supported("1.4.3"));
-        // 1.5.1 gives up dead connections itself.
-        assert!(!version_supported("1.5.0"));
-        // 1.6.0 resumes a file with a part there twice; 1.6.1 tells a wrong
-        // copy of a part from another version.
-        assert!(!version_supported("1.5.1"));
-        assert!(!version_supported("1.6.0"));
-        // Always the latest CLI, the one bundled: 1.7.1 says what emptying
-        // the trash left; 1.8.1 waits for an upload O2 didn't answer.
-        assert!(!version_supported("1.6.4"));
-        assert!(!version_supported("1.7.0"));
-        assert!(!version_supported("1.8.0"));
-        // 1.8.2 matches names however their accents are encoded; 1.9.0 adds
-        // `added` to listings, which the folder view sorts by.
-        assert!(!version_supported("1.8.1"));
-        assert!(!version_supported("1.8.2"));
-        assert!(!version_supported("1.9.0"));
-        assert!(version_supported("1.9.1"));
-        // A new major version may change what the app relies on.
+        // 1.x prints schema 1, which the app no longer reads.
+        assert!(!version_supported("1.9.1"));
+        // 2.0.1 keeps a new upload listed, finds it for `rm` after a share,
+        // and lets `--update` win over `on_conflict = overwrite`.
         assert!(!version_supported("2.0.0"));
+        assert!(version_supported("2.0.1"));
+        assert!(version_supported("2.3.0"));
+        // A new major version may change what the app relies on.
+        assert!(!version_supported("3.0.0"));
     }
 
     #[test]
     fn offers_updates_within_the_major_version() {
-        assert!(update_offered("1.0.0", "1.0.1"));
-        assert!(update_offered("0.15.4", "1.2.0"));
-        assert!(!update_offered("1.0.0", "1.0.0"));
-        assert!(!update_offered("1.3.0", "2.0.0"));
-        assert!(update_offered("unknown", "1.0.0"));
+        assert!(update_offered("2.0.1", "2.0.2"));
+        assert!(update_offered("1.9.1", "2.1.0"));
+        assert!(!update_offered("2.0.1", "2.0.1"));
+        assert!(!update_offered("2.3.0", "3.0.0"));
+        assert!(update_offered("unknown", "2.0.1"));
     }
 
     #[test]
@@ -1186,16 +1340,72 @@ mod tests {
     #[test]
     fn reads_json_after_progress_text() {
         let output = CliOutput {
-            stdout: "warning: something\n{\"id\": 42, \"created\": true}\n".into(),
+            stdout: "warning: something\n{\"schema\":2,\"command\":\"mkdir\",\"run\":\"r\",\"items\":[{\"kind\":\"folder\",\"action\":\"created\",\"ids\":[42],\"name\":\"a\",\"path\":\"/a\"}],\"summary\":{\"created\":1}}\n".into(),
             stderr: "→ Creating folder…\n".into(),
         };
+        let run = parse_run(&output).unwrap();
+        assert_eq!(run.items[0]["ids"][0], 42);
+        assert_eq!(run.summary["created"], 1);
+        assert!(run.error.is_none());
+    }
+
+    #[test]
+    fn a_run_of_another_schema_is_refused() {
+        let output = CliOutput {
+            stdout: r#"{"id":42,"created":true}"#.into(),
+            stderr: String::new(),
+        };
+        assert!(parse_run(&output).unwrap_err().contains("2.0"));
+    }
+
+    #[test]
+    fn no_json_is_the_error_on_stderr() {
+        let output = CliOutput {
+            stdout: String::new(),
+            stderr: "→ Listing…\nError: Not found: /x\n".into(),
+        };
+        assert_eq!(parse_run(&output).unwrap_err(), "Not found: /x");
+    }
+
+    #[test]
+    fn a_failed_run_ends_with_its_error() {
+        let output = CliOutput {
+            stdout: r#"{"schema":2,"command":"ls","run":"r","items":[],"summary":{},"error":{"code":"session_expired","message":"Session expired","retryable":false,"exit_code":4,"status":null,"sapi_code":null}}"#.into(),
+            stderr: String::new(),
+        };
+        let error = parse_run(&output).unwrap().error.unwrap();
+        assert!(error.session_ended());
+        assert_eq!(error.to_message(), SESSION_EXPIRED);
+        assert_eq!(error.exit_code, Some(4));
+    }
+
+    #[test]
+    fn an_items_error_has_its_code() {
+        let item: serde_json::Value = serde_json::json!({"action":"failed","error":{"code":"api_error","message":"Upload failed","sapi_code":"MED-1050"}});
+        assert_eq!(item_error(&item), "Upload failed (MED-1050)");
+        let item = serde_json::json!({"error":{"message":"Upload failed: MED-1050","sapi_code":"MED-1050"}});
+        assert_eq!(item_error(&item), "Upload failed: MED-1050");
+        assert_eq!(item_error(&serde_json::json!({"error":{"message":"x"}})), "x");
+        assert_eq!(item_error(&serde_json::json!({})), "error");
+    }
+
+    #[test]
+    fn items_of_a_kind() {
+        let run = Run {
+            schema: 2,
+            items: vec![
+                serde_json::json!({"kind":"folder","ids":[1],"name":"a"}),
+                serde_json::json!({"kind":"file","ids":[2],"name":"b"}),
+            ],
+            ..Default::default()
+        };
         #[derive(Deserialize)]
-        struct Created {
-            id: u64,
-            created: bool,
+        struct Named {
+            name: String,
         }
-        let created: Created = parse_json(&output).unwrap();
-        assert_eq!(created.id, 42);
-        assert!(created.created);
+        let files: Vec<Named> = run.items_of("file").unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "b");
+        assert_eq!(run.all_items::<Named>().unwrap().len(), 2);
     }
 }
