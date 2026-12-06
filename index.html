@@ -11,14 +11,17 @@
   <body>
     <div id="app">
       <header class="topbar" data-tauri-drag-region>
-        <button
-          id="back-btn"
-          class="icon-btn small"
-          title="Carpeta superior (⌘↑)"
-          aria-label="Carpeta superior"
-        >
-          <span data-icon="back"></span>
-        </button>
+        <!-- As wide as the sidebar: the path starts where the content does. -->
+        <div class="topbar-lead" data-tauri-drag-region>
+          <button
+            id="back-btn"
+            class="icon-btn"
+            title="Carpeta superior (⌘↑)"
+            aria-label="Carpeta superior"
+          >
+            <span data-icon="back"></span>
+          </button>
+        </div>
         <nav id="breadcrumbs" class="pathbar" aria-label="Ruta"></nav>
         <div class="spacer" data-tauri-drag-region></div>
         <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta">
@@ -32,7 +35,15 @@
           />
         </label>
         <div class="spacer" data-tauri-drag-region></div>
-        <button id="refresh-btn" class="icon-btn small" title="Recargar (⌘R)" aria-label="Recargar">
+        <div id="layout-toggle" class="segmented icon-segmented" role="group" aria-label="Vista">
+          <button type="button" data-layout="list" aria-pressed="true" title="Lista" aria-label="Lista">
+            <span data-icon="list" data-size="17"></span>
+          </button>
+          <button type="button" data-layout="grid" aria-pressed="false" title="Cuadrícula" aria-label="Cuadrícula">
+            <span data-icon="grid" data-size="17"></span>
+          </button>
+        </div>
+        <button id="refresh-btn" class="icon-btn" title="Recargar (⌘R)" aria-label="Recargar">
           <span data-icon="refresh"></span>
         </button>
         <button id="new-folder-btn" class="icon-btn" title="Nueva carpeta (⇧⌘N)" aria-label="Nueva carpeta">
@@ -77,15 +88,14 @@
           <nav id="memories" class="places" aria-labelledby="memories-title"></nav>
           <h2 class="sidebar-label" id="library-title">Biblioteca</h2>
           <nav id="library" class="places" aria-labelledby="library-title"></nav>
-          <div id="quota" class="sidebar-storage">
-            <div class="storage-head">
+          <button id="quota" class="sidebar-storage" type="button" title="Ver qué ocupa espacio">
+            <span class="storage-head">
               <span>Almacenamiento</span>
               <span id="quota-percent" class="storage-percent"></span>
-            </div>
+            </span>
             <span id="quota-bar" class="quota-bar hidden"><span id="quota-fill"></span></span>
             <span id="quota-text" class="storage-text">—</span>
-            <button id="quota-more" class="link-btn storage-more" type="button">Ver qué ocupa</button>
-          </div>
+          </button>
         </aside>
 
         <section class="content" id="content">
@@ -111,17 +121,24 @@
             </div>
             <div class="spacer"></div>
             <p id="folder-subtitle" class="subtitle"></p>
-            <div id="selection-bar" class="selection-bar hidden">
+            <div id="selection-bar" class="selection-bar hidden" role="toolbar" aria-label="Selección">
               <span id="selection-text"></span>
-              <button id="selection-download" class="secondary-btn">Descargar</button>
-              <button id="selection-trash" class="danger-btn">Mover a la papelera</button>
-              <button
-                id="selection-clear"
-                class="icon-btn small"
-                title="Deseleccionar (Esc)"
-                aria-label="Deseleccionar"
-              >
-                ✕
+              <span class="selection-sep" aria-hidden="true"></span>
+              <button id="selection-download" class="selection-btn" type="button">
+                <span data-icon="download" data-size="16"></span> Descargar
+              </button>
+              <button id="selection-move" class="selection-btn" type="button">
+                <span data-icon="move" data-size="16"></span> Mover
+              </button>
+              <button id="selection-share" class="selection-btn" type="button">
+                <span data-icon="share" data-size="16"></span> Compartir
+              </button>
+              <button id="selection-trash" class="selection-btn danger" type="button">
+                <span data-icon="trash" data-size="16"></span> Papelera
+              </button>
+              <div class="spacer"></div>
+              <button id="selection-clear" class="selection-btn" type="button" title="Deseleccionar (Esc)">
+                Deseleccionar
               </button>
             </div>
           </div>
@@ -135,7 +152,6 @@
                   <p class="home-card-label">Espacio</p>
                   <p id="home-space" class="home-card-value">—</p>
                   <p id="home-space-note" class="home-card-note"></p>
-                  <button id="home-space-more" class="link-btn" type="button">Ver qué ocupa</button>
                 </div>
                 <div id="home-ring" class="home-ring" role="img" aria-label="Espacio usado">
                   <span id="home-ring-text"></span>
@@ -149,14 +165,14 @@
                 </div>
                 <span class="home-card-icon" data-icon="folder" data-size="22"></span>
               </article>
-              <article class="home-card">
-                <div class="home-card-body">
-                  <p class="home-card-label">Papelera</p>
-                  <p id="home-trash" class="home-card-value">—</p>
-                  <button id="home-trash-open" class="link-btn" type="button">Abrir papelera</button>
-                </div>
+              <button id="home-trash-open" class="home-card clickable" type="button" title="Abrir la papelera">
+                <span class="home-card-body">
+                  <span class="home-card-label">Papelera</span>
+                  <span id="home-trash" class="home-card-value">—</span>
+                  <span class="home-card-note">Abrir papelera</span>
+                </span>
                 <span class="home-card-icon danger" data-icon="trash" data-size="22"></span>
-              </article>
+              </button>
             </div>
             <div class="home-grid">
               <section class="home-panel" aria-labelledby="home-recent-title">

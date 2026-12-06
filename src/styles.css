@@ -104,8 +104,40 @@ button:disabled {
   flex: 0 0 auto;
 }
 
-.mac .topbar {
-  padding-left: 88px;
+.topbar-lead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  /* The sidebar's width, less the bar's gap: the path lines up with the content. */
+  width: 202px;
+  align-self: stretch;
+}
+
+.topbar .pathbar {
+  margin-left: 12px;
+}
+
+.topbar > .icon-btn,
+.topbar-lead .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.topbar .search {
+  height: 34px;
+}
+
+/* Lista or Cuadrícula: two icons. */
+.segmented.icon-segmented button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+}
+
+.topbar .icon-segmented {
+  height: 34px;
 }
 
 .topbar .pathbar {
@@ -436,10 +468,22 @@ button:disabled {
   height: 5px;
 }
 
-.storage-more {
-  align-self: flex-start;
-  padding: 0;
-  font-size: 12px;
+button.sidebar-storage {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.sidebar-storage:hover {
+  background: var(--panel-2);
+}
+
+.storage-text {
+  display: block;
 }
 
 .sidebar-label {
@@ -606,22 +650,57 @@ button:disabled {
 
 .selection-bar {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  gap: 8px;
-  padding: 3px 4px 3px 12px;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 6px 3px 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--accent-soft);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
+  font-size: 13px;
   white-space: nowrap;
 }
 
-.selection-bar .secondary-btn,
-.selection-bar .danger-btn {
+#selection-text {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.selection-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 8px;
+  background: color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+
+.selection-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 5px 10px;
-  font-size: 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.selection-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.selection-btn:disabled {
+  opacity: 0.45;
+}
+
+.selection-btn.danger {
+  color: var(--danger);
+}
+
+/* With a selection, the action bar shows only what can be done with it. */
+.actionbar.selecting > :not(#selection-bar) {
+  display: none;
 }
 
 .warnings {
@@ -2430,6 +2509,24 @@ h1.brand {
   margin: 0;
 }
 
+.home-card-body > span {
+  display: block;
+}
+
+/* A card that opens something: all of it. */
+button.home-card {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.home-card:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+}
+
 .home-card-label {
   color: var(--muted);
   font-size: 12px;
@@ -2672,4 +2769,130 @@ h1.brand {
   .home-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ---------- Cuadrícula: the same rows, as tiles ---------- */
+
+.grid-layout .file-table,
+.grid-layout .file-table thead,
+.grid-layout .file-table tbody {
+  display: block;
+}
+
+/* The header keeps «select all» and the orders, in a line. */
+.grid-layout .file-table thead tr {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.grid-layout .file-table thead th {
+  position: static;
+  width: auto;
+  border-bottom: 0;
+}
+
+.grid-layout .file-table thead .col-actions {
+  display: none;
+}
+
+.grid-layout .file-table tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+
+.grid-layout .file-table tbody tr {
+  position: relative;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.grid-layout .file-table tbody td {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.grid-layout tbody .col-date,
+.grid-layout tbody .col-added,
+.grid-layout tbody .col-actions,
+.grid-layout .name-meta,
+.grid-layout .pill {
+  display: none !important;
+}
+
+/* The checkbox over the picture: on hover, or when it is ticked. */
+.grid-layout .file-table tbody .col-check {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  width: auto;
+  opacity: 0;
+}
+
+.grid-layout .row:hover .col-check,
+.grid-layout .row.selected .col-check,
+.grid-layout .col-check:focus-within {
+  opacity: 1;
+}
+
+.grid-layout .name-wrap {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+/* Every tile's picture the same size, whatever the photo's shape. */
+.grid-layout .row-icon,
+.grid-layout .row-icon.has-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+
+.grid-layout .row-icon svg {
+  width: 40px;
+  height: 40px;
+  stroke-width: 1.3;
+}
+
+.grid-layout .row-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.grid-layout .name-text {
+  padding: 8px 10px 0;
+  font-size: 13px;
+}
+
+.grid-layout .file-table tbody .col-size {
+  padding: 2px 10px 9px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left !important;
+}
+
+.grid-layout .row.selected {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
 }

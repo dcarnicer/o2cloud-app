@@ -1734,6 +1734,27 @@ function bindViewer() {
 
 /** How places are shown: on the map (by default) or as a list; remembered. */
 let placesView: "list" | "map" = loadChoice(PLACES_VIEW_STORAGE, ["list", "map"] as const, "map");
+
+const LAYOUT_STORAGE = "o2cloud.layout";
+/** Files as a list (rows) or a grid (tiles with their thumbnails). */
+let layout: "list" | "grid" = loadChoice(LAYOUT_STORAGE, ["list", "grid"] as const, "list");
+
+function setLayout(next: "list" | "grid") {
+  layout = next;
+  try {
+    localStorage.setItem(LAYOUT_STORAGE, next);
+  } catch {
+    // Storage unavailable: it lasts the session.
+  }
+  renderListing();
+}
+
+/** Whether the view lists files in rows (where Lista/Cuadrícula applies). */
+function hasLayout(view: string): boolean {
+  if (view === "home" || view === "labels:moments") return false;
+  if (view === "labels:places" && placesView === "map") return false;
+  return !(view === "media:music" && musicView !== "songs");
+}
 /** How Música is shown: every song, its albums or its folders; remembered. */
 type MusicView = "songs" | "albums" | "folders";
 const MUSIC_VIEWS = ["songs", "albums", "folders"] as const;
@@ -1782,6 +1803,12 @@ function renderLabelViews() {
     "hidden",
     view.startsWith("label") || view.startsWith("media:") || view === "home" || view === "recent",
   );
+  const layoutHere = hasLayout(view);
+  $("#layout-toggle").classList.toggle("hidden", !layoutHere);
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.layout === layout));
+  }
+  $("#table-wrap").classList.toggle("grid-layout", layoutHere && layout === "grid");
   const special = moments || showMap;
   const filter = normalize(state.filter.trim());
   const shown = labelFolders().filter((f) => !filter || normalize(f.name).includes(filter));
@@ -2445,6 +2472,9 @@ function bindLabelViews() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("#view-toggle button")) {
     button.addEventListener("click", () => setPlacesView(button.dataset.view === "map" ? "map" : "list"));
   }
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
+    button.addEventListener("click", () => setLayout(button.dataset.layout === "grid" ? "grid" : "list"));
+  }
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.addEventListener("click", () =>
       setMusicView(MUSIC_VIEWS.find((view) => view === button.dataset.view) ?? "songs"),
@@ -2547,12 +2577,18 @@ function updateSelection() {
 
   const entries = selectedEntries();
   $("#selection-bar").classList.toggle("hidden", !entries.length);
-  $("#folder-subtitle").classList.toggle("hidden", entries.length > 0);
+  // While there is a selection, the bar is the action bar: its actions.
+  document.querySelector(".actionbar")?.classList.toggle("selecting", entries.length > 0);
   if (!entries.length) return;
   const size = entries.reduce((sum, entry) => sum + sizeOf(entry), 0);
   $("#selection-text").textContent = `${plural(entries.length, "seleccionado", "seleccionados")} · ${formatSize(size)}`;
   // Folders download with everything in them.
   ($("#selection-download") as HTMLButtonElement).disabled = false;
+  // A link is for one file or folder, as in its menu.
+  const share = $("#selection-share") as HTMLButtonElement;
+  const why = entries.length === 1 ? cantAddress(entries[0]) : "Elige un solo archivo o carpeta para compartirlo.";
+  share.disabled = !!why;
+  share.title = why ?? "Compartir enlace…";
 }
 
 function openEntry(entry: Entry) {
@@ -7247,6 +7283,11 @@ async function bootstrap() {
   $("#new-folder-btn").addEventListener("click", createFolder);
   $("#selection-download").addEventListener("click", downloadSelected);
   $("#selection-trash").addEventListener("click", () => void trashEntries(selectedEntries()));
+  $("#selection-move").addEventListener("click", () => void openMove(selectedEntries()));
+  $("#selection-share").addEventListener("click", () => {
+    const entries = selectedEntries();
+    if (entries.length === 1) void shareEntry(entries[0]);
+  });
   $("#selection-clear").addEventListener("click", clearSelection);
   for (const slot of document.querySelectorAll<HTMLElement>("[data-icon]")) {
     slot.appendChild(icon(slot.dataset.icon as IconName, Number(slot.dataset.size ?? 18)));
@@ -7259,8 +7300,7 @@ async function bootstrap() {
       requestAnimationFrame(scroll);
     }
   };
-  $("#quota-more").addEventListener("click", showSpace);
-  $("#home-space-more").addEventListener("click", showSpace);
+  $("#quota").addEventListener("click", showSpace);
   $("#home-trash-open").addEventListener("click", () => void openTrash());
   $("#home-recent-all").addEventListener("click", () => navigate([RECENT]));
   $("#select-all").addEventListener("change", (event) => {
