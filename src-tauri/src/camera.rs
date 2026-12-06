@@ -95,6 +95,7 @@ mod tests {
             name: name.into(),
             size: 1,
             date: None,
+            added: None,
             chunked: false,
             cli_split: false,
             manifest_id: None,

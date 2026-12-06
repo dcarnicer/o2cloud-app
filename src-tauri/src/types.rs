@@ -26,6 +26,10 @@ pub struct RemoteFile {
     /// `o2cloud ls --json` renders dates as ISO-8601 strings (or null).
     #[serde(default)]
     pub date: Option<String>,
+    /// When it was added to the account (CLI 1.9.0): a rename or move
+    /// doesn't change it. `None` with older CLIs or a file O2 didn't say.
+    #[serde(default)]
+    pub added: Option<String>,
     #[serde(default)]
     pub path: Option<String>,
 }
@@ -56,6 +60,9 @@ pub struct LogicalFile {
     pub name: String,
     pub size: u64,
     pub date: Option<String>,
+    /// When it was added to the account (CLI 1.9.0); for a file in parts,
+    /// its first part's.
+    pub added: Option<String>,
     pub chunked: bool,
     /// True for a CLI-native split, downloaded by asking the CLI to join it.
     pub cli_split: bool,

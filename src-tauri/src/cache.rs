@@ -285,6 +285,7 @@ mod tests {
             name: "nota.txt".into(),
             size: Some(4),
             date: None,
+            added: None,
             path: None,
         });
         cache.put("path:/".into(), root);

@@ -66,6 +66,8 @@ interface LogicalFile {
   name: string;
   size: number;
   date: string | number | null;
+  /** When it was added to the account (CLI 1.9); not changed by a rename or move. */
+  added: string | number | null;
   chunked: boolean;
   cli_split: boolean;
   manifest_id: number | null;
@@ -343,7 +345,7 @@ interface Crumb {
   virtual?: string;
 }
 
-type SortKey = "name" | "size" | "date";
+type SortKey = "name" | "size" | "date" | "added";
 
 /** A row of the file list. */
 type VirtualEntry = { kind: "virtual"; key: string; name: string; folder: VirtualFolder };
@@ -576,7 +578,7 @@ function loadSort(): { key: SortKey; dir: 1 | -1 } {
     const saved = JSON.parse(localStorage.getItem(SORT_STORAGE) ?? "null");
     if (
       saved &&
-      ["name", "size", "date"].includes(saved.key) &&
+      ["name", "size", "date", "added"].includes(saved.key) &&
       (saved.dir === 1 || saved.dir === -1)
     ) {
       return saved;
@@ -928,8 +930,10 @@ function sizeOf(entry: Entry): number {
   return entry.kind === "file" ? entry.file.size : entry.folder.size;
 }
 
-function dateOf(entry: Entry): number | null {
-  return entry.kind === "file" ? timeOf(entry.file.date) : null;
+function dateOf(entry: Entry, key: "date" | "added" = "date"): number | null {
+  return entry.kind === "file"
+    ? timeOf(key === "added" ? entry.file.added : entry.file.date)
+    : null;
 }
 
 /** By the chosen column; unknown dates last; then by name. */
@@ -938,9 +942,9 @@ function compareEntries(a: Entry, b: Entry): number {
   if (key === "size") {
     const diff = sizeOf(a) - sizeOf(b);
     if (diff) return diff * dir;
-  } else if (key === "date") {
-    const ta = dateOf(a);
-    const tb = dateOf(b);
+  } else if (key === "date" || key === "added") {
+    const ta = dateOf(a, key);
+    const tb = dateOf(b, key);
     if (ta !== tb) {
       if (ta == null) return 1;
       if (tb == null) return -1;
@@ -1218,6 +1222,9 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   const dateCell = cell("col-date");
   dateCell.textContent = entry.kind === "file" ? formatDate(entry.file.date) : "";
 
+  const addedCell = cell("col-added");
+  addedCell.textContent = entry.kind === "file" ? formatDate(entry.file.added) : "";
+
   const actionsCell = cell("col-actions");
   const actions = document.createElement("div");
   actions.className = "row-actions";
@@ -1251,7 +1258,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   }
   actionsCell.appendChild(actions);
 
-  tr.append(check, nameCell, sizeCell, dateCell, actionsCell);
+  tr.append(check, nameCell, sizeCell, dateCell, addedCell, actionsCell);
   return tr;
 }
 

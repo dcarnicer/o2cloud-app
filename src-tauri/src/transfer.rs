@@ -990,6 +990,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             name: base,
             size: total,
             date: entries.first().and_then(|(_, file)| file.date.clone()),
+            added: entries.first().and_then(|(_, file)| file.added.clone()),
             chunked: true,
             cli_split: true,
             manifest_id: manifest.as_ref().map(|m| m.id),
@@ -1004,6 +1005,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             name: file.name,
             size: file.size.unwrap_or(0),
             date: file.date,
+            added: file.added,
             chunked: false,
             cli_split: false,
             manifest_id: None,
@@ -1037,6 +1039,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             name: base,
             size: total,
             date: chunk_files.first().and_then(|f| f.date.clone()),
+            added: chunk_files.first().and_then(|f| f.added.clone()),
             chunked: true,
             cli_split: false,
             manifest_id: manifest.as_ref().map(|m| m.id),
@@ -1054,6 +1057,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             name: base,
             size: 0,
             date: manifest.date,
+            added: manifest.added,
             chunked: true,
             cli_split: false,
             manifest_id: Some(manifest.id),
@@ -1071,6 +1075,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             name: base,
             size: 0,
             date: manifest.date,
+            added: manifest.added,
             chunked: true,
             cli_split: true,
             manifest_id: Some(manifest.id),
@@ -3006,6 +3011,7 @@ mod tests {
             name: name.to_string(),
             size: Some(size),
             date: None,
+            added: None,
             path: None,
         }
     }
@@ -3173,6 +3179,33 @@ mod tests {
     }
 
     #[test]
+    fn reads_added_from_a_listing_and_accepts_an_older_one_without_it() {
+        let file: RemoteFile = serde_json::from_str(
+            r#"{"id":1,"name":"a.jpg","size":10,"date":null,"added":"2026-12-01T10:00:00Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(file.added.as_deref(), Some("2026-12-01T10:00:00Z"));
+        let older: RemoteFile =
+            serde_json::from_str(r#"{"id":2,"name":"b.jpg","size":10,"date":null}"#).unwrap();
+        assert_eq!(older.added, None);
+    }
+
+    #[test]
+    fn keeps_when_each_file_was_added() {
+        let mut first = file(1, "movie.mkv.001", CLI_SPLIT_MIN_FIRST_PART);
+        first.added = Some("2026-12-01T10:00:00Z".into());
+        let mut second = file(2, "movie.mkv.002", 100);
+        second.added = Some("2026-12-01T10:05:00Z".into());
+        let (logical, _) = group_logical_files(vec![first, second]);
+        assert_eq!(logical[0].added.as_deref(), Some("2026-12-01T10:00:00Z"));
+
+        let mut notes = file(3, "notes.txt", 10);
+        notes.added = Some("2026-12-02T10:00:00Z".into());
+        let (logical, _) = group_logical_files(vec![notes]);
+        assert_eq!(logical[0].added.as_deref(), Some("2026-12-02T10:00:00Z"));
+    }
+
+    #[test]
     fn groups_large_cli_parts_without_a_manifest() {
         let files = vec![
             file(1, "movie.mkv.001", CLI_SPLIT_MIN_FIRST_PART),
@@ -3333,6 +3366,7 @@ mod tests {
                 name: "unknown-size.jpg".into(),
                 size: None,
                 date: None,
+                added: None,
                 path: None,
             },
         ]);

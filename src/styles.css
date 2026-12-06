@@ -693,7 +693,8 @@ button:disabled {
   flex-direction: row-reverse;
 }
 
-.col-date {
+.col-date,
+.col-added {
   width: 150px;
   font-variant-numeric: tabular-nums;
 }
@@ -803,6 +804,7 @@ button:disabled {
 }
 
 .col-date,
+.col-added,
 .col-size {
   color: var(--muted);
 }
@@ -1791,7 +1793,8 @@ button:disabled {
     justify-content: center;
   }
 
-  .col-date {
+  .col-date,
+  .col-added {
     display: none;
   }
 

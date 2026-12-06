@@ -1119,6 +1119,23 @@ eran justo los que no estaban en O2 (ni por nombre y tamaño ni por hash).
 - [ ] Actualizar desde la app y ver el diálogo con una subida real que
       tenga duplicados.
 
+### 36. CLI 1.9.1 y «Añadido» — pendiente (6 dic 2026)
+
+La 1.9.0 añade `added` a `ls` y `find --json` (cuándo se añadió el archivo a
+la cuenta; un renombrado o un movimiento no lo cambia) y hace que
+`upload-dir --update` diga qué cambió. La 1.9.1 arregla la pila en Windows y
+la espera por el bloqueo de sesión. La app exige la 1.9.1 y muestra
+«Añadido» como columna ordenable.
+
+- [x] `cargo test` (127, 10 en vivo ignorados) y `npm run build` con la 1.9.1.
+- [x] Un listado viejo sin `added` se sigue leyendo; los archivos en partes
+      toman la fecha de alta de su primera parte.
+- [ ] En una cuenta real: ordenar por «Añadido», comprobar que un renombrado
+      no cambia la fecha y que una copia sí.
+- [ ] Repasar el listado de un archivo subido en partes y la caché de 1.8.2
+      tras actualizar.
+- [ ] Probar la 1.9.1 en Windows (pila y bloqueo de sesión).
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

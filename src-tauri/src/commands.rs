@@ -725,6 +725,7 @@ impl RemoteIndex {
                         name: file.name,
                         size: Some(file.size),
                         date: file.date,
+                        added: file.added,
                         path: Some(path),
                     });
             }
@@ -5860,6 +5861,7 @@ mod tests {
             name: name.into(),
             size: Some(10),
             date: None,
+            added: None,
             path: Some(path.into()),
         };
         let folder = |id: u64, path: &str| FoundFolder {
@@ -5967,6 +5969,7 @@ mod tests {
             name: name.into(),
             size: 1,
             date: None,
+            added: None,
             chunked: false,
             cli_split: false,
             manifest_id: None,
@@ -6087,6 +6090,7 @@ mod tests {
             name: name.into(),
             size: Some(size),
             date: None,
+            added: None,
             path: None,
         };
         let partial = crate::queue::PartialUpload {
@@ -6127,6 +6131,7 @@ mod tests {
             name: name.into(),
             size,
             date: date.map(|s| s.to_string()),
+            added: None,
             chunked: false,
             cli_split: false,
             manifest_id: None,
