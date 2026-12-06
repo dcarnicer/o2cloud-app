@@ -6,6 +6,9 @@ The app is a graphical layer on top of the CLI: it does not reimplement O2's pri
 
 > **Unofficial project.** Not affiliated with, endorsed by or supported by Telefónica, O2, Movistar or Synchronoss. Use it only with your own account and in accordance with the service terms.
 
+What's next, including the CLI 2.0 migration and the UI revamp, is in
+[`ROADMAP.md`](ROADMAP.md).
+
 ## Why this exists
 
 O2 Cloud gives 10 TB but enforces a **4 GB limit per file** on the server. The official apps and web UI stop there. The gateway/WebDAV approach does not bypass it either: the rejection comes from O2 (`MED-1020: File size exceeds configured max file size limit`).
