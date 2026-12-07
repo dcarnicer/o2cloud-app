@@ -1,0 +1,540 @@
+/*
+ * O2 Cloud — tokens de diseño del rediseño «Finder de hoy» (prototipo, dic 2026)
+ *
+ * Tres niveles, como en design/diagnostico/sistema.md §4.2:
+ *   1. Primitivos   (--o2-neutral-*, --o2-blue-*, tamaños, espacios…): valores sin
+ *      significado ni tema. Ningún componente los lee directamente.
+ *   2. Semánticos   (--o2-surface-*, --o2-text-*, --o2-accent-*…): roles. Es lo único
+ *      que cambia entre claro y oscuro. Cada par texto/fondo está comprobado
+ *      (herramientas/contraste.mjs; tabla en README.md).
+ *   3. De componente (--o2-row-height, --o2-control-height-*…): las pocas medidas
+ *      que un componente expone; apuntan a primitivos o semánticos.
+ *
+ * Tema: claro por defecto; oscuro con prefers-color-scheme salvo que
+ * <html data-theme="light">, y forzado con <html data-theme="dark">. Los dos
+ * bloques oscuros son idénticos (contraste.mjs lo comprueba).
+ * Plataforma: <html data-platform="mac|windows|linux"> cambia la pila de fuentes
+ * y quita la translucidez donde no la hay.
+ *
+ * Sin color-mix() ni light-dark(): todos los tintes tienen valor literal por tema
+ * (WebKit de macOS 11, sistema.md §4.1.3). Se importa dentro de @layer tokens.
+ */
+
+/* ------------------------------------------------------------------ */
+/* 1. Primitivos                                                       */
+/* ------------------------------------------------------------------ */
+
+:root {
+  /* Grises neutros, con el ligerísimo tono frío de los del sistema */
+  --o2-neutral-0: #ffffff;
+  --o2-neutral-25: #fafafa;
+  --o2-neutral-50: #f5f5f7;
+  --o2-neutral-75: #f0f0f2;
+  --o2-neutral-100: #ebebed;
+  --o2-neutral-125: #e5e5e7;
+  --o2-neutral-150: #dcdce0;
+  --o2-neutral-200: #d1d1d6;
+  --o2-neutral-300: #bcbcc1;
+  --o2-neutral-350: #a1a1a6;
+  --o2-neutral-400: #8a8a8f;
+  --o2-neutral-450: #7c7c82;
+  --o2-neutral-500: #636368;
+  --o2-neutral-600: #4f4f54;
+  --o2-neutral-650: #48484a;
+  --o2-neutral-700: #3a3a3c;
+  --o2-neutral-750: #323234;
+  --o2-neutral-800: #2c2c2e;
+  --o2-neutral-825: #2a2a2b;
+  --o2-neutral-850: #262627;
+  --o2-neutral-875: #232324;
+  --o2-neutral-900: #1e1e1e;
+  --o2-neutral-950: #161616;
+  --o2-neutral-975: #1d1d1f;
+  --o2-neutral-1000: #000000;
+
+  /* Azul O2: entre el azul de selección de macOS y el azul de la marca */
+  --o2-blue-50: #eef4fe;
+  --o2-blue-100: #dce8fc;
+  --o2-blue-200: #b9d2f9;
+  --o2-blue-300: #8cbcff;
+  --o2-blue-400: #4c9aff;
+  --o2-blue-500: #1a6fe8;
+  --o2-blue-550: #1563d4;
+  --o2-blue-600: #0a64e0;
+  --o2-blue-700: #0957c4;
+  --o2-blue-800: #074aa8;
+  --o2-blue-900: #234a85;
+  --o2-blue-950: #13284a;
+
+  --o2-red-50: #fdeeed;
+  --o2-red-200: #f4b8b4;
+  --o2-red-400: #ff6b61;
+  --o2-red-600: #c8201e;
+  --o2-red-650: #d42b22;
+  --o2-red-700: #a81b18;
+  --o2-red-900: #6e2a25;
+  --o2-red-950: #3a1715;
+
+  --o2-amber-50: #fff4e0;
+  --o2-amber-200: #f2cf8f;
+  --o2-amber-400: #f0a53a;
+  --o2-amber-700: #a15c00;
+  --o2-amber-900: #6b4a12;
+  --o2-amber-950: #33260f;
+
+  --o2-green-50: #eaf6ec;
+  --o2-green-200: #b5dcbf;
+  --o2-green-400: #5fd17a;
+  --o2-green-600: #1e7b34;
+  --o2-green-900: #2a5c36;
+  --o2-green-950: #16301d;
+
+  /* Transparencias (para hover, pulsado y velos; nunca para texto) */
+  --o2-black-a4: rgba(0, 0, 0, 0.04);
+  --o2-black-a6: rgba(0, 0, 0, 0.06);
+  --o2-black-a9: rgba(0, 0, 0, 0.09);
+  --o2-black-a12: rgba(0, 0, 0, 0.12);
+  --o2-black-a18: rgba(0, 0, 0, 0.18);
+  --o2-black-a35: rgba(0, 0, 0, 0.35);
+  --o2-black-a55: rgba(0, 0, 0, 0.55);
+  --o2-white-a6: rgba(255, 255, 255, 0.06);
+  --o2-white-a10: rgba(255, 255, 255, 0.1);
+  --o2-white-a14: rgba(255, 255, 255, 0.14);
+  --o2-white-a86: rgba(255, 255, 255, 0.86);
+
+  /* Familias: fuente del sistema en cada plataforma */
+  --o2-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, Cantarell, Ubuntu, "Noto Sans", sans-serif;
+  --o2-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", "DejaVu Sans Mono", monospace;
+
+  /* Escala tipográfica corta: 11 · 12 · 13 · 15 · 20 · 26 px (en rem sobre 16 px) */
+  --o2-font-size-xs: 0.6875rem; /* 11 px: etiquetas de sección y contadores; nunca lo único que dice algo */
+  --o2-font-size-sm: 0.75rem; /* 12 px: segundas líneas, cabeceras de columna, pies */
+  --o2-font-size-md: 0.8125rem; /* 13 px: texto de la interfaz */
+  --o2-font-size-lg: 0.9375rem; /* 15 px: subtítulos de panel */
+  --o2-font-size-xl: 1.25rem; /* 20 px: título de la vista, cabeceras de mes en Fotos */
+  --o2-font-size-2xl: 1.625rem; /* 26 px: estados vacíos */
+
+  --o2-font-weight-regular: 400;
+  --o2-font-weight-medium: 500;
+  --o2-font-weight-semibold: 600;
+  --o2-font-weight-bold: 700;
+
+  --o2-line-height-tight: 1.2;
+  --o2-line-height-snug: 1.3;
+  --o2-line-height-normal: 1.4;
+  --o2-line-height-relaxed: 1.5;
+
+  --o2-tracking-tight: -0.012em; /* títulos de 20 px o más */
+  --o2-tracking-normal: 0;
+  --o2-tracking-caps: 0.04em; /* solo si alguna etiqueta acaba en versalitas */
+
+  /* Espacio: base 4 con medios pasos de 2 y 6 */
+  --o2-space-0: 0;
+  --o2-space-0-5: 2px;
+  --o2-space-1: 4px;
+  --o2-space-1-5: 6px;
+  --o2-space-2: 8px;
+  --o2-space-3: 12px;
+  --o2-space-4: 16px;
+  --o2-space-5: 20px;
+  --o2-space-6: 24px;
+  --o2-space-8: 32px;
+  --o2-space-12: 48px;
+  --o2-space-16: 64px;
+
+  /* Radios */
+  --o2-radius-xs: 3px; /* miniaturas de lista */
+  --o2-radius-sm: 5px; /* filas, elementos de la barra lateral */
+  --o2-radius-md: 6px; /* botones y campos de 24–28 px */
+  --o2-radius-lg: 8px; /* menús, popovers */
+  --o2-radius-xl: 12px; /* diálogos, hojas */
+  --o2-radius-full: 999px;
+
+  /* Movimiento */
+  --o2-duration-instant: 50ms;
+  --o2-duration-fast: 120ms;
+  --o2-duration-normal: 200ms;
+  --o2-duration-slow: 300ms;
+  --o2-duration-ambient: 1200ms;
+  --o2-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --o2-ease-enter: cubic-bezier(0, 0, 0, 1);
+  --o2-ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --o2-ease-linear: linear;
+
+  /* Capas, con hueco entre ellas y el mapa aislado (isolation) */
+  --o2-layer-sticky: 10;
+  --o2-layer-dropzone: 20;
+  --o2-layer-panel: 100; /* Actividad superpuesta por debajo de 1100 px */
+  --o2-layer-popover: 300;
+  --o2-layer-menu: 400;
+  --o2-layer-viewer: 500;
+  --o2-layer-modal: 600;
+  --o2-layer-toast: 700;
+}
+
+:root[data-platform="windows"] {
+  --o2-font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+:root[data-platform="linux"] {
+  --o2-font-sans: system-ui, Cantarell, Ubuntu, "Noto Sans", "DejaVu Sans", sans-serif;
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Semánticos — claro (por defecto)                                 */
+/* ------------------------------------------------------------------ */
+
+:root {
+  color-scheme: light;
+
+  /* Superficies */
+  --o2-surface-app: var(--o2-neutral-0); /* contenido: lista, cuadrícula, tablas */
+  --o2-surface-toolbar: var(--o2-neutral-0); /* barra unificada sobre el contenido */
+  --o2-surface-sidebar: #ececef; /* barra lateral sin translucidez (Linux, Windows, reducir transparencia) */
+  --o2-surface-sidebar-vibrant: rgba(236, 236, 240, 0.8); /* barra lateral sobre el material del sistema (macOS) */
+  --o2-surface-inspector: #f7f7f8; /* panel Actividad y futuros inspectores */
+  --o2-surface-raised: var(--o2-neutral-0); /* menús, popovers y diálogos (con elevación) */
+  --o2-surface-sunken: var(--o2-neutral-50); /* pistas de controles, campos rellenos */
+  --o2-surface-inverse: var(--o2-neutral-900); /* visor y pase de fotos */
+  --o2-backdrop: var(--o2-black-a35); /* velo bajo un diálogo modal */
+  --o2-row-alt-bg: var(--o2-neutral-50); /* cebra de la lista (filas pares) */
+
+  /* Texto */
+  --o2-text-primary: var(--o2-neutral-975); /* nombres, títulos, cuerpo: ≥ 7:1 */
+  --o2-text-secondary: var(--o2-neutral-500); /* tamaños, fechas, segundas líneas: ≥ 4,5:1 en todas las superficies */
+  --o2-text-tertiary: var(--o2-neutral-400); /* solo decoración o deshabilitado (exento de 4,5:1) */
+  --o2-text-disabled: var(--o2-neutral-300);
+  --o2-text-inverse: var(--o2-neutral-0);
+  --o2-text-link: var(--o2-blue-600);
+  --o2-text-on-media: var(--o2-neutral-0); /* sobre miniaturas, siempre con velo */
+
+  /* Bordes */
+  --o2-border-subtle: var(--o2-neutral-125); /* separadores entre regiones, filas de panel */
+  --o2-border-default: var(--o2-neutral-200); /* contorno de botones con texto */
+  --o2-border-strong: var(--o2-neutral-300);
+  --o2-border-control: var(--o2-neutral-400); /* único límite de campos y buscador: ≥ 3:1 */
+
+  /* Acento (azul O2; en macOS se puede sustituir por el acento del sistema) */
+  --o2-accent-solid: var(--o2-blue-600); /* rellenos: botón principal, fila seleccionada con foco */
+  --o2-accent-solid-hover: var(--o2-blue-700);
+  --o2-accent-solid-active: var(--o2-blue-800);
+  --o2-accent-on-solid: var(--o2-neutral-0); /* texto sobre el relleno: ≥ 4,5:1 */
+  --o2-accent-subtle-bg: var(--o2-blue-50); /* insignias informativas */
+  --o2-accent-subtle-fg: var(--o2-blue-700);
+  --o2-accent-subtle-border: var(--o2-blue-200);
+  --o2-accent-text: var(--o2-blue-600); /* texto y botones sin borde en azul: ≥ 4,5:1 */
+  --o2-accent-icon: var(--o2-blue-600); /* iconos de la barra lateral, como Finder */
+
+  /* Controles */
+  --o2-control-bg: var(--o2-neutral-0); /* botones con borde */
+  --o2-control-bg-hover: var(--o2-neutral-25);
+  --o2-control-bg-active: var(--o2-neutral-100);
+  --o2-control-track: var(--o2-neutral-125); /* fondo del segmentado y del deslizador */
+  --o2-field-bg: var(--o2-neutral-0); /* campos y buscador */
+
+  /* Interacción */
+  --o2-hover-bg: var(--o2-black-a4);
+  --o2-pressed-bg: var(--o2-black-a9);
+  --o2-selected-bg: var(--o2-accent-solid); /* fila seleccionada con la lista enfocada */
+  --o2-selected-fg: var(--o2-neutral-0);
+  --o2-selected-fg-secondary: var(--o2-neutral-0); /* el gris no pasa sobre el azul: blanco también */
+  --o2-selected-inactive-bg: var(--o2-neutral-150); /* selección sin foco (como Finder) */
+  --o2-selected-inactive-fg-secondary: var(--o2-neutral-700);
+  --o2-nav-selected-bg: var(--o2-black-a9); /* lugar actual de la barra lateral */
+  --o2-nav-selected-fg-secondary: var(--o2-neutral-700);
+
+  /* Estados: fg es texto (≥ 4,5:1 sobre bg y sobre las superficies); solid + on-solid para rellenos */
+  --o2-info-fg: var(--o2-blue-700);
+  --o2-info-bg: var(--o2-blue-50);
+  --o2-info-border: var(--o2-blue-200);
+  --o2-info-solid: var(--o2-blue-600);
+  --o2-info-on-solid: var(--o2-neutral-0);
+
+  --o2-success-fg: var(--o2-green-600);
+  --o2-success-bg: var(--o2-green-50);
+  --o2-success-border: var(--o2-green-200);
+  --o2-success-solid: var(--o2-green-600);
+  --o2-success-on-solid: var(--o2-neutral-0);
+
+  --o2-warning-fg: var(--o2-amber-700); /* esperas: disco, sesión, O2 confirmando */
+  --o2-warning-bg: var(--o2-amber-50);
+  --o2-warning-border: var(--o2-amber-200);
+  --o2-warning-solid: var(--o2-amber-400);
+  --o2-warning-on-solid: var(--o2-neutral-975);
+
+  --o2-danger-fg: var(--o2-red-600); /* solo errores e irreversibles */
+  --o2-danger-bg: var(--o2-red-50);
+  --o2-danger-border: var(--o2-red-200);
+  --o2-danger-solid: var(--o2-red-600);
+  --o2-danger-on-solid: var(--o2-neutral-0);
+
+  /* Progreso y transferencias: el color dice el estado, no la dirección */
+  --o2-progress-track: var(--o2-neutral-150);
+  --o2-progress-fill: var(--o2-accent-solid); /* ≥ 3:1 frente a la pista y al fondo */
+  --o2-progress-fill-paused: var(--o2-neutral-450);
+  --o2-transfer-upload: var(--o2-progress-fill);
+  --o2-transfer-download: var(--o2-progress-fill);
+
+  /* Foco: un anillo de 2 px ≥ 3:1; blanco por dentro sobre rellenos de acento */
+  --o2-focus-color: var(--o2-blue-600);
+  --o2-focus-color-on-accent: var(--o2-neutral-0);
+  --o2-focus-color-on-media: var(--o2-neutral-0);
+  --o2-focus-width: 2px;
+  --o2-focus-offset: 2px;
+
+  /* Elevación: solo lo que flota (menús, panel superpuesto, diálogos, avisos) */
+  --o2-shadow-control: 0 0.5px 1px rgba(0, 0, 0, 0.1);
+  --o2-elevation-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --o2-elevation-overlay: -1px 0 0 rgba(0, 0, 0, 0.06), -12px 0 32px rgba(0, 0, 0, 0.14);
+  --o2-elevation-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 8px 24px rgba(0, 0, 0, 0.16);
+  --o2-elevation-modal: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 20px 60px rgba(0, 0, 0, 0.25);
+  --o2-elevation-toast: var(--o2-elevation-menu);
+
+  /* Medios */
+  --o2-media-placeholder: var(--o2-neutral-125); /* miniatura que aún no ha llegado */
+  --o2-media-outline: rgba(0, 0, 0, 0.1); /* filo de 0,5 px para que una foto clara no se funda */
+  --o2-media-scrim: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Semánticos — oscuro (dos copias idénticas: sistema y forzado)    */
+/* ------------------------------------------------------------------ */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --o2-surface-app: var(--o2-neutral-900);
+    --o2-surface-toolbar: var(--o2-neutral-825);
+    --o2-surface-sidebar: var(--o2-neutral-800);
+    --o2-surface-sidebar-vibrant: rgba(40, 40, 42, 0.8);
+    --o2-surface-inspector: var(--o2-neutral-875);
+    --o2-surface-raised: var(--o2-neutral-800);
+    --o2-surface-sunken: var(--o2-neutral-950);
+    --o2-surface-inverse: var(--o2-neutral-950);
+    --o2-backdrop: var(--o2-black-a55);
+    --o2-row-alt-bg: var(--o2-neutral-850);
+
+    --o2-text-primary: var(--o2-neutral-100);
+    --o2-text-secondary: var(--o2-neutral-350);
+    --o2-text-tertiary: var(--o2-neutral-500);
+    --o2-text-disabled: var(--o2-neutral-650);
+    --o2-text-inverse: var(--o2-neutral-975);
+    --o2-text-link: var(--o2-blue-400);
+    --o2-text-on-media: var(--o2-neutral-0);
+
+    --o2-border-subtle: var(--o2-neutral-750);
+    --o2-border-default: var(--o2-neutral-650);
+    --o2-border-strong: var(--o2-neutral-500);
+    --o2-border-control: var(--o2-neutral-450);
+
+    --o2-accent-solid: var(--o2-blue-500);
+    --o2-accent-solid-hover: var(--o2-blue-550); /* más oscuro: el blanco sigue ≥ 4,5:1 */
+    --o2-accent-solid-active: var(--o2-blue-700);
+    --o2-accent-on-solid: var(--o2-neutral-0);
+    --o2-accent-subtle-bg: var(--o2-blue-950);
+    --o2-accent-subtle-fg: var(--o2-blue-300);
+    --o2-accent-subtle-border: var(--o2-blue-900);
+    --o2-accent-text: var(--o2-blue-400);
+    --o2-accent-icon: var(--o2-blue-400);
+
+    /* Controles */
+    --o2-control-bg: var(--o2-neutral-650);
+    --o2-control-bg-hover: var(--o2-neutral-600);
+    --o2-control-bg-active: var(--o2-neutral-500);
+    --o2-control-track: var(--o2-neutral-900);
+    --o2-field-bg: var(--o2-neutral-900);
+
+    --o2-hover-bg: var(--o2-white-a6);
+    --o2-pressed-bg: var(--o2-white-a10);
+    --o2-selected-bg: var(--o2-accent-solid);
+    --o2-selected-fg: var(--o2-neutral-0);
+    --o2-selected-fg-secondary: var(--o2-neutral-0);
+    --o2-selected-inactive-bg: var(--o2-neutral-700);
+    --o2-selected-inactive-fg-secondary: var(--o2-neutral-150);
+    --o2-nav-selected-bg: var(--o2-white-a10);
+    --o2-nav-selected-fg-secondary: var(--o2-neutral-150);
+
+    --o2-info-fg: var(--o2-blue-300);
+    --o2-info-bg: var(--o2-blue-950);
+    --o2-info-border: var(--o2-blue-900);
+    --o2-info-solid: var(--o2-blue-500);
+    --o2-info-on-solid: var(--o2-neutral-0);
+
+    --o2-success-fg: var(--o2-green-400);
+    --o2-success-bg: var(--o2-green-950);
+    --o2-success-border: var(--o2-green-900);
+    --o2-success-solid: var(--o2-green-400);
+    --o2-success-on-solid: var(--o2-neutral-975);
+
+    --o2-warning-fg: var(--o2-amber-400);
+    --o2-warning-bg: var(--o2-amber-950);
+    --o2-warning-border: var(--o2-amber-900);
+    --o2-warning-solid: var(--o2-amber-400);
+    --o2-warning-on-solid: var(--o2-neutral-975);
+
+    --o2-danger-fg: var(--o2-red-400);
+    --o2-danger-bg: var(--o2-red-950);
+    --o2-danger-border: var(--o2-red-900);
+    --o2-danger-solid: var(--o2-red-650);
+    --o2-danger-on-solid: var(--o2-neutral-0);
+
+    --o2-progress-track: var(--o2-neutral-700);
+    --o2-progress-fill: var(--o2-blue-400);
+    --o2-progress-fill-paused: var(--o2-neutral-400);
+    --o2-transfer-upload: var(--o2-progress-fill);
+    --o2-transfer-download: var(--o2-progress-fill);
+
+    --o2-focus-color: var(--o2-blue-400);
+    --o2-focus-color-on-accent: var(--o2-neutral-0);
+    --o2-focus-color-on-media: var(--o2-neutral-0);
+
+    --o2-shadow-control: 0 0.5px 1px rgba(0, 0, 0, 0.4);
+    --o2-elevation-raised: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.4);
+    --o2-elevation-overlay: -1px 0 0 rgba(0, 0, 0, 0.6), -12px 0 32px rgba(0, 0, 0, 0.45);
+    --o2-elevation-menu: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.5);
+    --o2-elevation-modal: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 20px 60px rgba(0, 0, 0, 0.6);
+    --o2-elevation-toast: var(--o2-elevation-menu);
+
+    --o2-media-placeholder: var(--o2-neutral-750);
+    --o2-media-outline: rgba(255, 255, 255, 0.08);
+    --o2-media-scrim: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.6) 100%);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --o2-surface-app: var(--o2-neutral-900);
+  --o2-surface-toolbar: var(--o2-neutral-825);
+  --o2-surface-sidebar: var(--o2-neutral-800);
+  --o2-surface-sidebar-vibrant: rgba(40, 40, 42, 0.8);
+  --o2-surface-inspector: var(--o2-neutral-875);
+  --o2-surface-raised: var(--o2-neutral-800);
+  --o2-surface-sunken: var(--o2-neutral-950);
+  --o2-surface-inverse: var(--o2-neutral-950);
+  --o2-backdrop: var(--o2-black-a55);
+  --o2-row-alt-bg: var(--o2-neutral-850);
+
+  --o2-text-primary: var(--o2-neutral-100);
+  --o2-text-secondary: var(--o2-neutral-350);
+  --o2-text-tertiary: var(--o2-neutral-500);
+  --o2-text-disabled: var(--o2-neutral-650);
+  --o2-text-inverse: var(--o2-neutral-975);
+  --o2-text-link: var(--o2-blue-400);
+  --o2-text-on-media: var(--o2-neutral-0);
+
+  --o2-border-subtle: var(--o2-neutral-750);
+  --o2-border-default: var(--o2-neutral-650);
+  --o2-border-strong: var(--o2-neutral-500);
+  --o2-border-control: var(--o2-neutral-450);
+
+  --o2-accent-solid: var(--o2-blue-500);
+  --o2-accent-solid-hover: var(--o2-blue-550); /* más oscuro: el blanco sigue ≥ 4,5:1 */
+  --o2-accent-solid-active: var(--o2-blue-700);
+  --o2-accent-on-solid: var(--o2-neutral-0);
+  --o2-accent-subtle-bg: var(--o2-blue-950);
+  --o2-accent-subtle-fg: var(--o2-blue-300);
+  --o2-accent-subtle-border: var(--o2-blue-900);
+  --o2-accent-text: var(--o2-blue-400);
+  --o2-accent-icon: var(--o2-blue-400);
+
+  /* Controles */
+  --o2-control-bg: var(--o2-neutral-650);
+  --o2-control-bg-hover: var(--o2-neutral-600);
+  --o2-control-bg-active: var(--o2-neutral-500);
+  --o2-control-track: var(--o2-neutral-900);
+  --o2-field-bg: var(--o2-neutral-900);
+
+  --o2-hover-bg: var(--o2-white-a6);
+  --o2-pressed-bg: var(--o2-white-a10);
+  --o2-selected-bg: var(--o2-accent-solid);
+  --o2-selected-fg: var(--o2-neutral-0);
+  --o2-selected-fg-secondary: var(--o2-neutral-0);
+  --o2-selected-inactive-bg: var(--o2-neutral-700);
+  --o2-selected-inactive-fg-secondary: var(--o2-neutral-150);
+  --o2-nav-selected-bg: var(--o2-white-a10);
+  --o2-nav-selected-fg-secondary: var(--o2-neutral-150);
+
+  --o2-info-fg: var(--o2-blue-300);
+  --o2-info-bg: var(--o2-blue-950);
+  --o2-info-border: var(--o2-blue-900);
+  --o2-info-solid: var(--o2-blue-500);
+  --o2-info-on-solid: var(--o2-neutral-0);
+
+  --o2-success-fg: var(--o2-green-400);
+  --o2-success-bg: var(--o2-green-950);
+  --o2-success-border: var(--o2-green-900);
+  --o2-success-solid: var(--o2-green-400);
+  --o2-success-on-solid: var(--o2-neutral-975);
+
+  --o2-warning-fg: var(--o2-amber-400);
+  --o2-warning-bg: var(--o2-amber-950);
+  --o2-warning-border: var(--o2-amber-900);
+  --o2-warning-solid: var(--o2-amber-400);
+  --o2-warning-on-solid: var(--o2-neutral-975);
+
+  --o2-danger-fg: var(--o2-red-400);
+  --o2-danger-bg: var(--o2-red-950);
+  --o2-danger-border: var(--o2-red-900);
+  --o2-danger-solid: var(--o2-red-650);
+  --o2-danger-on-solid: var(--o2-neutral-0);
+
+  --o2-progress-track: var(--o2-neutral-700);
+  --o2-progress-fill: var(--o2-blue-400);
+  --o2-progress-fill-paused: var(--o2-neutral-400);
+  --o2-transfer-upload: var(--o2-progress-fill);
+  --o2-transfer-download: var(--o2-progress-fill);
+
+  --o2-focus-color: var(--o2-blue-400);
+  --o2-focus-color-on-accent: var(--o2-neutral-0);
+  --o2-focus-color-on-media: var(--o2-neutral-0);
+
+  --o2-shadow-control: 0 0.5px 1px rgba(0, 0, 0, 0.4);
+  --o2-elevation-raised: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --o2-elevation-overlay: -1px 0 0 rgba(0, 0, 0, 0.6), -12px 0 32px rgba(0, 0, 0, 0.45);
+  --o2-elevation-menu: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.5);
+  --o2-elevation-modal: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 20px 60px rgba(0, 0, 0, 0.6);
+  --o2-elevation-toast: var(--o2-elevation-menu);
+
+  --o2-media-placeholder: var(--o2-neutral-750);
+  --o2-media-outline: rgba(255, 255, 255, 0.08);
+  --o2-media-scrim: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.6) 100%);
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. De componente (valores por defecto; los componentes no tocan     */
+/*    primitivos)                                                      */
+/* ------------------------------------------------------------------ */
+
+:root {
+  --o2-control-height-sm: 24px; /* botones de fila y de panel: objetivo ≥ 24 px */
+  --o2-control-height-md: 28px; /* barra de herramientas, campos */
+  --o2-control-height-lg: 32px; /* diálogos */
+  --o2-control-radius: var(--o2-radius-md);
+  --o2-control-padding-x-sm: var(--o2-space-2);
+  --o2-control-padding-x-md: var(--o2-space-3);
+
+  --o2-icon-size-xs: 12px;
+  --o2-icon-size-sm: 16px; /* listas, barra lateral, botones */
+  --o2-icon-size-md: 20px; /* barra de herramientas, estados vacíos pequeños */
+  --o2-icon-size-lg: 24px;
+
+  --o2-row-height: 28px; /* lista de archivos y barra lateral (como Finder) */
+  --o2-row-padding-x: var(--o2-space-2);
+  --o2-row-inset: 10px; /* las filas se separan del borde: la selección es un bloque redondeado */
+  --o2-row-leading-size: 20px; /* caja fija del icono o la miniatura: el nombre siempre empieza en la misma x */
+
+  --o2-toolbar-height: 52px; /* barra unificada con los semáforos de macOS */
+  --o2-statusbar-height: 36px;
+  --o2-sidebar-width: 208px;
+  --o2-inspector-width: 320px; /* Actividad; se superpone por debajo de 1100 px de ventana */
+
+  --o2-thumb-size: 112px; /* cuadrícula de fotos; lo cambia el deslizador (88–240) */
+  --o2-thumb-gap: 2px;
+
+  --o2-dialog-width-sm: 440px;
+  --o2-dialog-width-md: 560px;
+  --o2-dialog-width-lg: 720px;
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+<defs><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(160,190,238)"/><stop offset="1" stop-color="rgb(120,84,212)"/></linearGradient></defs>
+<rect width="100" height="100" fill="url(#c)"/>
+<circle cx="26.94" cy="28.5" r="11" fill="rgb(197,200,252)"/>
+<path d="M0 100 L0 65.49 L4 66.85 L8 68.02 L12 68.94 L16 69.59 L20 69.94 L24 69.97 L28 69.69 L32 69.1 L36 68.22 L40 67.1 L44 65.77 L48 64.29 L52 62.72 L56 61.13 L60 59.56 L64 58.1 L68 56.79 L72 55.69 L76 54.84 L80 54.27 L84 54.02 L88 54.08 L92 54.45 L96 55.13 L100 56.08 L100 100Z" fill="rgb(148,76,66)"/>
+<path d="M0 100 L0 82.74 L4 83.66 L8 84 L12 83.73 L16 82.88 L20 81.54 L24 79.83 L28 77.94 L32 76.06 L36 74.37 L40 73.05 L44 72.24 L48 72 L52 72.38 L56 73.33 L60 74.75 L64 76.5 L68 78.41 L72 80.27 L76 81.9 L80 83.14 L84 83.85 L88 83.97 L92 83.49 L96 82.44 L100 80.95 L100 100Z" fill="rgb(111,73,42)"/>
+</svg>

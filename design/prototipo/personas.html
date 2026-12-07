@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es" data-platform="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personas — O2 Cloud</title>
+<link rel="stylesheet" href="prototipo.css">
+<script src="prototipo.js"></script>
+</head>
+<body>
+<!-- iconos:inicio -->
+<svg class="o2-sprite" aria-hidden="true" focusable="false">
+<symbol id="i-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" /></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /><circle cx="12" cy="13" r="3" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></symbol>
+<symbol id="i-panel-right-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /><path d="m10 15-3-3 3-3" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-users-round" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0" /><circle cx="10" cy="8" r="5" /><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></symbol>
+</svg>
+<!-- iconos:fin -->
+
+<div class="o2-window">
+  <div class="o2-traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <aside class="o2-sidebar" aria-label="Barra lateral">
+    <div class="o2-sidebar__scroll">
+      <nav class="o2-nav" aria-label="Lugares">
+        <section aria-labelledby="nav-archivos">
+          <h2 class="o2-nav__label" id="nav-archivos">Archivos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-cloud"/></svg><span>O2 Cloud</span></a></li>
+            <li><a class="o2-nav-item" href="archivos.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Viajes</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Facturas 2025</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Trabajo</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-fotos">
+          <h2 class="o2-nav__label" id="nav-fotos">Fotos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="camara.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-camera"/></svg><span>Cámara</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span>Momentos</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-map-pin"/></svg><span>Lugares</span></a></li>
+            <li><a class="o2-nav-item" href="personas.html" aria-current="page"><svg class="o2-icon" aria-hidden="true"><use href="#i-users-round"/></svg><span>Personas</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-biblioteca">
+          <h2 class="o2-nav__label" id="nav-biblioteca">Biblioteca</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="musica.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-music"/></svg><span>Música</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span>Documentos</span></a></li>
+          </ul>
+        </section>
+        <ul class="o2-nav__list o2-nav__group" role="list">
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-link"/></svg><span>Enlaces compartidos</span></a></li>
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-trash-2"/></svg><span>Papelera</span><span class="o2-counter" aria-label="15 elementos">15</span></a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <!-- Pie fijo: actividad y cuota -->
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary" aria-controls="actividad" aria-expanded="false" title="Mostrar Actividad">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg>
+        <span class="o2-summary__text">2 en curso</span>
+        <span class="o2-summary__aside">8 min</span>
+      </button>
+      <button class="o2-summary o2-summary--danger" aria-controls="actividad" aria-expanded="false" title="Mostrar lo que necesita tu atención">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+        <span class="o2-summary__text">3 necesitan algo</span>
+      </button>
+      <div class="o2-quota">
+        <span>201 GB de 500 GB</span>
+        <div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" aria-valuetext="201 GB de 500 GB" style="--o2-progress: 0.402"><span></span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Contenido -->
+  <main class="o2-main">
+    <header class="o2-toolbar">
+      <div class="o2-toolbar__nav">
+        <button class="o2-icon-button" aria-label="Atrás" title="Atrás (⌘[)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <button class="o2-icon-button" aria-label="Adelante" title="Adelante (⌘])" disabled><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+      </div>
+      <h1 class="o2-toolbar__title">Personas</h1>
+      <div class="o2-toolbar__spacer"></div>
+      <label class="o2-search" style="--o2-search-width: 188px">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" placeholder="Buscar en Personas" aria-label="Buscar en Personas">
+      </label>
+      <button class="o2-icon-button" aria-controls="actividad" aria-expanded="false" aria-label="Mostrar Actividad" title="Mostrar Actividad (⌥⌘0)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-open"/></svg></button>
+    </header>
+
+    <div style="flex: 1; overflow: auto">
+      <div class="o2-people" role="list" aria-label="Personas, 6">
+      <a class="o2-person" href="#" role="listitem"><img src="img/cara-1.svg" alt=""><strong>Persona 1</strong><span>184 fotos</span></a>
+      <a class="o2-person" href="#" role="listitem"><img src="img/cara-2.svg" alt=""><strong>Persona 2</strong><span>132 fotos</span></a>
+      <a class="o2-person" href="#" role="listitem"><img src="img/cara-3.svg" alt=""><strong>Persona 3</strong><span>77 fotos</span></a>
+      <a class="o2-person" href="#" role="listitem"><img src="img/cara-4.svg" alt=""><strong>Persona 4</strong><span>41 fotos</span></a>
+      <a class="o2-person" href="#" role="listitem"><img src="img/cara-5.svg" alt=""><strong>Persona 5</strong><span>26 fotos</span></a>
+      <a class="o2-person" href="#" role="listitem"><img src="img/cara-6.svg" alt=""><strong>Persona 6</strong><span>9 fotos</span></a>
+      </div>
+      <p class="o2-subhead" style="padding-top: 0"><span style="font-size: var(--o2-font-size-sm); color: var(--o2-text-secondary)">O2 reconoce las caras en las fotos de Cámara. Al abrir una persona, sus fotos salen en la misma cuadrícula que Cámara.</span></p>
+    </div>
+    <footer class="o2-statusbar"><p class="o2-statusbar__text" role="status">6 personas · 469 fotos</p></footer>
+  </main>
+</div>
+</body>
+</html>

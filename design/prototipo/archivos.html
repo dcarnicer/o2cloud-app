@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="es" data-platform="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viajes — O2 Cloud</title>
+<link rel="stylesheet" href="prototipo.css">
+<script src="prototipo.js"></script>
+</head>
+<body>
+<!-- iconos:inicio -->
+<svg class="o2-sprite" aria-hidden="true" focusable="false">
+<symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></symbol>
+<symbol id="i-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" /></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /><circle cx="12" cy="13" r="3" /></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6" /></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+<symbol id="i-file-archive" viewBox="0 0 24 24"><path d="M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M8 12v-1" /><path d="M8 18v-2" /><path d="M8 7V6" /><circle cx="8" cy="20" r="2" /></symbol>
+<symbol id="i-file-music" viewBox="0 0 24 24"><path d="M11.65 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v10.35" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M8 20v-7l3 1.474" /><circle cx="6" cy="20" r="2" /></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+<symbol id="i-file-type" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M11 18h2" /><path d="M12 12v6" /><path d="M9 13v-.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5v.5" /></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+<symbol id="i-folder-input" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" /><path d="M2 13h10" /><path d="m9 16 3-3-3-3" /></symbol>
+<symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01" /><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><path d="M21.946 12.013H2.054" /><path d="M6 16h.01" /></symbol>
+<symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h.01" /><path d="M3 12h.01" /><path d="M3 19h.01" /><path d="M8 5h13" /><path d="M8 12h13" /><path d="M8 19h13" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></symbol>
+<symbol id="i-panel-right-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /><path d="m8 9 3 3-3 3" /></symbol>
+<symbol id="i-panel-right-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /><path d="m10 15-3-3 3-3" /></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" /><rect x="5" y="3" width="5" height="18" rx="1" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12" /><path d="m17 8-5-5-5 5" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></symbol>
+<symbol id="i-users-round" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0" /><circle cx="10" cy="8" r="5" /><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></symbol>
+</svg>
+<!-- iconos:fin -->
+
+<div class="o2-window">
+  <div class="o2-traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- Barra lateral por tareas -->
+  <aside class="o2-sidebar" aria-label="Barra lateral">
+    <div class="o2-sidebar__scroll">
+      <nav class="o2-nav" aria-label="Lugares">
+        <section aria-labelledby="nav-archivos">
+          <h2 class="o2-nav__label" id="nav-archivos">Archivos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-cloud"/></svg><span>O2 Cloud</span></a></li>
+            <li><a class="o2-nav-item" href="#" aria-current="page"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Viajes</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Facturas 2025</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Trabajo</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-fotos">
+          <h2 class="o2-nav__label" id="nav-fotos">Fotos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="camara.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-camera"/></svg><span>Cámara</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span>Momentos</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-map-pin"/></svg><span>Lugares</span></a></li>
+            <li><a class="o2-nav-item" href="personas.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-users-round"/></svg><span>Personas</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-biblioteca">
+          <h2 class="o2-nav__label" id="nav-biblioteca">Biblioteca</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="musica.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-music"/></svg><span>Música</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span>Documentos</span></a></li>
+          </ul>
+        </section>
+        <ul class="o2-nav__list o2-nav__group" role="list">
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-link"/></svg><span>Enlaces compartidos</span></a></li>
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-trash-2"/></svg><span>Papelera</span><span class="o2-counter" aria-label="15 elementos">15</span></a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <!-- Pie fijo: actividad y cuota -->
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary" aria-controls="actividad" aria-expanded="true" title="Mostrar Actividad">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg>
+        <span class="o2-summary__text">2 en curso</span>
+        <span class="o2-summary__aside">8 min</span>
+      </button>
+      <button class="o2-summary o2-summary--danger" aria-controls="actividad" aria-expanded="true" title="Mostrar lo que necesita tu atención">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+        <span class="o2-summary__text">3 necesitan algo</span>
+      </button>
+      <div class="o2-quota">
+        <span>201 GB de 500 GB</span>
+        <div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" aria-valuetext="201 GB de 500 GB" style="--o2-progress: 0.402"><span></span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Contenido -->
+  <main class="o2-main">
+    <header class="o2-toolbar">
+      <div class="o2-toolbar__nav">
+        <button class="o2-icon-button" aria-label="Atrás" title="Atrás (⌘[)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <button class="o2-icon-button" aria-label="Adelante" title="Adelante (⌘])" disabled><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+      </div>
+      <h1 class="o2-toolbar__title">Viajes</h1>
+      <div class="o2-toolbar__spacer"></div>
+      <div class="o2-segmented" role="group" aria-label="Vista">
+        <button aria-pressed="true" aria-label="Lista" title="Lista (⌘2)"><svg class="o2-icon" aria-hidden="true"><use href="#i-list"/></svg></button>
+        <button aria-pressed="false" aria-label="Galería" title="Galería (⌘4)"><svg class="o2-icon" aria-hidden="true"><use href="#i-layout-grid"/></svg></button>
+      </div>
+      <button class="o2-button o2-button--ghost" aria-haspopup="menu" aria-expanded="false">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-upload"/></svg>Subir<svg class="o2-icon o2-icon--chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      </button>
+      <label class="o2-search" style="--o2-search-width: 188px">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" placeholder="Buscar en Viajes" aria-label="Buscar en Viajes">
+      </label>
+      <button class="o2-icon-button" data-activity-toggle hidden aria-controls="actividad" aria-expanded="false" aria-label="Mostrar Actividad" title="Mostrar Actividad (⌥⌘0)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-open"/></svg></button>
+    </header>
+
+    <div class="o2-list" role="grid" aria-label="Viajes" aria-multiselectable="true" aria-rowcount="65" data-focused tabindex="0">
+      <div class="o2-list__head" role="row" aria-rowindex="1">
+        <div class="o2-colhead" role="columnheader" aria-sort="ascending">Nombre <svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></div>
+        <div class="o2-colhead o2-colhead--num" role="columnheader">Tamaño</div>
+        <div class="o2-colhead o2-col-date" role="columnheader">Fecha</div>
+        <div class="o2-colhead o2-col-added" role="columnheader">Añadido</div>
+      </div>
+
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="2">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead o2-name__lead--folder"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="o2-name__text">Lisboa 2024</span><span class="o2-sr-only">, carpeta, 46 archivos</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">1,7 GB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">—</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">—</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="3">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead o2-name__lead--folder"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="o2-name__text">Pirineo 2025</span><span class="o2-sr-only">, carpeta, 31 archivos</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">728 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">—</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">—</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="4">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead o2-name__lead--folder"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg></span><span class="o2-name__text">Roma 2023</span><span class="o2-sr-only">, carpeta, 52 archivos</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,0 GB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">—</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">—</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="true" aria-rowindex="5">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb o2-thumb--video" src="img/escena-1203.svg" alt=""></span><span class="o2-name__text">Atardecer Belém.mov</span><span class="o2-sr-only">, vídeo</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">1,2 GB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">16 jun 2024, 22:05</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">20 jun 2024, 10:02</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="6">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-text"/></svg></span><span class="o2-name__text">Billetes tren Madrid-Lisboa.pdf</span><span class="o2-sr-only">, PDF</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">214 KB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">20 may 2024, 19:00</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">20 may 2024, 19:00</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="7">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-type"/></svg></span><span class="o2-name__text">Contactos alojamiento.odt</span><span class="o2-sr-only">, documento</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">21 KB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">22 may 2024, 10:30</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">22 may 2024, 10:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="8">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><svg class="o2-icon" aria-hidden="true"><use href="#i-hard-drive"/></svg></span><span class="o2-name__text">Copia tarjeta SD.img</span><span class="o2-inline-status" title="Faltan 2 de 4 partes · Reanudar la subida"><svg class="o2-icon o2-icon--xs" aria-hidden="true"><use href="#i-triangle-alert"/></svg>Incompleto</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">7,6 GB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">3 jul 2024, 10:00</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">3 jul 2024, 10:00</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="9">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-text"/></svg></span><span class="o2-name__text">Entradas museo.pdf</span><span class="o2-sr-only">, PDF</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">98 KB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">10 jun 2024, 9:00</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">10 jun 2024, 9:00</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="10">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-music"/></svg></span><span class="o2-name__text">Fado de la plaza.mp3</span><span class="o2-sr-only">, audio</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">7,4 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 23:00</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">20 jun 2024, 10:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="11">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-archive"/></svg></span><span class="o2-name__text">Fotos móvil.zip</span><span class="o2-sr-only">, archivo comprimido</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,6 GB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">23 jun 2024, 11:00</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">23 jun 2024, 11:00</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="12">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2041.svg" alt=""></span><span class="o2-name__text">IMG_2041.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,9 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 12:49</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">13 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="13">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2042.svg" alt=""></span><span class="o2-name__text">IMG_2042.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,8 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 20:23</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">13 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="14">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2043.svg" alt=""></span><span class="o2-name__text">IMG_2043.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">5,5 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 11:06</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="true" aria-rowindex="15">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2044.svg" alt=""></span><span class="o2-name__text">IMG_2044.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3,8 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 15:43</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">13 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="true" aria-rowindex="16">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2045.svg" alt=""></span><span class="o2-name__text">IMG_2045.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4,6 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 18:12</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">13 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="true" aria-rowindex="17" data-cursor>
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2046.svg" alt=""></span><span class="o2-name__text">IMG_2046.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,4 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 9:37</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="18">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2047.svg" alt=""></span><span class="o2-name__text">IMG_2047.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">5,2 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">12 jun 2024, 19:54</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">13 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="19">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2048.svg" alt=""></span><span class="o2-name__text">IMG_2048.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3,1 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 10:21</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">14 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="20">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2049.svg" alt=""></span><span class="o2-name__text">IMG_2049.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">6,0 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 13:08</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="21">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2050.svg" alt=""></span><span class="o2-name__text">IMG_2050.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4,4 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 16:47</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">14 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="22">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2051.svg" alt=""></span><span class="o2-name__text">IMG_2051.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,7 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 20:15</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">14 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="23">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2052.svg" alt=""></span><span class="o2-name__text">IMG_2052.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">5,9 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 21:02</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="24">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2053.svg" alt=""></span><span class="o2-name__text">IMG_2053.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3,3 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 21:40</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">14 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="25">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2054.svg" alt=""></span><span class="o2-name__text">IMG_2054.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4,9 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">13 jun 2024, 22:18</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">14 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="26">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2055.svg" alt=""></span><span class="o2-name__text">IMG_2055.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,2 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 9:12</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="27">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2056.svg" alt=""></span><span class="o2-name__text">IMG_2056.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">5,0 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 10:33</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">15 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="28">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2057.svg" alt=""></span><span class="o2-name__text">IMG_2057.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3,6 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 12:05</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">15 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="29">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2058.svg" alt=""></span><span class="o2-name__text">IMG_2058.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">6,3 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 13:51</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="30">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb o2-thumb--video" src="img/escena-2059.svg" alt=""></span><span class="o2-name__text">IMG_2059.MOV</span><span class="o2-sr-only">, vídeo</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">186 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 11:02</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:07</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="31">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2060.svg" alt=""></span><span class="o2-name__text">IMG_2060.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2,6 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 16:20</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">15 jun 2024, 0:30</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="32">
+        <div class="o2-cell o2-name" role="gridcell"><span class="o2-name__lead"><img class="o2-thumb" src="img/escena-2061.svg" alt=""></span><span class="o2-name__text">IMG_2061.jpg</span></div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4,1 MB</div>
+        <div class="o2-cell o2-cell--date o2-col-date" role="gridcell">14 jun 2024, 18:44</div>
+        <div class="o2-cell o2-cell--date o2-col-added" role="gridcell">18 ene 2025, 20:05</div>
+      </div>
+    </div>
+
+    <!-- Barra de estado: con selección, sus acciones -->
+    <footer class="o2-statusbar" aria-label="Selección">
+      <p class="o2-statusbar__text" role="status"><strong>4 seleccionados</strong> de 64 · 1,21 GB</p>
+      <div class="o2-statusbar__actions" role="toolbar" aria-label="Acciones de la selección">
+        <button class="o2-button o2-button--sm"><svg class="o2-icon" aria-hidden="true"><use href="#i-download"/></svg>Descargar</button>
+        <button class="o2-button o2-button--sm"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder-input"/></svg>Mover a…</button>
+        <button class="o2-icon-button o2-icon-button--sm" aria-label="Mover a la papelera" title="Mover a la papelera (⌘⌫)"><svg class="o2-icon" aria-hidden="true"><use href="#i-trash-2"/></svg></button>
+        <button class="o2-icon-button o2-icon-button--sm" aria-label="Más acciones: copiar a, renombrar, compartir enlace" aria-haspopup="menu" title="Más acciones"><svg class="o2-icon" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Panel Actividad (acoplado; por debajo de 1100 px se superpone) -->
+  <aside class="o2-activity" id="actividad" aria-labelledby="act-title">
+    <header class="o2-activity__header">
+      <h2 class="o2-activity__title" id="act-title">Actividad</h2>
+      <button class="o2-button o2-button--ghost"><svg class="o2-icon" aria-hidden="true"><use href="#i-pause"/></svg>Pausar</button>
+      <button class="o2-icon-button" aria-label="Más: reintentar las fallidas, limpiar terminadas, abrir el registro" aria-haspopup="menu"><svg class="o2-icon" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
+      <button class="o2-icon-button" aria-label="Ocultar Actividad" title="Ocultar Actividad (⌥⌘0)" data-activity-close><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button>
+    </header>
+
+    <div class="o2-activity__summary">
+      <p style="font-size: var(--o2-font-size-md); color: var(--o2-text-primary)"><strong>8 pendientes</strong> · quedan 9,9 GB</p>
+      <p>Unos 11 min · ↑ 11,6 MB/s · ↓ 23,1 MB/s</p>
+      <div class="o2-progress" role="progressbar" aria-label="Progreso de la cola" aria-valuemin="0" aria-valuemax="100" aria-valuenow="35" aria-valuetext="5,4 de 15,3 GB" style="--o2-progress: 0.35"><span></span></div>
+    </div>
+
+    <div class="o2-activity__body">
+      <section class="o2-asection" aria-labelledby="sec-atencion">
+        <div class="o2-asection__head">
+          <button class="o2-asection__toggle" id="sec-atencion" aria-expanded="true" aria-controls="lista-atencion"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Necesita tu atención <span class="o2-counter">3</span></button>
+        </div>
+        <ul id="lista-atencion" role="list" data-collapsible>
+          <li class="o2-aitem">
+            <svg class="o2-icon o2-status--warning" aria-hidden="true"><use href="#i-copy"/></svg>
+            <div>
+              <div class="o2-aitem__title"><span class="o2-aitem__name">Lisboa</span></div>
+              <p class="o2-aitem__msg">2 de 16 fotos ya tienen otra versión en O2. Las otras 14 se han subido.</p>
+            </div>
+            <div class="o2-aitem__action"><button class="o2-button o2-button--sm" aria-label="Elegir qué hacer con 2 fotos de Lisboa">Elegir…</button></div>
+          </li>
+          <li class="o2-aitem">
+            <svg class="o2-icon o2-status--danger" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+            <div>
+              <div class="o2-aitem__title"><span class="o2-aitem__name">IMG_0457.jpg</span></div>
+              <p class="o2-aitem__msg">O2 no acepta el archivo: su perfil de color no se puede leer.</p>
+            </div>
+            <div class="o2-aitem__action"><button class="o2-button o2-button--sm" aria-label="Reparar IMG_0457.jpg">Reparar…</button></div>
+          </li>
+          <li class="o2-aitem">
+            <svg class="o2-icon o2-status--warning" aria-hidden="true"><use href="#i-hard-drive"/></svg>
+            <div>
+              <div class="o2-aitem__title"><span class="o2-aitem__name">Fotos 2019</span></div>
+              <p class="o2-aitem__msg">Esperando al disco «Externo». Seguirá sola al conectarlo.</p>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="o2-asection" aria-labelledby="sec-curso">
+        <div class="o2-asection__head">
+          <button class="o2-asection__toggle" id="sec-curso" aria-expanded="true" aria-controls="lista-curso"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En curso <span class="o2-counter">2</span></button>
+        </div>
+        <ul id="lista-curso" role="list" data-collapsible>
+          <li class="o2-aitem" title="A Viajes · parte 2 de 3">
+            <svg class="o2-icon o2-status--active" aria-hidden="true"><use href="#i-arrow-up"/></svg>
+            <div>
+              <div class="o2-aitem__title"><span class="o2-aitem__name">Ruta en bici 4K.mp4</span><span class="o2-aitem__eta">8 min</span></div>
+              <div class="o2-progress" role="progressbar" aria-label="Subida de Ruta en bici 4K.mp4" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" aria-valuetext="4,3 de 9,6 GB, quedan 8 minutos" style="--o2-progress: 0.45"><span></span></div>
+              <p class="o2-aitem__meta">Subiendo · 4,3 de 9,6 GB · 11,6 MB/s</p>
+            </div>
+          </li>
+          <li class="o2-aitem" title="A Descargas">
+            <svg class="o2-icon o2-status--active" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+            <div>
+              <div class="o2-aitem__title"><span class="o2-aitem__name">Timelapse puerto.mov</span><span class="o2-aitem__eta">2 min</span></div>
+              <div class="o2-progress" role="progressbar" aria-label="Descarga de Timelapse puerto.mov" aria-valuemin="0" aria-valuemax="100" aria-valuenow="29" aria-valuetext="1,1 de 3,8 GB, quedan 2 minutos" style="--o2-progress: 0.29"><span></span></div>
+              <p class="o2-aitem__meta">Descargando · 1,1 de 3,8 GB · 23,1 MB/s</p>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="o2-asection" aria-labelledby="sec-cola">
+        <div class="o2-asection__head">
+          <button class="o2-asection__toggle" id="sec-cola" aria-expanded="false" aria-controls="lista-cola"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En cola <span class="o2-counter">5</span></button>
+          <span class="o2-asection__spacer"></span>
+          <button class="o2-button o2-button--link o2-button--sm">Ver todo</button>
+        </div>
+        <p class="o2-asection__note">5 subidas · 1,9 GB. La siguiente: <strong>IMG_4131.MOV</strong></p>
+        <ul id="lista-cola" role="list" data-collapsible hidden></ul>
+      </section>
+
+      <section class="o2-asection" aria-labelledby="sec-hechas">
+        <div class="o2-asection__head">
+          <button class="o2-asection__toggle" id="sec-hechas" aria-expanded="false" aria-controls="lista-hechas"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Terminadas <span class="o2-counter">12</span></button>
+          <span class="o2-asection__spacer"></span>
+          <button class="o2-button o2-button--link o2-button--sm">Limpiar</button>
+        </div>
+        <ul id="lista-hechas" role="list" data-collapsible hidden></ul>
+      </section>
+    </div>
+  </aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="es" data-platform="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cámara — O2 Cloud</title>
+<link rel="stylesheet" href="prototipo.css">
+<script src="prototipo.js"></script>
+</head>
+<body>
+<!-- iconos:inicio -->
+<svg class="o2-sprite" aria-hidden="true" focusable="false">
+<symbol id="i-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" /></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /><circle cx="12" cy="13" r="3" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
+<symbol id="i-image-up" viewBox="0 0 24 24"><path d="M10.3 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10l-3.1-3.1a2 2 0 0 0-2.814.014L6 21" /><path d="m14 19.5 3-3 3 3" /><path d="M17 22v-5.5" /><circle cx="9" cy="9" r="2" /></symbol>
+<symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h.01" /><path d="M3 12h.01" /><path d="M3 19h.01" /><path d="M8 5h13" /><path d="M8 12h13" /><path d="M8 19h13" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></symbol>
+<symbol id="i-panel-right-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /><path d="m10 15-3-3 3-3" /></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-users-round" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0" /><circle cx="10" cy="8" r="5" /><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></symbol>
+</svg>
+<!-- iconos:fin -->
+
+<div class="o2-window">
+  <div class="o2-traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <aside class="o2-sidebar" aria-label="Barra lateral">
+    <div class="o2-sidebar__scroll">
+      <nav class="o2-nav" aria-label="Lugares">
+        <section aria-labelledby="nav-archivos">
+          <h2 class="o2-nav__label" id="nav-archivos">Archivos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-cloud"/></svg><span>O2 Cloud</span></a></li>
+            <li><a class="o2-nav-item" href="archivos.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Viajes</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Facturas 2025</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Trabajo</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-fotos">
+          <h2 class="o2-nav__label" id="nav-fotos">Fotos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="camara.html" aria-current="page"><svg class="o2-icon" aria-hidden="true"><use href="#i-camera"/></svg><span>Cámara</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span>Momentos</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-map-pin"/></svg><span>Lugares</span></a></li>
+            <li><a class="o2-nav-item" href="personas.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-users-round"/></svg><span>Personas</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-biblioteca">
+          <h2 class="o2-nav__label" id="nav-biblioteca">Biblioteca</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="musica.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-music"/></svg><span>Música</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span>Documentos</span></a></li>
+          </ul>
+        </section>
+        <ul class="o2-nav__list o2-nav__group" role="list">
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-link"/></svg><span>Enlaces compartidos</span></a></li>
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-trash-2"/></svg><span>Papelera</span><span class="o2-counter" aria-label="15 elementos">15</span></a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <!-- Pie fijo: actividad y cuota -->
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary" aria-controls="actividad" aria-expanded="false" title="Mostrar Actividad">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg>
+        <span class="o2-summary__text">2 en curso</span>
+        <span class="o2-summary__aside">8 min</span>
+      </button>
+      <button class="o2-summary o2-summary--danger" aria-controls="actividad" aria-expanded="false" title="Mostrar lo que necesita tu atención">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+        <span class="o2-summary__text">3 necesitan algo</span>
+      </button>
+      <div class="o2-quota">
+        <span>201 GB de 500 GB</span>
+        <div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" aria-valuetext="201 GB de 500 GB" style="--o2-progress: 0.402"><span></span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Contenido -->
+  <main class="o2-main">
+    <header class="o2-toolbar">
+      <div class="o2-toolbar__nav">
+        <button class="o2-icon-button" aria-label="Atrás" title="Atrás (⌘[)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <button class="o2-icon-button" aria-label="Adelante" title="Adelante (⌘])" disabled><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+      </div>
+      <h1 class="o2-toolbar__title">Cámara</h1>
+      <div class="o2-toolbar__spacer"></div>
+      <div class="o2-segmented" role="group" aria-label="Vista">
+        <button aria-pressed="false" aria-label="Lista" title="Lista (⌘2)"><svg class="o2-icon" aria-hidden="true"><use href="#i-list"/></svg></button>
+        <button aria-pressed="true" aria-label="Galería" title="Galería (⌘4)"><svg class="o2-icon" aria-hidden="true"><use href="#i-layout-grid"/></svg></button>
+      </div>
+      <button class="o2-button o2-button--ghost" title="Sube a O2 Cloud las fotos y vídeos nuevos de la app Fotos">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-image-up"/></svg>Importar desde Fotos
+      </button>
+      <label class="o2-search" style="--o2-search-width: 188px">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" placeholder="Buscar en Cámara" aria-label="Buscar en Cámara">
+      </label>
+      <button class="o2-icon-button" aria-controls="actividad" aria-expanded="false" aria-label="Mostrar Actividad" title="Mostrar Actividad (⌥⌘0)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-open"/></svg></button>
+    </header>
+
+    <div class="o2-photos" id="fotos" role="region" aria-label="Cámara, 557 fotos y vídeos" tabindex="0">
+      <section class="o2-photos__section" aria-labelledby="mes-1">
+        <header class="o2-photos__header">
+          <h3 class="o2-photos__title" id="mes-1">Diciembre de 2026</h3>
+          <p class="o2-photos__meta">9 fotos y vídeos · hoy, desde el iPhone</p>
+        </header>
+        <div class="o2-photo-grid" role="listbox" aria-labelledby="mes-1" aria-multiselectable="true">
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4100.HEIC, foto" tabindex="-1"><img src="img/escena-4100.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4107.HEIC, foto" tabindex="-1"><img src="img/escena-4107.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo o2-photo--video" role="option" aria-selected="false" aria-label="IMG_4114.MOV, vídeo de 0:42" tabindex="-1"><img src="img/escena-4114.svg" alt="" loading="lazy"><span class="o2-photo__badge"><svg class="o2-icon" aria-hidden="true"><use href="#i-play"/></svg>0:42</span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4121.HEIC, foto" tabindex="-1"><img src="img/escena-4121.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="true" aria-label="IMG_4128.HEIC, foto" tabindex="-1"><img src="img/escena-4128.svg" alt="" loading="lazy"><span class="o2-photo__check" aria-hidden="true"><svg class="o2-icon" aria-hidden="true"><use href="#i-check"/></svg></span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4135.HEIC, foto" tabindex="-1"><img src="img/escena-4135.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4142.HEIC, foto" tabindex="-1"><img src="img/escena-4142.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo o2-photo--uploading" role="option" aria-selected="false" aria-label="IMG_4149.HEIC, foto, subiendo, 60 %" tabindex="-1"><img src="img/escena-4149.svg" alt="" loading="lazy"><span class="o2-photo__upload">Subiendo… 60 %<span class="o2-progress" role="progressbar" aria-label="Subida de IMG_4149" aria-valuenow="60" aria-valuemin="0" aria-valuemax="100" style="--o2-progress: 0.6"><span></span></span></span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4156.HEIC, foto" tabindex="-1"><img src="img/escena-4156.svg" alt="" loading="lazy"></div>
+        </div>
+      </section>
+      <section class="o2-photos__section" aria-labelledby="mes-2">
+        <header class="o2-photos__header">
+          <h3 class="o2-photos__title" id="mes-2">Noviembre de 2026</h3>
+          <p class="o2-photos__meta">14 fotos y vídeos · Madrid, Toledo</p>
+        </header>
+        <div class="o2-photo-grid" role="listbox" aria-labelledby="mes-2" aria-multiselectable="true">
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4163.HEIC, foto" tabindex="-1"><img src="img/escena-4163.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4170.HEIC, foto" tabindex="-1"><img src="img/escena-4170.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4177.HEIC, foto" tabindex="-1"><img src="img/escena-4177.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo o2-photo--video" role="option" aria-selected="false" aria-label="IMG_4184.MOV, vídeo de 1:05" tabindex="-1"><img src="img/escena-4184.svg" alt="" loading="lazy"><span class="o2-photo__badge"><svg class="o2-icon" aria-hidden="true"><use href="#i-play"/></svg>1:05</span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4191.HEIC, foto" tabindex="-1"><img src="img/escena-4191.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4198.HEIC, foto" tabindex="-1"><img src="img/escena-4198.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4205.HEIC, foto" tabindex="-1"><img src="img/escena-4205.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4212.HEIC, foto" tabindex="-1"><img src="img/escena-4212.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4219.HEIC, foto" tabindex="-1"><img src="img/escena-4219.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo o2-photo--video" role="option" aria-selected="false" aria-label="IMG_4226.MOV, vídeo de 12:31" tabindex="-1"><img src="img/escena-4226.svg" alt="" loading="lazy"><span class="o2-photo__badge"><svg class="o2-icon" aria-hidden="true"><use href="#i-play"/></svg>12:31</span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4233.HEIC, foto" tabindex="-1"><img src="img/escena-4233.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4240.HEIC, foto" tabindex="-1"><img src="img/escena-4240.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4247.HEIC, foto" tabindex="-1"><img src="img/escena-4247.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4254.HEIC, foto" tabindex="-1"><img src="img/escena-4254.svg" alt="" loading="lazy"></div>
+        </div>
+      </section>
+      <section class="o2-photos__section" aria-labelledby="mes-3">
+        <header class="o2-photos__header">
+          <h3 class="o2-photos__title" id="mes-3">Octubre de 2026</h3>
+          <p class="o2-photos__meta">11 fotos y vídeos</p>
+        </header>
+        <div class="o2-photo-grid" role="listbox" aria-labelledby="mes-3" aria-multiselectable="true">
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4261.HEIC, foto" tabindex="-1"><img src="img/escena-4261.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4268.HEIC, foto" tabindex="-1"><img src="img/escena-4268.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4275.HEIC, foto" tabindex="-1"><img src="img/escena-4275.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo o2-photo--video" role="option" aria-selected="false" aria-label="IMG_4282.MOV, vídeo de 0:18" tabindex="-1"><img src="img/escena-4282.svg" alt="" loading="lazy"><span class="o2-photo__badge"><svg class="o2-icon" aria-hidden="true"><use href="#i-play"/></svg>0:18</span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4289.HEIC, foto" tabindex="-1"><img src="img/escena-4289.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4296.HEIC, foto" tabindex="-1"><img src="img/escena-4296.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4303.HEIC, foto" tabindex="-1"><img src="img/escena-4303.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4310.HEIC, foto" tabindex="-1"><img src="img/escena-4310.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo o2-photo--video" role="option" aria-selected="false" aria-label="IMG_4317.MOV, vídeo de 0:18" tabindex="-1"><img src="img/escena-4317.svg" alt="" loading="lazy"><span class="o2-photo__badge"><svg class="o2-icon" aria-hidden="true"><use href="#i-play"/></svg>0:18</span></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4324.HEIC, foto" tabindex="-1"><img src="img/escena-4324.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4331.HEIC, foto" tabindex="-1"><img src="img/escena-4331.svg" alt="" loading="lazy"></div>
+        </div>
+      </section>
+      <section class="o2-photos__section" aria-labelledby="mes-4">
+        <header class="o2-photos__header">
+          <h3 class="o2-photos__title" id="mes-4">Septiembre de 2026</h3>
+          <p class="o2-photos__meta">12 fotos y vídeos · Valencia</p>
+        </header>
+        <div class="o2-photo-grid" role="listbox" aria-labelledby="mes-4" aria-multiselectable="true">
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4338.HEIC, foto" tabindex="-1"><img src="img/escena-4338.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4345.HEIC, foto" tabindex="-1"><img src="img/escena-4345.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4352.HEIC, foto" tabindex="-1"><img src="img/escena-4352.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4359.HEIC, foto" tabindex="-1"><img src="img/escena-4359.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4366.HEIC, foto" tabindex="-1"><img src="img/escena-4366.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4373.HEIC, foto" tabindex="-1"><img src="img/escena-4373.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4380.HEIC, foto" tabindex="-1"><img src="img/escena-4380.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4387.HEIC, foto" tabindex="-1"><img src="img/escena-4387.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4394.HEIC, foto" tabindex="-1"><img src="img/escena-4394.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4401.HEIC, foto" tabindex="-1"><img src="img/escena-4401.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4408.HEIC, foto" tabindex="-1"><img src="img/escena-4408.svg" alt="" loading="lazy"></div>
+          <div class="o2-photo" role="option" aria-selected="false" aria-label="IMG_4415.HEIC, foto" tabindex="-1"><img src="img/escena-4415.svg" alt="" loading="lazy"></div>
+        </div>
+      </section>
+    </div>
+
+    <nav class="o2-years" aria-label="Ir a un año">
+      <a href="#mes-1" aria-current="true">2026</a>
+      <a href="#">2025</a>
+      <a href="#">2024</a>
+      <a href="#">2023</a>
+    </nav>
+
+    <footer class="o2-statusbar">
+      <p class="o2-statusbar__text" role="status"><strong>1 seleccionada</strong> de 557 fotos y vídeos</p>
+      <div class="o2-statusbar__actions">
+        <svg class="o2-icon o2-icon--xs" aria-hidden="true" style="color: var(--o2-text-secondary)"><use href="#i-image"/></svg>
+        <input class="o2-slider" type="range" min="88" max="240" value="112" aria-label="Tamaño de las miniaturas" data-thumb-slider="#fotos">
+        <svg class="o2-icon" aria-hidden="true" style="color: var(--o2-text-secondary)"><use href="#i-image"/></svg>
+      </div>
+    </footer>
+  </main>
+</div>
+</body>
+</html>

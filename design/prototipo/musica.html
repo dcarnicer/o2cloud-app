@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="es" data-platform="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Música — O2 Cloud</title>
+<link rel="stylesheet" href="prototipo.css">
+<script src="prototipo.js"></script>
+</head>
+<body>
+<!-- iconos:inicio -->
+<svg class="o2-sprite" aria-hidden="true" focusable="false">
+<symbol id="i-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" /></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /><circle cx="12" cy="13" r="3" /></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6" /></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+<symbol id="i-list-music" viewBox="0 0 24 24"><path d="M16 5H3" /><path d="M11 12H3" /><path d="M11 19H3" /><path d="M21 16V5" /><circle cx="18" cy="16" r="3" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /><circle cx="12" cy="10" r="3" /></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></symbol>
+<symbol id="i-panel-right-open" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /><path d="m10 15-3-3 3-3" /></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" /><rect x="5" y="3" width="5" height="18" rx="1" /></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
+<symbol id="i-shuffle" viewBox="0 0 24 24"><path d="m18 14 4 4-4 4" /><path d="m18 2 4 4-4 4" /><path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" /><path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" /><path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" /></symbol>
+<symbol id="i-skip-back" viewBox="0 0 24 24"><path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" /><path d="M3 20V4" /></symbol>
+<symbol id="i-skip-forward" viewBox="0 0 24 24"><path d="M21 4v16" /><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+<symbol id="i-users-round" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0" /><circle cx="10" cy="8" r="5" /><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></symbol>
+<symbol id="i-volume-1" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /></symbol>
+<symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></symbol>
+</svg>
+<!-- iconos:fin -->
+
+<div class="o2-window o2-window--player">
+  <div class="o2-traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <aside class="o2-sidebar" aria-label="Barra lateral">
+    <div class="o2-sidebar__scroll">
+      <nav class="o2-nav" aria-label="Lugares">
+        <section aria-labelledby="nav-archivos">
+          <h2 class="o2-nav__label" id="nav-archivos">Archivos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-cloud"/></svg><span>O2 Cloud</span></a></li>
+            <li><a class="o2-nav-item" href="archivos.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Viajes</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Facturas 2025</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Trabajo</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-fotos">
+          <h2 class="o2-nav__label" id="nav-fotos">Fotos</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="camara.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-camera"/></svg><span>Cámara</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span>Momentos</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-map-pin"/></svg><span>Lugares</span></a></li>
+            <li><a class="o2-nav-item" href="personas.html"><svg class="o2-icon" aria-hidden="true"><use href="#i-users-round"/></svg><span>Personas</span></a></li>
+          </ul>
+        </section>
+        <section aria-labelledby="nav-biblioteca">
+          <h2 class="o2-nav__label" id="nav-biblioteca">Biblioteca</h2>
+          <ul class="o2-nav__list" role="list">
+            <li><a class="o2-nav-item" href="musica.html" aria-current="page"><svg class="o2-icon" aria-hidden="true"><use href="#i-music"/></svg><span>Música</span></a></li>
+            <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-file-text"/></svg><span>Documentos</span></a></li>
+          </ul>
+        </section>
+        <ul class="o2-nav__list o2-nav__group" role="list">
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-link"/></svg><span>Enlaces compartidos</span></a></li>
+          <li><a class="o2-nav-item" href="#"><svg class="o2-icon" aria-hidden="true"><use href="#i-trash-2"/></svg><span>Papelera</span><span class="o2-counter" aria-label="15 elementos">15</span></a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <!-- Pie fijo: actividad y cuota -->
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary" aria-controls="actividad" aria-expanded="false" title="Mostrar Actividad">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg>
+        <span class="o2-summary__text">2 en curso</span>
+        <span class="o2-summary__aside">8 min</span>
+      </button>
+      <button class="o2-summary o2-summary--danger" aria-controls="actividad" aria-expanded="false" title="Mostrar lo que necesita tu atención">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+        <span class="o2-summary__text">3 necesitan algo</span>
+      </button>
+      <div class="o2-quota">
+        <span>201 GB de 500 GB</span>
+        <div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" aria-valuetext="201 GB de 500 GB" style="--o2-progress: 0.402"><span></span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Contenido -->
+  <main class="o2-main">
+    <header class="o2-toolbar">
+      <div class="o2-toolbar__nav">
+        <button class="o2-icon-button" aria-label="Atrás" title="Atrás (⌘[)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+        <button class="o2-icon-button" aria-label="Adelante" title="Adelante (⌘])" disabled><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+      </div>
+      <h1 class="o2-toolbar__title">Música</h1>
+      <div class="o2-toolbar__spacer"></div>
+      <div class="o2-segmented o2-segmented--text" role="group" aria-label="Ver por">
+        <button aria-pressed="true">Canciones</button>
+        <button aria-pressed="false">Álbumes</button>
+        <button aria-pressed="false">Artistas</button>
+      </div>
+      <label class="o2-search" style="--o2-search-width: 188px">
+        <svg class="o2-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" placeholder="Buscar en Música" aria-label="Buscar en Música">
+      </label>
+      <button class="o2-icon-button" aria-controls="actividad" aria-expanded="false" aria-label="Mostrar Actividad" title="Mostrar Actividad (⌥⌘0)"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-open"/></svg></button>
+    </header>
+
+    <div class="o2-viewbar">
+      <p class="o2-viewbar__text">34 canciones · 2 h 6 min · de las etiquetas de los archivos</p>
+      <button class="o2-button o2-button--primary o2-button--sm"><svg class="o2-icon" aria-hidden="true" style="fill: currentColor; stroke-width: 0"><use href="#i-play"/></svg>Reproducir</button>
+      <button class="o2-button o2-button--sm"><svg class="o2-icon" aria-hidden="true"><use href="#i-shuffle"/></svg>Aleatorio</button>
+    </div>
+    <div class="o2-list o2-list--music" role="grid" aria-label="Canciones" aria-rowcount="35" tabindex="0">
+      <div class="o2-list__head" role="row" aria-rowindex="1">
+        <div class="o2-colhead o2-colhead--num" role="columnheader"><span class="o2-sr-only">Número de pista</span>#</div>
+        <div class="o2-colhead" role="columnheader">Título</div>
+        <div class="o2-colhead" role="columnheader" aria-sort="ascending">Artista <svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-up"/></svg></div>
+        <div class="o2-colhead o2-col-album" role="columnheader">Álbum</div>
+        <div class="o2-colhead o2-colhead--num" role="columnheader">Duración</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="2">
+        <div class="o2-cell o2-cell--track" role="gridcell">1</div>
+        <div class="o2-cell" role="gridcell">Neón</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Luces de ciudad</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:42</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="3">
+        <div class="o2-cell o2-cell--track" role="gridcell">2</div>
+        <div class="o2-cell" role="gridcell">Autopista</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Luces de ciudad</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4:05</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="4" data-playing>
+        <div class="o2-cell o2-cell--track" role="gridcell"><svg class="o2-icon o2-icon--xs" aria-hidden="true"><use href="#i-volume-2"/></svg><span class="o2-sr-only">Sonando</span></div>
+        <div class="o2-cell" role="gridcell">Azotea</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Luces de ciudad</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:18</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="5">
+        <div class="o2-cell o2-cell--track" role="gridcell">4</div>
+        <div class="o2-cell" role="gridcell">Medianoche</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Luces de ciudad</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">5:01</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="6">
+        <div class="o2-cell o2-cell--track" role="gridcell">5</div>
+        <div class="o2-cell" role="gridcell">Semáforo</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Luces de ciudad</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2:57</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="7">
+        <div class="o2-cell o2-cell--track" role="gridcell">6</div>
+        <div class="o2-cell" role="gridcell">Tráfico</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Luces de ciudad</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:36</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="8">
+        <div class="o2-cell o2-cell--track" role="gridcell">2</div>
+        <div class="o2-cell" role="gridcell">Chiringuito</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Banda Sintética</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Verano 2025</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:12</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="9">
+        <div class="o2-cell o2-cell--track" role="gridcell">4</div>
+        <div class="o2-cell" role="gridcell">Sombrilla</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Coro Inventado</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Verano 2025</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2:48</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="10">
+        <div class="o2-cell o2-cell--track" role="gridcell">1</div>
+        <div class="o2-cell" role="gridcell">Niebla</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Cuarteto Ficticio</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Norte</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4:21</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="11">
+        <div class="o2-cell o2-cell--track" role="gridcell">2</div>
+        <div class="o2-cell" role="gridcell">Montaña</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Cuarteto Ficticio</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Norte</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:55</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="12">
+        <div class="o2-cell o2-cell--track" role="gridcell">3</div>
+        <div class="o2-cell" role="gridcell">Río frío</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Cuarteto Ficticio</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Norte</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4:40</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="13">
+        <div class="o2-cell o2-cell--track" role="gridcell">4</div>
+        <div class="o2-cell" role="gridcell">Hoguera</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Cuarteto Ficticio</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Norte</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:03</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="14">
+        <div class="o2-cell o2-cell--track" role="gridcell">5</div>
+        <div class="o2-cell" role="gridcell">Camino</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Cuarteto Ficticio</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Norte</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">5:12</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="15">
+        <div class="o2-cell o2-cell--track" role="gridcell">6</div>
+        <div class="o2-cell" role="gridcell">Invierno</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Cuarteto Ficticio</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Norte</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4:08</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="16">
+        <div class="o2-cell o2-cell--track" role="gridcell">3</div>
+        <div class="o2-cell" role="gridcell">Ola</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Dúo Imaginario</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Verano 2025</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:27</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="17">
+        <div class="o2-cell o2-cell--track" role="gridcell"></div>
+        <div class="o2-cell" role="gridcell">Grabación guitarra</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Dúo Imaginario</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">—</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">1:46</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="18">
+        <div class="o2-cell o2-cell--track" role="gridcell">1</div>
+        <div class="o2-cell" role="gridcell">Mar de fondo</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Los Ejemplos</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Mareas</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:51</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="19">
+        <div class="o2-cell o2-cell--track" role="gridcell">2</div>
+        <div class="o2-cell" role="gridcell">Bajamar</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Los Ejemplos</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Mareas</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">4:14</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="20">
+        <div class="o2-cell o2-cell--track" role="gridcell">3</div>
+        <div class="o2-cell" role="gridcell">Faro</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Los Ejemplos</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Mareas</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">3:33</div>
+      </div>
+      <div class="o2-row" role="row" aria-selected="false" aria-rowindex="21">
+        <div class="o2-cell o2-cell--track" role="gridcell">4</div>
+        <div class="o2-cell" role="gridcell">Arena</div>
+        <div class="o2-cell o2-cell--muted" role="gridcell">Los Ejemplos</div>
+        <div class="o2-cell o2-cell--muted o2-col-album" role="gridcell">Mareas</div>
+        <div class="o2-cell o2-cell--num" role="gridcell">2:59</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Reproductor a lo ancho de la ventana -->
+  <section class="o2-player" aria-label="Reproductor">
+    <div class="o2-player__now">
+      <img src="img/disco-2.svg" alt="">
+      <div><strong>Azotea</strong><span>Banda Sintética — Luces de ciudad</span></div>
+    </div>
+    <div class="o2-player__center">
+      <div class="o2-player__controls">
+        <button class="o2-icon-button o2-icon-button--sm" aria-label="Aleatorio" aria-pressed="false"><svg class="o2-icon" aria-hidden="true"><use href="#i-shuffle"/></svg></button>
+        <button class="o2-icon-button" aria-label="Anterior"><svg class="o2-icon o2-icon--md" aria-hidden="true" style="fill: currentColor"><use href="#i-skip-back"/></svg></button>
+        <button class="o2-player__play" aria-label="Pausa"><svg class="o2-icon o2-icon--lg" aria-hidden="true"><use href="#i-pause"/></svg></button>
+        <button class="o2-icon-button" aria-label="Siguiente"><svg class="o2-icon o2-icon--md" aria-hidden="true" style="fill: currentColor"><use href="#i-skip-forward"/></svg></button>
+        <button class="o2-icon-button o2-icon-button--sm" aria-label="Repetir" aria-pressed="false"><svg class="o2-icon" aria-hidden="true"><use href="#i-repeat"/></svg></button>
+      </div>
+      <div class="o2-player__scrub"><span>1:12</span><input class="o2-slider" style="width: 100%; --_v: 0.36" type="range" min="0" max="198" value="72" aria-label="Posición" aria-valuetext="1:12 de 3:18"><span>3:18</span></div>
+    </div>
+    <div class="o2-player__end">
+      <svg class="o2-icon" aria-hidden="true"><use href="#i-volume-1"/></svg>
+      <input class="o2-slider" style="--_v: 0.7; width: 88px" type="range" min="0" max="100" value="70" aria-label="Volumen">
+      <button class="o2-icon-button" aria-label="A continuación" title="A continuación"><svg class="o2-icon" aria-hidden="true"><use href="#i-list-music"/></svg></button>
+    </div>
+  </section>
+</div>
+</body>
+</html>

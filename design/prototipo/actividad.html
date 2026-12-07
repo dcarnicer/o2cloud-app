@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="es" data-platform="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actividad: estados — prototipo O2 Cloud</title>
+<link rel="stylesheet" href="prototipo.css">
+<script src="prototipo.js"></script>
+</head>
+<body>
+<!-- iconos:inicio -->
+<svg class="o2-sprite" aria-hidden="true" focusable="false">
+<symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></symbol>
+<symbol id="i-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" /></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></symbol>
+<symbol id="i-cloud-check" viewBox="0 0 24 24"><path d="m17 15-5.5 5.5L9 18" /><path d="M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327" /></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+<symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01" /><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><path d="M21.946 12.013H2.054" /><path d="M6 16h.01" /></symbol>
+<symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></symbol>
+<symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></symbol>
+<symbol id="i-panel-right-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /><path d="m8 9 3 3-3 3" /></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1" /><rect x="5" y="3" width="5" height="18" rx="1" /></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+</svg>
+<!-- iconos:fin -->
+
+<div class="sim-sheet">
+  <div class="sim-sheet__intro">
+    <h1>Actividad: estados del panel</h1>
+    <p>Panel derecho de 320 px. Color solo para el estado: azul en curso, ámbar esperando, rojo error. Barra solo con progreso real.</p>
+  </div>
+
+  <div class="sim-row">
+    <!-- 1 · Todo a la vez ------------------------------------------------ -->
+    <figure class="sim-frame">
+      <figcaption><b>1 · Todo a la vez.</b> Lo que pide una decisión arriba, con una sola acción por fila; luego lo que avanza, la cola resumida y lo terminado plegado.</figcaption>
+      <aside class="o2-activity" aria-labelledby="t1">
+        <header class="o2-activity__header">
+          <h2 class="o2-activity__title" id="t1">Actividad</h2>
+          <button class="o2-button o2-button--ghost"><svg class="o2-icon" aria-hidden="true"><use href="#i-pause"/></svg>Pausar</button>
+          <button class="o2-icon-button" aria-label="Más: reintentar las fallidas, limpiar terminadas, abrir el registro" aria-haspopup="menu"><svg class="o2-icon" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
+          <button class="o2-icon-button" aria-label="Ocultar Actividad"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button>
+        </header>
+        <div class="o2-activity__summary">
+          <p style="font-size: var(--o2-font-size-md); color: var(--o2-text-primary)"><strong>8 pendientes</strong> · quedan 9,9 GB</p>
+          <p>Unos 11 min · ↑ 11,6 MB/s · ↓ 23,1 MB/s</p>
+          <div class="o2-progress" role="progressbar" aria-label="Progreso de la cola" aria-valuemin="0" aria-valuemax="100" aria-valuenow="35" aria-valuetext="5,4 de 15,3 GB" style="--o2-progress: 0.35"><span></span></div>
+        </div>
+        <div class="o2-activity__body">
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true" aria-controls="a1"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Necesita tu atención <span class="o2-counter">3</span></button></div>
+            <ul id="a1" role="list" data-collapsible>
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--warning" aria-hidden="true"><use href="#i-copy"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">Lisboa</span></div><p class="o2-aitem__msg">2 de 16 fotos ya tienen otra versión en O2. Las otras 14 se han subido.</p></div>
+                <div class="o2-aitem__action"><button class="o2-button o2-button--sm" aria-label="Elegir qué hacer con 2 fotos de Lisboa">Elegir…</button></div>
+              </li>
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--danger" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_0457.jpg</span></div><p class="o2-aitem__msg">O2 no acepta el archivo: su perfil de color no se puede leer.</p></div>
+                <div class="o2-aitem__action"><button class="o2-button o2-button--sm" aria-label="Reparar IMG_0457.jpg">Reparar…</button></div>
+              </li>
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--warning" aria-hidden="true"><use href="#i-hard-drive"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">Fotos 2019</span></div><p class="o2-aitem__msg">Esperando al disco «Externo». Seguirá sola al conectarlo.</p></div>
+              </li>
+            </ul>
+          </section>
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true" aria-controls="c1"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En curso <span class="o2-counter">2</span></button></div>
+            <ul id="c1" role="list" data-collapsible>
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--active" aria-hidden="true"><use href="#i-arrow-up"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">Ruta en bici 4K.mp4</span><span class="o2-aitem__eta">8 min</span></div>
+                <div class="o2-progress" role="progressbar" aria-label="Subida de Ruta en bici 4K.mp4" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" aria-valuetext="4,3 de 9,6 GB, quedan 8 minutos" style="--o2-progress: 0.45"><span></span></div>
+                <p class="o2-aitem__meta">Subiendo · 4,3 de 9,6 GB · 11,6 MB/s</p></div>
+              </li>
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--active" aria-hidden="true"><use href="#i-arrow-down"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">Timelapse puerto.mov</span><span class="o2-aitem__eta">2 min</span></div>
+                <div class="o2-progress" role="progressbar" aria-label="Descarga de Timelapse puerto.mov" aria-valuemin="0" aria-valuemax="100" aria-valuenow="29" aria-valuetext="1,1 de 3,8 GB, quedan 2 minutos" style="--o2-progress: 0.29"><span></span></div>
+                <p class="o2-aitem__meta">Descargando · 1,1 de 3,8 GB · 23,1 MB/s</p></div>
+              </li>
+            </ul>
+          </section>
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="false"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En cola <span class="o2-counter">5</span></button><span class="o2-asection__spacer"></span><button class="o2-button o2-button--link o2-button--sm">Ver todo</button></div>
+            <p class="o2-asection__note">5 subidas · 1,9 GB. La siguiente: <strong>IMG_4131.MOV</strong></p>
+          </section>
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="false"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Terminadas <span class="o2-counter">12</span></button><span class="o2-asection__spacer"></span><button class="o2-button o2-button--link o2-button--sm">Limpiar</button></div>
+          </section>
+        </div>
+      </aside>
+    </figure>
+
+    <!-- 2 · Detalle de errores, espera de O2 y cola abierta --------------- -->
+    <figure class="sim-frame">
+      <figcaption><b>2 · Detalles y cola abierta.</b> El error entero y el dato técnico al desplegar; la fila bajo el ratón enseña Cancelar; «Reintentar» con el foco del teclado.</figcaption>
+      <aside class="o2-activity" aria-labelledby="t2">
+        <header class="o2-activity__header">
+          <h2 class="o2-activity__title" id="t2">Actividad</h2>
+          <button class="o2-button o2-button--ghost"><svg class="o2-icon" aria-hidden="true"><use href="#i-pause"/></svg>Pausar</button>
+          <button class="o2-icon-button" aria-label="Más acciones de Actividad" aria-haspopup="menu"><svg class="o2-icon" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
+          <button class="o2-icon-button" aria-label="Ocultar Actividad"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button>
+        </header>
+        <div class="o2-activity__summary">
+          <p style="font-size: var(--o2-font-size-md); color: var(--o2-text-primary)"><strong>7 pendientes</strong> · quedan 7,2 GB</p>
+          <p>Unos 10 min · ↑ 11,6 MB/s</p>
+          <div class="o2-progress" role="progressbar" aria-label="Progreso de la cola" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44" aria-valuetext="5,6 de 12,8 GB" style="--o2-progress: 0.44"><span></span></div>
+        </div>
+        <div class="o2-activity__body">
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Necesita tu atención <span class="o2-counter">2</span></button></div>
+            <ul role="list">
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--danger" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+                <div>
+                  <div class="o2-aitem__title"><span class="o2-aitem__name">IMG_0457.jpg</span></div>
+                  <p class="o2-aitem__msg">O2 no acepta el archivo: su perfil de color no se puede leer.</p>
+                  <div class="o2-aitem__links">
+                    <button class="o2-button o2-button--link o2-button--sm" aria-expanded="true" aria-controls="det-0457">Ocultar detalles</button>
+                    <button class="o2-button o2-button--link o2-button--sm" aria-label="Quitar IMG_0457.jpg de la cola">Quitar</button>
+                  </div>
+                  <p class="o2-aitem__details" id="det-0457">MED-1000 · Pictures/IMG_0457.jpg → /Facturas 2025 · 3,2 MB · intento 2 de 2, 10:18</p>
+                </div>
+                <div class="o2-aitem__action"><button class="o2-button o2-button--sm" aria-label="Reparar IMG_0457.jpg">Reparar…</button></div>
+              </li>
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--danger" aria-hidden="true"><use href="#i-circle-alert"/></svg>
+                <div>
+                  <div class="o2-aitem__title"><span class="o2-aitem__name">Manual lavadora.pdf</span></div>
+                  <p class="o2-aitem__msg">No se ha podido descargar: O2 cortó la conexión. Reintentar sigue donde se quedó.</p>
+                </div>
+                <div class="o2-aitem__action"><button class="o2-button o2-button--sm" data-show-focus aria-label="Reintentar la descarga de Manual lavadora.pdf">Reintentar</button></div>
+              </li>
+            </ul>
+          </section>
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En curso <span class="o2-counter">2</span></button></div>
+            <ul role="list">
+              <li class="o2-aitem">
+                <svg class="o2-icon o2-status--active o2-spinner" aria-hidden="true"><use href="#i-loader-circle"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4120.MOV</span></div>
+                <p class="o2-aitem__msg">Enviado entero (1,3 GB). O2 tarda unos minutos en confirmar los archivos grandes.</p></div>
+              </li>
+              <li class="o2-aitem" data-hover>
+                <svg class="o2-icon o2-status--active" aria-hidden="true"><use href="#i-arrow-up"/></svg>
+                <div><div class="o2-aitem__title"><span class="o2-aitem__name">Ruta en bici 4K.mp4</span><span class="o2-aitem__eta">8 min</span></div>
+                <div class="o2-progress" role="progressbar" aria-label="Subida de Ruta en bici 4K.mp4" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" aria-valuetext="4,3 de 9,6 GB, quedan 8 minutos" style="--o2-progress: 0.45"><span></span></div>
+                <p class="o2-aitem__meta">Subiendo parte 2 de 3 · 4,3 de 9,6 GB</p></div>
+                <div class="o2-aitem__action"><button class="o2-icon-button o2-icon-button--sm" aria-label="Cancelar la subida de Ruta en bici 4K.mp4" title="Cancelar"><svg class="o2-icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+              </li>
+            </ul>
+          </section>
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En cola <span class="o2-counter">5</span></button><span class="o2-asection__spacer"></span><span class="o2-counter" style="padding-right: 8px">1,9 GB</span></div>
+            <ul role="list">
+              <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4131.MOV</span><span class="o2-aitem__eta">210 MB</span></div></li>
+              <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4132.MOV</span><span class="o2-aitem__eta">300 MB</span></div></li>
+              <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4133.MOV</span><span class="o2-aitem__eta">390 MB</span></div></li>
+              <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4134.MOV</span><span class="o2-aitem__eta">480 MB</span></div></li>
+              <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4135.MOV</span><span class="o2-aitem__eta">570 MB</span></div></li>
+            </ul>
+          </section>
+          <section class="o2-asection">
+            <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="false"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Terminadas <span class="o2-counter">12</span></button><span class="o2-asection__spacer"></span><button class="o2-button o2-button--link o2-button--sm">Limpiar</button></div>
+          </section>
+        </div>
+      </aside>
+    </figure>
+
+    <!-- 3 · Pausas y nada pendiente --------------------------------------- -->
+    <div class="sim-col">
+      <figure class="sim-frame">
+        <figcaption><b>3 · En pausa.</b> La pausa se dice una vez, arriba, con «Reanudar» destacado; las filas no la repiten.</figcaption>
+        <aside class="o2-activity" aria-labelledby="t3">
+          <header class="o2-activity__header">
+            <h2 class="o2-activity__title" id="t3">Actividad</h2>
+            <button class="o2-button o2-button--primary o2-button--sm"><svg class="o2-icon" aria-hidden="true"><use href="#i-play"/></svg>Reanudar</button>
+            <button class="o2-icon-button" aria-label="Más acciones de Actividad" aria-haspopup="menu"><svg class="o2-icon" aria-hidden="true"><use href="#i-ellipsis"/></svg></button>
+            <button class="o2-icon-button" aria-label="Ocultar Actividad"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button>
+          </header>
+          <div class="o2-activity__summary o2-activity__summary--paused">
+            <p style="font-size: var(--o2-font-size-md); color: var(--o2-text-primary)"><strong>En pausa</strong> · 3 pendientes, 900 MB</p>
+            <p>La pausaste a las 10:15. No se sube ni se descarga nada.</p>
+          </div>
+          <div class="o2-activity__body">
+            <section class="o2-asection">
+              <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>En cola <span class="o2-counter">3</span></button></div>
+              <ul role="list">
+                <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4140.MOV</span><span class="o2-aitem__eta">300 MB</span></div></li>
+                <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4141.MOV</span><span class="o2-aitem__eta">300 MB</span></div></li>
+                <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-arrow-up"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">IMG_4142.MOV</span><span class="o2-aitem__eta">300 MB</span></div></li>
+              </ul>
+            </section>
+            <section class="o2-asection">
+              <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="false"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Terminadas <span class="o2-counter">1</span></button><span class="o2-asection__spacer"></span><button class="o2-button o2-button--link o2-button--sm">Limpiar</button></div>
+            </section>
+          </div>
+        </aside>
+      </figure>
+
+      <figure class="sim-frame">
+        <figcaption><b>4 · Sesión caducada.</b> Un solo mensaje, en el panel y en el pie: la cola espera y sigue sola al volver a entrar.</figcaption>
+        <aside class="o2-activity" aria-labelledby="t4">
+          <header class="o2-activity__header">
+            <h2 class="o2-activity__title" id="t4">Actividad</h2>
+            <button class="o2-button o2-button--primary o2-button--sm">Iniciar sesión…</button>
+            <button class="o2-icon-button" aria-label="Ocultar Actividad"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button>
+          </header>
+          <div class="o2-activity__summary">
+            <p style="display: flex; gap: 8px; align-items: center; font-size: var(--o2-font-size-md); color: var(--o2-text-primary)"><svg class="o2-icon o2-status--warning" aria-hidden="true"><use href="#i-key-round"/></svg><strong>Esperando a que inicies sesión</strong></p>
+            <p>La sesión de O2 caducó a las 8:12. 5 pendientes, 1,9 GB.</p>
+          </div>
+        </aside>
+      </figure>
+
+      <figure class="sim-frame">
+        <figcaption><b>5 · Todo al día.</b> Sin botones que no hacen nada; lo último terminado a la vista.</figcaption>
+        <aside class="o2-activity" aria-labelledby="t5">
+          <header class="o2-activity__header">
+            <h2 class="o2-activity__title" id="t5">Actividad</h2>
+            <button class="o2-icon-button" aria-label="Ocultar Actividad"><svg class="o2-icon o2-icon--md" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button>
+          </header>
+          <div class="o2-activity__body">
+            <div class="o2-empty"><svg class="o2-icon o2-icon--lg" aria-hidden="true"><use href="#i-cloud-check"/></svg><strong>Todo al día</strong><span>Nada pendiente de subir ni de bajar.</span></div>
+            <section class="o2-asection">
+              <div class="o2-asection__head"><button class="o2-asection__toggle" aria-expanded="true"><svg class="o2-icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>Terminadas hoy <span class="o2-counter">3</span></button><span class="o2-asection__spacer"></span><button class="o2-button o2-button--link o2-button--sm">Limpiar</button></div>
+              <ul role="list">
+                <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-check"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">Factura agua T2.pdf</span><span class="o2-aitem__eta">Subido · 10:42</span></div></li>
+                <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-check"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">Reserva hotel Alfama.pdf</span><span class="o2-aitem__eta">Descargado · 10:31</span></div></li>
+                <li class="o2-aitem o2-aitem--compact"><svg class="o2-icon o2-status--quiet" aria-hidden="true"><use href="#i-check"/></svg><div class="o2-aitem__title"><span class="o2-aitem__name">Recetas</span><span class="o2-aitem__eta">Descargada · 9:58</span></div></li>
+              </ul>
+            </section>
+          </div>
+        </aside>
+      </figure>
+    </div>
+  </div>
+
+  <!-- Pie de la barra lateral ------------------------------------------- -->
+  <div class="sim-sheet__intro" style="margin-top: 32px">
+    <h1 style="font-size: var(--o2-font-size-lg)">Pie de la barra lateral</h1>
+    <p>Siempre en el mismo sitio; cada fila abre Actividad.</p>
+  </div>
+  <div class="sim-footers">
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary"><svg class="o2-icon" aria-hidden="true"><use href="#i-arrow-down-up"/></svg><span class="o2-summary__text">2 en curso</span><span class="o2-summary__aside">8 min</span></button>
+      <button class="o2-summary o2-summary--danger"><svg class="o2-icon" aria-hidden="true"><use href="#i-circle-alert"/></svg><span class="o2-summary__text">3 necesitan algo</span></button>
+      <div class="o2-quota"><span>201 GB de 500 GB</span><div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" style="--o2-progress: 0.402"><span></span></div></div>
+    </div>
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary o2-summary--quiet"><svg class="o2-icon" aria-hidden="true"><use href="#i-pause"/></svg><span class="o2-summary__text">En pausa · 3 pendientes</span></button>
+      <div class="o2-quota"><span>201 GB de 500 GB</span><div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" style="--o2-progress: 0.402"><span></span></div></div>
+    </div>
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary o2-summary--warning"><svg class="o2-icon" aria-hidden="true"><use href="#i-key-round"/></svg><span class="o2-summary__text">Sesión caducada</span></button>
+      <div class="o2-quota"><span>201 GB de 500 GB</span><div class="o2-progress o2-progress--thin" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="201" style="--o2-progress: 0.402"><span></span></div></div>
+    </div>
+    <div class="o2-sidebar__footer">
+      <button class="o2-summary o2-summary--quiet"><svg class="o2-icon" aria-hidden="true"><use href="#i-cloud-check"/></svg><span class="o2-summary__text">Todo al día</span></button>
+      <div class="o2-quota"><span>471 de 500 GB · casi lleno</span><div class="o2-progress o2-progress--thin o2-progress--warning" role="meter" aria-label="Espacio usado" aria-valuemin="0" aria-valuemax="500" aria-valuenow="471" style="--o2-progress: 0.942"><span></span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
