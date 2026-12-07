@@ -601,6 +601,10 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
             queue.change(&app, |view| view.finish(&job.id, &outcome));
             continue;
         }
+        // A job paused and resumed at once: its last run's CLI, asked to
+        // stop, must be gone before it starts again, or both would send the
+        // same file.
+        crate::cli::stopped_runs_ended(crate::cli::STOP_GRACE).await;
         let task = {
             let app = app.clone();
             let job = job.clone();
@@ -707,8 +711,10 @@ mod tests {
         ));
         assert_eq!(sync.lane(), Lane::Upload);
         // Older queues have none, and plain uploads don't write it.
-        let plain: JobSpec =
-            serde_json::from_str(r#"{"kind":"upload_path","path":"/d","folder_id":null,"folder_path":"/"}"#).unwrap();
+        let plain: JobSpec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/d","folder_id":null,"folder_path":"/"}"#,
+        )
+        .unwrap();
         assert!(matches!(plain, JobSpec::UploadPath { sync: None, .. }));
         assert!(!serde_json::to_string(&plain).unwrap().contains("sync"));
     }
@@ -968,6 +974,92 @@ mod tests {
         assert_eq!(cleared.len(), 1);
         assert_eq!(cleared[0].partials.len(), 1);
         assert!(view.jobs.is_empty());
+    }
+
+    /// A queue.json as 0.5.6 (CLI 1.9.1) wrote it, made up for the test:
+    /// what an upload in parts had sent, conflicts as the 1.x CLI described
+    /// them (its `file` event: `cloud` with `id` or `parts`), a sync, a
+    /// zip, a Photos item, downloads.
+    const QUEUE_0_5_6: &str = r#"{"jobs":[
+        {"id":"u1","spec":{"kind":"upload_path","path":"/Volumes/Externo/Videos/clip.mov","folder_id":11,"folder_path":"/Videos","on_conflict":null,"known_sha256":null},"name":"clip.mov","size":5368709120,"state":"running","message":"Subiendo clip.mov (el CLI lo trocea)…","partials":[{"name":"clip.mov","folder_id":11,"folder_path":"/Videos","before":[101],"size":5368709120}]},
+        {"id":"u2","spec":{"kind":"upload_path","path":"/Volumes/Externo/Docs/informe.pdf","folder_id":12,"folder_path":"/Docs","on_conflict":null,"known_sha256":"9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0"},"name":"informe.pdf","size":1000,"state":"failed","message":"Hay otra versión en O2: elige qué hacer","partials":[],"conflicts":[{"event":"file","local":"/Volumes/Externo/Docs/informe.pdf","name":"informe.pdf","folderid":12,"size":1000,"modified":"2026-11-30T10:00:00Z","skipped":true,"action":"conflict","cloud":{"size":900,"modified":"2026-11-01T09:00:00Z","id":555}}]},
+        {"id":"u3","spec":{"kind":"upload_path","path":"/Volumes/Externo/Album","folder_id":null,"folder_path":"/","on_conflict":null,"known_sha256":null,"zip":true},"name":"Album.zip","size":0,"state":"failed","message":"Hay otra versión en O2: elige qué hacer","partials":[],"conflicts":[{"event":"file","local":"/Volumes/Externo/Album","zip":true,"name":"Album.zip","folderid":1,"size":20000,"modified":null,"skipped":true,"action":"conflict","cloud":{"size":19000,"modified":null,"parts":[31,32]}}]},
+        {"id":"u4","spec":{"kind":"upload_path","path":"/Volumes/Externo/Fotos","folder_id":13,"folder_path":"/Fotos","on_conflict":null,"known_sha256":null,"sync":{"delete":true,"delete_max":3}},"name":"Fotos","size":0,"state":"queued","message":"","partials":[]},
+        {"id":"u5","spec":{"kind":"upload_path","path":"/Volumes/Externo/b.txt","folder_id":12,"folder_path":"/Docs","on_conflict":"overwrite","known_sha256":null},"name":"b.txt","size":3,"state":"waiting","message":"Esperando: no se encuentra /Volumes/Externo/b.txt (¿disco desconectado?). Seguirá al volver.","partials":[]},
+        {"id":"p1","spec":{"kind":"upload_photo","asset_id":"0000-AAAA/L0/001","folder_id":null,"folder_path":"/"},"name":"IMG_0001.HEIC","size":2000,"state":"queued","message":"","partials":[]},
+        {"id":"d1","spec":{"kind":"download","args":{"id":201,"name":"pelicula.mkv","dest":"/Volumes/Externo/Descargas/pelicula.mkv","chunked":true,"cliSplit":true,"manifestId":203,"parts":[{"id":201,"name":"pelicula.mkv.001","size":4194304000},{"id":202,"name":"pelicula.mkv.002","size":1000}],"size":4194305000,"folderId":14,"folderPath":"/Pelis","overwrite":false}},"name":"pelicula.mkv","size":4194305000,"state":"done","message":"Descargado","partials":[]},
+        {"id":"d2","spec":{"kind":"download_folder","id":15,"name":"Viaje","dest":"/Volumes/Externo/Descargas"},"name":"Viaje","size":0,"state":"failed","message":"No se pudieron descargar 1 de 3 archivos","partials":[]}
+    ],"paused":"user"}"#;
+
+    #[test]
+    fn reads_the_queue_0_5_6_left() {
+        let view = serde_json::from_slice::<QueueView>(QUEUE_0_5_6.as_bytes())
+            .expect("0.5.6's queue.json reads")
+            .restored();
+        assert_eq!(view.jobs.len(), 8);
+        assert_eq!(view.paused, Some(Paused::User));
+        // The upload that was running waits at its place, with what it had
+        // sent in parts (to resume, or to trash if removed).
+        assert_eq!(view.jobs[0].state, JobState::Queued);
+        assert_eq!(view.jobs[0].partials[0].before, [101]);
+        assert_eq!(view.jobs[0].partials[0].size, 5_368_709_120);
+        assert!(matches!(
+            &view.jobs[3].spec,
+            JobSpec::UploadPath { sync: Some(sync), .. } if sync.delete && sync.delete_max == Some(3)
+        ));
+        assert!(matches!(
+            &view.jobs[2].spec,
+            JobSpec::UploadPath { zip: true, .. }
+        ));
+        assert!(matches!(
+            &view.jobs[4].spec,
+            JobSpec::UploadPath { on_conflict: Some(policy), .. } if policy == "overwrite"
+        ));
+        assert_eq!(view.jobs[4].state, JobState::Waiting);
+        let JobSpec::Download { args } = &view.jobs[6].spec else {
+            panic!("a download");
+        };
+        assert_eq!(args.parts.as_ref().map(Vec::len), Some(2));
+        assert_eq!((args.cli_split, args.manifest_id), (Some(true), Some(203)));
+        assert_eq!(view.jobs[7].lane(), Lane::Download);
+
+        // Its conflicts, in the 1.x CLI's words, are still asked about:
+        // they read as the app's conflicts now, the cloud's copy in `cloud`
+        // as the front reads it.
+        let conflict = |job: usize| -> crate::types::UploadConflict {
+            serde_json::from_value(view.jobs[job].conflicts[0].clone()).unwrap()
+        };
+        let file = conflict(1);
+        assert_eq!(
+            (file.local.as_str(), file.name.as_str(), file.size, file.zip),
+            (
+                "/Volumes/Externo/Docs/informe.pdf",
+                "informe.pdf",
+                1000,
+                false
+            )
+        );
+        assert_eq!(
+            (file.cloud.size, file.cloud.modified.as_deref()),
+            (900, Some("2026-11-01T09:00:00Z"))
+        );
+        assert_eq!(
+            crate::transfer::conflict_message(&file),
+            "Ya hay un informe.pdf de otro tamaño en O2 (900 B allí, 1000 B aquí)"
+        );
+        let zip = conflict(2);
+        assert!(zip.zip && zip.local == "/Volumes/Externo/Album");
+        assert_eq!((zip.cloud.size, zip.cloud.modified), (19000, None));
+        // Kept as they were: saved again, the front finds what it did.
+        let saved = serde_json::to_value(&view).unwrap();
+        assert_eq!(saved["jobs"][1]["conflicts"][0]["cloud"]["size"], 900);
+        assert_eq!(saved["jobs"][2]["conflicts"][0]["zip"], true);
+        let back: QueueView = serde_json::from_value(saved).unwrap();
+        assert_eq!(back, view);
+        // Answered, they go.
+        let mut view = view;
+        view.conflicts_answered("u2");
+        assert!(view.jobs[1].conflicts.is_empty());
     }
 
     #[test]

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::cli_schema::{Action, Item, Reason};
+
 /// A folder as returned by `o2cloud ls --json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFolder {
@@ -348,26 +350,107 @@ pub struct MkdirOutput {
     pub created: bool,
 }
 
-/// Raw shape produced by `o2cloud upload --json`. From 0.9.0 on, a file the
-/// CLI splits (over its 4 GB limit) has `parts` instead of `id`; the app
-/// chunks first, so it always expects one `id`, but parse both shapes so a
-/// future CLI cannot turn this into a confusing "missing field" error.
+/// What `o2cloud upload` says of a file: an `item` of `--json-lines`, or
+/// of `--json`'s `items` (schema 2). The common fields, and the upload's
+/// own.
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct UploadOutput {
+pub struct UploadItem {
+    #[serde(flatten)]
+    pub item: Item,
+    /// A conflict's (`action: "conflict"`): the cloud's copy of another
+    /// size. A part there twice, not all of it this file's, is a conflict
+    /// without it (the reason is in `error`).
     #[serde(default)]
-    pub id: Option<u64>,
-    #[serde(default)]
-    pub parts: Vec<u64>,
-    /// What the CLI did: `uploaded`, `updated`, `skipped`, `differs`…
-    #[serde(default)]
-    pub action: Option<String>,
-    /// Extra copies of its parts (a part there twice) the CLI moved to the
-    /// trash (1.6.0).
-    #[serde(default)]
-    pub duplicates_trashed: Vec<u64>,
-    /// The SHA-256 of the file, when the CLI sent all of it in this run.
+    pub existing: Option<ExistingCopy>,
+    /// The SHA-256 of the file, when the CLI sent all of it in this run
+    /// (not when it resumed parts, nor when it skipped the file).
     #[serde(default)]
     pub sha256: Option<String>,
+    /// Extra copies of its parts (a part there twice) the CLI moved to the
+    /// trash.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub duplicates_trashed: Vec<u64>,
+}
+
+/// The cloud's copy of a file uploaded again with another size: the CLI's
+/// `existing` (1.x called it `cloud`, and so does the app's conflict).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExistingCopy {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub size: u64,
+    /// ISO 8601.
+    #[serde(default)]
+    pub modified: Option<String>,
+    /// Its IDs (several for a file in parts); 1.x had `id` or `parts`.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub ids: Vec<u64>,
+}
+
+/// A file not uploaded because the folder has one of that name with
+/// another size, for the user to choose to overwrite it or not: what the
+/// front shows and asks about (`UploadConflict` in main.ts). The queue
+/// keeps it as JSON in `Job::conflicts`, as 0.5.x wrote it (the 1.x CLI's
+/// `file` event, with `cloud`): that reads as this too.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadConflict {
+    /// What to upload again to overwrite it: the file, or the folder
+    /// that went as a .zip.
+    #[serde(default)]
+    pub local: String,
+    /// A folder sent as a .zip: uploading it again zips it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub zip: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub size: u64,
+    /// ISO 8601.
+    #[serde(default)]
+    pub modified: Option<String>,
+    /// The cloud's copy.
+    #[serde(default)]
+    pub cloud: ExistingCopy,
+}
+
+/// What an upload did with a file, as the app keeps it (`UploadItem` read
+/// into the app's terms). The app sends files over the CLI's 4 GB limit
+/// for the CLI to split, and expects their `parts`; any other file has one
+/// `id`.
+#[derive(Debug, Clone, Default)]
+pub struct UploadOutput {
+    /// A whole file's ID.
+    pub id: Option<u64>,
+    /// A file stored in parts: the parts' IDs, in order. A resumed upload
+    /// lists them all, those that were already there too.
+    pub parts: Vec<u64>,
+    /// Why the CLI skipped it: `same` (already there; the IDs are the
+    /// cloud's). None for one it uploaded.
+    pub reason: Option<Reason>,
+    /// Extra copies of its parts (a part there twice) the CLI moved to the
+    /// trash.
+    pub duplicates_trashed: Vec<u64>,
+    /// The SHA-256 of the file, when the CLI sent all of it in this run.
+    pub sha256: Option<String>,
+}
+
+impl From<UploadItem> for UploadOutput {
+    fn from(upload: UploadItem) -> Self {
+        let mut ids = upload.item.ids;
+        let (id, parts) = match ids.len() {
+            1 => (ids.pop(), Vec::new()),
+            _ => (None, ids),
+        };
+        Self {
+            id,
+            parts,
+            reason: upload
+                .item
+                .reason
+                .filter(|_| upload.item.action == Some(Action::Skipped)),
+            duplicates_trashed: upload.duplicates_trashed,
+            sha256: upload.sha256,
+        }
+    }
 }
 
 impl UploadOutput {
@@ -429,6 +512,16 @@ pub struct TransferProgress {
 
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+/// `null` as the type's default (0, an empty list), not an error: for the
+/// CLI's counts and lists, and what the queue kept of them.
+pub(crate) fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// What a folder with no name shows as.

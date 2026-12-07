@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
-use crate::cli_schema::{self, Capabilities, Envelope};
+use crate::cli_schema::{self, Capabilities, Envelope, Event, WaitingEvent};
 use crate::types::{CliInfo, CliRelease};
 
 const RELEASES_API: &str =
@@ -400,8 +400,7 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     app: AppHandle,
     stream: &'static str,
     mut login_window: Option<tokio::sync::oneshot::Sender<()>>,
-    progress: Option<Arc<AtomicU64>>,
-    waiting: Option<WaitingSlot>,
+    watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> String {
     let mut lines = BufReader::new(reader).lines();
@@ -413,20 +412,13 @@ async fn collect_stream<R: AsyncRead + Unpin>(
             let _ = events.send(line);
             continue;
         }
-        // `--json-lines`: the bytes the CLI has sent of the file so far.
-        if let Some(bytes) = progress.as_ref().and_then(|_| progress_bytes(&line)) {
-            if let Some(sink) = &progress {
-                sink.fetch_max(bytes, Ordering::Relaxed);
-            }
-            // Several a second: not worth a log line each.
-            continue;
-        }
-        // `--json-lines`: the CLI is waiting for O2, not stalled (see
-        // `Waiting`).
-        if let Some(slot) = waiting.as_ref()
-            && let Some(what) = waiting_event(&line)
+        // `--json-lines` of one file: what its watcher looks at (progress,
+        // waits, signs of life). Progress lines aren't kept: several a
+        // second.
+        if let Some(watched) = &watched
+            && !watched.read(&line)
         {
-            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(what);
+            continue;
         }
         if stream == "stderr"
             && opens_login_window(&line)
@@ -456,55 +448,114 @@ async fn collect_stream<R: AsyncRead + Unpin>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Waiting {
     /// O2 is still checking a copy uploaded moments ago (`MED-1017`), which
-    /// a replacement must wait for (`reason: "validating"`).
+    /// a replacement must wait for (`reason: "validating"`, or `retry`
+    /// events of that reason). In 2.x an overwrite sets the old copy aside
+    /// before sending the new one, so this can come before the upload too.
     Validating,
     /// O2 didn't answer once the whole file or part was sent (a `502`/`504`,
     /// or the connection died waiting), and may have stored it all the
-    /// same: CLI 1.8.1 looks for it in its folder for up to `patience`
+    /// same: the CLI looks for it in its folder for up to `patience`
     /// (`reason: "unanswered"`, `patience_s`) before failing.
     Unanswered { patience: Duration },
 }
 
-/// Where `run_events` leaves the last `waiting` event, for the caller to
-/// take.
-pub type WaitingSlot = Arc<Mutex<Option<Waiting>>>;
+impl Waiting {
+    /// What a `waiting` event waits for. Another reason a later CLI adds
+    /// is taken as a short wait, as `validating` is.
+    pub(crate) fn of(event: &WaitingEvent) -> Self {
+        if event.reason == "unanswered" {
+            Waiting::Unanswered {
+                patience: event
+                    .patience_s
+                    .map(Duration::from_secs)
+                    .unwrap_or(UNANSWERED_PATIENCE_MAX),
+            }
+        } else {
+            Waiting::Validating
+        }
+    }
+}
 
 /// How long the CLI waits for an unanswered upload at most (2 min plus 4
 /// per GB, up to 20): for an event without `patience_s`.
 const UNANSWERED_PATIENCE_MAX: Duration = Duration::from_secs(20 * 60);
 
-/// The `waiting` event `line` is, if it is one.
-pub(crate) fn waiting_event(line: &str) -> Option<Waiting> {
-    if !line.starts_with('{') {
-        return None;
+/// What a `--json-lines` run of one file has said so far that its watcher
+/// looks at (see `run_events`): kept up to date by the reader of its
+/// output, line by line.
+#[derive(Debug, Default)]
+pub struct Watched {
+    /// The `bytes` of the latest `progress` event: how much of the file the
+    /// CLI has moved. It can go back: a piece sent again after a busy
+    /// answer is counted again from its start.
+    bytes: AtomicU64,
+    /// Events other than `progress` read so far: each says the CLI is
+    /// alive and doing something (a retry, a wait, the file done).
+    events: AtomicU64,
+    /// The latest wait the CLI announced, until taken.
+    waiting: Mutex<Option<Waiting>>,
+}
+
+impl Watched {
+    pub fn bytes(&self) -> u64 {
+        self.bytes.load(Ordering::Relaxed)
     }
-    let event: serde_json::Value = serde_json::from_str(line).ok()?;
-    if event["event"] != "waiting" {
-        return None;
+
+    pub fn events(&self) -> u64 {
+        self.events.load(Ordering::Relaxed)
     }
-    Some(if event["reason"] == "unanswered" {
-        Waiting::Unanswered {
-            patience: event["patience_s"]
-                .as_u64()
-                .map(Duration::from_secs)
-                .unwrap_or(UNANSWERED_PATIENCE_MAX),
+
+    pub fn take_waiting(&self) -> Option<Waiting> {
+        self.waiting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    }
+
+    /// Take one line of the run's stdout. Whether to keep it with the
+    /// output: all but `progress` lines.
+    pub(crate) fn read(&self, line: &str) -> bool {
+        let Ok(event) = cli_schema::parse_event::<serde_json::Value, serde_json::Value>(line)
+        else {
+            return true;
+        };
+        if let Event::Progress(progress) = &event {
+            self.bytes.store(progress.bytes, Ordering::Relaxed);
+            return false;
         }
-    } else {
-        Waiting::Validating
-    })
+        self.events.fetch_add(1, Ordering::Relaxed);
+        let wait = match &event {
+            Event::Waiting(waiting) => Waiting::of(waiting),
+            // Several of these come before the first `waiting` (an
+            // overwrite renames the old copy aside before the upload).
+            Event::Retry(retry) if retry.reason == "validating" => Waiting::Validating,
+            _ => return true,
+        };
+        let mut slot = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        // An unanswered wait not yet taken keeps its patience.
+        if !(wait == Waiting::Validating && matches!(*slot, Some(Waiting::Unanswered { .. }))) {
+            *slot = Some(wait);
+        }
+        true
+    }
+}
+
+/// The wait a `--json-lines` line announces, if it is a `waiting` event.
+#[cfg(test)]
+pub(crate) fn waiting_event(line: &str) -> Option<Waiting> {
+    match cli_schema::parse_event::<serde_json::Value, serde_json::Value>(line) {
+        Ok(Event::Waiting(waiting)) => Some(Waiting::of(&waiting)),
+        _ => None,
+    }
 }
 
 /// The `bytes` of a `--json-lines` `progress` event, if `line` is one.
+#[cfg(test)]
 fn progress_bytes(line: &str) -> Option<u64> {
-    // The CLI writes the keys in alphabetical order: `event` isn't first.
-    if !line.starts_with('{') || !line.contains("\"event\":\"progress\"") {
-        return None;
+    match cli_schema::parse_event::<serde_json::Value, serde_json::Value>(line) {
+        Ok(Event::Progress(progress)) => Some(progress.bytes),
+        _ => None,
     }
-    let event: serde_json::Value = serde_json::from_str(line).ok()?;
-    if event["event"] != "progress" {
-        return None;
-    }
-    event["bytes"].as_u64()
 }
 
 /// `progress_bytes`, for the transfer module's live test.
@@ -521,6 +572,9 @@ pub struct CliExit {
 }
 
 /// The CLI's exit code for "something with that name is already there".
+// No caller since the transfers read `end`'s error (V2_PLAN.md phase 6):
+// left for the cleanup after the migration.
+#[allow(dead_code)]
 pub const EXIT_CONFLICT: i32 = 5;
 
 fn opens_login_window(line: &str) -> bool {
@@ -538,10 +592,21 @@ pub async fn run(app: &AppHandle, path: &Path, args: &[String]) -> Result<CliOut
 /// on one that isn't 0: for commands whose JSON still says what happened
 /// when some of it failed (exit 6). An ended session is still an error.
 pub async fn run_exit(app: &AppHandle, path: &Path, args: &[String]) -> Result<CliExit, String> {
-    run_inner(app, path, args, &[], None, None, None, |_| {
+    run_inner(app, path, args, &[], None, None, |_| {
         ControlFlow::Continue(())
     })
     .await
+}
+
+/// `run_exit`, calling `watch` as `run_watched` does: for a transfer whose
+/// output the caller reads itself, whatever its exit code.
+pub async fn run_exit_watched(
+    app: &AppHandle,
+    path: &Path,
+    args: &[String],
+    watch: impl FnMut(u32) -> ControlFlow<String>,
+) -> Result<CliExit, String> {
+    run_inner(app, path, args, &[], None, None, watch).await
 }
 
 /// Like `run`, with extra environment variables. Used for secrets such as the
@@ -575,6 +640,9 @@ async fn drain_stream(mut task: tokio::task::JoinHandle<String>) -> Result<Strin
 /// Like `run`, calling `watch` with the CLI's process ID every
 /// `WATCH_INTERVAL` while it runs, to sample how far a transfer has got.
 /// If `watch` breaks, the CLI is stopped and the reason is the error.
+// No caller since downloads read their `--json` error (V2_PLAN.md phase
+// 6): left for the cleanup after the migration.
+#[allow(dead_code)]
 pub async fn run_watched(
     app: &AppHandle,
     path: &Path,
@@ -591,7 +659,7 @@ async fn run_watched_with_env(
     env: &[(&str, &str)],
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliOutput, String> {
-    let exit = run_inner(app, path, args, env, None, None, None, watch).await?;
+    let exit = run_inner(app, path, args, env, None, None, watch).await?;
     if exit.code != 0 {
         let detail = if exit.output.stderr.trim().is_empty() {
             exit.output.stdout
@@ -603,29 +671,19 @@ async fn run_watched_with_env(
     Ok(exit.output)
 }
 
-/// Run a CLI command with `--json-lines`: `progress` events go to
-/// `progress` (bytes sent so far), `waiting` events to `waiting`, `watch`
-/// is called as in `run_watched`, and the exit code is returned with the
-/// output for the caller to read (the events are in `stdout`).
+/// Run a CLI command with `--json-lines` for one file: what it says as it
+/// goes is kept in `watched` (its progress, its waits, how many events),
+/// `watch` is called as in `run_watched`, and the exit code is returned
+/// with the output for the caller to read (the events but `progress` are
+/// in `stdout`).
 pub async fn run_events(
     app: &AppHandle,
     path: &Path,
     args: &[String],
-    progress: Arc<AtomicU64>,
-    waiting: WaitingSlot,
+    watched: Arc<Watched>,
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
-    run_inner(
-        app,
-        path,
-        args,
-        &[],
-        Some(progress),
-        Some(waiting),
-        None,
-        watch,
-    )
-    .await
+    run_inner(app, path, args, &[], Some(watched), None, watch).await
 }
 
 /// Run a CLI command with `--json-lines`, sending each line of its stdout
@@ -639,54 +697,194 @@ pub async fn run_lines(
     events: tokio::sync::mpsc::UnboundedSender<String>,
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
-    run_inner(app, path, args, &[], None, None, Some(events), watch).await
+    run_inner(app, path, args, &[], None, Some(events), watch).await
 }
 
-/// The CLI processes running now. Quitting the app stops them (see
-/// `stop_children`): the transfer queue starts its job again on the next
-/// launch, and a CLI left running too would send the same file twice.
+/// How long a CLI asked to stop (SIGTERM) has to end before it is killed.
+/// A 2.x CLI ends its output with `cancelled` and exits (130) within 2 s;
+/// a killed one (SIGKILL) leaves no `end` and no exit code.
+pub const STOP_GRACE: Duration = Duration::from_secs(3);
+
+/// The CLI processes not ended yet, by PID. Quitting the app stops them
+/// (see `stop_children`): the transfer queue starts its job again on the
+/// next launch, and a CLI left running too would send the same file twice.
+/// A PID leaves as soon as its process is reaped, so no signal can reach
+/// another process that got its number afterwards.
 static CHILDREN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
-/// Notes a CLI process while it runs, however its run ends.
-struct RunningChild(Option<u32>);
+/// Of those, the ones asked to stop because their run was dropped (a queue
+/// job paused or removed), until they end (see `stopped_runs_ended`).
+static STOPPING: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
-impl RunningChild {
-    fn new(pid: Option<u32>) -> Self {
-        if let Some(pid) = pid {
-            CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
-        }
-        Self(pid)
+/// Set by `stop_children`: the app is quitting, and no CLI run starts any
+/// more (one started then would outlive the app).
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn note_child(pid: u32) {
+    CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+}
+
+/// The process `pid` was reaped.
+fn forget_child(pid: u32) {
+    CHILDREN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|p| *p != pid);
+    STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|p| *p != pid);
+}
+
+#[cfg(unix)]
+fn signal(pid: u32, signal: libc::c_int) {
+    // SAFETY: a plain signal to a process this app started and hasn't
+    // reaped (its PID is still its own).
+    unsafe {
+        libc::kill(pid as libc::pid_t, signal);
     }
 }
 
-impl Drop for RunningChild {
+/// A CLI process while its run lasts, noted in `CHILDREN`. A run dropped
+/// before its process ended (its queue job was paused or removed) asks it
+/// to stop as a user's cancel does: SIGTERM, so a 2.x CLI ends its output
+/// with `cancelled`, and a kill if it hasn't ended within `STOP_GRACE`.
+struct Running {
+    child: Option<tokio::process::Child>,
+    pid: Option<u32>,
+}
+
+impl Running {
+    fn new(child: tokio::process::Child) -> Self {
+        let pid = child.id();
+        if let Some(pid) = pid {
+            note_child(pid);
+        }
+        Self {
+            child: Some(child),
+            pid,
+        }
+    }
+
+    fn child(&mut self) -> &mut tokio::process::Child {
+        self.child
+            .as_mut()
+            .expect("the process is there until its run ends")
+    }
+
+    /// Its process ended, and was reaped.
+    fn ended(&mut self) {
+        self.child = None;
+        if let Some(pid) = self.pid {
+            forget_child(pid);
+        }
+    }
+
+    /// Kill it now (SIGKILL: no `end`), and wait for it.
+    async fn kill(&mut self) {
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill().await;
+        }
+        self.ended();
+    }
+
+    /// Ask it to stop (SIGTERM), kill it if it hasn't ended within
+    /// `STOP_GRACE`, and wait for it.
+    async fn stop(&mut self) {
+        #[cfg(unix)]
+        if let (Some(child), Some(pid)) = (self.child.as_mut(), self.pid) {
+            signal(pid, libc::SIGTERM);
+            if tokio::time::timeout(STOP_GRACE, child.wait()).await.is_ok() {
+                self.ended();
+                return;
+            }
+        }
+        self.kill().await;
+    }
+}
+
+impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(pid) = self.0 {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        #[cfg(unix)]
+        if let (Some(pid), Ok(runtime)) = (self.pid, tokio::runtime::Handle::try_current()) {
+            signal(pid, libc::SIGTERM);
+            STOPPING.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+            runtime.spawn(async move {
+                if tokio::time::timeout(STOP_GRACE, child.wait())
+                    .await
+                    .is_err()
+                {
+                    let _ = child.kill().await;
+                }
+                forget_child(pid);
+            });
+            return;
+        }
+        // Windows (no SIGTERM to a process without a console), or no
+        // runtime to wait on: killed at once.
+        let _ = child.start_kill();
+        if let Some(pid) = self.pid {
+            forget_child(pid);
+        }
+    }
+}
+
+/// Wait, for up to `max`, until the CLI processes asked to stop when their
+/// runs were dropped have ended: before what a stopped job sent is cleaned
+/// up, or a paused job starts again (two runs at once would send the same
+/// file twice).
+pub async fn stopped_runs_ended(max: Duration) {
+    let deadline = tokio::time::Instant::now() + max;
+    while !STOPPING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_empty()
+        && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Stop every CLI process still running: the app is quitting. Each is
+/// asked to stop (SIGTERM: a 2.x CLI ends its output with `cancelled`,
+/// exit 130) and killed if it hasn't ended within `STOP_GRACE`; no new run
+/// starts from now on.
+pub fn stop_children() {
+    QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+    let pids = CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[cfg(unix)]
+    {
+        for &pid in &pids {
+            signal(pid, libc::SIGTERM);
+        }
+        // Their runs note each one that ends (the async runtime still runs).
+        let alive = || -> Vec<u32> {
             CHILDREN
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .retain(|p| *p != pid);
+                .iter()
+                .copied()
+                .filter(|pid| pids.contains(pid))
+                .collect()
+        };
+        let deadline = std::time::Instant::now() + STOP_GRACE;
+        while !alive().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        for pid in alive() {
+            signal(pid, libc::SIGKILL);
         }
     }
-}
-
-/// Stop every CLI process still running (the app is quitting).
-pub fn stop_children() {
-    let pids = std::mem::take(&mut *CHILDREN.lock().unwrap_or_else(|e| e.into_inner()));
+    #[cfg(windows)]
     for pid in pids {
-        #[cfg(unix)]
-        // SAFETY: a plain signal to a process this app started.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGTERM);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T", "/F"])
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .status();
-        }
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
     }
 }
 
@@ -707,32 +905,38 @@ pub fn set_speed_limits(upload: Option<u64>, download: Option<u64>) {
     *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner()) = (limit(upload), limit(download));
 }
 
-/// `args` with the speed limit of what they do, if there is one: uploads
-/// (`upload`), downloads (`download`, `download-dir`).
+/// `args` with the speed limit of what they do: uploads (`upload`,
+/// `upload-zip`, `upload-dir`), downloads (`download`, `download-dir`). A
+/// transfer always says it, `--bwlimit 0` for none: the CLI's «no limit»
+/// (its `throttle::parse_rate`), which wins over a `bwlimit` in the user's
+/// own config.toml of the CLI, as the app's Settings should.
 fn with_speed_limit(args: &[String], limits: (u64, u64)) -> Vec<String> {
     let rate = match args.first().map(String::as_str) {
-        Some("upload" | "upload-zip") => limits.0,
+        Some("upload" | "upload-zip" | "upload-dir") => limits.0,
         Some("download" | "download-dir") => limits.1,
-        _ => 0,
+        _ => return args.to_vec(),
     };
     let mut args = args.to_vec();
-    if rate > 0 {
-        args.extend(["--bwlimit".to_string(), format!("{rate}B")]);
-    }
+    args.push("--bwlimit".to_string());
+    args.push(match rate {
+        0 => "0".to_string(),
+        rate => format!("{rate}B"),
+    });
     args
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run_inner(
     app: &AppHandle,
     path: &Path,
     args: &[String],
     env: &[(&str, &str)],
-    progress: Option<Arc<AtomicU64>>,
-    waiting: Option<WaitingSlot>,
+    watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     mut watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
+    if QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("La app se está cerrando.".into());
+    }
     let limits = *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner());
     let mut cmd = tokio::process::Command::from(command(path));
     cmd.args(with_speed_limit(args, limits))
@@ -740,6 +944,7 @@ async fn run_inner(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // Until `Running` takes it, and if the runtime goes before it ends.
         .kill_on_drop(true);
     #[cfg(windows)]
     {
@@ -747,11 +952,12 @@ async fn run_inner(
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?;
-    let stdout = child.stdout.take().ok_or("sin stdout")?;
-    let stderr = child.stderr.take().ok_or("sin stderr")?;
+    let mut running = Running::new(
+        cmd.spawn()
+            .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?,
+    );
+    let stdout = running.child().stdout.take().ok_or("sin stdout")?;
+    let stderr = running.child().stderr.take().ok_or("sin stderr")?;
 
     let (login_tx, mut login_rx) = tokio::sync::oneshot::channel();
     let out_task = tokio::spawn(collect_stream(
@@ -759,8 +965,7 @@ async fn run_inner(
         app.clone(),
         "stdout",
         None,
-        progress,
-        waiting,
+        watched,
         events,
     ));
     let err_task = tokio::spawn(collect_stream(
@@ -770,22 +975,23 @@ async fn run_inner(
         Some(login_tx),
         None,
         None,
-        None,
     ));
 
-    let pid = child.id();
-    let _running = RunningChild::new(pid);
+    let pid = running.pid;
     let mut ticks = tokio::time::interval(WATCH_INTERVAL);
     ticks.tick().await; // the first tick is immediate
     let mut watch_login = true;
     let status = loop {
         tokio::select! {
-            status = child.wait() => break status.map_err(|e| e.to_string())?,
+            status = running.child().wait() => {
+                running.ended();
+                break status.map_err(|e| e.to_string())?;
+            }
             result = &mut login_rx, if watch_login => {
                 if result.is_ok() {
                     // The CLI was about to open its login window, which crashes
                     // on macOS and would wait for input behind the app's back.
-                    let _ = child.kill().await;
+                    running.kill().await;
                     let _ = drain_stream(out_task).await;
                     let _ = drain_stream(err_task).await;
                     return Err(SESSION_EXPIRED.into());
@@ -797,7 +1003,9 @@ async fn run_inner(
                 if let Some(pid) = pid
                     && let ControlFlow::Break(reason) = watch(pid)
                 {
-                    let _ = child.kill().await;
+                    // Stalled: asked to stop, so its log says so, and
+                    // killed if it doesn't.
+                    running.stop().await;
                     return Err(reason);
                 }
             }
@@ -1226,10 +1434,14 @@ mod tests {
             with_speed_limit(&args(&["upload", "/a", "--json-lines"]), limits),
             args(&["upload", "/a", "--json-lines", "--bwlimit", "2000000B"])
         );
-        // A folder sent as a .zip is an upload too.
+        // A folder sent as a .zip is an upload too, and so is a sync.
         assert_eq!(
             with_speed_limit(&args(&["upload-zip", "/d", "--json-lines"]), limits),
             args(&["upload-zip", "/d", "--json-lines", "--bwlimit", "2000000B"])
+        );
+        assert_eq!(
+            with_speed_limit(&args(&["upload-dir", "/d", "--update"]), limits),
+            args(&["upload-dir", "/d", "--update", "--bwlimit", "2000000B"])
         );
         assert_eq!(
             with_speed_limit(&args(&["download", "7", "-o", "/b"]), limits),
@@ -1241,15 +1453,66 @@ mod tests {
                 .unwrap(),
             "500000B"
         );
-        // Listings and the rest go as they are, as does no limit.
+        // Listings and the rest go as they are.
         assert_eq!(
             with_speed_limit(&args(&["ls", "--json"]), limits),
             args(&["ls", "--json"])
         );
+        // No limit is said too (`0`), so a `bwlimit` in the CLI's own
+        // config.toml doesn't slow the app's transfers.
         assert_eq!(
             with_speed_limit(&args(&["upload", "/a"]), (0, 0)),
-            args(&["upload", "/a"])
+            args(&["upload", "/a", "--bwlimit", "0"])
         );
+        assert_eq!(
+            with_speed_limit(&args(&["download-dir", "7"]), (5_000_000, 0)),
+            args(&["download-dir", "7", "--bwlimit", "0"])
+        );
+    }
+
+    /// A run dropped before its process ended (a queue job paused or
+    /// removed) asks it to stop with SIGTERM, and kills it if it doesn't
+    /// end within `STOP_GRACE`; its PID is forgotten once it's reaped. A
+    /// shell stands in for the CLI.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stopped_run_ends_its_process() {
+        let spawn = async |script: &str| {
+            let running = Running::new(
+                tokio::process::Command::new("/bin/sh")
+                    .args(["-c", script])
+                    .kill_on_drop(true)
+                    .spawn()
+                    .unwrap(),
+            );
+            // Time for the shell to set its trap.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            running
+        };
+        let noted = |pid: u32| CHILDREN.lock().unwrap().contains(&pid);
+        // As the CLI does: SIGTERM ends it (exit 130).
+        const ENDS: &str = "trap 'exit 130' TERM; while :; do sleep 0.1; done";
+        let running = spawn(ENDS).await;
+        let pid = running.pid.unwrap();
+        assert!(noted(pid));
+        let started = std::time::Instant::now();
+        drop(running);
+        stopped_runs_ended(STOP_GRACE * 2).await;
+        assert!(!noted(pid));
+        assert!(started.elapsed() < STOP_GRACE, "{:?}", started.elapsed());
+        // The watchdog's stop, the same way.
+        let mut running = spawn(ENDS).await;
+        let pid = running.pid.unwrap();
+        running.stop().await;
+        assert!(running.child.is_none() && !noted(pid));
+        // Deaf to SIGTERM: killed once the grace is over.
+        let running = spawn("trap '' TERM; while :; do sleep 0.1; done").await;
+        let pid = running.pid.unwrap();
+        let started = std::time::Instant::now();
+        drop(running);
+        stopped_runs_ended(STOP_GRACE * 2).await;
+        assert!(!noted(pid));
+        assert!(started.elapsed() >= STOP_GRACE, "{:?}", started.elapsed());
     }
 
     #[test]
@@ -1370,7 +1633,10 @@ mod tests {
         )
         .unwrap();
         let capabilities = capabilities_from(&exit(0, &stdout, "")).unwrap();
-        assert_eq!((capabilities.version.as_str(), capabilities.schema), ("2.2.0", 2));
+        assert_eq!(
+            (capabilities.version.as_str(), capabilities.schema),
+            ("2.2.0", 2)
+        );
         assert!(capabilities.has_command("du") && capabilities.has_command("trash empty"));
         // The session envelope of a failed run is the app's SESSION_EXPIRED.
         let stdout = std::fs::read_to_string(
@@ -1402,45 +1668,74 @@ mod tests {
         assert!(error.contains("unrecognized subcommand"), "{error}");
     }
 
+    fn transfer_fixture(name: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cli2/transfers")
+            .join(name);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The lines of a fixture through the reader of a run's output, as
+    /// `collect_stream` takes them: what it keeps, and the `Watched`.
+    fn watch_fixture(name: &str) -> (Watched, Vec<String>) {
+        let watched = Watched::default();
+        let kept = transfer_fixture(name)
+            .lines()
+            .filter(|line| watched.read(line))
+            .map(str::to_string)
+            .collect();
+        (watched, kept)
+    }
+
     #[test]
     fn reads_progress_events() {
-        assert_eq!(
-            progress_bytes(r#"{"event":"progress","local":"a.jpg","bytes":1024,"size":2048}"#),
-            Some(1024)
-        );
-        // As the CLI writes it, keys in alphabetical order.
-        assert_eq!(
-            progress_bytes(r#"{"bytes":8126464,"event":"progress","name":"a","size":9}"#),
-            Some(8126464)
-        );
-        assert_eq!(progress_bytes(r#"{"event":"file","bytes":1}"#), None);
+        // CLI 2.2.0: an upload's progress, keyed by `local` (how many lines
+        // and their bytes vary from run to run: not compared).
+        let text = transfer_fixture("upload-one-progress.jsonl");
+        let progress: Vec<u64> = text.lines().filter_map(progress_bytes).collect();
+        assert!(!progress.is_empty());
+        assert!(progress.iter().all(|&bytes| bytes <= 600_000));
+        // Progress lines aren't kept; the rest are, and count as events.
+        let (watched, kept) = watch_fixture("upload-one-progress.jsonl");
+        assert_eq!(watched.bytes(), *progress.last().unwrap());
+        assert!(kept.iter().all(|line| progress_bytes(line).is_none()));
+        assert_eq!(kept.len() as u64, watched.events());
+        assert!(kept.first().unwrap().starts_with(r#"{"event":"start""#));
+        assert!(kept.last().unwrap().starts_with(r#"{"event":"end""#));
+        assert_eq!(watched.take_waiting(), None);
+        // Not progress, or not an event at all.
+        assert_eq!(progress_bytes(r#"{"event":"item","bytes":1}"#), None);
         assert_eq!(progress_bytes("→ Uploading a.jpg"), None);
+        let other = Watched::default();
+        assert!(other.read("→ Uploading a.jpg"));
+        assert_eq!(other.events(), 0);
+    }
+
+    #[test]
+    fn a_progress_that_goes_back_is_still_movement() {
+        // A piece sent again after a busy answer counts from its start.
+        let watched = Watched::default();
+        watched.read(r#"{"event":"progress","local":"/a","bytes":900,"size":1000}"#);
+        watched.read(r#"{"event":"progress","local":"/a","bytes":100,"size":1000}"#);
+        assert_eq!(watched.bytes(), 100);
     }
 
     #[test]
     fn recognizes_waiting_events() {
+        // CLI 2.2.0's, as written: validating has `sapi_code` and no
+        // patience; unanswered says how long the CLI looks.
         assert_eq!(
             waiting_event(
-                r#"{"event":"waiting","name":"a.jpg","reason":"validating","code":"MED-1017"}"#
+                r#"{"event":"waiting","name":"a.txt","reason":"validating","sapi_code":"MED-1017","patience_s":null}"#
             ),
             Some(Waiting::Validating)
         );
-        // As the CLI writes it, keys in alphabetical order.
-        assert_eq!(
-            waiting_event(r#"{"code":"MED-1017","event":"waiting","name":"a","reason":"validating"}"#),
-            Some(Waiting::Validating)
-        );
-        assert_eq!(
-            waiting_event(r#"{ "event": "waiting", "name": "a.jpg", "reason": "validating" }"#),
-            Some(Waiting::Validating)
-        );
-        // 1.8.1: O2 didn't answer once a part was sent.
         assert_eq!(
             waiting_event(
-                r#"{"event":"waiting","name":"big.bin.003","patience_s":1080,"reason":"unanswered"}"#
+                r#"{"event":"waiting","name":"big.mov","reason":"unanswered","patience_s":120}"#
             ),
             Some(Waiting::Unanswered {
-                patience: Duration::from_secs(1080)
+                patience: Duration::from_secs(120)
             })
         );
         assert_eq!(
@@ -1451,6 +1746,49 @@ mod tests {
         );
         assert_eq!(waiting_event(r#"{"event":"progress","bytes":1}"#), None);
         assert_eq!(waiting_event("→ Uploading a.jpg"), None);
+
+        let (watched, _) = watch_fixture("upload-unanswered-found.jsonl");
+        assert_eq!(
+            watched.take_waiting(),
+            Some(Waiting::Unanswered {
+                patience: Duration::from_secs(120)
+            })
+        );
+        assert_eq!(watched.take_waiting(), None, "taken once");
+    }
+
+    #[test]
+    fn an_overwrite_waits_for_o2_before_the_upload() {
+        // 2.2.0 renames the old copy aside first: `retry` (validating) × 8,
+        // a `waiting`, another retry, then the upload. Each is a sign of
+        // life, and the wait is said as soon as the first retry comes.
+        let watched = Watched::default();
+        let text = transfer_fixture("upload-overwrite-validating.jsonl");
+        let mut lines = text.lines();
+        watched.read(lines.next().unwrap()); // start
+        watched.read(lines.next().unwrap()); // the first retry
+        assert_eq!(watched.take_waiting(), Some(Waiting::Validating));
+        let before = watched.events();
+        for line in lines {
+            watched.read(line);
+        }
+        assert!(watched.events() >= before + 10, "{}", watched.events());
+        assert_eq!(watched.take_waiting(), Some(Waiting::Validating));
+        // An unanswered wait not yet taken isn't lost to a validating one.
+        let watched = Watched::default();
+        watched
+            .read(r#"{"event":"waiting","name":"b.003","reason":"unanswered","patience_s":600}"#);
+        watched.read(r#"{"event":"retry","reason":"validating","attempt":1,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}"#);
+        assert_eq!(
+            watched.take_waiting(),
+            Some(Waiting::Unanswered {
+                patience: Duration::from_secs(600)
+            })
+        );
+        // Other retries are signs of life, not waits.
+        let (watched, _) = watch_fixture("upload-retry-busy.jsonl");
+        assert_eq!(watched.take_waiting(), None);
+        assert_eq!(watched.events(), 4);
     }
 
     #[test]

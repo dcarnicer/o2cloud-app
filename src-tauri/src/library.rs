@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::cli;
+use crate::cli_schema::Envelope;
 use crate::transfer;
-use crate::types::{LsResponse, MkdirOutput, RemoteFile, UploadOutput};
+use crate::types::{LsResponse, MkdirOutput, RemoteFile, UploadItem, UploadOutput};
 
 /// Hidden folder in the O2 account. The app hides it from its listings.
 pub const LIBRARY_FOLDER: &str = "/.o2cloud-gui/library";
@@ -656,8 +657,10 @@ pub async fn download_snapshot(
         file.id.to_string(),
         "-o".to_string(),
         destination.to_string_lossy().to_string(),
+        "--json".to_string(),
     ];
-    cli::run(app, cli_path, &args).await?;
+    // Its error, if it failed (`SESSION_EXPIRED` for an ended session).
+    cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args).await?;
     let raw = std::fs::read_to_string(&destination)
         .map_err(|error| format!("No se puede leer la biblioteca descargada: {error}"))?;
     let snapshot: LibrarySnapshot = serde_json::from_str(&raw)
@@ -692,16 +695,35 @@ pub async fn upload_snapshot(
     let raw = serde_json::to_vec_pretty(snapshot).map_err(|error| error.to_string())?;
     let size = raw.len() as u64;
     std::fs::write(&path, raw).map_err(|error| error.to_string())?;
-    let args = vec![
+    let args = snapshot_upload_args(&path, folder_id);
+    let envelope: Envelope<UploadItem> = cli::run_envelope_ok(app, cli_path, &args).await?;
+    Ok((name, Some(uploaded_id(envelope)?), size))
+}
+
+/// The CLI arguments to upload a snapshot. Its name is new each time; the
+/// conflict policy goes anyway, so an `on_conflict` in the user's
+/// config.toml of the CLI can't change what this does.
+fn snapshot_upload_args(path: &Path, folder_id: u64) -> Vec<String> {
+    vec![
         "upload".to_string(),
         path.to_string_lossy().to_string(),
         "--folder".to_string(),
         folder_id.to_string(),
+        "--on-conflict".to_string(),
+        "fail".to_string(),
         "--json".to_string(),
-    ];
-    let output = cli::run(app, cli_path, &args).await?;
-    let uploaded: UploadOutput = cli::parse_json(&output)?;
-    Ok((name, Some(uploaded.single_id()?), size))
+    ]
+}
+
+/// The new file's ID, from what `upload --json` said of it.
+fn uploaded_id(envelope: Envelope<UploadItem>) -> Result<u64, String> {
+    envelope
+        .items
+        .into_iter()
+        .next()
+        .map(UploadOutput::from)
+        .ok_or_else(|| "El CLI no informó del archivo subido.".to_string())?
+        .single_id()
 }
 
 pub async fn delete_snapshot(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
@@ -760,6 +782,36 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_snapshot_upload() {
+        let args = snapshot_upload_args(Path::new("/c/library-d-1-ab.json"), 7);
+        assert_eq!(
+            args,
+            [
+                "upload",
+                "/c/library-d-1-ab.json",
+                "--folder",
+                "7",
+                "--on-conflict",
+                "fail",
+                "--json"
+            ]
+        );
+        // `upload --json` of CLI 2.2.0: one object, the file's ID in `ids`.
+        let stdout = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/cli2/transfers/upload-one.json"),
+        )
+        .unwrap();
+        let envelope = crate::cli_schema::parse_envelope(&stdout).unwrap();
+        assert_eq!(uploaded_id(envelope), Ok(101));
+        let none = crate::cli_schema::parse_envelope(
+            r#"{"schema":2,"command":"upload","run":"r","items":[],"summary":{}}"#,
+        )
+        .unwrap();
+        assert!(uploaded_id(none).is_err());
+    }
 
     #[test]
     fn display_names_strip_both_manifest_suffixes() {

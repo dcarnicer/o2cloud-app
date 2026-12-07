@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -10,9 +9,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::cli;
+use crate::cli_schema::{self, Action, CliError, EndEvent, Envelope, Event, Item, Kind, Reason};
 use crate::types::{
     ChunkManifest, CliSplitManifest, LogicalFile, ManifestPart, PartRef, RemoteFile,
-    TransferProgress, UploadOutput,
+    TransferProgress, UploadConflict, UploadItem, UploadOutput,
 };
 
 pub(crate) const READ_BUFFER: usize = 1024 * 1024;
@@ -91,6 +91,12 @@ pub(crate) const STALLED_AFTER: Duration = Duration::from_secs(3 * 60);
 /// (O2 stores it before answering).
 pub(crate) const WAITING_LIMIT: Duration = Duration::from_secs(15 * 60);
 
+/// Files `upload-dir` and `download-dir` move at once (`-j`): as many as
+/// the app's releases with CLI 1.9.1 did. Always given: 2.x moves 4 by
+/// default, or the `jobs` of the user's config.toml of the CLI, and O2
+/// already answers 408 to many uploads started at once.
+pub(crate) const DIR_JOBS: &str = "2";
+
 /// Beyond the CLI's own wait for an upload O2 didn't answer (see
 /// `cli::Waiting::Unanswered`), before it is taken as stalled: its last
 /// look at the folder, which may be slow when O2 is.
@@ -153,41 +159,69 @@ fn minutes(duration: Duration) -> String {
     format!("{} min", duration.as_secs().div_ceil(60))
 }
 
-/// Whether a failed transfer may work if tried again: the connection
-/// failed, O2 was busy or the transfer stalled. Not when O2 refused it
-/// (e.g. MED-1020, the 4 GB limit), the session expired or a local file
-/// couldn't be read or written.
-fn worth_retrying(err: &str) -> bool {
-    err.starts_with(STALLED)
-        || err.starts_with("HTTP request failed")
-        // CLI 1.5.1+: a connection that went dead without closing ("The
-        // upload stalled: nothing arrived or left for 120 s…"), a network
-        // error it marks as retryable.
-        || err.contains("stalled: nothing arrived or left")
-        // 0.9.0 checks that every byte arrived and removes the partial file;
-        // a short read is worth another attempt. A file uploaded a moment
-        // ago may also have no signed URL until O2 finishes validating it.
-        || err.contains("Download incomplete")
-        || err.contains("has no download URL yet")
-        || err.match_indices("(status ").any(|(at, marker)| {
-            let code = err[at + marker.len()..].get(..3);
-            matches!(
-                code.and_then(|c| c.parse::<u16>().ok()),
-                // 408: O2's front gave up waiting for the request before
-                // taking it (42 of 109 files on 2026-12-03, each a few
-                // seconds in): nothing was stored, so it can go again.
-                Some(408 | 429 | 500..=599)
-            )
-        })
+/// Why one run of a transfer failed, as its retries need it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Failed {
+    /// What the row shows: the CLI's words, below the app's explanation in
+    /// Spanish when it has one; `SESSION_EXPIRED`; or a conflict
+    /// (`CONFLICT_PREFIX`).
+    pub message: String,
+    /// Another run may well work (see `worth_retrying`).
+    pub retry: bool,
+}
+
+impl Failed {
+    fn new(message: impl Into<String>, retry: bool) -> Self {
+        Self {
+            message: message.into(),
+            retry,
+        }
+    }
+
+    /// An error of the app's own, or of a run with nothing to read: tried
+    /// again only if it is the watchdog's (the transfer stalled).
+    fn plain(message: String) -> Self {
+        let retry = message.starts_with(STALLED);
+        Self { message, retry }
+    }
+
+    /// What the CLI said of a transfer that failed: the run's error, or the
+    /// file's.
+    fn of(error: &CliError) -> Self {
+        if error.session_ended() {
+            Self::new(cli::SESSION_EXPIRED, false)
+        } else if error.cancelled() {
+            Self::new("Se ha cancelado.", false)
+        } else {
+            Self::new(explain(error), worth_retrying(error))
+        }
+    }
+}
+
+/// Whether a transfer the CLI failed may work if tried again. The CLI says
+/// so (`retryable`): the connection failed or went dead (it gives up one
+/// that moves nothing for 2 min), or O2 failed or was busy (5xx, 429).
+/// Also 408: O2's front gave up waiting for the request before taking it
+/// (42 of 109 files on 2026-12-03, each a few seconds in), so nothing was
+/// stored and it can go again. And a download the CLI found short, or of a
+/// file O2 has no link for yet (uploaded a moment ago): the CLI calls those
+/// an API error and "not found", so only their words tell. Not when O2
+/// refused it (e.g. MED-1020, the 4 GB limit), the session expired or a
+/// local file couldn't be read or written.
+fn worth_retrying(error: &CliError) -> bool {
+    error.retryable
+        || error.status == Some(408)
+        || error.message.contains("Download incomplete")
+        || error.message.contains("has no download URL yet")
 }
 
 /// How long to wait before trying a failed transfer again, if at all.
-fn retry_delay(err: &str, retries: usize) -> Option<Duration> {
+fn retry_delay(failed: &Failed, retries: usize) -> Option<Duration> {
     let delay = RETRY_DELAYS
         .get(retries)
         .copied()
-        .filter(|_| worth_retrying(err))?;
-    Some(if err.contains(UNANSWERED_NOTE) {
+        .filter(|_| failed.retry)?;
+    Some(if failed.message.contains(UNANSWERED_NOTE) {
         delay.max(UNANSWERED_RETRY_MIN)
     } else {
         delay
@@ -214,7 +248,7 @@ fn gave_up(err: String, retries: usize) -> String {
 
 /// Upload `path` with the CLI and return its new ID, trying again when it
 /// fails for a reason that may pass. `sent` is called with how much of the
-/// file the CLI has sent so far, each time that grows, and with 0 and a
+/// file the CLI has sent so far, each time that changes, and with 0 and a
 /// notice while waiting to try again.
 async fn cli_upload(
     app: &AppHandle,
@@ -229,11 +263,12 @@ async fn cli_upload(
 }
 
 /// What to do when the folder already has a file of that name with another
-/// size (the CLI's `--on-conflict`).
+/// size (the CLI's `--on-conflict`, always given: a user's config.toml of
+/// the CLI sets it otherwise).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnConflict {
     /// Don't upload it: the upload fails with a conflict (see
-    /// `conflict_of`) for the user to decide.
+    /// `conflict_of`) for the user to decide (`--on-conflict fail`).
     Ask,
     /// Replace the cloud's copy (it goes to O2's trash once the new one is
     /// up).
@@ -263,7 +298,7 @@ async fn cli_upload_full(
         .len();
     let mut retries = 0;
     loop {
-        let result: Result<UploadOutput, String> = async {
+        let result: Result<UploadOutput, Failed> = async {
             // An upload can fail after O2 got all of it; sending it again
             // would make a duplicate.
             if retries > 0
@@ -274,31 +309,30 @@ async fn cli_upload_full(
                     ..Default::default()
                 });
             }
-            upload_attempt(app, cli_path, path, folder_id, size, on_conflict, &mut sent).await
+            upload_attempt(app, cli_path, path, folder_id, on_conflict, &mut sent).await
         }
         .await;
-        let err = match result {
-            Ok(id) => return Ok(id),
-            Err(err) => err,
+        let failed = match result {
+            Ok(output) => return Ok(output),
+            Err(failed) => failed,
         };
-        let Some(delay) = retry_delay(&err, retries) else {
-            return Err(gave_up(err, retries));
+        let Some(delay) = retry_delay(&failed, retries) else {
+            return Err(gave_up(failed.message, retries));
         };
         retries += 1;
-        sent(0, Some(&retry_notice(&err, delay, retries)));
+        sent(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
     }
 }
 
-/// Upload a file with the CLI's native split and `--skip-existing`. The CLI
-/// skips the parts already in the folder, so retrying is safe. Returns the
-/// full `parts` list, including skipped parts.
+/// Upload a file with the CLI's native split. The CLI skips the parts
+/// already in the folder (`--on-conflict skip`), so retrying is safe.
+/// Returns the full `parts` list, including skipped parts.
 async fn cli_upload_split(
     app: &AppHandle,
     cli_path: &Path,
     path: &Path,
     folder_id: Option<u64>,
-    size: u64,
     on_conflict: OnConflict,
     mut sent: impl FnMut(u64, Option<&str>),
 ) -> Result<UploadOutput, String> {
@@ -310,16 +344,16 @@ async fn cli_upload_split(
     };
     let mut retries = 0;
     loop {
-        let result = upload_attempt(app, cli_path, path, folder_id, size, policy, &mut sent).await;
-        let err = match result {
+        let result = upload_attempt(app, cli_path, path, folder_id, policy, &mut sent).await;
+        let failed = match result {
             Ok(output) => return Ok(output),
-            Err(err) => err,
+            Err(failed) => failed,
         };
-        let Some(delay) = retry_delay(&err, retries) else {
-            return Err(gave_up(err, retries));
+        let Some(delay) = retry_delay(&failed, retries) else {
+            return Err(gave_up(failed.message, retries));
         };
         retries += 1;
-        sent(0, Some(&retry_notice(&err, delay, retries)));
+        sent(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
     }
 }
@@ -332,105 +366,148 @@ async fn find_uploaded(
     folder_id: Option<u64>,
     name: &str,
     size: u64,
-) -> Result<Option<u64>, String> {
-    let files = current_folder_files(app, cli_path, folder_id).await?;
+) -> Result<Option<u64>, Failed> {
+    let files = folder_files(app, cli_path, folder_id).await?;
     Ok(files
         .into_iter()
         .find(|file| file.name == name && file.size == Some(size))
         .map(|file| file.id))
 }
 
-/// One run of `o2cloud upload --json-lines`, stopped if it stalls. The
-/// CLI reports how much it has sent (`progress` events) and what became of
-/// the file (a `file` event); a file of another size already in the folder
-/// is a conflict (see `conflict_of`) unless `on_conflict` says otherwise.
+/// What `upload_attempt` keeps between its looks at a run (every
+/// `cli::WATCH_INTERVAL`), to tell a transfer that moves, or waits for O2,
+/// from one that has stalled.
+struct UploadWatch {
+    /// The bytes of the file last shown.
+    last: u64,
+    /// The run's events seen so far (other than `progress`).
+    events: u64,
+    watchdog: Watchdog,
+    /// How long nothing may move. The CLI gives up a connection that moves
+    /// nothing for 2 minutes, and waits up to 10 for O2's answer to each
+    /// part it sent: a 4 GB part may take minutes. Cutting it here after 3
+    /// minutes without progress made the retry send a part O2 had already
+    /// taken, but didn't list yet, a second time. This is only the last
+    /// resort.
+    limit: Duration,
+    /// How long the CLI said it would look for a part O2 didn't answer for.
+    unanswered: Option<Duration>,
+}
+
+impl UploadWatch {
+    fn new() -> Self {
+        Self {
+            last: 0,
+            events: 0,
+            watchdog: Watchdog::new(),
+            limit: WAITING_LIMIT,
+            unanswered: None,
+        }
+    }
+
+    /// A look at the run: `sent` is told how far it has got when that
+    /// changes, or what it waits for; it breaks once nothing has moved for
+    /// too long.
+    fn look(
+        &mut self,
+        watched: &cli::Watched,
+        sent: &mut impl FnMut(u64, Option<&str>),
+    ) -> ControlFlow<String> {
+        let bytes = watched.bytes();
+        match watched.take_waiting() {
+            // O2 is still checking a copy it got moments ago (`MED-1017`),
+            // up to 2 min per step, with events all along: an overwrite
+            // sets the old copy aside before sending the new one (2.x), and
+            // trashes it after. What was sent so far stays as it is, and
+            // the bytes sent next still count as moving.
+            Some(cli::Waiting::Validating) => {
+                self.last = bytes;
+                self.watchdog.moved();
+                sent(
+                    bytes,
+                    Some("O2 está comprobando una copia reciente; esperando…"),
+                );
+            }
+            // O2 didn't answer once the file or a part was sent (on
+            // 2026-12-01, `504` at the end of most 4 GB parts, listed
+            // minutes later). The CLI looks for it in the folder for up to
+            // `patience` (20 min at most), saying nothing meanwhile.
+            Some(cli::Waiting::Unanswered { patience }) => {
+                self.last = bytes;
+                self.watchdog.moved();
+                self.limit = self.limit.max(patience + UNANSWERED_MARGIN);
+                self.unanswered = Some(patience);
+                sent(
+                    bytes,
+                    Some(&format!(
+                        "O2 no ha contestado al recibirlo; esperando a que aparezca \
+                         (hasta {})…",
+                        minutes(patience)
+                    )),
+                );
+            }
+            None => {}
+        }
+        // Up or down (a piece sent again starts over): it moves.
+        if bytes != self.last {
+            self.last = bytes;
+            self.watchdog.moved();
+            // Data moves again (the next part): the wait is over, and the
+            // part was found.
+            self.limit = WAITING_LIMIT;
+            self.unanswered = None;
+            sent(bytes, None);
+        }
+        // Any other event (a retry, a wait, the file done): it's alive.
+        let events = watched.events();
+        if events != self.events {
+            self.events = events;
+            self.watchdog.moved();
+        }
+        self.watchdog.check(self.limit)
+    }
+}
+
+/// One run of `o2cloud upload --json-lines`, stopped if it stalls (see
+/// `UploadWatch`). The CLI reports how much it has sent (`progress`
+/// events), what it waits for (`waiting`, `retry`) and what became of the
+/// file (its `item`); a file of another size already in the folder is a
+/// conflict (see `conflict_of`) unless `on_conflict` says otherwise.
 async fn upload_attempt(
     app: &AppHandle,
     cli_path: &Path,
     path: &Path,
     folder_id: Option<u64>,
-    size: u64,
     on_conflict: OnConflict,
     sent: &mut impl FnMut(u64, Option<&str>),
-) -> Result<UploadOutput, String> {
+) -> Result<UploadOutput, Failed> {
     let args = upload_args(path, folder_id, on_conflict);
-    let progress = Arc::new(AtomicU64::new(0));
-    let waiting: cli::WaitingSlot = Default::default();
-    let mut last = 0;
-    let mut watchdog = Watchdog::new();
-    // The CLI (1.5.1+) gives up a connection that moves nothing for 2
-    // minutes, and waits up to 10 for O2's answer to each part it sent: a
-    // 4 GB part may take minutes. Cutting it here after 3 minutes without
-    // progress made the retry send a part O2 had already taken, but didn't
-    // list yet, a second time. This is only the last resort.
-    let mut limit = WAITING_LIMIT;
-    // How long the CLI said it would look for a part O2 didn't answer for.
-    let mut unanswered: Option<Duration> = None;
-    let ran = cli::run_events(
-        app,
-        cli_path,
-        &args,
-        progress.clone(),
-        waiting.clone(),
-        |_pid| {
-            let event = waiting.lock().unwrap_or_else(|e| e.into_inner()).take();
-            match event {
-                // A replacement waits for O2 to validate a recent copy
-                // (`MED-1017`), up to 2 min per step. It starts after the
-                // file is sent: treat it as a completed upload, with O2's
-                // own wait as the limit.
-                Some(cli::Waiting::Validating) => {
-                    last = size;
-                    watchdog.moved();
-                    sent(
-                        size,
-                        Some("O2 está comprobando una copia reciente; esperando…"),
-                    );
-                }
-                // 1.8.1: O2 didn't answer once the file or a part was sent
-                // (on 2026-12-01, `504` at the end of most 4 GB parts, listed
-                // minutes later). The CLI looks for it in the folder for up
-                // to `patience` (20 min at most), saying nothing meanwhile.
-                Some(cli::Waiting::Unanswered { patience }) => {
-                    watchdog.moved();
-                    limit = limit.max(patience + UNANSWERED_MARGIN);
-                    unanswered = Some(patience);
-                    last = progress.load(Ordering::Relaxed).max(last);
-                    sent(
-                        last,
-                        Some(&format!(
-                            "O2 no ha contestado al recibirlo; esperando a que aparezca \
-                             (hasta {})…",
-                            minutes(patience)
-                        )),
-                    );
-                }
-                None => {}
-            }
-            let now = progress.load(Ordering::Relaxed);
-            if now > last {
-                last = now;
-                watchdog.moved();
-                // Data moves again (the next part): the wait is over, and
-                // the part was found.
-                limit = WAITING_LIMIT;
-                unanswered = None;
-                sent(now, None);
-            }
-            watchdog.check(limit)
-        },
-    )
+    let watched = Arc::new(cli::Watched::default());
+    let mut watch = UploadWatch::new();
+    let ran = cli::run_events(app, cli_path, &args, watched.clone(), |_pid| {
+        watch.look(&watched, sent)
+    })
     .await;
-    let result = ran.and_then(|exit| upload_result(exit.code, &exit.output));
+    let result = match ran {
+        Ok(exit) => read_upload(exit.code, &exit.output, Some(path)),
+        Err(err) => Err(Failed::plain(err)),
+    };
     // Ended while waiting for a part O2 didn't answer (the CLI didn't find
     // it, or the watchdog stopped the wait): O2 may still be storing it, so
     // the next try waits longer. Not for a session to log in again to, nor
     // a conflict to ask about.
-    result.map_err(|err| match unanswered {
-        Some(patience) if err != cli::SESSION_EXPIRED && !err.starts_with(CONFLICT_PREFIX) => {
-            format!("{err}\n{UNANSWERED_NOTE} {}.", minutes(patience))
+    result.map_err(|mut failed| {
+        if let Some(patience) = watch.unanswered
+            && failed.message != cli::SESSION_EXPIRED
+            && !failed.message.starts_with(CONFLICT_PREFIX)
+        {
+            failed.message = format!(
+                "{}\n{UNANSWERED_NOTE} {}.",
+                failed.message,
+                minutes(patience)
+            );
         }
-        _ => err,
+        failed
     })
 }
 
@@ -448,108 +525,168 @@ pub fn zip_name(dir: &Path) -> String {
     format!("{name}.zip")
 }
 
-/// The CLI arguments of one upload.
+/// The CLI arguments of one upload. The conflict policy always goes:
+/// `fail` for Ask (the CLI's own default without a terminal) reports a file
+/// of another size with exit 5 for the app to ask about, where an
+/// `on_conflict` in the user's config.toml of the CLI would otherwise
+/// overwrite it, skip it or upload it twice.
 fn upload_args(path: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> Vec<String> {
+    let policy = match on_conflict {
+        OnConflict::Ask => "fail",
+        OnConflict::Overwrite => "overwrite",
+        OnConflict::Skip => "skip",
+    };
     let mut args = vec![
         "upload".to_string(),
         path.to_string_lossy().to_string(),
         "--json-lines".to_string(),
+        "--on-conflict".to_string(),
+        policy.to_string(),
     ];
-    match on_conflict {
-        OnConflict::Ask => {}
-        OnConflict::Overwrite => args.extend(["--on-conflict".into(), "overwrite".into()]),
-        OnConflict::Skip => args.extend(["--on-conflict".into(), "skip".into()]),
-    }
     append_folder_arg(&mut args, folder_id);
     args
 }
 
 /// What an `upload --json-lines` run ended with, from its exit code and
-/// events.
+/// events, as a message: for the live tests, which look at the output
+/// alone.
+#[cfg(test)]
 pub(crate) fn upload_result(code: i32, output: &cli::CliOutput) -> Result<UploadOutput, String> {
-    let events: Vec<serde_json::Value> = output
-        .stdout
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
-    let last = |kind: &str| events.iter().rev().find(|e| e["event"] == kind);
-    if let Some(error) = last("error") {
-        let code = error["code"].as_str().unwrap_or_default();
-        if code == "session_expired" || code == "not_logged_in" {
-            return Err(cli::SESSION_EXPIRED.into());
-        }
-        if code != "conflict" {
-            return Err(explain_rejection(
-                error["message"].as_str().unwrap_or("error"),
-            ));
-        }
+    read_upload(code, output, None).map_err(|failed| failed.message)
+}
+
+/// The error of a run that said nothing on stdout (it couldn't start, or
+/// was killed): what it said on stderr, or its exit code.
+fn unexplained(code: i32, stderr: &str) -> String {
+    match cli::error_detail(stderr) {
+        "" => format!("El CLI terminó con el código {code} sin decir por qué."),
+        detail => detail.to_string(),
     }
-    match (code, last("file")) {
-        (0, Some(file)) => {
-            let output: UploadOutput =
-                serde_json::from_value(file.clone()).map_err(|e| e.to_string())?;
-            match output.action.as_deref() {
-                // Resuming a split upload found parts that aren't this
-                // file's: of another size or date (CLI 1.5.1+), or a part
-                // there twice.
-                Some("differs") => Err(format!(
-                    "En esta carpeta ya hay partes de {} que no son de este archivo \
-                     (de otra versión, o alguna repetida); bórralas o cambia el nombre \
-                     antes de subir este.",
-                    file["name"].as_str().unwrap_or("este archivo")
-                )),
-                _ => Ok(output),
+}
+
+/// What an `upload --json-lines` run of `local` ended with, from its exit
+/// code and events (schema 2). The file's `item` says what became of it;
+/// with none (the run failed before it knew its files, or was cancelled),
+/// the run's `end`; with neither (killed), stderr.
+pub(crate) fn read_upload(
+    code: i32,
+    output: &cli::CliOutput,
+    local: Option<&Path>,
+) -> Result<UploadOutput, Failed> {
+    let mut items: Vec<UploadItem> = Vec::new();
+    let mut end: Option<EndEvent> = None;
+    let mut unread = None;
+    for line in output.stdout.lines().filter(|line| line.starts_with('{')) {
+        match cli_schema::parse_event::<UploadItem, serde_json::Value>(line) {
+            Ok(Event::Item(item)) => items.push(item),
+            Ok(Event::End(last)) => end = Some(last),
+            Ok(_) => {}
+            // Another schema's output, or an event the types can't read.
+            Err(error) => {
+                unread.get_or_insert(error);
             }
         }
-        // Since 1.6.1, a part in the folder more than once whose copies
-        // aren't all this file's is a conflict with the reason in `error`:
-        // not another version to overwrite, but a copy to trash by hand.
-        (cli::EXIT_CONFLICT, Some(file))
-            if file["action"] == "conflict" && file["error"].is_string() =>
-        {
-            Err(explain_rejection(
-                file["error"].as_str().unwrap_or_default(),
-            ))
+    }
+    // The app sends one file a run: its item (with several, `local`'s).
+    let local = local.map(|path| path.to_string_lossy().into_owned());
+    let at = items
+        .iter()
+        .rposition(|upload| local.is_some() && upload.item.local == local)
+        .or(items.len().checked_sub(1));
+    let Some(upload) = at.map(|at| items.swap_remove(at)) else {
+        return Err(match end.and_then(|end| end.error) {
+            Some(error) => Failed::of(&error),
+            None if code == 0 && unread.is_none() => {
+                Failed::plain("El CLI no informó del archivo subido.".into())
+            }
+            None => Failed::plain(unread.unwrap_or_else(|| unexplained(code, &output.stderr))),
+        });
+    };
+    let name = upload
+        .item
+        .name
+        .clone()
+        .unwrap_or_else(|| "este archivo".into());
+    match (upload.item.action, upload.item.reason) {
+        (Some(Action::Uploaded | Action::Updated), _) => Ok(upload.into()),
+        // Resuming a file in parts (`--on-conflict skip`) found parts that
+        // aren't this file's: of another size or date, or a part there
+        // twice. Never taken for ours.
+        (Some(Action::Skipped), Some(Reason::Differs)) => Err(Failed::new(
+            format!(
+                "En esta carpeta ya hay partes de {name} que no son de este archivo \
+                 (de otra versión, o alguna repetida); bórralas o cambia el nombre \
+                 antes de subir este."
+            ),
+            false,
+        )),
+        // O2 refuses an empty image: the CLI doesn't send it.
+        (Some(Action::Skipped), Some(Reason::Empty)) => Err(Failed::new(
+            format!("O2 no acepta imágenes vacías: {name} no se ha subido."),
+            false,
+        )),
+        // Already there as it is: the cloud's IDs.
+        (Some(Action::Skipped), _) => Ok(upload.into()),
+        // Another size there: for the user to decide.
+        (Some(Action::Conflict), _) if upload.existing.is_some() => {
+            let conflict = UploadConflict {
+                local: upload.item.local.clone().unwrap_or_default(),
+                zip: false,
+                name,
+                size: upload.item.size.unwrap_or_default(),
+                modified: upload.item.modified.clone(),
+                cloud: upload.existing.clone().unwrap_or_default(),
+            };
+            let json = serde_json::to_string(&conflict).unwrap_or_default();
+            Err(Failed::new(format!("{CONFLICT_PREFIX}{json}"), false))
         }
-        (cli::EXIT_CONFLICT, Some(file)) if file["action"] == "conflict" => {
-            Err(format!("{CONFLICT_PREFIX}{file}"))
-        }
-        (0, None) => Err("El CLI no informó del archivo subido.".into()),
-        _ => Err(explain_rejection(cli::error_detail(&output.stderr))),
+        // A part in the folder more than once whose copies aren't all this
+        // file's: not another version to overwrite (that would replace
+        // every part), but a copy to trash by hand; why is in `error`.
+        (Some(Action::Conflict), _) => Err(Failed::new(
+            match &upload.item.error {
+                Some(error) => explain(error),
+                None => format!("{name} choca con lo que hay en esta carpeta de O2."),
+            },
+            false,
+        )),
+        _ => Err(match &upload.item.error {
+            Some(error) => Failed::of(error),
+            None => Failed::plain(format!("El CLI no subió {name} y no dijo por qué.")),
+        }),
     }
 }
 
-/// An upload error as the row shows it. When O2 rejects a file whose
-/// extension isn't what it is (`MED-1050`, `MED-1000`), CLI 1.4+ adds
-/// "… — it's a HEIC image named .jpg: `o2cloud fix <file> --apply` renames
-/// it to .heic". The app's user has no CLI to run, so the first line (what
-/// the row shows) says it in Spanish with how to fix it by hand; the CLI's
-/// text stays below it, shown on hover.
-fn explain_rejection(message: &str) -> String {
-    match wrong_extension(message)
-        .or_else(|| parts_mismatch(message))
-        .or_else(|| refused(message))
+/// An upload error as the row shows it. When O2 refuses a file for what's
+/// in it, or the CLI won't resume parts that aren't this file's, the first
+/// line (what the row shows) says it in Spanish, with how to fix it by hand
+/// (the app's user has no CLI to run); the CLI's text stays below it,
+/// shown on hover.
+pub(crate) fn explain(error: &CliError) -> String {
+    let message = error.message_for_app();
+    match wrong_extension(&message)
+        .or_else(|| parts_mismatch(&message))
+        .or_else(|| refused(error))
     {
         Some(notice) => format!("{notice}\n{message}"),
-        None => message.to_string(),
+        None => message,
     }
 }
 
-/// O2 refusing a file for what's in it (`MED-1050`, `MED-1000`) when the
-/// CLI can't tell what it really is: "the file is empty or damaged, or its
-/// format doesn't match its extension…", "the server couldn't read the
-/// file…", "its colour profile is damaged…". Said in Spanish, with what
-/// matters: trying again won't change it.
-fn refused(message: &str) -> Option<String> {
-    if !message.contains("Upload rejected") {
-        return None;
-    }
-    let what = if message.contains("colour profile is damaged") {
+/// O2 refusing a file for what's in it, told by O2's own code
+/// (`sapi_code`; the CLI keeps it out of the message's text): `MED-1050`
+/// (empty or damaged, or not what its extension says) or `MED-1000` (it
+/// couldn't read it, e.g. a colour profile the CLI found damaged), whether
+/// O2 said it with a 400 or in an error envelope with a 200. Said in
+/// Spanish, with what matters: trying again won't change it.
+fn refused(error: &CliError) -> Option<String> {
+    let code = error.sapi_code.as_deref()?;
+    let what = if code == "MED-1000" && error.message.contains("colour profile") {
         "O2 no acepta esta imagen: su perfil de color está dañado y no puede leerlo."
-    } else if message.contains("MED-1050") {
+    } else if code == "MED-1050" {
         "O2 no acepta este archivo: está vacío o dañado, o lo que contiene no es lo \
          que dice su extensión."
-    } else if message.contains("MED-1000") {
+    } else if code == "MED-1000" {
         "O2 no ha podido leer este archivo: puede estar dañado o incompleto, o ser \
          un temporal (.tmp)."
     } else {
@@ -560,11 +697,10 @@ fn refused(message: &str) -> Option<String> {
 
 /// The CLI won't resume a file in parts when the parts of its name in the
 /// folder aren't this file's: "the parts of NAME already in this folder
-/// don't match this file (PART differs); delete them first", or since
-/// 1.6.0, for a part there more than once, "PART is in this folder N times
-/// (IDs A, B), and not all of them match this file; move the ones that
-/// don't to the trash (`o2cloud rm <id>`)". Said in Spanish, with no CLI to
-/// run.
+/// don't match this file (PART differs); delete them first", or, for a
+/// part there more than once, "PART is in this folder N times (IDs A, B),
+/// and not all of them match this file; move the ones that don't to the
+/// trash (`o2cloud rm <id>`)". Said in Spanish, with no CLI to run.
 fn parts_mismatch(message: &str) -> Option<String> {
     if let Some((_, rest)) = message.split_once("the parts of ")
         && let Some((name, rest)) =
@@ -584,6 +720,9 @@ fn parts_mismatch(message: &str) -> Option<String> {
     ))
 }
 
+/// The CLI's hint for a file whose content isn't what its extension says
+/// ("… — it's a PNG image named .jpg: `o2cloud fix <file> --apply` renames
+/// it to .png"), in Spanish and without a CLI to run.
 fn wrong_extension(message: &str) -> Option<String> {
     let (_, reason) = message.split_once(" — it's ")?;
     let (described, rest) = reason.split_once(" named .")?;
@@ -609,25 +748,27 @@ fn wrong_extension(message: &str) -> Option<String> {
     ))
 }
 
-/// How an upload error that is a conflict starts: the CLI's `file` event
-/// follows, for the frontend to ask what to do.
+/// How an upload error that is a conflict starts: the conflict follows
+/// (`UploadConflict`, as JSON), for the frontend to ask what to do.
 pub const CONFLICT_PREFIX: &str = "\u{1}conflict:";
 
-/// A file of another size already in the folder: what the CLI said about
-/// it (`local`, `name`, `size`, `modified`, and `cloud` with the cloud
-/// copy's `size`, `modified` and `id` or `parts`).
-pub fn conflict_of(err: &str) -> Option<serde_json::Value> {
+/// A file of another size already in the folder (`local`, `name`, `size`,
+/// `modified`, and `cloud` with the cloud copy's `size`, `modified` and
+/// `ids`), if that's what the upload error `err` is.
+pub fn conflict_of(err: &str) -> Option<UploadConflict> {
     serde_json::from_str(err.strip_prefix(CONFLICT_PREFIX)?).ok()
 }
 
 /// A conflict as a person reads it.
-pub fn conflict_message(conflict: &serde_json::Value) -> String {
-    let size = |v: &serde_json::Value| v.as_u64().map(human_size).unwrap_or_else(|| "?".into());
+pub fn conflict_message(conflict: &UploadConflict) -> String {
+    let name = match conflict.name.as_str() {
+        "" => "archivo",
+        name => name,
+    };
     format!(
-        "Ya hay un {} de otro tamaño en O2 ({} allí, {} aquí)",
-        conflict["name"].as_str().unwrap_or("archivo"),
-        size(&conflict["cloud"]["size"]),
-        size(&conflict["size"]),
+        "Ya hay un {name} de otro tamaño en O2 ({} allí, {} aquí)",
+        human_size(conflict.cloud.size),
+        human_size(conflict.size),
     )
 }
 
@@ -659,30 +800,64 @@ async fn cli_download(
 ) -> Result<(), String> {
     let mut retries = 0;
     loop {
-        let err = match download_attempt(app, cli_path, target, path, &mut received).await {
+        let failed = match download_attempt(app, cli_path, target, path, &mut received).await {
             Ok(()) => return Ok(()),
-            Err(err) => err,
+            Err(failed) => failed,
         };
-        let Some(delay) = retry_delay(&err, retries) else {
+        let Some(delay) = retry_delay(&failed, retries) else {
             // The CLI marks a download in progress with a hidden file next
             // to it; the app removes its own partial file, so that too.
             let _ = tokio::fs::remove_file(download_marker(path)).await;
-            return Err(gave_up(err, retries));
+            return Err(gave_up(failed.message, retries));
         };
         retries += 1;
-        received(0, Some(&retry_notice(&err, delay, retries)));
+        received(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
     }
 }
 
 /// The hidden file the CLI keeps next to a download while it's incomplete
 /// (`.<name>.o2dl`), so running it again resumes it.
-fn download_marker(path: &Path) -> PathBuf {
+pub(crate) fn download_marker(path: &Path) -> PathBuf {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     path.with_file_name(format!(".{name}.o2dl"))
+}
+
+/// The CLI arguments of one download. `--json`: one object at the end,
+/// whose error says what kind it is (whether to try again); how far it has
+/// got is the size of the file on disk.
+fn download_args(target: &str, path: &Path) -> Vec<String> {
+    vec![
+        "download".to_string(),
+        target.to_string(),
+        "-o".to_string(),
+        path.to_string_lossy().to_string(),
+        "--json".to_string(),
+    ]
+}
+
+/// What a `download --json` run that didn't end well failed with.
+fn download_failure(exit: &cli::CliExit) -> Failed {
+    // Killed, or it couldn't start: nothing on stdout.
+    if exit.output.stdout.trim().is_empty() {
+        return Failed::plain(unexplained(exit.code, &exit.output.stderr));
+    }
+    match cli::envelope_of::<serde_json::Value, serde_json::Value>(exit) {
+        Ok(Envelope {
+            error: Some(error), ..
+        }) if error.session_ended() => Failed::new(cli::SESSION_EXPIRED, false),
+        Ok(Envelope {
+            error: Some(error), ..
+        }) if error.cancelled() => Failed::new("Se ha cancelado.", false),
+        Ok(Envelope {
+            error: Some(error), ..
+        }) => Failed::new(error.message_for_app(), worth_retrying(&error)),
+        Ok(_) => Failed::plain(unexplained(exit.code, &exit.output.stderr)),
+        Err(message) => Failed::plain(message),
+    }
 }
 
 /// One run of `o2cloud download`, stopped if it stalls. `target` is a media
@@ -693,19 +868,14 @@ async fn download_attempt(
     target: &str,
     path: &Path,
     received: &mut impl FnMut(u64, Option<&str>),
-) -> Result<(), String> {
+) -> Result<(), Failed> {
     // `path` is always the app's own file. One left by a stopped attempt
     // would make the CLI refuse to write.
     let _ = tokio::fs::remove_file(path).await;
-    let args = vec![
-        "download".to_string(),
-        target.to_string(),
-        "-o".to_string(),
-        path.to_string_lossy().to_string(),
-    ];
+    let args = download_args(target, path);
     let mut last = None;
     let mut watchdog = Watchdog::new();
-    cli::run_watched(app, cli_path, &args, |_| {
+    let exit = cli::run_exit_watched(app, cli_path, &args, |_| {
         // The CLI creates the file once O2 starts sending it.
         if let Ok(meta) = std::fs::metadata(path)
             && Some(meta.len()) > last
@@ -721,7 +891,48 @@ async fn download_attempt(
         })
     })
     .await
-    .map(|_| ())
+    .map_err(Failed::plain)?;
+    if exit.code == 0 {
+        Ok(())
+    } else {
+        Err(download_failure(&exit))
+    }
+}
+
+/// The files of the O2 folder `folder_id` (`None`: the root), each part of
+/// a file in parts on its own (`ls --json`, schema 2).
+async fn folder_files(
+    app: &AppHandle,
+    cli_path: &Path,
+    folder_id: Option<u64>,
+) -> Result<Vec<RemoteFile>, Failed> {
+    let mut args = vec!["ls".to_string(), "--json".to_string()];
+    if let Some(id) = folder_id {
+        args.push(id.to_string());
+    }
+    let listing: Envelope<Item> = cli::run_envelope(app, cli_path, &args)
+        .await
+        .map_err(Failed::plain)?;
+    match &listing.error {
+        Some(error) if error.session_ended() => Err(Failed::new(cli::SESSION_EXPIRED, false)),
+        Some(error) => Err(Failed::new(error.message_for_app(), worth_retrying(error))),
+        None => Ok(listing.items.into_iter().filter_map(remote_file).collect()),
+    }
+}
+
+/// A file of a listing as the app keeps it; none for a folder.
+fn remote_file(item: Item) -> Option<RemoteFile> {
+    if item.kind != Some(Kind::File) {
+        return None;
+    }
+    Some(RemoteFile {
+        id: item.id()?,
+        name: item.name.unwrap_or_default(),
+        size: item.size,
+        date: item.date,
+        added: item.added,
+        path: item.path,
+    })
 }
 
 pub async fn current_folder_files(
@@ -729,12 +940,9 @@ pub async fn current_folder_files(
     cli_path: &Path,
     folder_id: Option<u64>,
 ) -> Result<Vec<RemoteFile>, String> {
-    let mut args = vec!["ls".to_string(), "--json".to_string()];
-    if let Some(id) = folder_id {
-        args.push(id.to_string());
-    }
-    let listing: crate::types::LsResponse = cli::run_json(app, cli_path, &args).await?;
-    Ok(listing.files)
+    folder_files(app, cli_path, folder_id)
+        .await
+        .map_err(|failed| failed.message)
 }
 
 /// Files already in a folder: the sizes seen for each name (`name_key`).
@@ -773,7 +981,10 @@ pub fn logical_files_existing(files: &[RemoteFile]) -> ExistingFiles {
     let (logical, _) = group_logical_files(files.to_vec());
     let mut existing = ExistingFiles::new();
     for file in logical.into_iter().filter(|file| !file.incomplete) {
-        existing.entry(name_key(&file.name)).or_default().push(file.size);
+        existing
+            .entry(name_key(&file.name))
+            .or_default()
+            .push(file.size);
     }
     existing
 }
@@ -1329,6 +1540,9 @@ async fn upload_file(
     )
     .await?;
     let id = uploaded.single_id()?;
+    // O2 had it, with that size (the CLI looked; the app's listing was
+    // older): its copy's ID.
+    let already_there = uploaded.reason == Some(Reason::Same);
     let sha256 = match (known_sha256, uploaded.sha256) {
         (Some(hash), _) => Some(hash.to_string()),
         // Computed by the CLI as it sent the file: no second read.
@@ -1384,7 +1598,11 @@ async fn upload_file(
             total: 1,
             bytes_done: size,
             bytes_total: size,
-            message: format!("Subido (id {id})"),
+            message: if already_there {
+                format!("Ya estaba en O2 (id {id})")
+            } else {
+                format!("Subido (id {id})")
+            },
         },
     );
     Ok(UploadReceipt {
@@ -1468,7 +1686,6 @@ async fn upload_cli_split(
         cli_path,
         path,
         folder_id,
-        size,
         on_conflict,
         |sent, notice| {
             emit(
@@ -2623,189 +2840,510 @@ pub fn app_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
 
+    fn fixture(name: &str) -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cli2/transfers")
+            .join(name);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// A fixture's stdout as a run of the app gives it to `read_upload`:
+    /// through the reader of its output (`cli::Watched`, which leaves the
+    /// progress lines out).
+    fn output_of(text: &str) -> cli::CliOutput {
+        let watched = cli::Watched::default();
+        cli::CliOutput {
+            stdout: text
+                .lines()
+                .filter(|line| watched.read(line))
+                .map(|line| format!("{line}\n"))
+                .collect(),
+            stderr: String::new(),
+        }
+    }
+
+    /// `read_upload` of a CLI 2.2.0 `upload --json-lines` run, with its
+    /// exit code (MANIFEST.md).
+    fn upload(name: &str, code: i32) -> Result<UploadOutput, Failed> {
+        read_upload(code, &output_of(&fixture(name)), None)
+    }
+
+    fn first_line(message: &str) -> &str {
+        message.lines().next().unwrap_or_default()
+    }
+
+    #[test]
+    fn reads_an_upload() {
+        // Uploaded, with the CLI's SHA-256 of what it sent.
+        let up = upload("upload-one.jsonl", 0).unwrap();
+        assert_eq!(up.id, Some(101));
+        assert_eq!(
+            up.sha256.as_deref(),
+            Some("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+        );
+        assert!(up.parts.is_empty() && up.reason.is_none());
+        assert_eq!(up.single_id(), Ok(101));
+        // With progress events on the way (how many varies: not compared).
+        assert!(upload("upload-one-progress.jsonl", 0).unwrap().id.is_some());
+        // Retries on the way: O2 busy (503) or failing (502), a dropped
+        // connection before the run knew its totals. The CLI got through.
+        for (name, id) in [
+            ("upload-retry-busy.jsonl", 151),
+            ("upload-retry-connection.jsonl", 152),
+            ("upload-retry-server.jsonl", 154),
+            // O2 didn't answer (504), and the file showed up in the folder.
+            ("upload-unanswered-found.jsonl", 161),
+        ] {
+            assert_eq!(upload(name, 0).unwrap().id, Some(id), "{name}");
+        }
+    }
+
+    #[test]
+    fn reads_a_file_in_parts() {
+        // `ids` lists the parts, in order: no single ID.
+        let up = upload("upload-parts.jsonl", 0).unwrap();
+        assert_eq!((up.id, up.parts.as_slice()), (None, &[201, 202, 203][..]));
+        assert!(up.sha256.is_some());
+        let err = up.single_id().unwrap_err();
+        assert!(err.contains("3 partes"), "{err}");
+        // Resumed: every part, those already there too; no SHA-256 (the
+        // CLI didn't send all of the file).
+        let up = upload("upload-parts-resume.jsonl", 0).unwrap();
+        assert_eq!(up.parts, [201, 212, 213]);
+        assert_eq!(up.sha256, None);
+    }
+
+    #[test]
+    fn a_file_already_there_is_the_clouds_copy() {
+        let up = upload("upload-same.jsonl", 0).unwrap();
+        assert_eq!((up.id, up.reason), (Some(50), Some(Reason::Same)));
+        assert_eq!(up.sha256, None);
+    }
+
+    #[test]
+    fn another_versions_parts_are_never_taken_for_ours() {
+        // Resuming a split (`--on-conflict skip`) whose first part there is
+        // of another version: skipped, reason `differs`.
+        let failed = upload("upload-parts-differs.jsonl", 0).unwrap_err();
+        assert!(
+            failed
+                .message
+                .starts_with("En esta carpeta ya hay partes de big.bin que no son de este archivo"),
+            "{}",
+            failed.message
+        );
+        assert!(!failed.retry);
+        assert!(conflict_of(&failed.message).is_none());
+        assert!(!upload("upload-skip.jsonl", 0).unwrap_err().retry);
+    }
+
+    #[test]
+    fn a_file_of_another_size_is_asked_about() {
+        // No --on-conflict of the user's: `fail`, exit 5, `existing`.
+        let failed = upload("upload-conflict.jsonl", 5).unwrap_err();
+        assert!(!failed.retry);
+        let conflict = conflict_of(&failed.message).expect("a conflict");
+        assert_eq!(
+            conflict,
+            UploadConflict {
+                local: "/fixture/local/a.txt".into(),
+                zip: false,
+                name: "a.txt".into(),
+                size: 5,
+                modified: Some("2024-05-01T10:00:00Z".into()),
+                cloud: crate::types::ExistingCopy {
+                    size: 3,
+                    modified: Some("2024-04-30T10:00:00Z".into()),
+                    ids: vec![50],
+                },
+            }
+        );
+        assert_eq!(
+            conflict_message(&conflict),
+            "Ya hay un a.txt de otro tamaño en O2 (3 B allí, 5 B aquí)"
+        );
+        // As the front reads it (main.ts `UploadConflict`): the cloud's copy
+        // is `cloud`, as 0.5.x had it.
+        let json = serde_json::to_value(&conflict).unwrap();
+        assert_eq!(json["cloud"]["size"], 3);
+        assert_eq!(json["cloud"]["modified"], "2024-04-30T10:00:00Z");
+        assert_eq!((json["size"].as_u64(), json.get("zip")), (Some(5), None));
+    }
+
     #[test]
     fn a_part_there_twice_is_not_another_version() {
-        let start = r#"{"event":"start","command":"upload","files":1,"bytes":250,"schema":1}"#;
-        let file = r#"{"event":"file","local":"/d/big","name":"big","folderid":1,"size":250,"skipped":true,"action":"conflict","error":"big.001 is in this folder 2 times (IDs 12, 11), and not all of them match this file; move the ones that don't to the trash (`o2cloud rm <id>`)"}"#;
-        let out = cli::CliOutput {
-            stdout: format!("{start}\n{file}\n"),
-            stderr: String::new(),
-        };
-        let err = upload_result(cli::EXIT_CONFLICT, &out).unwrap_err();
-        assert!(conflict_of(&err).is_none(), "{err}");
+        // A conflict with the reason in `error` and no `existing`.
+        let failed = upload("upload-parts-repeated.jsonl", 5).unwrap_err();
+        assert!(conflict_of(&failed.message).is_none(), "{}", failed.message);
+        assert!(!failed.retry);
         assert!(
-            err.starts_with("big.001 está 2 veces en esta carpeta (IDs 12, 11)"),
-            "{err}"
+            failed
+                .message
+                .starts_with("big.bin.001 está 2 veces en esta carpeta (IDs 201, 205)"),
+            "{}",
+            failed.message
         );
+        // The CLI's text stays below, shown on hover.
+        assert!(
+            failed
+                .message
+                .contains("\nbig.bin.001 is in this folder 2 times")
+        );
+    }
+
+    #[test]
+    fn an_overwrite_replaces_the_clouds_copy() {
+        assert_eq!(upload("upload-overwrite.jsonl", 0).unwrap().id, Some(131));
+        // After waiting for O2 to validate the old copy (before the upload).
+        assert_eq!(
+            upload("upload-overwrite-validating.jsonl", 0).unwrap().id,
+            Some(132)
+        );
+    }
+
+    #[test]
+    fn refusals_say_why_in_spanish() {
+        // A PNG named .jpg, refused with a 400 (its SAPI code is redacted
+        // from the text) or with a 200 and an error envelope.
+        for name in ["upload-refused.jsonl", "upload-rejected.jsonl"] {
+            let failed = upload(name, 1).unwrap_err();
+            assert!(!failed.retry, "{name}");
+            assert_eq!(
+                first_line(&failed.message),
+                "O2 no lo acepta: es una imagen PNG, aunque su nombre acabe en .jpg. \
+                 Cambia la extensión del archivo a .png y vuelve a subirlo.",
+                "{name}"
+            );
+            // The CLI's words stay, on hover.
+            assert!(failed.message.contains("\nAPI error: Upload "), "{name}");
+        }
+        // Without the CLI's hint, O2's own code says it: as the refusal
+        // above, with the code out of its text.
+        let refused = |sapi_code: &str, message: &str| CliError {
+            code: "api_error".into(),
+            message: message.into(),
+            status: Some(400),
+            sapi_code: Some(sapi_code.into()),
+            ..CliError::default()
+        };
+        let redacted = "API error: Upload failed (status 400 Bad Request): \
+                        {\"error\":{\"code\":\"<redacted>\",\"message\":\"Invalid media content\"}}";
+        let message = explain(&refused("MED-1050", redacted));
+        assert_eq!(
+            first_line(&message),
+            "O2 no acepta este archivo: está vacío o dañado, o lo que contiene no es lo que \
+             dice su extensión. Reintentarlo no servirá."
+        );
+        assert!(message.ends_with(redacted));
+        assert!(
+            first_line(&explain(&refused("MED-1000", redacted)))
+                .starts_with("O2 no ha podido leer este archivo")
+        );
+        assert!(
+            first_line(&explain(&refused(
+                "MED-1000",
+                "API error: Upload rejected: x (MED-1000) — its colour profile (3 chunks) is \
+                 damaged, which O2 Cloud can't read"
+            )))
+            .starts_with("O2 no acepta esta imagen: su perfil de color está dañado")
+        );
+        // Videos, audio, and an "an".
+        assert!(
+            first_line(&explain(&refused(
+                "MED-1000",
+                "API error: Upload failed (status 400 Bad Request): x — it's a QuickTime (MOV) \
+                 video named .mp4: `o2cloud fix <file> --apply` renames it to .mov"
+            )))
+            .starts_with(
+                "O2 no lo acepta: es un vídeo QuickTime (MOV), aunque su nombre acabe en .mp4."
+            )
+        );
+        assert!(
+            first_line(&explain(&refused(
+                "MED-1050",
+                "x — it's an M4A audio file named .mp3: `o2cloud fix <file> --apply` renames it \
+                 to .m4a"
+            )))
+            .starts_with("O2 no lo acepta: es un audio M4A, aunque su nombre acabe en .mp3.")
+        );
+        // Anything else is left as it is: another code (the 4 GB limit,
+        // a bad request), or none.
+        for error in [
+            refused("MED-1020", "API error: Upload failed: MED-1020"),
+            refused("COM-1001", redacted),
+            CliError {
+                message: "HTTP request failed: timed out".into(),
+                ..CliError::default()
+            },
+        ] {
+            assert_eq!(explain(&error), error.message);
+        }
+        // One of two files refused: that one's error, not a run's.
+        let out = output_of(&fixture("upload-refused-one-of-two.jsonl"));
+        let failed = read_upload(6, &out, Some(Path::new("/fixture/local/b.txt"))).unwrap_err();
+        assert!(
+            failed
+                .message
+                .starts_with("API error: Upload failed (status 400")
+        );
+        assert!(!failed.retry);
+        let up = read_upload(6, &out, Some(Path::new("/fixture/local/a.txt"))).unwrap();
+        assert_eq!(up.id, Some(141));
     }
 
     #[test]
     fn says_when_the_parts_there_are_not_this_files() {
-        let differs = "Error: the parts of big.iso already in this folder don't match this file (big.iso.002 differs); delete them first";
-        assert!(explain_rejection(differs).starts_with(
+        let error = |message: &str| CliError {
+            code: "conflict".into(),
+            message: message.into(),
+            ..CliError::default()
+        };
+        let differs = "the parts of big.iso already in this folder don't match this file \
+                       (big.iso.002 differs); delete them first";
+        assert!(explain(&error(differs)).starts_with(
             "En esta carpeta ya hay partes de big.iso que no son de este archivo (big.iso.002 es de otra versión)"
         ));
-        let twice = "big.iso.001 is in this folder 2 times (IDs 11, 12), and not all of them match this file; move the ones that don't to the trash (`o2cloud rm <id>`)";
-        let shown = explain_rejection(twice);
+        let twice = "big.iso.001 is in this folder 2 times (IDs 11, 12), and not all of them \
+                     match this file; move the ones that don't to the trash (`o2cloud rm <id>`)";
+        let shown = explain(&error(twice));
         assert!(shown.starts_with(
             "big.iso.001 está 2 veces en esta carpeta (IDs 11, 12) y no todas son de este archivo"
         ));
-        // The CLI's text stays below, shown on hover.
         assert!(shown.ends_with(twice));
-        assert_eq!(explain_rejection("network down"), "network down");
-    }
-
-    fn output(stdout: &str, stderr: &str) -> cli::CliOutput {
-        cli::CliOutput {
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-        }
     }
 
     #[test]
-    fn reads_upload_events() {
-        let start = r#"{"event":"start","command":"upload","files":1,"bytes":4,"schema":1}"#;
-        let summary = r#"{"event":"summary","files":1}"#;
-        // Uploaded, with the CLI's SHA-256.
-        let done = format!(
-            "{start}\n{{\"event\":\"progress\",\"name\":\"a.txt\",\"bytes\":4,\"size\":4}}\n\
-             {{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"uploaded\",\"id\":7,\"ids\":[7],\"sha256\":\"abc\"}}\n{summary}\n"
-        );
-        let out = upload_result(0, &output(&done, "")).unwrap();
-        assert_eq!((out.id, out.sha256.as_deref()), (Some(7), Some("abc")));
-        // Already there: the cloud's ID.
-        let skipped = format!(
-            "{start}\n{{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"skipped\",\"id\":8}}\n{summary}\n"
-        );
-        assert_eq!(upload_result(0, &output(&skipped, "")).unwrap().id, Some(8));
-        // Another version's parts when resuming: never taken for ours.
-        let differs = format!(
-            "{start}\n{{\"event\":\"file\",\"name\":\"big.iso\",\"action\":\"differs\",\"parts\":[1,2]}}\n{summary}\n"
-        );
-        let err = upload_result(0, &output(&differs, "")).unwrap_err();
-        assert!(
-            err.contains("partes de big.iso que no son de este archivo"),
-            "{err}"
-        );
-        // A conflict: exit 5, then asked about.
-        let conflict = format!(
-            "{start}\n{{\"event\":\"file\",\"name\":\"a.txt\",\"action\":\"conflict\",\"size\":8,\"cloud\":{{\"size\":4,\"id\":7}}}}\n{summary}\n\
-             {{\"event\":\"error\",\"code\":\"conflict\",\"message\":\"1 file(s)…\",\"exit_code\":5}}\n"
-        );
-        let err = upload_result(cli::EXIT_CONFLICT, &output(&conflict, "")).unwrap_err();
-        let c = conflict_of(&err).expect("a conflict");
-        assert_eq!(
-            (c["size"].as_u64(), c["cloud"]["size"].as_u64()),
-            (Some(8), Some(4))
-        );
-        assert!(
-            conflict_message(&c).contains("8 B aquí"),
-            "{}",
-            conflict_message(&c)
-        );
-        // The session: the app's own message, which opens its login.
-        let expired = r#"{"event":"error","code":"session_expired","message":"Session expired: …","exit_code":4}"#;
-        assert_eq!(
-            upload_result(4, &output(expired, "")).unwrap_err(),
-            cli::SESSION_EXPIRED
-        );
-        // A network failure keeps the CLI's words, which retries look for.
-        let network = r#"{"event":"error","code":"network","message":"HTTP request failed: timed out [run 1]","exit_code":7}"#;
-        let err = upload_result(7, &output(network, "")).unwrap_err();
-        assert!(worth_retrying(&err), "{err}");
-        // No events at all (a crash): stderr's error.
-        let err = upload_result(1, &output("", "→ Uploading a\nError: boom")).unwrap_err();
-        assert_eq!(err, "boom");
-    }
-
-    #[test]
-    fn explains_a_wrong_extension_in_spanish() {
-        // CLI 1.4+: a HEIC photo named .jpg, rejected by O2.
-        let cli = "API error: Upload rejected: MED-1050: Invalid media — it's a HEIC image \
-                   named .jpg: `o2cloud fix <file> --apply` renames it to .heic";
-        let event = serde_json::json!({
-            "event": "error", "code": "api", "message": cli, "exit_code": 1
-        });
-        let err = upload_result(1, &output(&event.to_string(), "")).unwrap_err();
-        let (first, rest) = err.split_once('\n').expect("two lines");
-        assert_eq!(
-            first,
-            "O2 no lo acepta: es una imagen HEIC, aunque su nombre acabe en .jpg. \
-             Cambia la extensión del archivo a .heic y vuelve a subirlo."
-        );
-        // The CLI's words stay, on hover.
-        assert_eq!(rest, cli);
-        // Also from stderr, when there are no events.
-        let err = upload_result(1, &output("", &format!("Error: {cli}"))).unwrap_err();
-        assert!(
-            err.starts_with("O2 no lo acepta: es una imagen HEIC"),
-            "{err}"
-        );
-
-        // Videos, audio and an "an".
-        let first_line = |m: &str| explain_rejection(m).lines().next().unwrap().to_string();
-        assert!(
-            first_line(
-                "API error: Upload rejected: MED-1000: x — it's a QuickTime (MOV) video named .mp4: \
-                 `o2cloud fix <file> --apply` renames it to .mov"
-            )
-            .starts_with("O2 no lo acepta: es un vídeo QuickTime (MOV), aunque su nombre acabe en .mp4.")
-        );
-        assert!(
-            first_line(
-                "API error: Upload rejected: MED-1050: x — it's an M4A audio file named .mp3: \
-                 `o2cloud fix <file> --apply` renames it to .m4a"
-            )
-            .starts_with("O2 no lo acepta: es un audio M4A, aunque su nombre acabe en .mp3.")
-        );
-
-        // Anything else is left as it is.
-        for other in [
-            "API error: Upload rejected: MED-1020: File size exceeds configured max file size limit",
-            "HTTP request failed: timed out [run 1]",
-        ] {
-            assert_eq!(explain_rejection(other), other);
+    fn retries_what_may_pass() {
+        // O2 didn't answer (504) and never listed it; a dropped connection.
+        for name in ["upload-unanswered-not-found.jsonl", "upload-dropped.jsonl"] {
+            let failed = upload(name, 7).unwrap_err();
+            assert!(failed.retry, "{name}: {}", failed.message);
         }
-    }
-
-    #[test]
-    fn explains_other_refusals_in_spanish() {
-        // CLI 1.6.0, for a FrontPage `_vti_cnf` "image" (text) and a .tmp.
-        for (cli, first) in [
-            (
-                "API error: Upload rejected: The file extension or the format is not supported. \
-                 (MED-1050) — the server checks the content: the file is empty or damaged, or its \
-                 format doesn't match its extension (e.g. a HEIC photo named .jpg); retrying won't help",
-                "O2 no acepta este archivo: está vacío o dañado, o lo que contiene no es lo que \
-                 dice su extensión. Reintentarlo no servirá.",
-            ),
-            (
-                "API error: Upload rejected: Unknown exception in media handling (MED-1000) — the \
-                 server couldn't read the file: it may be damaged or incomplete (e.g. a leftover .tmp)",
-                "O2 no ha podido leer este archivo: puede estar dañado o incompleto, o ser un \
-                 temporal (.tmp). Reintentarlo no servirá.",
-            ),
-            (
-                "API error: Upload rejected: MED-1000: x — its colour profile is damaged, which O2 \
-                 Cloud can't read",
-                "O2 no acepta esta imagen: su perfil de color está dañado y no puede leerlo. \
-                 Reintentarlo no servirá.",
-            ),
-        ] {
-            assert_eq!(explain_rejection(cli), format!("{first}\n{cli}"));
-        }
-        // A refusal is never tried again.
-        assert!(!worth_retrying(&explain_rejection(
-            "API error: Upload rejected: x (MED-1050)"
+        // The CLI says it with `retryable`, not with its words.
+        let error = |code: &str, status: Option<u16>, retryable: bool, message: &str| CliError {
+            code: code.into(),
+            message: message.into(),
+            retryable,
+            status,
+            ..CliError::default()
+        };
+        assert!(worth_retrying(&error("server_error", Some(502), true, "x")));
+        assert!(worth_retrying(&error("server_error", Some(429), true, "x")));
+        assert!(worth_retrying(&error("network", None, true, "x")));
+        // 408: O2's front gave up before taking it (an API error to the CLI).
+        assert!(worth_retrying(&error(
+            "api_error",
+            Some(408),
+            false,
+            "API error: Upload failed (status 408 Request Timeout): <!DOCTYPE HTML PUBLIC"
         )));
+        // Downloads the CLI found short, or with no link yet.
+        assert!(worth_retrying(&error(
+            "api_error",
+            None,
+            false,
+            "API error: Download incomplete: got 1048576 of 2097152 bytes"
+        )));
+        assert!(worth_retrying(&error(
+            "not_found",
+            None,
+            false,
+            "Not found: Media 1544124548 has no download URL yet (the server may still be \
+             processing it; try again in a moment)"
+        )));
+        // Not a refusal, a file not there, a local error, an ended session.
+        assert!(!worth_retrying(&error("api_error", Some(400), false, "x")));
+        assert!(!worth_retrying(&error("api_error", Some(404), false, "x")));
+        assert!(!worth_retrying(&error(
+            "not_found",
+            None,
+            false,
+            "Not found: '999'"
+        )));
+        assert!(!worth_retrying(&error(
+            "io",
+            None,
+            false,
+            "No space left on device"
+        )));
+        assert!(!worth_retrying(&error(
+            "session_expired",
+            Some(401),
+            false,
+            "x"
+        )));
+        // The app's watchdog.
+        assert!(Failed::plain(format!("{STALLED}: 15 min sin avanzar")).retry);
+        assert!(!Failed::plain("No se pudo ejecutar /x".into()).retry);
+    }
+
+    #[test]
+    fn an_ended_session_waits_for_a_login() {
+        // Before the run knew its files (`start` with `files: null`, then
+        // `end`), or with the upload answered 401 (a failed item).
+        for name in [
+            "upload-session-expired-before-start.jsonl",
+            "upload-session-expired.jsonl",
+        ] {
+            assert_eq!(
+                upload(name, 4).unwrap_err(),
+                Failed::new(cli::SESSION_EXPIRED, false),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cancelled_or_killed_run_is_not_an_upload() {
+        // SIGTERM (the app quitting): `end` with `cancelled`, exit 130.
+        let failed = upload("upload-cancelled.jsonl", 130).unwrap_err();
+        assert_eq!(failed, Failed::new("Se ha cancelado.", false));
+        // SIGKILL: no `end`, no exit code. Before the file's item, nothing
+        // is known…
+        let text = fixture("upload-one-progress.jsonl");
+        let before_item: String = text
+            .lines()
+            .take_while(|line| !line.starts_with(r#"{"event":"item""#))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let failed = read_upload(-1, &output_of(&before_item), None).unwrap_err();
+        assert_eq!(
+            failed,
+            Failed::new("El CLI terminó con el código -1 sin decir por qué.", false)
+        );
+        // …after it, the item says it's done.
+        let without_end: String = text
+            .lines()
+            .filter(|line| !line.starts_with(r#"{"event":"end""#))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert!(
+            read_upload(-1, &output_of(&without_end), None)
+                .unwrap()
+                .id
+                .is_some()
+        );
+        // With nothing on stdout, stderr says why.
+        let out = cli::CliOutput {
+            stdout: String::new(),
+            stderr: "Error: Configuration error: bad config.toml\n".into(),
+        };
+        assert_eq!(
+            read_upload(1, &out, None).unwrap_err().message,
+            "Configuration error: bad config.toml"
+        );
+        // A CLI of another schema says which the app needs.
+        let out =
+            output_of(r#"{"event":"start","command":"upload","files":1,"bytes":4,"schema":1}"#);
+        let failed = read_upload(0, &out, None).unwrap_err();
+        assert!(failed.message.contains("esquema 1"), "{}", failed.message);
+    }
+
+    #[test]
+    fn finds_its_file_among_several() {
+        // Several files in one run come as each ends (b, c, a here): the
+        // app's is found by `local`.
+        let out = output_of(&fixture("upload-several-j4.jsonl"));
+        let id = |local: &str| read_upload(0, &out, Some(Path::new(local))).unwrap().id;
+        assert_eq!(id("/fixture/local/a.txt"), Some(111));
+        assert_eq!(id("/fixture/local/b.txt"), Some(112));
+        assert_eq!(id("/fixture/local/c.txt"), Some(113));
+    }
+
+    /// Feed `text`'s lines to a run's reader one by one, looking at it
+    /// after each as `upload_attempt` does, `minutes` apart: what the row
+    /// was told, and whether the watch ever broke.
+    fn watch_run(text: &str, minutes: u64) -> (Vec<(u64, Option<String>)>, Option<String>) {
+        let watched = cli::Watched::default();
+        let mut watch = UploadWatch::new();
+        let mut shown = Vec::new();
+        let mut sent = |bytes: u64, notice: Option<&str>| {
+            shown.push((bytes, notice.map(str::to_string)));
+        };
+        for line in text.lines() {
+            watched.read(line);
+            watch.watchdog.last_move -= Duration::from_secs(minutes * 60);
+            if let ControlFlow::Break(reason) = watch.look(&watched, &mut sent) {
+                return (shown, Some(reason));
+            }
+        }
+        (shown, None)
+    }
+
+    #[test]
+    fn waiting_for_o2_before_the_upload_is_not_a_stall() {
+        // An overwrite (2.2.0) waits for O2 to validate the old copy before
+        // sending the new one: `retry` × 8, a `waiting`, another retry. Then
+        // the file goes up (the progress of a run of a bigger file, here),
+        // each look 14 minutes after the last: never stalled, and what is
+        // sent shows as it goes, not as all sent.
+        let text = fixture("upload-overwrite-validating.jsonl");
+        let (waits, end): (Vec<&str>, Vec<&str>) = text.lines().partition(|line| {
+            !line.starts_with(r#"{"event":"item""#) && !line.starts_with(r#"{"event":"end""#)
+        });
+        let progress = fixture("upload-one-progress.jsonl");
+        let sending: Vec<&str> = progress
+            .lines()
+            .filter(|line| line.starts_with(r#"{"event":"progress""#))
+            .collect();
+        let run = [waits, sending.clone(), end].concat().join("\n");
+        let (shown, stalled) = watch_run(&run, 14);
+        assert_eq!(stalled, None);
+        assert!(shown.iter().any(|(bytes, notice)| *bytes == 0
+            && notice.as_deref() == Some("O2 está comprobando una copia reciente; esperando…")));
+        let sent: Vec<u64> = shown
+            .iter()
+            .filter(|(_, notice)| notice.is_none())
+            .map(|(bytes, _)| *bytes)
+            .collect();
+        assert_eq!(sent.len(), sending.len());
+        assert!(sent.windows(2).all(|w| w[0] < w[1]), "{sent:?}");
+        assert!(*sent.last().unwrap() <= 600_000);
+    }
+
+    #[test]
+    fn a_run_that_says_nothing_stalls() {
+        // Unanswered: the CLI looks for the file for 2 minutes, saying
+        // nothing: the limit grows with its patience, and the wait is told.
+        let text = fixture("upload-unanswered-found.jsonl");
+        let (shown, stalled) = watch_run(&text, 14);
+        assert_eq!(stalled, None);
+        assert!(shown.iter().any(|(_, notice)| {
+            notice
+                .as_deref()
+                .is_some_and(|n| n.starts_with("O2 no ha contestado al recibirlo"))
+        }));
+        // Nothing at all for longer than the limit: stopped, to try again.
+        let watched = cli::Watched::default();
+        let mut watch = UploadWatch::new();
+        watched.read(r#"{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":5}"#);
+        assert_eq!(
+            watch.look(&watched, &mut |_, _| {}),
+            ControlFlow::Continue(())
+        );
+        watch.watchdog.last_move -= WAITING_LIMIT;
+        let ControlFlow::Break(reason) = watch.look(&watched, &mut |_, _| {}) else {
+            panic!("nothing moved for the limit");
+        };
+        assert!(Failed::plain(reason).retry);
     }
 
     #[test]
     fn builds_upload_arguments() {
         let p = Path::new("/tmp/a.txt");
+        // Ask is the CLI's `fail`, said: a config.toml `on_conflict` of the
+        // user's mustn't overwrite or skip it.
         assert_eq!(
             upload_args(p, Some(5), OnConflict::Ask),
-            ["upload", "/tmp/a.txt", "--json-lines", "--folder", "5"]
+            [
+                "upload",
+                "/tmp/a.txt",
+                "--json-lines",
+                "--on-conflict",
+                "fail",
+                "--folder",
+                "5"
+            ]
         );
         assert_eq!(
             upload_args(p, None, OnConflict::Overwrite),
@@ -2820,12 +3358,132 @@ mod tests {
         assert!(upload_args(p, None, OnConflict::Skip).contains(&"skip".to_string()));
     }
 
+    /// A `--json-lines` fixture as `--json` writes the same run: one
+    /// object, with its `start`'s header, its items and its `end`.
+    fn envelope_of_lines(name: &str) -> String {
+        let mut envelope = serde_json::Map::new();
+        let mut items = Vec::new();
+        for line in fixture(name).lines() {
+            let mut event: serde_json::Value = serde_json::from_str(line).unwrap();
+            let kind = event["event"].as_str().unwrap_or_default().to_string();
+            event.as_object_mut().unwrap().remove("event");
+            match kind.as_str() {
+                "start" => {
+                    for key in ["schema", "command", "run", "dry_run"] {
+                        if let Some(value) = event.get(key) {
+                            envelope.insert(key.into(), value.clone());
+                        }
+                    }
+                }
+                "item" => items.push(event),
+                "end" => {
+                    envelope.insert("summary".into(), event["summary"].clone());
+                    if let Some(error) = event.get("error") {
+                        envelope.insert("error".into(), error.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        envelope.insert("items".into(), items.into());
+        serde_json::Value::Object(envelope).to_string()
+    }
+
+    fn exit(code: i32, stdout: String) -> cli::CliExit {
+        cli::CliExit {
+            code,
+            output: cli::CliOutput {
+                stdout,
+                stderr: String::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn reads_why_a_download_failed() {
+        assert_eq!(
+            download_args("10", Path::new("/d/a.txt")),
+            ["download", "10", "-o", "/d/a.txt", "--json"]
+        );
+        // As `--json` writes it (the `.json` fixture of a download that
+        // worked is the same object).
+        let worked = envelope_of_lines("download.jsonl");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&worked).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&fixture("download.json")).unwrap()
+        );
+        let failed = download_failure(&exit(3, envelope_of_lines("download-not-found.jsonl")));
+        assert_eq!(
+            failed,
+            Failed::new(
+                "Not found: '999'. Use a numeric ID, a folder path, or a file path.",
+                false
+            )
+        );
+        let failed = download_failure(&exit(5, envelope_of_lines("download-exists.jsonl")));
+        assert!(!failed.retry);
+        assert!(failed.message.starts_with("Refusing to overwrite"));
+        // SIGTERM (the app quitting): `cancelled`, exit 130.
+        assert_eq!(
+            download_failure(&exit(130, envelope_of_lines("download-cancelled.jsonl"))),
+            Failed::new("Se ha cancelado.", false)
+        );
+        // An ended session, as any command says it.
+        let expired = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/cli2/error-session-expired.json"),
+        )
+        .unwrap();
+        assert_eq!(
+            download_failure(&exit(4, expired)),
+            Failed::new(cli::SESSION_EXPIRED, false)
+        );
+        // Killed: nothing on stdout.
+        let failed = download_failure(&exit(-1, String::new()));
+        assert!(
+            failed.message.contains("-1") && !failed.retry,
+            "{}",
+            failed.message
+        );
+    }
+
+    #[test]
+    fn reads_a_folders_files() {
+        // `ls --json <id>` (CLI 2.2.0): the folder's files, each part of a
+        // file in parts on its own; not its subfolders.
+        let listing: Envelope<Item> = cli_schema::parse_envelope(
+            &std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli2/ls-folder.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let files: Vec<RemoteFile> = listing.items.into_iter().filter_map(remote_file).collect();
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "a.jpg",
+                "vacaciones.mov.001",
+                "vacaciones.mov.002",
+                "video.mp4"
+            ]
+        );
+        assert_eq!((files[0].id, files[0].size), (101, Some(2457600)));
+        assert_eq!(files[0].added.as_deref(), Some("2024-08-02T18:45:10Z"));
+        // The parts make one file, as the folder view shows it.
+        let (logical, _) = group_logical_files(files);
+        let movie = logical.iter().find(|f| f.name == "vacaciones.mov").unwrap();
+        assert!(movie.cli_split);
+        assert_eq!(movie.parts.len(), 2);
+    }
+
     /// CLI 1.8.1's wait for an upload O2 didn't answer, against a real
     /// account: a debug build of the CLI takes the first upload as
     /// unanswered (`O2CLOUD_FAKE_UNANSWERED=1`, as a `504` once it was
     /// sent), then finds it in the folder. The app reads its `waiting` event
     /// and the upload as done. Run with `O2CLOUD_LIVE_DEBUG_CLI=<debug build
-    /// of o2cloud 1.8.1+> cargo test live_unanswered -- --ignored
+    /// of o2cloud 2.2.0+> cargo test live_unanswered -- --ignored
     /// --nocapture`. It works in `/o2app-live-unanswered`, deleted for good
     /// at the end.
     #[test]
@@ -2843,17 +3501,19 @@ mod tests {
                 .unwrap();
             (
                 out.status.code().unwrap_or(-1),
-                output(
-                    &String::from_utf8_lossy(&out.stdout),
-                    &String::from_utf8_lossy(&out.stderr),
-                ),
+                cli::CliOutput {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                },
             )
         };
         let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
-        let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-unanswered", "--json"]), &[]);
+        let (code, out) = run(
+            &s(&["mkdir", "-p", "/o2app-live-unanswered", "--json"]),
+            &[],
+        );
         assert_eq!(code, 0, "{}", out.stderr);
-        let folder: serde_json::Value = cli::parse_json(&out).unwrap();
-        let folder_id = folder["id"].as_u64().unwrap();
+        let folder_id = live_created_folder(&out.stdout);
         let dir = std::env::temp_dir().join(format!("o2app-unanswered-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("sin-respuesta.txt");
@@ -2887,12 +3547,18 @@ mod tests {
             out.stdout
         );
         let up = result.expect("found in the folder after the wait");
-        assert_eq!(up.action.as_deref(), Some("uploaded"));
-        assert!(up.id.is_some());
+        assert!(up.id.is_some() && up.reason.is_none(), "{up:?}");
+    }
+
+    /// The folder `mkdir -p … --json` (schema 2) made or found: its last
+    /// item (one per folder of the path).
+    fn live_created_folder(stdout: &str) -> u64 {
+        let created: Envelope<Item> = cli_schema::parse_envelope(stdout).unwrap();
+        created.items.last().and_then(Item::id).expect("a folder")
     }
 
     /// The real CLI against a real account, with the app's own arguments
-    /// and parsing. Run with `O2CLOUD_LIVE_CLI=<path to o2cloud 1.x>
+    /// and parsing. Run with `O2CLOUD_LIVE_CLI=<path to o2cloud 2.2.0+>
     /// cargo test live_cli -- --ignored --nocapture`. It works in a folder
     /// `/o2app-live-test` it creates and deletes.
     #[test]
@@ -2905,21 +3571,21 @@ mod tests {
             let out = crate::cli::command(&cli)
                 .args(args)
                 .envs(env.iter().copied())
+                .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();
             (
                 out.status.code().unwrap_or(-1),
-                output(
-                    &String::from_utf8_lossy(&out.stdout),
-                    &String::from_utf8_lossy(&out.stderr),
-                ),
+                cli::CliOutput {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                },
             )
         };
         let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         let (code, out) = run(&s(&["mkdir", "-p", "/o2app-live-test", "--json"]), &[]);
         assert_eq!(code, 0, "{}", out.stderr);
-        let folder: serde_json::Value = cli::parse_json(&out).unwrap();
-        let folder = folder["id"].as_u64();
+        let folder = Some(live_created_folder(&out.stdout));
         let dir = std::env::temp_dir().join(format!("o2app-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.txt");
@@ -2930,7 +3596,6 @@ mod tests {
         let (code, out) = run(&upload_args(&file, folder, OnConflict::Ask), &[]);
         let up = upload_result(code, &out).unwrap();
         println!("uploaded: {:?}", up);
-        assert_eq!(up.action.as_deref(), Some("uploaded"));
         assert_eq!(
             up.sha256.as_deref(),
             Some(hex::encode(Sha256::digest(b"hola")).as_str())
@@ -2942,22 +3607,19 @@ mod tests {
         let (code, out) = run(&upload_args(&file, folder, OnConflict::Ask), &[]);
         let up = upload_result(code, &out).unwrap();
         println!("again: {:?}", up);
-        assert_eq!(
-            (up.action.as_deref(), up.id),
-            (Some("skipped"), Some(first_id))
-        );
+        assert_eq!((up.reason, up.id), (Some(Reason::Same), Some(first_id)));
 
         // Another size: a conflict for the user, then overwritten.
         std::fs::write(&file, b"hola, otra version").unwrap();
         let (code, out) = run(&upload_args(&file, folder, OnConflict::Ask), &[]);
-        assert_eq!(code, cli::EXIT_CONFLICT);
+        assert_eq!(code, 5);
         let conflict = conflict_of(&upload_result(code, &out).unwrap_err()).unwrap();
         println!("conflict: {}", conflict_message(&conflict));
-        assert_eq!(conflict["cloud"]["size"].as_u64(), Some(4));
+        assert_eq!(conflict.cloud.size, 4);
         let (code, out) = run(&upload_args(&file, folder, OnConflict::Overwrite), &[]);
         let up = upload_result(code, &out).unwrap();
         println!("overwritten: {:?}", up);
-        assert_eq!(up.action.as_deref(), Some("updated"));
+        assert!(up.id.is_some_and(|id| id != first_id));
 
         // A file in parts (100 B parts for the test): resuming against
         // another version's parts is an error, not their IDs.
@@ -2987,7 +3649,6 @@ mod tests {
             .collect();
         println!("progress events: {}", progress.len());
         assert!(!progress.is_empty(), "no progress events");
-        assert!(progress.windows(2).all(|w| w[0] <= w[1]));
         assert!(*progress.last().unwrap() <= 40 * 1024 * 1024);
 
         let _ = run(&s(&["rm", "-r", "-y", "/o2app-live-test"]), &[]);
@@ -3317,30 +3978,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_upload_receipt() {
-        let output = cli::CliOutput {
-            stdout: "{\"id\": 1544124548, \"name\": \"movie.mkv\", \"folderid\": 12, \"size\": 1048576, \"skipped\": false}\n".into(),
-            stderr: "→ Uploading movie.mkv (1.0 MB)...\n✓ Uploaded successfully (id: 1544124548)\n".into(),
-        };
-        let uploaded: UploadOutput = cli::parse_json(&output).unwrap();
-        assert_eq!(uploaded.single_id().unwrap(), 1544124548);
-    }
-
-    #[test]
-    fn reports_a_cli_split_upload_instead_of_a_missing_id() {
-        // 0.9.0 splits files over its 4 GB limit and returns `parts` instead
-        // of `id`. The app chunks below that limit, so this should not
-        // happen; if it does, say why instead of failing on `id`.
-        let output = cli::CliOutput {
-            stdout: "{\"name\": \"movie.mkv\", \"folderid\": 12, \"size\": 5000000000, \"skipped\": false, \"parts\": [1544124548, 1544124549]}\n".into(),
-            stderr: String::new(),
-        };
-        let uploaded: UploadOutput = cli::parse_json(&output).unwrap();
-        let err = uploaded.single_id().unwrap_err();
-        assert!(err.contains("2 partes"), "{err}");
-    }
-
-    #[test]
     fn names_match_however_their_accents_are_encoded() {
         // «Mis imágenes» with the accent apart (a disk from macOS) and
         // together (as O2 had it from another upload).
@@ -3459,50 +4096,12 @@ mod tests {
     }
 
     #[test]
-    fn retries_network_failures_busy_servers_and_stalls_only() {
-        assert!(worth_retrying(
-            "HTTP request failed: error sending request for url (https://upload.cloud.o2online.es/sapi/upload)"
-        ));
-        assert!(worth_retrying(
-            "API error: Upload failed (status 502 Bad Gateway): <html>"
-        ));
-        assert!(worth_retrying(
-            "API error: Download failed (status 429 Too Many Requests): "
-        ));
-        assert!(worth_retrying(&format!("{STALLED}: 3 min sin avanzar")));
-        assert!(worth_retrying(
-            "The upload stalled: nothing arrived or left for 120 s (the connection seems to have gone dead)"
-        ));
-        assert!(worth_retrying(
-            "The download stalled: nothing arrived or left for 120 s (the connection seems to have gone dead)"
-        ));
-        assert!(worth_retrying(
-            "API error: Download incomplete: got 1048576 of 2097152 bytes"
-        ));
-        assert!(worth_retrying(
-            "Not found: Media 1544124548 has no download URL yet (the server may still be processing it; try again in a moment)"
-        ));
-
-        assert!(!worth_retrying(
-            "API error: Upload rejected: MED-1020: File size exceeds configured max file size limit"
-        ));
-        assert!(!worth_retrying(
-            "API error: Download failed (status 404 Not Found): "
-        ));
-        assert!(!worth_retrying("Authentication failed: session expired"));
-        assert!(!worth_retrying(
-            "I/O error: Cannot write to /a: No space left on device"
-        ));
-        assert!(!worth_retrying("API error: Upload failed (status 5"));
-        assert!(worth_retrying(
-            "API error: Upload failed (status 408 Request Timeout): <!DOCTYPE HTML PUBLIC"
-        ));
-    }
-
-    #[test]
     fn gives_up_after_the_last_retry() {
         let err = "HTTP request failed: connection reset";
-        let delays: Vec<_> = (0..7).map(|retries| retry_delay(err, retries)).collect();
+        let network = Failed::new(err, true);
+        let delays: Vec<_> = (0..7)
+            .map(|retries| retry_delay(&network, retries))
+            .collect();
         let minutes = |m: u64| Some(Duration::from_secs(m * 60));
         assert_eq!(
             delays,
@@ -3517,12 +4116,18 @@ mod tests {
             ]
         );
         // A 504 at the end of a big part is waited for too.
-        assert!(retry_delay("API error: Upload failed (status 504 Gateway Timeout): <html>", 5).is_some());
-        assert_eq!(retry_delay("Not found: media 7", 0), None);
-        // One the CLI waited for in vain (1.8.1) waits at least 10 min: O2
-        // may still be storing it, and sent again it would go up twice.
-        let unanswered =
-            format!("API error: Upload failed (status 504 Gateway Timeout)\n{UNANSWERED_NOTE} 19 min.");
+        let unanswered = upload("upload-unanswered-not-found.jsonl", 7).unwrap_err();
+        assert!(retry_delay(&unanswered, 5).is_some());
+        assert_eq!(
+            retry_delay(&Failed::new("Not found: media 7", false), 0),
+            None
+        );
+        // One the CLI waited for in vain waits at least 10 min: O2 may still
+        // be storing it, and sent again it would go up twice.
+        let unanswered = Failed::new(
+            format!("{}\n{UNANSWERED_NOTE} 19 min.", unanswered.message),
+            true,
+        );
         assert_eq!(retry_delay(&unanswered, 0), minutes(10));
         assert_eq!(retry_delay(&unanswered, 4), minutes(15));
         assert_eq!(retry_delay(&unanswered, 6), None);
@@ -3554,7 +4159,7 @@ mod tests {
         let ControlFlow::Break(reason) = watchdog.check(Duration::from_secs(60)) else {
             panic!("a minute without moving should stop it");
         };
-        assert!(worth_retrying(&reason));
+        assert!(Failed::plain(reason).retry);
         watchdog.moved();
         assert_eq!(
             watchdog.check(Duration::from_secs(60)),
