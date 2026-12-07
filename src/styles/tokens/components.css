@@ -13,6 +13,16 @@
   --ui-dialog-width-md: 620px; /* .modal-card.wide */
   --ui-dialog-width-lg: 720px; /* .photos-card: hoy lo pisa .wide (620) */
 
+  /* Iconos (components/icon.css), las medidas del prototipo */
+  --ui-icon-size-xs: 12px;
+  --ui-icon-size-sm: 16px;
+  --ui-icon-size-md: 20px;
+  --ui-icon-size-lg: 24px;
+  --ui-empty-icon-size: 40px; /* estado vacío de Papelera y Enlaces, sin sesión */
+
+  /* Barra lateral: los iconos de los lugares, en el acento */
+  --ui-sidebar-icon: var(--ui-accent-text);
+
   /* Marca de Cúmulo (design/icono/marca-c.svg): a una tinta, en el acento */
   --ui-brand-mark-size: 24px; /* barra superior */
   --ui-brand-mark-size-sm: 20px; /* inicio de sesión; por debajo de 20, solo el contorno */

@@ -94,11 +94,6 @@
   cursor: pointer;
 }
 
-.row.virtual-row .name-text {
-  color: var(--ui-accent-text);
-  font-weight: var(--ui-font-weight-semibold);
-}
-
 .row.trashing {
   opacity: 0.4;
   pointer-events: none;

@@ -28,6 +28,7 @@
       emptyShares: false,
       libraryCheck: null,
       appCopy: null,
+      settings: null,
       latency: 25,
     },
     window.__HARNESS_CONFIG__ || {},
@@ -433,8 +434,10 @@
         virtual_folders: virtual,
       });
     }
-    const entry = folders.get(Number(folderId));
-    if (!entry) throw `No existe la carpeta ${folderId}`;
+    // Por su ID, o por su ruta (`ls /Viajes`: las carpetas del camino a una fijada).
+    const entry =
+      folderId == null ? [...folders.values()].find((f) => f.path === path) : folders.get(Number(folderId));
+    if (!entry) throw `No existe la carpeta ${folderId ?? path}`;
     return listing({
       path: entry.path,
       folders: entry.folders.map((id) => remoteFolder(folders.get(id))),
@@ -493,7 +496,7 @@
 
   // ---------- Estado que cambia ----------
 
-  const settings = clone(F.settings);
+  const settings = Object.assign(clone(F.settings), clone(C.settings) ?? {});
   let sessionCalls = 0;
   function session() {
     const sequence = Array.isArray(C.session) ? C.session : [C.session];

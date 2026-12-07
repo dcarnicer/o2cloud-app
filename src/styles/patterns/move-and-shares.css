@@ -1,12 +1,11 @@
-/* Mover a…, Enlace para compartir, Enlaces compartidos */
+/* Mover a… y Enlace para compartir */
 
 .move-path {
   margin-bottom: var(--ui-space-2);
   flex-wrap: wrap;
 }
 
-.move-list,
-.shares-list {
+.move-list {
   display: flex;
   flex-direction: column;
   max-height: 46vh;
@@ -16,8 +15,7 @@
   background: var(--ui-surface-sunken);
 }
 
-.move-list:empty::after,
-.shares-list:empty::after {
+.move-list:empty::after {
   content: attr(data-empty);
   padding: var(--ui-space-3-5);
   color: var(--ui-text-secondary, inherit);
@@ -38,8 +36,7 @@
   cursor: pointer;
 }
 
-.move-item:last-child,
-.share-item:last-child {
+.move-item:last-child {
   border-bottom: 0;
 }
 
@@ -52,24 +49,8 @@
   cursor: default;
 }
 
-.share-row {
+.share-url-row {
   display: flex;
   gap: var(--ui-space-2);
   margin-bottom: var(--ui-space-2-5);
-}
-
-.share-item {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-2) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border-subtle);
-}
-
-.share-item .share-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

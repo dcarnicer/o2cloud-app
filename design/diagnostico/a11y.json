@@ -1,11 +1,11 @@
 {
-  "generated": "2026-12-07 14:51",
+  "generated": "2026-12-07 18:36",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
     "tab-raiz": {
-      "ok": 1,
-      "fallos": 3,
+      "ok": 2,
+      "fallos": 2,
       "error": null
     },
     "tab-lista": {
@@ -14,8 +14,8 @@
       "error": null
     },
     "lista-teclado": {
-      "ok": 5,
-      "fallos": 7,
+      "ok": 7,
+      "fallos": 5,
       "error": null
     },
     "filas-virtuales": {
@@ -59,8 +59,8 @@
       "error": null
     },
     "nombres": {
-      "ok": 1,
-      "fallos": 5,
+      "ok": 3,
+      "fallos": 3,
       "error": null
     },
     "objetivos": {
@@ -89,18 +89,18 @@
       "error": null
     },
     "zoom": {
-      "ok": 8,
-      "fallos": 6,
+      "ok": 11,
+      "fallos": 3,
+      "error": null
+    },
+    "colores-forzados": {
+      "ok": 1,
+      "fallos": 2,
       "error": null
     },
     "movimiento-reducido": {
       "ok": 1,
       "fallos": 0,
-      "error": null
-    },
-    "colores-forzados": {
-      "ok": 0,
-      "fallos": 3,
       "error": null
     }
   },
@@ -119,35 +119,16 @@
         {
           "id": "orden",
           "ok": null,
-          "text": "71 paradas de Tab hasta dar la vuelta",
+          "text": "64 paradas de Tab hasta dar la vuelta",
           "data": [
             "button «Conectado» (#session-badge)",
             "button «Transferencias» (#transfers-btn)",
             "button «Ajustes» (#settings-btn)",
-            "button «☁ O2 Cloud» (#places button.place)",
-            "button «📷 Cámara» (#places button.place)",
-            "button «📁 Viajes» (#places button.place)",
-            "button «📁 Facturas 2025» (#places button.place)",
-            "button «📁 Trabajo» (#places button.place)",
-            "button «📁 Música» (#places button.place)",
-            "button «📁 Recetas» (#places button.place)",
-            "button «📁 Casa» (#places button.place)",
-            "button «📁 Coche» (#places button.place)",
-            "button «📁 Fotos antiguas» (#places button.place)",
-            "button «📁 Copias de seguridad» (#places button.place)",
-            "button «📁 Escaneos» (#places button.place)",
-            "button «📁 Administración» (#places button.place)",
-            "button «📁 Libros» (#places button.place)",
-            "button «✨ Momentos» (#memories button.place)",
-            "button «📍 Lugares» (#memories button.place)",
-            "button «👤 Personas» (#memories button.place)",
-            "button «🎵 Música» (#library button.place)",
-            "button «📄 Documentos» (#library button.place)",
-            "button «🔗 Enlaces compartidos» (#library button.place)",
-            "button «🗑 Papelera» (#library button.place)",
+            "button «O2 Cloud» (#nav-files button.place)",
+            "button «Todo al día» (#activity-summary button.activity-line)",
             "button «O2 Cloud» (#breadcrumbs button.crumb)",
             "button «Recargar» (#refresh-btn)",
-            "searchbox «Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta» (#search)",
+            "searchbox «Buscar en O2 Cloud» (#search)",
             "button «＋ Subir ▾» (#upload-btn)",
             "button «Nueva carpeta» (#new-folder-btn)",
             "checkbox «Seleccionar todo» (#select-all)",
@@ -156,28 +137,40 @@
             "button «FECHA» (#table-wrap button.sort)",
             "button «AÑADIDO» (#table-wrap button.sort)",
             "checkbox «Seleccionar Administración» (#file-list input)",
+            "button «Añadir Administración a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Casa» (#file-list input)",
+            "button «Añadir Casa a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Coche» (#file-list input)",
+            "button «Añadir Coche a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Copias de seguridad» (#file-list input)",
+            "button «Añadir Copias de seguridad a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Escaneos» (#file-list input)",
+            "button «Añadir Escaneos a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Facturas 2025» (#file-list input)",
+            "button «Quitar Facturas 2025 de la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Fotos antiguas» (#file-list input)",
+            "button «Añadir Fotos antiguas a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Libros» (#file-list input)",
+            "button «Añadir Libros a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Música» (#file-list input)",
+            "button «Añadir Música a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Recetas» (#file-list input)",
+            "button «Añadir Recetas a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Trabajo» (#file-list input)",
+            "button «Quitar Trabajo de la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Viajes» (#file-list input)",
+            "button «Quitar Viajes de la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Léeme.pdf» (#file-list input)",
             "button «Descargar» (#file-list button.row-action)",
@@ -196,13 +189,13 @@
         },
         {
           "id": "paradas-hasta-la-lista",
-          "ok": false,
-          "text": "la primera parada dentro de la lista es la n.º 31 (cabecera) y la primera fila, la n.º 35: antes van la barra superior y la lateral, sin atajo para saltarlas"
+          "ok": true,
+          "text": "la primera parada dentro de la lista es la n.º 12 (cabecera) y la primera fila, la n.º 16: antes van la barra superior y la lateral, sin atajo para saltarlas"
         },
         {
           "id": "foco-visible",
           "ok": false,
-          "text": "1 de 25 paradas medidas no cambian al recibir el foco",
+          "text": "1 de 27 paradas medidas no cambian al recibir el foco",
           "data": [
             "button «O2 Cloud» (#breadcrumbs button.crumb)"
           ]
@@ -210,16 +203,13 @@
         {
           "id": "foco-contraste-3",
           "ok": false,
-          "text": "24 de 25 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
+          "text": "24 de 27 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
           "data": [
             "button «Conectado» (#session-badge): 0/254 px ≥3:1, máx. 2.75:1",
             "button «Transferencias» (#transfers-btn): 0/136 px ≥3:1, máx. 2.75:1",
             "button «Ajustes» (#settings-btn): 0/136 px ≥3:1, máx. 2.75:1",
-            "button «☁ O2 Cloud» (#places button.place): 0/440 px ≥3:1, máx. 2.75:1",
-            "button «📷 Cámara» (#places button.place): 0/440 px ≥3:1, máx. 2.75:1",
-            "button «📁 Viajes» (#places button.place): 0/440 px ≥3:1, máx. 2.75:1",
             "button «Recargar» (#refresh-btn): 0/120 px ≥3:1, máx. 2.65:1",
-            "searchbox «Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta» (#search): 0/469 px ≥3:1, máx. 2.3:1",
+            "searchbox «Buscar en O2 Cloud» (#search): 0/469 px ≥3:1, máx. 2.3:1",
             "button «＋ Subir ▾» (#upload-btn): 0/239 px ≥3:1, máx. 2.57:1",
             "button «Nueva carpeta» (#new-folder-btn): 0/305 px ≥3:1, máx. 2.66:1",
             "checkbox «Seleccionar todo» (#select-all): 0/60 px ≥3:1, máx. 2.69:1",
@@ -228,11 +218,14 @@
             "button «FECHA» (#table-wrap button.sort): 0/114 px ≥3:1, máx. 2.69:1",
             "button «AÑADIDO» (#table-wrap button.sort): 0/146 px ≥3:1, máx. 2.69:1",
             "checkbox «Seleccionar Administración» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
-            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/108 px ≥3:1, máx. 4.76:1",
+            "button «Añadir Administración a la barra lateral» (#file-list button.row-action.pin-action): 28/102 px ≥3:1, máx. 4.76:1",
+            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/102 px ≥3:1, máx. 4.76:1",
             "checkbox «Seleccionar Casa» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
-            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/108 px ≥3:1, máx. 4.76:1",
+            "button «Añadir Casa a la barra lateral» (#file-list button.row-action.pin-action): 28/102 px ≥3:1, máx. 4.76:1",
+            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/102 px ≥3:1, máx. 4.76:1",
             "checkbox «Seleccionar Coche» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
-            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/108 px ≥3:1, máx. 4.76:1",
+            "button «Añadir Coche a la barra lateral» (#file-list button.row-action.pin-action): 28/102 px ≥3:1, máx. 4.76:1",
+            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/102 px ≥3:1, máx. 4.76:1",
             "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1",
             "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1",
             "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1"
@@ -273,7 +266,7 @@
         {
           "id": "lista-una-parada",
           "ok": false,
-          "text": "recorrer la lista de 64 filas pide 197 pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro"
+          "text": "recorrer la lista de 64 filas pide 200 pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro"
         },
         {
           "id": "muestra",
@@ -285,13 +278,13 @@
             "button «FECHA» (#table-wrap button.sort) · cambio 256px, ≥3:1 0/114",
             "button «AÑADIDO» (#table-wrap button.sort) · cambio 320px, ≥3:1 0/146",
             "checkbox «Seleccionar Lisboa 2024» (#file-list input) · cambio 152px, ≥3:1 0/60",
-            "button «Mover a la papelera» (#file-list button.row-action.danger) · cambio 347px, ≥3:1 38/108",
+            "button «Añadir Lisboa 2024 a la barra lateral» (#file-list button.row-action.pin-action) · cambio 331px, ≥3:1 28/102",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Pirineo 2025» (#file-list input)",
+            "button «Añadir Pirineo 2025 a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Roma 2023» (#file-list input)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Atardecer Belém.mov» (#file-list input)",
-            "button «Descargar» (#file-list button.row-action)"
+            "button «Añadir Roma 2023 a la barra lateral» (#file-list button.row-action.pin-action)"
           ]
         },
         {
@@ -327,18 +320,18 @@
         },
         {
           "id": "foco-tras-navegar",
-          "ok": false,
-          "text": "tras abrir «Viajes» desde la barra lateral el foco queda en body (la barra se vuelve a dibujar y el botón enfocado desaparece)"
+          "ok": true,
+          "text": "tras abrir «Viajes» desde la barra lateral el foco queda en #table-wrap (la barra se vuelve a dibujar y el botón enfocado desaparece)"
         },
         {
           "id": "flecha-selecciona",
           "ok": true,
-          "text": "↓ (con el foco en body) selecciona [\"Lisboa 2024\"]"
+          "text": "↓ (con el foco en #table-wrap) selecciona [\"Lisboa 2024\"]"
         },
         {
           "id": "foco-sigue-al-cursor",
-          "ok": false,
-          "text": "tras ↓ el foco sigue en body: la fila elegida no tiene el foco, ni el lector de pantalla la anuncia"
+          "ok": true,
+          "text": "tras ↓ el foco sigue en #table-wrap: la fila elegida no tiene el foco, ni el lector de pantalla la anuncia"
         },
         {
           "id": "fila-seleccionada-expuesta",
@@ -528,7 +521,7 @@
         {
           "id": "contextual-raton",
           "ok": null,
-          "text": "tras abrir el menú contextual con el ratón el foco queda en body"
+          "text": "tras abrir el menú contextual con el ratón el foco queda en #table-wrap"
         },
         {
           "id": "contextual-items",
@@ -686,7 +679,7 @@
         {
           "id": "llegar-al-panel",
           "ok": false,
-          "text": "hacen falta 69 pulsaciones de Tab para llegar al primer botón del panel (está al final del documento)"
+          "text": "hacen falta 63 pulsaciones de Tab para llegar al primer botón del panel (está al final del documento)"
         },
         {
           "id": "barras-progressbar",
@@ -706,7 +699,8 @@
             "#player-title (polite)",
             "#viewer-empty (status)",
             "#slide-caption (polite)",
-            "#toast-container (polite)"
+            "#toast-container (polite)",
+            "#announcer (polite)"
           ]
         },
         {
@@ -742,7 +736,7 @@
         {
           "id": "boton-del-aviso",
           "ok": false,
-          "text": "el botón del aviso de actualización está a 71 pulsaciones de Tab (sin atajo para ir a él)"
+          "text": "el botón del aviso de actualización está a 64 pulsaciones de Tab (sin atajo para ir a él)"
         },
         {
           "id": "aviso-con-boton-no-caduca",
@@ -836,28 +830,9 @@
         {
           "id": "sin-emoji-en-nombres",
           "ok": false,
-          "text": "22 nombres con emoji (el lector lee «destellos», «chincheta»…)",
+          "text": "1 nombres con emoji (el lector lee «destellos», «chincheta»…)",
           "data": [
-            "button «▶ Reproducir»",
-            "button «☁ O2 Cloud»",
-            "button «📷 Cámara»",
-            "button «📁 Viajes»",
-            "button «📁 Facturas 2025»",
-            "button «📁 Trabajo»",
-            "button «📁 Música»",
-            "button «📁 Recetas»",
-            "button «📁 Casa»",
-            "button «📁 Coche»",
-            "button «📁 Fotos antiguas»",
-            "button «📁 Copias de seguridad»",
-            "button «📁 Escaneos»",
-            "button «📁 Administración»",
-            "button «📁 Libros»",
-            "button «✨ Momentos»",
-            "button «📍 Lugares»",
-            "button «👤 Personas»",
-            "button «🎵 Música»",
-            "button «📄 Documentos»"
+            "button «▶ Reproducir»"
           ]
         },
         {
@@ -871,27 +846,25 @@
           "text": "landmarks",
           "data": [
             "banner",
+            "complementary «Barra lateral»",
             "main",
-            "complementary",
-            "navigation «UBICACIONES»",
-            "navigation «RECUERDOS»",
-            "navigation «BIBLIOTECA»",
+            "navigation «Lugares»",
             "navigation «Ruta»"
           ]
         },
         {
           "id": "aside-fuera-de-main",
-          "ok": false,
-          "text": "la barra lateral (complementary) está dentro de <main>"
+          "ok": true,
+          "text": "la barra lateral (complementary) está fuera de main"
         },
         {
           "id": "encabezados",
           "ok": null,
           "text": "encabezados",
           "data": [
-            "1 «O2 Cloud»",
-            "2 «UBICACIONES»",
-            "2 «RECUERDOS»",
+            "1 «Cúmulo»",
+            "2 «ARCHIVOS»",
+            "2 «FOTOS»",
             "2 «BIBLIOTECA»"
           ]
         },
@@ -903,12 +876,12 @@
         {
           "id": "titulo",
           "ok": null,
-          "text": "título del documento: «O2 Cloud»"
+          "text": "título del documento: «Cúmulo»"
         },
         {
           "id": "barra-estrecha-nombres",
-          "ok": false,
-          "text": "a 740 px los lugares se llaman «☁», «📷», «📁», «📁», «📁», «📁»"
+          "ok": true,
+          "text": "a 740 px los lugares se llaman «O2 Cloud», «Viajes», «Facturas 2025», «Trabajo», «Cámara», «Momentos»"
         }
       ],
       "shots": [],
@@ -924,13 +897,13 @@
         {
           "id": "objetivos-raiz",
           "ok": true,
-          "text": "raiz: 47 objetivos, 19 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "raiz: 41 objetivos, 19 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
           "id": "objetivos-carpeta-con-seleccion",
           "ok": false,
-          "text": "carpeta-con-seleccion: 58 objetivos, 20 de menos de 24 px, 2 sin el espacio de la excepción",
+          "text": "carpeta-con-seleccion: 52 objetivos, 20 de menos de 24 px, 2 sin el espacio de la excepción",
           "data": [
             "#select-all «Seleccionar todo» 15×15 · choca con #file-list input",
             "#file-list input «Seleccionar Fotos móvil.zip» 15×15 · choca con #select-all"
@@ -957,7 +930,7 @@
         {
           "id": "objetivos-papelera",
           "ok": true,
-          "text": "papelera: 13 objetivos, 1 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "papelera: 25 objetivos, 20 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -979,7 +952,7 @@
           "data": [
             {
               "name": "raiz",
-              "total": 47,
+              "total": 41,
               "undersized": 19,
               "failing": 0,
               "small": [
@@ -993,7 +966,7 @@
             },
             {
               "name": "carpeta-con-seleccion",
-              "total": 58,
+              "total": 52,
               "undersized": 20,
               "failing": 2,
               "small": [
@@ -1036,11 +1009,16 @@
             },
             {
               "name": "papelera",
-              "total": 13,
-              "undersized": 1,
+              "total": 25,
+              "undersized": 20,
               "failing": 0,
               "small": [
-                "#trash-all «» 58×20.3"
+                "#select-all «Seleccionar todo lo de la papelera» 15×15",
+                "#table-wrap button.sort «Nombre» 52.5×15.9",
+                "#table-wrap button.sort «Tamaño» 52.9×15.9",
+                "#table-wrap button.sort.desc «Borrado» 72.1×15.9",
+                "#table-wrap button.sort «Se borra» 61.2×15.9",
+                "#file-list input «Seleccionar Borradores» 15×15 (×15)"
               ]
             },
             {
@@ -1381,16 +1359,16 @@
           "ok": null,
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
-            "12px": 45,
             "16px": 5,
-            "17px": 10,
+            "12px": 50,
+            "17px": 9,
             "10px": 4,
-            "13px": 81,
-            "14px": 15,
-            "11px": 17,
+            "13px": 70,
+            "14px": 16,
+            "11px": 19,
             "42px": 2,
             "15px": 1,
-            "18px": 16,
+            "18px": 14,
             "13.3333px": 3,
             "30px": 2
           }
@@ -1409,8 +1387,8 @@
         },
         {
           "id": "lateral-con-texto-640",
-          "ok": false,
-          "text": "640×400: 21 de 21 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+          "ok": true,
+          "text": "640×400: 0 de 12 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
         },
         {
           "id": "textos-truncados-640",
@@ -1437,8 +1415,8 @@
         },
         {
           "id": "lateral-con-texto-550",
-          "ok": false,
-          "text": "550×360: 21 de 21 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+          "ok": true,
+          "text": "550×360: 0 de 12 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
         },
         {
           "id": "textos-truncados-550",
@@ -1465,8 +1443,8 @@
         },
         {
           "id": "lateral-con-texto-450",
-          "ok": false,
-          "text": "450×300: 21 de 21 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+          "ok": true,
+          "text": "450×300: 0 de 12 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
         },
         {
           "id": "textos-truncados-450",
@@ -1509,39 +1487,6 @@
       ],
       "error": null
     },
-    "movimiento-reducido": {
-      "title": "prefers-reduced-motion: animaciones que siguen",
-      "wcag": [
-        "2.3.3 (AAA)",
-        "2.2.2"
-      ],
-      "theme": "claro",
-      "items": [
-        {
-          "id": "sin-animaciones-infinitas",
-          "ok": true,
-          "text": "0 animaciones infinitas con reduce",
-          "data": []
-        },
-        {
-          "id": "animaciones",
-          "ok": null,
-          "text": "animaciones vivas justo tras abrir el panel",
-          "data": []
-        },
-        {
-          "id": "reglas-reduce",
-          "ok": null,
-          "text": "reglas @media (prefers-reduced-motion: reduce)",
-          "data": [
-            "@media (prefers-reduced-motion: reduce) { .progress-fill.indeterminate, .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .popover, .menu, .toast { animation: auto ease 0s 1 normal none running none; } }",
-            "@media (prefers-reduced-motion: reduce) { .slide { transition: none; } }"
-          ]
-        }
-      ],
-      "shots": [],
-      "error": null
-    },
     "colores-forzados": {
       "title": "Colores forzados (contraste alto de Windows): foco en menús, selección y estados",
       "wcag": [
@@ -1571,8 +1516,8 @@
         },
         {
           "id": "lugar-activo-distinto",
-          "ok": false,
-          "text": "lugar activo de la barra lateral «#ffffff none none 600» frente a otro «#ffffff none none 400» (fondo, borde, contorno, peso)"
+          "ok": true,
+          "text": "lugar activo de la barra lateral «#37336d none none 600» frente a otro «#ffffff none none 400» (fondo, borde, contorno, peso)"
         },
         {
           "id": "segmentado",
@@ -1584,6 +1529,39 @@
         "forzados-menu.png",
         "forzados-seleccion.png"
       ],
+      "error": null
+    },
+    "movimiento-reducido": {
+      "title": "prefers-reduced-motion: animaciones que siguen",
+      "wcag": [
+        "2.3.3 (AAA)",
+        "2.2.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "sin-animaciones-infinitas",
+          "ok": true,
+          "text": "0 animaciones infinitas con reduce",
+          "data": []
+        },
+        {
+          "id": "animaciones",
+          "ok": null,
+          "text": "animaciones vivas justo tras abrir el panel",
+          "data": []
+        },
+        {
+          "id": "reglas-reduce",
+          "ok": null,
+          "text": "reglas @media (prefers-reduced-motion: reduce)",
+          "data": [
+            "@media (prefers-reduced-motion: reduce) { .slide { transition: none; } }",
+            "@media (prefers-reduced-motion: reduce) { .progress-fill.indeterminate, .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .popover, .menu, .toast { animation: auto ease 0s 1 normal none running none; } }"
+          ]
+        }
+      ],
+      "shots": [],
       "error": null
     }
   }

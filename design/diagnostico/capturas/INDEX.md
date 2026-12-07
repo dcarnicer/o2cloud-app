@@ -4,7 +4,7 @@ Línea base de cada pantalla y estado de la app antes del rediseño, hecha con e
 `scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado + datos sintéticos). Para
 regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 17:04 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-07 18:30 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -13,16 +13,16 @@ Salvo que se diga otra cosa, cada captura es a 1280×800 en modo claro. Los nomb
 `NN-nombre[-parte][-ancho][-dark].png`. Advertencia común a todas: las fuentes son las del
 Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico al de la app.
 
-83 capturas.
+93 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
 | [01-login-sin-sesion.png](01-login-sin-sesion.png) | Arranque sin sesión: diálogo «Conecta con O2 Cloud» | Abrir la app sin sesión de O2 (get_session_status → logged_in: false). |  |
 | [02-sin-sesion-ventana.png](02-sin-sesion-ventana.png) | Ventana principal sin sesión, tras «Ahora no» | Arranque sin sesión → «Ahora no» en el diálogo de login. | Sin sesión la app no pide ningún listado: la lista queda vacía, sin texto de estado. |
-| [03-raiz.png](03-raiz.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos | Abrir la app con sesión. | La barra lateral lista las carpetas de la raíz en el orden en que llegan del backend (aquí, el de los datos sintéticos; en la app, el de O2), no por nombre como la tabla. |
-| [03-raiz-900.png](03-raiz-900.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (900×700) | Abrir la app con sesión. | La barra lateral lista las carpetas de la raíz en el orden en que llegan del backend (aquí, el de los datos sintéticos; en la app, el de O2), no por nombre como la tabla. |
-| [03-raiz-1440.png](03-raiz-1440.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (1440×900) | Abrir la app con sesión. | La barra lateral lista las carpetas de la raíz en el orden en que llegan del backend (aquí, el de los datos sintéticos; en la app, el de O2), no por nombre como la tabla. |
-| [03-raiz-dark.png](03-raiz-dark.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (modo oscuro) | Abrir la app con sesión. | La barra lateral lista las carpetas de la raíz en el orden en que llegan del backend (aquí, el de los datos sintéticos; en la app, el de O2), no por nombre como la tabla. |
+| [03-raiz.png](03-raiz.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
+| [03-raiz-900.png](03-raiz-900.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (900×700) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
+| [03-raiz-1440.png](03-raiz-1440.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (1440×900) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
+| [03-raiz-dark.png](03-raiz-dark.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (modo oscuro) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
 | [04-carpeta.png](04-carpeta.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
 | [04-carpeta-900.png](04-carpeta-900.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas (900×700) | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
 | [04-carpeta-1440.png](04-carpeta-1440.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas (1440×900) | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
@@ -39,17 +39,17 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [10-busqueda-sin-resultados.png](10-busqueda-sin-resultados.png) | Búsqueda en toda la cuenta sin resultados | Escribir «zzxq» en el buscador y pulsar Intro. |  |
 | [11-filtro-carpeta.png](11-filtro-carpeta.png) | Filtro dentro de la carpeta (sin Intro): «lista» | «Viajes» → escribir «lista» en el buscador, sin pulsar Intro. |  |
 | [11-filtro-carpeta-nada.png](11-filtro-carpeta-nada.png) | Filtro dentro de la carpeta (sin Intro): «lista» — filtro sin coincidencias en la carpeta | «Viajes» → escribir «lista» en el buscador, sin pulsar Intro. |  |
-| [12-carpeta-vacia.png](12-carpeta-vacia.png) | Carpeta vacía («Escaneos») | Barra lateral → «Escaneos». |  |
-| [12-carpeta-vacia-menu-fondo.png](12-carpeta-vacia-menu-fondo.png) | Carpeta vacía («Escaneos») — menú contextual del fondo (subir, nueva carpeta, recargar) | Barra lateral → «Escaneos». |  |
+| [12-carpeta-vacia.png](12-carpeta-vacia.png) | Carpeta vacía («Escaneos») | Raíz → doble clic en «Escaneos» (no está fijada en la barra lateral). |  |
+| [12-carpeta-vacia-menu-fondo.png](12-carpeta-vacia-menu-fondo.png) | Carpeta vacía («Escaneos») — menú contextual del fondo (subir, nueva carpeta, recargar) | Raíz → doble clic en «Escaneos» (no está fijada en la barra lateral). |  |
 | [13-camara-anos.png](13-camara-anos.png) | Cámara agrupada por año (vista virtual) | Barra lateral → «Cámara». |  |
 | [14-camara-2025.png](14-camara-2025.png) | Cámara › 2025: 212 fotos y vídeos con miniatura | Barra lateral → «Cámara» → fila «2025». |  |
 | [15-vista-previa-foto.png](15-vista-previa-foto.png) | Vista previa (Quick Look) de una foto | «Viajes» → seleccionar «IMG_2045.jpg» → Espacio. | La «foto» es un degradado SVG del arnés. |
 | [16-vista-previa-pdf.png](16-vista-previa-pdf.png) | Vista previa de un PDF (primera página) | «Viajes» → seleccionar «Itinerario.pdf» → Espacio. | La página es un dibujo SVG del arnés. |
 | [17-vista-previa-video.png](17-vista-previa-video.png) | Vista previa de un vídeo (un fotograma) | «Viajes» → seleccionar «Tranvía 28.mp4» → Espacio. |  |
-| [18-momentos.png](18-momentos.png) | Recuerdos › Momentos: 20 tarjetas con portada | Barra lateral → «Momentos». | Portadas: degradados SVG del arnés (en la app son URL firmadas de O2). |
-| [19-lugares-mapa.png](19-lugares-mapa.png) | Recuerdos › Lugares en el mapa (15 lugares) | Barra lateral → «Lugares» (el mapa es la vista por defecto). | Teselas de relleno del arnés (cuadrícula), para que la captura no dependa de la red ni de los cambios de OpenStreetMap; con `--osm-tiles` salen las de tile.openstreetmap.org (si no cargan, el mapa sale gris y se anota aquí). |
-| [20-lugares-lista.png](20-lugares-lista.png) | Recuerdos › Lugares como lista | Barra lateral → «Lugares» → «Lista». |  |
-| [21-personas.png](21-personas.png) | Recuerdos › Personas (6) | Barra lateral → «Personas». | Nombres «Persona 1…6» y caras abstractas del arnés. La lista no muestra las portadas (solo Momentos usa tarjetas). |
+| [18-momentos.png](18-momentos.png) | Fotos › Momentos: 20 tarjetas con portada | Barra lateral → «Momentos». | Portadas: degradados SVG del arnés (en la app son URL firmadas de O2). |
+| [19-lugares-mapa.png](19-lugares-mapa.png) | Fotos › Lugares en el mapa (15 lugares) | Barra lateral → «Lugares» (el mapa es la vista por defecto). | Teselas de relleno del arnés (cuadrícula), para que la captura no dependa de la red ni de los cambios de OpenStreetMap; con `--osm-tiles` salen las de tile.openstreetmap.org (si no cargan, el mapa sale gris y se anota aquí). |
+| [20-lugares-lista.png](20-lugares-lista.png) | Fotos › Lugares como lista | Barra lateral → «Lugares» → «Lista». |  |
+| [21-personas.png](21-personas.png) | Fotos › Personas (6) | Barra lateral → «Personas». | Nombres «Persona 1…6» y caras abstractas del arnés. La lista no muestra las portadas (solo Momentos usa tarjetas). |
 | [22-momento-abierto.png](22-momento-abierto.png) | Un momento abierto como carpeta virtual («Lisboa», 96 fotos) | Barra lateral → «Momentos» → tarjeta «Lisboa». |  |
 | [23-pase-de-fotos.png](23-pase-de-fotos.png) | Pase de fotos de un momento | Momentos → «Lisboa» → «▶ Ver como pase». | Fotos SVG del arnés; la música del pase suena (sin altavoz en headless). |
 | [24-musica-canciones.png](24-musica-canciones.png) | Biblioteca › Música: canciones (34) | Barra lateral → «Música» (Biblioteca). |  |
@@ -76,11 +76,12 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [41-modal-mover.png](41-modal-mover.png) | Diálogo «Mover a…» con el árbol de carpetas | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
 | [41-modal-mover-casa.png](41-modal-mover-casa.png) | Diálogo «Mover a…» con el árbol de carpetas — tras entrar en «Casa» dentro del diálogo (ruta y subcarpeta) | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
 | [42-modal-compartir.png](42-modal-compartir.png) | Diálogo «Enlace para compartir» de una carpeta | «Viajes» → clic derecho en «Lisboa 2024» → «Compartir enlace…». | El enlace es inventado. |
-| [43-modal-enlaces.png](43-modal-enlaces.png) | Diálogo «Enlaces compartidos» (4 carpetas) | Barra lateral → «Enlaces compartidos». |  |
-| [44-modal-enlaces-vacio.png](44-modal-enlaces-vacio.png) | Diálogo «Enlaces compartidos» sin enlaces | Barra lateral → «Enlaces compartidos» (list_shares → []). |  |
-| [45-modal-papelera.png](45-modal-papelera.png) | Diálogo «Papelera» con 15 elementos | Barra lateral → «Papelera». |  |
-| [45-modal-papelera-seleccion.png](45-modal-papelera-seleccion.png) | Diálogo «Papelera» con 15 elementos — con dos elementos marcados («Restaurar 2», «Borrar 2 para siempre») | Barra lateral → «Papelera». |  |
-| [46-modal-papelera-vacia.png](46-modal-papelera-vacia.png) | Diálogo «Papelera» vacía | Barra lateral → «Papelera» (trash_list sin elementos). |  |
+| [43-enlaces.png](43-enlaces.png) | Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos | Barra lateral → «Enlaces compartidos». | Los enlaces son inventados. Antes era un diálogo (43-modal-enlaces). |
+| [43-enlaces-seleccion.png](43-enlaces-seleccion.png) | Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos — una fila seleccionada: «Copiar enlace» y «Dejar de compartir» en la barra de selección | Barra lateral → «Enlaces compartidos». | Los enlaces son inventados. Antes era un diálogo (43-modal-enlaces). |
+| [44-enlaces-vacio.png](44-enlaces-vacio.png) | Vista «Enlaces compartidos» sin enlaces | Barra lateral → «Enlaces compartidos» (list_shares → []). |  |
+| [45-papelera.png](45-papelera.png) | Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra | Barra lateral → «Papelera». | Antes era un diálogo (45-modal-papelera). «Se borra» cuenta desde el reloj fijo del arnés (7 dic 2026). |
+| [45-papelera-seleccion.png](45-papelera-seleccion.png) | Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra — con dos elementos marcados: «Restaurar» y «Borrar para siempre» en la barra de selección | Barra lateral → «Papelera». | Antes era un diálogo (45-modal-papelera). «Se borra» cuenta desde el reloj fijo del arnés (7 dic 2026). |
+| [46-papelera-vacia.png](46-papelera-vacia.png) | Vista «Papelera» vacía | Barra lateral → «Papelera» (trash_list sin elementos). |  |
 | [47-modal-conflicto-subida.png](47-modal-conflicto-subida.png) | Diálogo «Otra versión en O2» (conflicto de subida) | Arranque con una subida terminada que dejó 2 archivos con otro tamaño en O2 y nada más en cola hacia esa carpeta. |  |
 | [48-arrastrar-soltar.png](48-arrastrar-soltar.png) | Arrastrando archivos sobre la ventana: «Suelta para subir…» | Raíz → evento tauri://drag-enter del arnés. |  |
 | [49-modal-conflicto-biblioteca.png](49-modal-conflicto-biblioteca.png) | Diálogo «Ya está en O2» (duplicados en otras carpetas) | Raíz → soltar 4 archivos (tauri://drag-drop); la comprobación de la biblioteca encuentra 2 ya subidos en /Viajes. | Detrás queda abierto el panel de transferencias con «Comprobando duplicados», como en la app. |
@@ -100,6 +101,15 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [54-cargando.png](54-cargando.png) | Cargando la cuenta (primer listado) | Arranque con list_dir sin contestar. | El listado no acaba nunca a propósito. |
 | [55-lugares-mapa-encima.png](55-lugares-mapa-encima.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y ⇅ (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. |
 | [55-lugares-mapa-encima-transferencias.png](55-lugares-mapa-encima-transferencias.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa — el panel de transferencias abierto sobre el mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y ⇅ (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. |
+| [56-barra-lateral-fijadas.png](56-barra-lateral-fijadas.png) | Barra lateral con cinco carpetas fijadas (una dentro de otra y una que ya no está) y una de ellas abierta | Ajustes del arnés con 5 carpetas fijadas → barra lateral → «Lisboa 2024». | «Proyecto antiguo» no existe en los datos: el listado de la raíz la marca como que no se encuentra. Las capturas no ven el ratón encima: el botón de fijar de una fila se ve con la fila seleccionada. |
+| [56-barra-lateral-fijadas-1100.png](56-barra-lateral-fijadas-1100.png) | Barra lateral con cinco carpetas fijadas (una dentro de otra y una que ya no está) y una de ellas abierta (1100×720) | Ajustes del arnés con 5 carpetas fijadas → barra lateral → «Lisboa 2024». | «Proyecto antiguo» no existe en los datos: el listado de la raíz la marca como que no se encuentra. Las capturas no ven el ratón encima: el botón de fijar de una fila se ve con la fila seleccionada. |
+| [56-barra-lateral-fijadas-menu.png](56-barra-lateral-fijadas-menu.png) | Barra lateral con cinco carpetas fijadas (una dentro de otra y una que ya no está) y una de ellas abierta — menú contextual de una carpeta fijada (abrir, ordenar, quitar) | Ajustes del arnés con 5 carpetas fijadas → barra lateral → «Lisboa 2024». | «Proyecto antiguo» no existe en los datos: el listado de la raíz la marca como que no se encuentra. Las capturas no ven el ratón encima: el botón de fijar de una fila se ve con la fila seleccionada. |
+| [56-barra-lateral-fijadas-fila.png](56-barra-lateral-fijadas-fila.png) | Barra lateral con cinco carpetas fijadas (una dentro de otra y una que ya no está) y una de ellas abierta — «Viajes» con «Roma 2023» seleccionada: su botón para fijarla, junto a «Mover a la papelera» | Ajustes del arnés con 5 carpetas fijadas → barra lateral → «Lisboa 2024». | «Proyecto antiguo» no existe en los datos: el listado de la raíz la marca como que no se encuentra. Las capturas no ven el ratón encima: el botón de fijar de una fila se ve con la fila seleccionada. |
+| [57-barra-lateral-sin-fijadas.png](57-barra-lateral-sin-fijadas.png) | Barra lateral sin carpetas fijadas: la pista para fijarlas | Ajustes sin carpetas fijadas → raíz; clic derecho en «Viajes» → «Añadir a la barra lateral». |  |
+| [57-barra-lateral-sin-fijadas-menu.png](57-barra-lateral-sin-fijadas-menu.png) | Barra lateral sin carpetas fijadas: la pista para fijarlas — menú contextual de una carpeta con «Añadir a la barra lateral» | Ajustes sin carpetas fijadas → raíz; clic derecho en «Viajes» → «Añadir a la barra lateral». |  |
+| [57-barra-lateral-sin-fijadas-fijada.png](57-barra-lateral-sin-fijadas-fijada.png) | Barra lateral sin carpetas fijadas: la pista para fijarlas — tras «Añadir a la barra lateral»: «Viajes» en Archivos | Ajustes sin carpetas fijadas → raíz; clic derecho en «Viajes» → «Añadir a la barra lateral». |  |
+| [58-busqueda-ambito.png](58-busqueda-ambito.png) | Buscador con su ámbito: «Buscar en Papelera» y, al escribir, «Buscar «img» en todo O2 Cloud ↵» | Barra lateral → «Papelera» → escribir «img» en el buscador, sin pulsar Intro. |  |
+| [58-busqueda-ambito-una-letra.png](58-busqueda-ambito-una-letra.png) | Buscador con su ámbito: «Buscar en Papelera» y, al escribir, «Buscar «img» en todo O2 Cloud ↵» — con una sola letra en «Viajes»: la pista de 2 letras en lugar de la opción | Barra lateral → «Papelera» → escribir «img» en el buscador, sin pulsar Intro. |  |
 
 ## No capturado
 

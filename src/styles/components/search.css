@@ -28,6 +28,64 @@
   font-size: var(--ui-font-size-md);
 }
 
+/* Under the box while typing: what Intro does (search the whole account). */
+.search-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.search-scope {
+  position: absolute;
+  top: calc(100% + var(--ui-space-1));
+  right: 0;
+  z-index: var(--ui-layer-menu);
+  min-width: 100%;
+  max-width: 360px;
+  padding: var(--ui-space-1);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-menu);
+}
+
+.search-scope-option {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  width: 100%;
+  padding: var(--ui-space-1-5) var(--ui-space-2-5);
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-fg);
+  font-size: var(--ui-font-size-md);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.search-scope-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-scope-key {
+  display: inline-flex;
+  opacity: 0.8;
+}
+
+/* One letter: what's missing, not an action. */
+.search-scope-option.is-hint {
+  background: transparent;
+  color: var(--ui-text-secondary);
+  cursor: default;
+}
+
+.search-scope-option.is-hint .search-scope-key {
+  display: none;
+}
+
 .photos-search {
   width: 210px;
 }

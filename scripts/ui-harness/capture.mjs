@@ -28,7 +28,7 @@ const REPO = join(HERE, "..", "..");
 const PORT = 5199;
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
-const HEIGHTS = { 900: 700, 1280: 800, 1440: 900 };
+const HEIGHTS = { 900: 700, 1100: 720, 1280: 800, 1440: 900 }; // 1100×720: la ventana por defecto
 
 // ---------- Argumentos ----------
 
@@ -274,9 +274,10 @@ function makeHelpers(page, scenario, variant, shots, report) {
       await h.settle();
     },
 
-    /** Pulsa un lugar de la barra lateral por su nombre exacto. */
+    /** Pulsa un lugar de la barra lateral por su nombre exacto; `section`:
+     * files (O2 Cloud y las fijadas), photos, library o more (Enlaces y Papelera). */
     async sidebar(label, section = null) {
-      const scope = section ? `#${section}` : ".sidebar";
+      const scope = section ? `#nav-${section}` : ".sidebar";
       await page.locator(`${scope} .place`).filter({ has: page.locator(".place-label", { hasText: new RegExp(`^${escape(label)}$`) }) }).first().click();
       await h.listed();
     },

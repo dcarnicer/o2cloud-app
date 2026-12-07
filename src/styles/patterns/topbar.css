@@ -1,4 +1,4 @@
-/* Barra superior: marca y nombre de la app, chip de sesión, cuota y botones. */
+/* Barra superior: marca y nombre de la app, chip de sesión y botones. */
 
 .topbar {
   display: flex;
@@ -24,46 +24,10 @@
   letter-spacing: var(--ui-tracking-tight);
 }
 
-.quota {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--ui-space-1);
-  margin-right: var(--ui-space-1);
-  color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-sm);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.quota-bar {
-  display: block;
-  width: 110px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-progress-track);
-  box-shadow: var(--ui-shadow-track);
-}
-
-#quota-fill {
-  display: block;
-  height: 100%;
-  min-width: 3px;
-  border-radius: inherit;
-  background: var(--ui-progress-fill);
-}
-
 /* The brand became the page's heading: keep its look. (También le quita a
    .brand el margin-right: es más específico, y así es hoy.) */
 h1.brand {
   margin: 0;
   font-size: inherit;
   font-weight: inherit;
-}
-
-@media (max-width: 900px) {
-  .quota {
-    display: none;
-  }
 }

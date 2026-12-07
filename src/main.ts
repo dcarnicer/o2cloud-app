@@ -9,6 +9,7 @@ import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
+import { icon, type IconName } from "./icons";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
 const IS_MAC = /Mac/i.test(navigator.userAgent);
@@ -188,6 +189,10 @@ interface LogicalListing {
   virtual_folders: VirtualFolder[];
   /** Last listing saved on disk; a fresh one is loading in the background. */
   stale: boolean;
+  /** Papelera's view: what O2's trash has (front only). */
+  trash?: TrashListing;
+  /** Enlaces compartidos' view: the folders with a public link (front only). */
+  shares?: FolderLink[];
 }
 
 interface CliInfo {
@@ -220,6 +225,14 @@ interface SessionStatus {
   storage: StorageSpace | null;
 }
 
+/** A folder pinned to the sidebar (`PinnedFolder`, types.rs): its ID, and
+ * the name and path it had when last seen. */
+interface PinnedFolder {
+  id: number;
+  name: string;
+  path: string;
+}
+
 interface Settings {
   group_camera: boolean;
   hash_non_media: boolean;
@@ -229,6 +242,8 @@ interface Settings {
   /** Bytes a second; null or 0, no limit. */
   upload_limit?: number | null;
   download_limit?: number | null;
+  /** The sidebar's pinned folders, in their order (none before 1.0). */
+  pinned_folders?: PinnedFolder[];
 }
 
 interface CliRelease {
@@ -366,7 +381,11 @@ type SortKey = "name" | "size" | "date" | "added";
 type VirtualEntry = { kind: "virtual"; key: string; name: string; folder: VirtualFolder };
 type FolderEntry = { kind: "folder"; key: string; name: string; folder: RemoteFolder };
 type FileEntry = { kind: "file"; key: string; name: string; file: LogicalFile };
-type Entry = VirtualEntry | FolderEntry | FileEntry;
+/** Something in the trash, in Papelera's view. */
+type TrashEntry = { kind: "trash"; key: string; name: string; item: TrashItem };
+/** A folder's public link, in Enlaces compartidos' view. */
+type ShareEntry = { kind: "share"; key: string; name: string; link: FolderLink };
+type Entry = VirtualEntry | FolderEntry | FileEntry | TrashEntry | ShareEntry;
 
 type MenuEntry =
   | { label: string; hint?: string; danger?: boolean; disabled?: boolean; run: () => void }
@@ -385,6 +404,11 @@ const PEOPLE: Crumb = { id: null, name: "Personas", path: "/", virtual: "labels:
 /** What O2 files as music or documents, wherever it is. */
 const MUSIC: Crumb = { id: null, name: "Música", path: "/", virtual: "media:music" };
 const DOCUMENTS: Crumb = { id: null, name: "Documentos", path: "/", virtual: "media:documents" };
+/** Papelera and Enlaces compartidos: views of their own, with the file list's table. */
+const TRASH_VIEW = "trash";
+const SHARES_VIEW = "shares";
+const TRASH: Crumb = { id: null, name: "Papelera", path: "/", virtual: TRASH_VIEW };
+const SHARES: Crumb = { id: null, name: "Enlaces compartidos", path: "/", virtual: SHARES_VIEW };
 const PAGE = 500;
 const PHOTO_PAGE = 300;
 /** O2's per-file limit; the Photos view can filter to the files that hit it. */
@@ -407,7 +431,8 @@ const EMPTY_FOLDER_GRACE_MS = 2 * 60_000;
 const state = {
   stack: [ROOT] as Crumb[],
   listing: null as LogicalListing | null,
-  /** Folders at the root, listed in the sidebar. */
+  /** Folders at the root: the way to a pinned folder, and where a grouping
+   * view creates one. */
   rootFolders: [] as RemoteFolder[],
   cli: null as CliInfo | null,
   session: null as SessionStatus | null,
@@ -748,6 +773,9 @@ function renderSession() {
     text.textContent = "Sin sesión";
     badge.title = "Pulsa para iniciar sesión";
   }
+  // The content's empty state and the footer say it too.
+  renderListing();
+  renderActivitySummary();
 }
 
 function storageLabel(storage: StorageSpace): string {
@@ -757,116 +785,514 @@ function storageLabel(storage: StorageSpace): string {
 }
 
 async function refreshQuota() {
+  const box = $("#quota");
   const text = $("#quota-text");
   const bar = $("#quota-bar");
   try {
     const quota = await invoke<StorageSpace>("get_quota");
     text.textContent = storageLabel(quota);
+    box.classList.remove("hidden");
     const limited = !quota.nolimit && quota.quota > 0;
     bar.classList.toggle("hidden", !limited);
     if (limited) {
-      $("#quota-fill").style.width = `${Math.min(100, (quota.used / quota.quota) * 100)}%`;
+      const percent = Math.min(100, (quota.used / quota.quota) * 100);
+      $("#quota-fill").style.width = `${percent}%`;
+      bar.setAttribute("aria-valuenow", String(Math.round(percent)));
+      bar.setAttribute("aria-valuetext", storageLabel(quota));
     }
-    $("#quota").title = [
+    box.title = [
       quota.free ? `Libre: ${formatSize(quota.free)}` : "",
       quota.softdeleted ? `En la papelera: ${formatSize(quota.softdeleted)}` : "",
     ]
       .filter(Boolean)
       .join(" · ");
   } catch {
-    text.textContent = "—";
-    bar.classList.add("hidden");
+    box.classList.add("hidden");
   }
 }
 
 // ---------- Sidebar and path bar ----------
+//
+// The sidebar goes by what you do (critica.md §3): Archivos (the account's
+// root and the folders you pin), Fotos, Biblioteca, then Enlaces compartidos
+// and Papelera, always in the same place; and a footer with the transfers
+// and the space used. For the keyboard it is one Tab stop: the arrows go
+// from place to place, Enter or Space opens one (accesibilidad.md §3.3).
 
-type Place = { icon: string; label: string; stack: Crumb[]; active: boolean; run?: () => void };
-
-/** The sidebar: where files are, then what O2 groups by itself. */
-function renderPlaces() {
-  const top = state.stack[1];
-  const places: Place[] = [
-    { icon: "☁", label: "O2 Cloud", stack: [ROOT], active: state.stack.length === 1 },
-  ];
-  if (state.settings.group_camera) {
-    places.push({
-      icon: "📷",
-      label: "Cámara",
-      stack: [ROOT, CAMERA],
-      active: top?.virtual?.startsWith("camera") ?? false,
-    });
-  }
-  // A label opened from one of these keeps its place highlighted.
-  const grouped = (items: (readonly [string, Crumb])[]): Place[] =>
-    items.map(([icon, crumb]) => ({
-      icon,
-      label: crumb.name,
-      stack: [ROOT, crumb],
-      active: state.stack.some((c) => c.virtual === crumb.virtual),
-    }));
-  for (const folder of state.rootFolders) {
-    places.push({
-      icon: "📁",
-      label: folder.name,
-      stack: [ROOT, { id: folder.id, name: folder.name, path: joinPath("/", folder.name) }],
-      active: top?.id === folder.id,
-    });
-  }
-
-  // While in a grouped view, "O2 Cloud" is not where you are.
-  if (
-    state.stack.some(
-      (c) => c.virtual?.startsWith("label") || c.virtual?.startsWith("media:") || c.virtual?.startsWith(SEARCH),
-    )
-  ) {
-    places[0].active = false;
-  }
-  fillPlaces($("#places"), places);
-  fillPlaces(
-    $("#memories"),
-    grouped([
-      ["✨", MOMENTS],
-      ["📍", PLACES],
-      ["👤", PEOPLE],
-    ]),
-  );
-  fillPlaces($("#library"), [
-    ...grouped([
-      ["🎵", MUSIC],
-      ["📄", DOCUMENTS],
-    ]),
-    { icon: "🔗", label: "Enlaces compartidos", stack: [], active: false, run: () => void openShares() },
-    { icon: "🗑", label: "Papelera", stack: [], active: false, run: () => void openTrash() },
-  ]);
+/** An entry of the sidebar. Its `key` stays the same when the sidebar is
+ * drawn again, so the keyboard focus can go back to it. */
+interface Place {
+  key: string;
+  icon: IconName;
+  label: string;
+  stack: Crumb[];
+  /** A pinned folder's pin (its context menu unpins it). */
+  pin?: PinnedFolder;
+  /** A pinned folder no longer where it was. */
+  missing?: boolean;
+  /** Items in it, when known (Papelera). */
+  count?: number | null;
 }
 
-function fillPlaces(nav: HTMLElement, places: Place[]) {
-  nav.replaceChildren();
-  for (const place of places) {
-    const button = document.createElement("button");
-    button.className = `place${place.active ? " active" : ""}`;
-    if (place.active) button.setAttribute("aria-current", "page");
-    button.title = place.label;
-    const icon = document.createElement("span");
-    icon.className = "place-icon";
-    icon.textContent = place.icon;
-    const label = document.createElement("span");
-    label.className = "place-label";
-    label.textContent = place.label;
-    button.append(icon, label);
-    button.addEventListener("click", () => (place.run ? place.run() : navigate(place.stack)));
-    nav.appendChild(button);
+interface PlaceSection {
+  id: string;
+  title?: string;
+  places: Place[];
+  hint?: string;
+}
+
+const sidebar = {
+  /** The place with the Tab stop: where the arrows were last, or where you are. */
+  focusKey: null as string | null,
+  /** The place you were in when it was last drawn. */
+  current: null as string | null,
+};
+
+/** Pinned folders that a listing no longer shows where they were. */
+const missingPins = new Set<number>();
+/** The settings are loaded: until then, no hint about pinning. */
+let settingsLoaded = false;
+/** What Papelera has, for its count in the sidebar (null: not known yet). */
+let trashCount: number | null = null;
+
+function pinnedFolders(): PinnedFolder[] {
+  return state.settings.pinned_folders ?? [];
+}
+
+function pinOf(id: number | null | undefined): PinnedFolder | undefined {
+  return id == null ? undefined : pinnedFolders().find((pin) => pin.id === id);
+}
+
+/** The way to a folder from the root, by its path: the folders on the way
+ * open by their path; the folder itself by its ID. */
+function stackForPath(path: string, id: number | null): Crumb[] {
+  const parts = path.split("/").filter(Boolean);
+  const stack: Crumb[] = [ROOT];
+  parts.forEach((name, index) => {
+    const last = index === parts.length - 1;
+    const known = index === 0 && !last ? state.rootFolders.find((folder) => folder.name === name) : undefined;
+    stack.push({ id: last ? id : (known?.id ?? null), name, path: `/${parts.slice(0, index + 1).join("/")}` });
+  });
+  return stack;
+}
+
+function sidebarSections(): PlaceSection[] {
+  const files: Place[] = [{ key: "root", icon: "cloud", label: ROOT.name, stack: [ROOT] }];
+  for (const pin of pinnedFolders()) {
+    files.push({
+      key: `pin:${pin.id}`,
+      icon: "folder",
+      label: pin.name,
+      stack: stackForPath(pin.path, pin.id),
+      pin,
+      missing: missingPins.has(pin.id),
+    });
+  }
+  const photos: Place[] = [];
+  if (state.settings.group_camera) {
+    photos.push({ key: "camera", icon: "camera", label: CAMERA.name, stack: [ROOT, CAMERA] });
+  }
+  photos.push(
+    { key: "moments", icon: "sparkles", label: MOMENTS.name, stack: [ROOT, MOMENTS] },
+    { key: "places", icon: "map-pin", label: PLACES.name, stack: [ROOT, PLACES] },
+    { key: "people", icon: "users-round", label: PEOPLE.name, stack: [ROOT, PEOPLE] },
+  );
+  return [
+    {
+      id: "files",
+      title: "Archivos",
+      places: files,
+      // No pins are made for you: until you pin one, how to.
+      hint:
+        settingsLoaded && !pinnedFolders().length
+          ? "Fija carpetas aquí con clic derecho › Añadir a la barra lateral"
+          : undefined,
+    },
+    { id: "photos", title: "Fotos", places: photos },
+    {
+      id: "library",
+      title: "Biblioteca",
+      places: [
+        { key: "music", icon: "music", label: MUSIC.name, stack: [ROOT, MUSIC] },
+        { key: "documents", icon: "file-text", label: DOCUMENTS.name, stack: [ROOT, DOCUMENTS] },
+      ],
+    },
+    {
+      id: "more",
+      places: [
+        { key: "shares", icon: "link", label: SHARES.name, stack: [ROOT, SHARES] },
+        { key: "trash", icon: "trash-2", label: TRASH.name, stack: [ROOT, TRASH], count: trashCount },
+      ],
+    },
+  ];
+}
+
+/** The sidebar's place you are in: the section of a grouping, the deepest
+ * pinned folder you are in, or the root; none for a search. */
+function currentPlaceKey(): string | null {
+  const section = state.stack[1]?.virtual ?? "";
+  const sections: Record<string, string> = {
+    [TRASH_VIEW]: "trash",
+    [SHARES_VIEW]: "shares",
+    camera: "camera",
+    "labels:moments": "moments",
+    "labels:places": "places",
+    "labels:people": "people",
+    "media:music": "music",
+    "media:documents": "documents",
+  };
+  if (sections[section]) return sections[section];
+  for (let index = state.stack.length - 1; index >= 1; index--) {
+    const crumb = state.stack[index];
+    if (crumb.virtual) break;
+    const pin = pinnedFolders().find((item) =>
+      crumb.id != null ? item.id === crumb.id : item.path === crumb.path,
+    );
+    if (pin) return `pin:${pin.id}`;
+  }
+  return state.stack.some((crumb) => crumb.virtual?.startsWith(SEARCH)) ? null : "root";
+}
+
+function placeButton(place: Place, current: boolean): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "place";
+  button.dataset.key = place.key;
+  button.tabIndex = -1;
+  if (current) {
+    button.classList.add("active");
+    button.setAttribute("aria-current", "page");
+  }
+  button.title = place.missing
+    ? `${place.label}: no se encuentra en ${parentPath(place.pin!.path)}; puede que se haya borrado o movido`
+    : (place.pin?.path ?? place.label);
+  if (place.missing) button.classList.add("missing");
+  const label = document.createElement("span");
+  label.className = "place-label";
+  label.textContent = place.label;
+  button.append(icon(place.icon), label);
+  if (place.missing) {
+    const note = document.createElement("span");
+    note.className = "sr-only";
+    note.textContent = ", no se encuentra";
+    button.appendChild(note);
+  }
+  if (place.count) {
+    // The number for the eye; for a screen reader, what it counts.
+    const count = document.createElement("span");
+    count.className = "place-count";
+    count.setAttribute("aria-hidden", "true");
+    count.textContent = place.count.toLocaleString("es-ES");
+    const spoken = document.createElement("span");
+    spoken.className = "sr-only";
+    spoken.textContent = `, ${plural(place.count, "elemento", "elementos")}`;
+    button.append(count, spoken);
+  }
+  // A click from the keyboard (Intro, Espacio) has no mouse clicks counted.
+  button.addEventListener("click", (event) => openPlace(place, event.detail === 0));
+  button.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    showPlaceMenu(place, event.clientX, event.clientY);
+  });
+  return button;
+}
+
+/** Draw the sidebar. The keyboard focus, if it was in it, stays on its place. */
+function renderPlaces() {
+  const nav = $("#sidebar-nav");
+  const focused = nav.contains(document.activeElement)
+    ? ((document.activeElement as HTMLElement).dataset.key ?? null)
+    : null;
+  const current = currentPlaceKey();
+  // Somewhere else now: the Tab stop goes with you.
+  if (current !== sidebar.current) {
+    sidebar.current = current;
+    sidebar.focusKey = current;
+  }
+  const sections = sidebarSections();
+  const buttons: HTMLButtonElement[] = [];
+  nav.replaceChildren(
+    ...sections.map((section) => {
+      const group = document.createElement("div");
+      group.className = `sidebar-section${section.title ? "" : " sidebar-section-fixed"}`;
+      group.id = `nav-${section.id}`;
+      const list = document.createElement("ul");
+      list.className = "places";
+      list.setAttribute("role", "list");
+      if (section.title) {
+        const heading = document.createElement("h2");
+        heading.className = "sidebar-label";
+        heading.id = `nav-${section.id}-title`;
+        heading.textContent = section.title;
+        list.setAttribute("aria-labelledby", heading.id);
+        group.appendChild(heading);
+      }
+      for (const place of section.places) {
+        const item = document.createElement("li");
+        const button = placeButton(place, place.key === current);
+        buttons.push(button);
+        item.appendChild(button);
+        list.appendChild(item);
+      }
+      group.appendChild(list);
+      if (section.hint) {
+        const hint = document.createElement("p");
+        hint.className = "sidebar-hint";
+        hint.textContent = section.hint;
+        group.appendChild(hint);
+      }
+      return group;
+    }),
+  );
+  const keyed = (key: string | null) => buttons.find((button) => button.dataset.key === key);
+  const stop = keyed(focused) ?? keyed(sidebar.focusKey) ?? keyed(current) ?? buttons[0];
+  stop.tabIndex = 0;
+  if (focused) stop.focus();
+}
+
+/** Move the sidebar's Tab stop to `button`, and the focus with it. */
+function focusPlace(button: HTMLButtonElement) {
+  for (const other of document.querySelectorAll<HTMLButtonElement>("#sidebar-nav .place")) other.tabIndex = -1;
+  button.tabIndex = 0;
+  sidebar.focusKey = button.dataset.key ?? null;
+  button.focus();
+}
+
+/** Open a place, and take the keyboard to what it shows (its list), as the
+ * arrow keys then move through it. Opened with the keyboard, a ring shows
+ * where the focus went (a click focuses the list too, without it). */
+function openPlace(place: Place, keyboard = false) {
+  sidebar.focusKey = place.key;
+  navigate(place.stack);
+  // Moments are cards and Lugares a map: the content as a whole.
+  const tableShown =
+    !["moments", "places"].includes(place.key) && !$("#table-wrap").classList.contains("hidden");
+  const target = tableShown ? $("#table-wrap") : $("#content");
+  target.focus({ preventScroll: true });
+  if (keyboard && document.activeElement === target) {
+    target.classList.add("focus-ring");
+    target.addEventListener("blur", () => target.classList.remove("focus-ring"), { once: true });
+  }
+}
+
+/** The sidebar's keys: ↑ ↓ Inicio Fin move between places; Intro and
+ * Espacio open one (the button's own); Mayús+F10 or the menu key, its menu.
+ * None reaches the list's shortcuts. */
+function onSidebarKey(event: KeyboardEvent) {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(".place");
+  if (!button) return;
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("#sidebar-nav .place")];
+  const index = buttons.indexOf(button);
+  const mod = event.metaKey || event.ctrlKey || event.altKey;
+  let next = -1;
+  if (event.key === "ArrowDown" && !mod) next = Math.min(buttons.length - 1, index + 1);
+  else if (event.key === "ArrowUp" && !mod) next = Math.max(0, index - 1);
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = buttons.length - 1;
+  else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+    event.preventDefault();
+    event.stopPropagation();
+    const place = sidebarSections()
+      .flatMap((section) => section.places)
+      .find((item) => item.key === button.dataset.key);
+    const rect = button.getBoundingClientRect();
+    if (place) showPlaceMenu(place, rect.left + 24, rect.bottom, button);
+    return;
+  } else if ([" ", "Enter", "Delete", "Backspace"].includes(event.key) && !event.metaKey && !event.ctrlKey) {
+    // The button's own (Intro, Espacio); not the list's (preview, trash).
+    event.stopPropagation();
+    return;
+  } else {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  focusPlace(buttons[next]);
+}
+
+/** A place's context menu: a pinned folder's (open, order, unpin). */
+function showPlaceMenu(place: Place, x: number, y: number, returnFocus?: HTMLElement) {
+  const pin = place.pin;
+  if (!pin) return;
+  const pins = pinnedFolders();
+  const index = pins.findIndex((item) => item.id === pin.id);
+  showMenu(
+    [
+      { label: "Abrir", hint: "↩", run: () => openPlace(place) },
+      "separator",
+      { label: "Subir en la lista", disabled: index <= 0, run: () => movePin(pin.id, -1) },
+      { label: "Bajar en la lista", disabled: index >= pins.length - 1, run: () => movePin(pin.id, 1) },
+      "separator",
+      { label: "Quitar de la barra lateral", run: () => unpinFolder(pin.id) },
+    ],
+    x,
+    y,
+    returnFocus,
+  );
+}
+
+/** Save the pinned folders (with the rest of the settings as they are),
+ * and show them at once. */
+async function savePins(pins: PinnedFolder[]) {
+  const before = pinnedFolders();
+  state.settings = { ...state.settings, pinned_folders: pins };
+  renderPlaces();
+  updatePinButtons();
+  try {
+    const saved = await invoke<Settings>("save_settings", { settings: state.settings });
+    // A backend from before 1.0 doesn't keep them: until it restarts, ours.
+    state.settings = { ...saved, pinned_folders: saved.pinned_folders ?? pinnedFolders() };
+  } catch (error) {
+    state.settings = { ...state.settings, pinned_folders: before };
+    renderPlaces();
+    updatePinButtons();
+    reportError(error);
+  }
+}
+
+function pinFolder(folder: PinnedFolder) {
+  if (pinOf(folder.id)) return;
+  missingPins.delete(folder.id);
+  void savePins([...pinnedFolders(), folder]);
+  announce(`«${folder.name}» está ahora en la barra lateral.`);
+}
+
+function unpinFolder(id: number) {
+  const pin = pinOf(id);
+  if (!pin) return;
+  missingPins.delete(id);
+  void savePins(pinnedFolders().filter((item) => item.id !== id));
+  announce(`«${pin.name}» ya no está en la barra lateral.`);
+}
+
+function movePin(id: number, step: number) {
+  const pins = [...pinnedFolders()];
+  const from = pins.findIndex((pin) => pin.id === id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= pins.length) return;
+  [pins[from], pins[to]] = [pins[to], pins[from]];
+  void savePins(pins);
+}
+
+/** A folder of the list as a pin: its path is only known where folders are. */
+function folderPin(entry: FolderEntry): PinnedFolder | null {
+  const crumb = currentCrumb();
+  const path = entry.folder.path ?? (crumb.virtual ? null : joinPath(crumb.path, entry.folder.name));
+  return path ? { id: entry.folder.id, name: entry.folder.name, path } : null;
+}
+
+/** The folder on show as a pin, if it's one that can be pinned. */
+function currentFolderPin(): PinnedFolder | null {
+  const crumb = currentCrumb();
+  if (crumb.virtual || crumb.id == null || state.stack.length < 2) return null;
+  return { id: crumb.id, name: crumb.name, path: crumb.path };
+}
+
+/** The pin button of each folder row, as the pins are now. */
+function updatePinButtons() {
+  for (const [key, row] of rowByKey) {
+    const button = row.querySelector<HTMLButtonElement>(".row-action.pin-action");
+    if (!button || !key.startsWith("folder:")) continue;
+    const entry = visibleEntries().find((item) => item.key === key);
+    if (entry?.kind === "folder") setPinButton(button, entry);
+  }
+}
+
+function setPinButton(button: HTMLButtonElement, entry: FolderEntry) {
+  const pinned = !!pinOf(entry.folder.id);
+  const label = pinned
+    ? `Quitar ${entry.name} de la barra lateral`
+    : `Añadir ${entry.name} a la barra lateral`;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.classList.toggle("pinned", pinned);
+  button.replaceChildren(icon(pinned ? "pin-off" : "pin"));
+}
+
+/**
+ * What a listing says of the pinned folders: a new name or path (renamed or
+ * moved elsewhere, found by its ID), or gone from the folder it was in.
+ */
+function reconcilePins(crumb: Crumb, listing: LogicalListing) {
+  const pins = pinnedFolders();
+  const view = crumb.virtual ?? "";
+  const searching = view.startsWith(SEARCH);
+  if (!pins.length || (view && !searching)) return;
+  let changed = false;
+  const next = pins.map((pin) => {
+    const found = listing.folders.find((folder) => folder.id === pin.id);
+    if (!found) return pin;
+    missingPins.delete(pin.id);
+    const path = found.path ?? joinPath(crumb.path, found.name);
+    if (found.name === pin.name && path === pin.path) return pin;
+    changed = true;
+    return { id: pin.id, name: found.name, path };
+  });
+  // A saved listing may be old: only a fresh one says a folder is gone.
+  if (!searching && !listing.stale) {
+    for (const pin of next) {
+      const here = parentPath(pin.path) === normalPath(crumb.path);
+      if (here && !listing.folders.some((folder) => folder.id === pin.id)) missingPins.add(pin.id);
+    }
+  }
+  if (changed) void savePins(next);
+}
+
+/** Pins at `from` or inside it now live at `to` (a folder renamed or moved
+ * here); with `to` null, they go (a folder moved to the trash). */
+function repathPins(id: number, from: string | null, to: string | null) {
+  const inside = (path: string) => from != null && (path === from || path.startsWith(`${from}/`));
+  const pins = pinnedFolders();
+  if (!pins.some((pin) => pin.id === id || inside(pin.path))) return;
+  const next: PinnedFolder[] = [];
+  for (const pin of pins) {
+    if (pin.id !== id && !inside(pin.path)) {
+      next.push(pin);
+      continue;
+    }
+    if (to == null) continue;
+    const path = pin.id === id || from == null ? to : `${to}${pin.path.slice(from.length)}`;
+    next.push({ ...pin, path, name: pin.id === id ? lastSegment(to) : pin.name });
+  }
+  void savePins(next);
+}
+
+/** Tell a screen reader something that changed out of its sight. */
+function announce(text: string) {
+  const region = $("#announcer");
+  region.textContent = "";
+  window.setTimeout(() => (region.textContent = text), 50);
+}
+
+/** How many items Papelera has, for the sidebar. */
+let trashCountSeq = 0;
+async function refreshTrashCount() {
+  if (!state.session?.logged_in) return;
+  const seq = ++trashCountSeq;
+  try {
+    const listing = await invoke<TrashListing>("trash_list");
+    if (seq !== trashCountSeq) return;
+    trashCount = listing.items.length;
+    renderPlaces();
+  } catch {
+    // The sidebar shows no count.
   }
 }
 
 function renderPathbar() {
   const nav = $("#breadcrumbs");
   nav.replaceChildren();
-  // Recuerdos and Biblioteca are sections of their own, not folders of
-  // O2 Cloud: their path starts with them.
+  // Fotos, Biblioteca, Papelera and Enlaces are sections of their own, not
+  // folders of O2 Cloud: their path starts with them.
   const section = state.stack[1]?.virtual ?? "";
-  const first = section.startsWith("labels:") || section.startsWith("media:") ? 1 : 0;
+  const first =
+    section.startsWith("labels:") ||
+    section.startsWith("media:") ||
+    section === TRASH_VIEW ||
+    section === SHARES_VIEW
+      ? 1
+      : 0;
   state.stack.forEach((crumb, index) => {
     if (index < first) return;
     if (index > first) {
@@ -885,6 +1311,7 @@ function renderPathbar() {
   });
   ($("#back-btn") as HTMLButtonElement).disabled = state.stack.length === 1;
   const crumb = currentCrumb();
+  renderSearchScope();
   const kinds: Record<string, string> = { "media:music": "Música", "media:documents": "Documentos" };
   $("#drop-text").textContent = kinds[crumb.virtual ?? ""]
     ? `Suelta para subir a O2 Cloud: aparecerá en ${kinds[crumb.virtual!]}`
@@ -902,6 +1329,7 @@ function navigate(stack: Crumb[]) {
   ($("#search") as HTMLInputElement).value = "";
   hideMenu();
   void refresh();
+  renderSearchScope();
 }
 
 function goUp() {
@@ -942,18 +1370,59 @@ function normalize(text: string): string {
 }
 
 function sizeOf(entry: Entry): number {
-  return entry.kind === "file" ? entry.file.size : entry.folder.size;
+  switch (entry.kind) {
+    case "file":
+      return entry.file.size;
+    case "trash":
+      return entry.item.size ?? 0;
+    case "share":
+      // Enlaces' «Usos» column sorts as the others' sizes.
+      return entry.link.uses ?? 0;
+    default:
+      return entry.folder.size;
+  }
 }
 
+/** Its date for a column: a file's date or when it was added; in Papelera,
+ * when it was deleted and when O2 deletes it for good. */
 function dateOf(entry: Entry, key: "date" | "added" = "date"): number | null {
-  return entry.kind === "file"
-    ? timeOf(key === "added" ? entry.file.added : entry.file.date)
-    : null;
+  if (entry.kind === "file") return timeOf(key === "added" ? entry.file.added : entry.file.date);
+  if (entry.kind === "trash") return timeOf(key === "added" ? entry.item.expires : entry.item.deleted);
+  return null;
+}
+
+/** Which table a view shows: files and folders, Papelera's or Enlaces'. */
+function viewKind(crumb: Crumb = currentCrumb()): "files" | "trash" | "shares" {
+  if (crumb.virtual === TRASH_VIEW) return "trash";
+  if (crumb.virtual === SHARES_VIEW) return "shares";
+  return "files";
+}
+
+/** Each table's order. Folders remember theirs (SORT_STORAGE); Papelera
+ * starts with what was deleted last, Enlaces by name. */
+const viewSorts: Record<"trash" | "shares", { key: SortKey; dir: 1 | -1 }> = {
+  trash: { key: "date", dir: -1 },
+  shares: { key: "name", dir: 1 },
+};
+
+function activeSort(): { key: SortKey; dir: 1 | -1 } {
+  const kind = viewKind();
+  return kind === "files" ? state.sort : viewSorts[kind];
+}
+
+function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
+  const kind = viewKind();
+  if (kind === "files") {
+    state.sort = sort;
+    saveSort();
+  } else {
+    viewSorts[kind] = sort;
+  }
 }
 
 /** By the chosen column; unknown dates last; then by name. */
 function compareEntries(a: Entry, b: Entry): number {
-  const { key, dir } = state.sort;
+  const { key, dir } = activeSort();
   if (key === "size") {
     const diff = sizeOf(a) - sizeOf(b);
     if (diff) return diff * dir;
@@ -986,13 +1455,31 @@ let entriesCache = {
 function visibleEntries(): Entry[] {
   const listing = state.listing;
   if (!listing) return [];
-  const signature = `${state.sort.key}:${state.sort.dir}:${state.filter}:${musicView}`;
+  const sort = activeSort();
+  const signature = `${sort.key}:${sort.dir}:${state.filter}:${musicView}`;
   if (entriesCache.listing === listing && entriesCache.signature === signature) {
     return entriesCache.entries;
   }
 
   const needle = normalize(state.filter.trim());
   const matches = (name: string) => !needle || normalize(name).includes(needle);
+  // Papelera and Enlaces have their own rows.
+  if (listing.trash) {
+    const entries = listing.trash.items
+      .filter((item) => matches(item.name))
+      .map((item): Entry => ({ kind: "trash", key: trashKey(item), name: item.name || String(item.id), item }))
+      .sort(compareEntries);
+    entriesCache = { listing, signature, entries };
+    return entries;
+  }
+  if (listing.shares) {
+    const entries = listing.shares
+      .filter((link) => matches(shareName(link)) || matches(link.path ?? ""))
+      .map((link): Entry => ({ kind: "share", key: `share:${link.id}`, name: shareName(link), link }))
+      .sort(compareEntries);
+    entriesCache = { listing, signature, entries };
+    return entries;
+  }
   const virtual: VirtualEntry[] = (listing.virtual_folders ?? [])
     .filter((v) => matches(v.name) || (!!v.artist && matches(v.artist)))
     .map((folder): VirtualEntry => ({
@@ -1036,11 +1523,31 @@ function selectableKeys(): string[] {
     .map((entry) => entry.key);
 }
 
+/** The folders and files selected (none in Papelera or Enlaces). */
 function selectedEntries(): (FolderEntry | FileEntry)[] {
   return visibleEntries().filter(
     (entry): entry is FolderEntry | FileEntry =>
-      entry.kind !== "virtual" && state.selected.has(entry.key),
+      (entry.kind === "folder" || entry.kind === "file") && state.selected.has(entry.key),
   );
+}
+
+/** What is selected in Papelera. */
+function selectedTrash(): TrashEntry[] {
+  return visibleEntries().filter(
+    (entry): entry is TrashEntry => entry.kind === "trash" && state.selected.has(entry.key),
+  );
+}
+
+/** What is selected in Enlaces compartidos. */
+function selectedShares(): ShareEntry[] {
+  return visibleEntries().filter(
+    (entry): entry is ShareEntry => entry.kind === "share" && state.selected.has(entry.key),
+  );
+}
+
+/** A shared folder's name: its own, or the last part of its path. */
+function shareName(link: FolderLink): string {
+  return link.foldername || (link.path ? lastSegment(link.path) : link.url);
 }
 
 // ---------- File list ----------
@@ -1084,6 +1591,11 @@ function lastSegment(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
 
+/** A path as the app writes them: `/a/b`, `/` for the root. */
+function normalPath(path: string): string {
+  return `/${path.split("/").filter(Boolean).join("/")}`;
+}
+
 /** The folder `path` is in: `/a/b` → `/a`, `/a` → `/`. */
 function parentPath(path: string): string {
   const parts = path.split("/").filter(Boolean);
@@ -1099,6 +1611,13 @@ const FILE_ICONS: [RegExp, string][] = [
 ];
 
 function entryIcon(entry: Entry): string {
+  if (entry.kind === "trash") {
+    const item = entry.item;
+    if (item.kind === "folder") return "📁";
+    const kinds: Record<string, string> = { picture: "🖼️", video: "🎬", audio: "🎵" };
+    return kinds[item.mediatype ?? ""] ?? "📄";
+  }
+  if (entry.kind === "share") return "📁";
   if (entry.kind === "virtual") {
     if (entry.folder.kind === "music-album") return "💿";
     if (entry.folder.kind === "music-folder") return "📁";
@@ -1110,7 +1629,7 @@ function entryIcon(entry: Entry): string {
 }
 
 function makeAction(
-  icon: keyof typeof ICON_PATHS,
+  glyph: keyof typeof ICON_PATHS | IconName,
   title: string,
   onClick: () => void,
   danger = false,
@@ -1119,7 +1638,7 @@ function makeAction(
   button.className = `row-action${danger ? " danger" : ""}`;
   button.title = title;
   button.setAttribute("aria-label", title);
-  button.appendChild(svgIcon(icon));
+  button.appendChild(glyph in ICON_PATHS ? svgIcon(glyph as keyof typeof ICON_PATHS) : icon(glyph as IconName));
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     onClick();
@@ -1132,6 +1651,57 @@ function cell(className: string): HTMLTableCellElement {
   const td = document.createElement("td");
   td.className = className;
   return td;
+}
+
+/** «en 54 días»: when O2 deletes something in the trash for good, in days
+ * of the calendar (tomorrow at 9 is «mañana», not «hoy»). */
+function expiresIn(value: string | null): string {
+  const time = timeOf(value);
+  if (time == null) return "—";
+  const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+  // Rounded: a day with a change of time has 23 or 25 hours.
+  const days = Math.round((midnight(time) - midnight(Date.now())) / 86_400_000);
+  if (days <= 0) return "hoy";
+  return days === 1 ? "mañana" : `en ${days} días`;
+}
+
+/** A row of Papelera: name, size (or «Carpeta»), deleted, deleted for good. */
+function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: HTMLTableCellElement) {
+  const item = entry.item;
+  nameCell.title = item.kind === "folder" ? `${entry.name}: vuelve con todo lo que tenía` : entry.name;
+  const size = cell("col-size");
+  size.textContent = item.kind === "folder" ? "Carpeta" : formatSize(item.size);
+  const deleted = cell("col-date");
+  deleted.textContent = formatDate(item.deleted);
+  const expires = cell("col-added");
+  expires.textContent = expiresIn(item.expires);
+  if (item.expires) expires.title = `O2 lo borra para siempre el ${formatDate(item.expires)}`;
+  const actions = cell("col-actions");
+  const box = document.createElement("div");
+  box.className = "row-actions";
+  box.appendChild(makeAction("rotate-ccw", `Restaurar ${entry.name}`, () => void restoreTrash([entry])));
+  actions.appendChild(box);
+  tr.append(size, deleted, expires, actions);
+}
+
+/** A row of Enlaces compartidos: the folder, where it is, its visits, and
+ * copying or removing its link. */
+function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
+  const link = entry.link;
+  const path = cell("col-path");
+  path.textContent = link.path ?? "—";
+  path.title = link.url;
+  const uses = cell("col-size");
+  uses.textContent = link.uses == null ? "—" : link.uses.toLocaleString("es-ES");
+  const actions = cell("col-actions");
+  const box = document.createElement("div");
+  box.className = "row-actions";
+  box.append(
+    makeAction("copy", `Copiar el enlace de ${entry.name}`, () => void copyLinks([entry])),
+    makeAction("link-2-off", `Dejar de compartir ${entry.name}`, () => void unshareEntries([entry]), true),
+  );
+  actions.appendChild(box);
+  tr.append(path, uses, actions);
 }
 
 function renderRow(entry: Entry): HTMLTableRowElement {
@@ -1164,15 +1734,15 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   const nameCell = cell("col-name");
   const wrap = document.createElement("div");
   wrap.className = "name-wrap";
-  const icon = document.createElement("span");
-  icon.className = "row-icon";
-  icon.textContent = entryIcon(entry);
-  if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, icon, entry.file);
+  const glyph = document.createElement("span");
+  glyph.className = "row-icon";
+  glyph.textContent = entryIcon(entry);
+  if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = entry.name;
   name.title = entry.kind === "virtual" ? entry.folder.name : entry.name;
-  wrap.append(icon, name);
+  wrap.append(glyph, name);
   const musicFolderRow = entry.kind === "virtual" && entry.folder.kind === "music-folder";
   const musicAlbumRow = entry.kind === "virtual" && entry.folder.kind === "music-album";
   if (musicFolderRow) {
@@ -1206,18 +1776,6 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.textContent = plural(entry.folder.files, "archivo", "archivos");
     wrap.appendChild(meta);
   }
-  if (entry.kind === "virtual" && !musicFolderRow && !musicAlbumRow) {
-    const pill = document.createElement("span");
-    pill.className = "pill";
-    if (entry.folder.kind.startsWith("label")) {
-      pill.textContent = "O2";
-      pill.title = "Agrupado por O2 Cloud: las fotos siguen en sus carpetas";
-    } else {
-      pill.textContent = "virtual";
-      pill.title = "Vista de la app: no mueve nada en O2";
-    }
-    wrap.appendChild(pill);
-  }
   if (entry.kind === "file" && entry.file.chunked) {
     const pill = document.createElement("span");
     pill.className = `pill${entry.file.incomplete ? " warning" : ""}`;
@@ -1230,6 +1788,16 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     wrap.appendChild(pill);
   }
   nameCell.appendChild(wrap);
+  if (entry.kind === "trash") {
+    tr.append(check, nameCell);
+    renderTrashCells(tr, entry, nameCell);
+    return tr;
+  }
+  if (entry.kind === "share") {
+    tr.append(check, nameCell);
+    renderShareCells(tr, entry);
+    return tr;
+  }
 
   const sizeCell = cell("col-size");
   sizeCell.textContent = sizeOf(entry) ? formatSize(sizeOf(entry)) : "—";
@@ -1266,7 +1834,17 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     }
     actions.appendChild(makeAction("download", "Descargar", () => void downloadFiles([entry.file])));
   }
-  if (entry.kind !== "virtual") {
+  if (entry.kind === "folder" && folderPin(entry)) {
+    const pin = makeAction("pin", "", () => {
+      const target = folderPin(entry);
+      if (pinOf(entry.folder.id)) unpinFolder(entry.folder.id);
+      else if (target) pinFolder(target);
+    });
+    pin.classList.add("pin-action");
+    setPinButton(pin, entry);
+    actions.appendChild(pin);
+  }
+  if (entry.kind === "folder" || entry.kind === "file") {
     actions.appendChild(
       makeAction("trash", "Mover a la papelera", () => void trashEntries([entry]), true),
     );
@@ -1297,6 +1875,25 @@ function renderWarnings() {
 function describeListing(entries: Entry[], shown: number): string {
   const listing = state.listing;
   if (!listing) return state.loading ? "Cargando…" : "";
+  const filtered = state.filter.trim();
+  if (listing.trash) {
+    const total = listing.trash.items.length;
+    if (!total) return "";
+    return [
+      plural(entries.length, "elemento", "elementos"),
+      filtered ? `de ${total.toLocaleString("es-ES")}` : formatSize(listing.trash.trash_size),
+    ].join(" · ");
+  }
+  if (listing.shares) {
+    const total = listing.shares.length;
+    if (!total) return "";
+    return [
+      plural(entries.length, "carpeta compartida", "carpetas compartidas"),
+      filtered ? `de ${total.toLocaleString("es-ES")}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const folders = entries.filter((e) => e.kind !== "file").length;
   const files = entries.length - folders;
   const view = currentCrumb().virtual ?? "";
@@ -1330,17 +1927,66 @@ function describeListing(entries: Entry[], shown: number): string {
   return parts.join(" · ");
 }
 
+/** The table's columns, named as each view needs: Papelera's dates are when
+ * it was deleted and when O2 deletes it for good; Enlaces has the folder's
+ * path and how many times its link was used. */
+const TABLE_HEADS = {
+  files: { name: "Nombre", path: "", size: "Tamaño", date: "Fecha", added: "Añadido" },
+  trash: { name: "Nombre", path: "", size: "Tamaño", date: "Borrado", added: "Se borra" },
+  shares: { name: "Carpeta", path: "Ruta", size: "Usos", date: "", added: "" },
+} as const;
+const COLUMN_TITLES: Record<string, string> = {
+  "files:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
+  "trash:added": "Cuándo lo borra O2 para siempre",
+  "shares:size": "Veces que se ha abierto el enlace",
+};
+
+/** All the header cells, as index.html has them; each view puts in the row
+ * only its own (a hidden one would still be a column with no cells). */
+let headCells: HTMLElement[] | null = null;
+
+function renderTableHead() {
+  const kind = viewKind();
+  const heads = TABLE_HEADS[kind];
+  const row = document.querySelector<HTMLTableRowElement>(".file-table thead tr")!;
+  headCells ??= [...row.children] as HTMLElement[];
+  const cells = headCells.filter((th) => {
+    const column = th.dataset.col as keyof typeof heads | undefined;
+    if (!column) return true;
+    const label = heads[column];
+    th.classList.remove("hidden");
+    const sort = th.querySelector<HTMLButtonElement>(".sort");
+    const target = sort ?? th;
+    if (target.textContent !== label) target.textContent = label;
+    if (sort) sort.title = COLUMN_TITLES[`${kind}:${column}`] ?? "";
+    return !!label;
+  });
+  if (cells.length !== row.children.length || cells.some((th, index) => row.children[index] !== th)) {
+    row.replaceChildren(...cells);
+  }
+  $("#select-all").setAttribute(
+    "aria-label",
+    kind === "trash" ? "Seleccionar todo lo de la papelera" : kind === "shares" ? "Seleccionar todos los enlaces" : "Seleccionar todo",
+  );
+}
+
 function renderSortHeaders() {
+  renderTableHead();
   // Virtual folders keep their own order (years newest first), and an
   // album its songs' (by track number).
+  const listing = state.listing;
   const sortable =
-    !!state.listing &&
-    (state.listing.folders.length > 0 || state.listing.files.length > 0) &&
+    !!listing &&
+    (listing.folders.length > 0 ||
+      listing.files.length > 0 ||
+      !!listing.trash?.items.length ||
+      !!listing.shares?.length) &&
     !(currentCrumb().virtual ?? "").startsWith(MUSIC_ALBUM);
+  const sort = activeSort();
   for (const button of document.querySelectorAll<HTMLButtonElement>(".sort")) {
-    const active = sortable && button.dataset.sort === state.sort.key;
-    button.classList.toggle("asc", active && state.sort.dir === 1);
-    button.classList.toggle("desc", active && state.sort.dir === -1);
+    const active = sortable && button.dataset.sort === sort.key;
+    button.classList.toggle("asc", active && sort.dir === 1);
+    button.classList.toggle("desc", active && sort.dir === -1);
   }
 }
 
@@ -1364,16 +2010,34 @@ function renderListing() {
     tbody.appendChild(tr);
   }
 
-  const empty = !!listing && !entries.length && !state.loading;
+  // Without a session and nothing to show: how to start, in the content.
+  const signedOut =
+    !!state.session && !state.session.logged_in && !state.loading && !entries.length;
+  $("#signed-out-state").classList.toggle("hidden", !signedOut);
+  document.querySelector(".file-table")?.classList.toggle("signed-out", signedOut);
+  const empty = !!listing && !entries.length && !state.loading && !signedOut;
   $("#empty-state").classList.toggle("hidden", !empty);
   if (empty) {
     const filtering = state.filter.trim();
-    const [title, hint] = emptyTexts(currentCrumb().virtual ?? "");
+    const view = currentCrumb().virtual ?? "";
+    const [title, hint] = emptyTexts(view);
     $("#empty-title").textContent = filtering ? `Nada coincide con «${filtering}».` : title;
     $("#empty-hint").textContent = filtering ? "Prueba con otro nombre." : hint;
+    // Papelera and Enlaces say it with their own icon.
+    const glyph = $("#empty-icon");
+    const own: IconName | null = filtering ? null : view === TRASH_VIEW ? "trash-2" : view === SHARES_VIEW ? "link" : null;
+    if (own) glyph.replaceChildren(icon(own, "lg"));
+    else if (glyph.textContent !== "☁") glyph.textContent = "☁";
+    glyph.classList.toggle("empty-icon-svg", !!own);
   }
   $("#load-more-wrap").classList.toggle("hidden", shown.length >= entries.length);
   $("#folder-subtitle").textContent = describeListing(entries, shown.length);
+  // Papelera's rules, where its count is.
+  const days = listing?.trash?.trash_expiry_minutes ? Math.round(listing.trash.trash_expiry_minutes / 1440) : null;
+  $("#folder-subtitle").title = listing?.trash
+    ? (days ? `O2 borra para siempre lo que lleva ${days} días en la papelera. ` : "") +
+      "Sus carpetas cuentan para el límite de unas 10.000 carpetas por cuenta."
+    : "";
   updateSelection();
   renderLabelViews();
 }
@@ -1384,6 +2048,16 @@ function emptyTexts(view: string): [string, string] {
     return [`Nada en O2 Cloud se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre."];
   }
   switch (view) {
+    case TRASH_VIEW:
+      return [
+        "La papelera está vacía.",
+        "Lo que muevas a la papelera se queda aquí hasta que O2 lo borre para siempre.",
+      ];
+    case SHARES_VIEW:
+      return [
+        "No hay carpetas compartidas.",
+        "Comparte una con clic derecho › Compartir enlace…. Los enlaces a archivos sueltos no se listan.",
+      ];
     case "labels:moments":
       return ["O2 no ha creado momentos todavía.", "Los crea a partir de las fechas de tus fotos."];
     case "labels:places":
@@ -1713,14 +2387,19 @@ function renderLabelViews() {
   // Nothing goes into a moment or place (O2 makes them), and none of these
   // views is a folder to create one in. Música and Documentos take uploads:
   // they go to O2 Cloud's root, and O2 files them there by their kind.
+  // Nor does anything go into Papelera or Enlaces: Papelera can be emptied.
+  const ownTable = view === TRASH_VIEW || view === SHARES_VIEW;
   $("#upload-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM),
+    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || ownTable,
   );
   $("#new-folder-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith("media:"),
+    view.startsWith("label") || view.startsWith("media:") || ownTable,
   );
+  const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
+  emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
+  emptyTrash.disabled = trash.busy || !state.listing?.trash?.items.length;
   const special = moments || showMap;
   const filter = normalize(state.filter.trim());
   const shown = labelFolders().filter((f) => !filter || normalize(f.name).includes(filter));
@@ -2484,17 +3163,38 @@ function updateSelection() {
   selectAllBox.indeterminate = state.selected.size > 0 && state.selected.size < all;
   selectAllBox.disabled = all === 0;
 
-  const entries = selectedEntries();
+  const kind = viewKind();
+  const entries: Entry[] =
+    kind === "trash" ? selectedTrash() : kind === "shares" ? selectedShares() : selectedEntries();
   $("#selection-bar").classList.toggle("hidden", !entries.length);
   $("#folder-subtitle").classList.toggle("hidden", entries.length > 0);
+  const show = (id: string, shown: boolean) => $(id).classList.toggle("hidden", !shown);
+  show("#selection-download", kind === "files");
+  show("#selection-trash", kind === "files");
+  show("#selection-restore", kind === "trash");
+  show("#selection-delete", kind === "trash");
+  show("#selection-copy-link", kind === "shares");
+  show("#selection-unshare", kind === "shares");
   if (!entries.length) return;
   const size = entries.reduce((sum, entry) => sum + sizeOf(entry), 0);
-  $("#selection-text").textContent = `${plural(entries.length, "seleccionado", "seleccionados")} · ${formatSize(size)}`;
+  $("#selection-text").textContent =
+    kind === "shares"
+      ? plural(entries.length, "seleccionada", "seleccionadas")
+      : `${plural(entries.length, "seleccionado", "seleccionados")} · ${formatSize(size)}`;
   // Folders download with everything in them.
   ($("#selection-download") as HTMLButtonElement).disabled = false;
+  for (const id of ["#selection-restore", "#selection-delete"]) {
+    ($(id) as HTMLButtonElement).disabled = trash.busy;
+  }
+  $("#selection-copy-link").textContent = entries.length > 1 ? "Copiar enlaces" : "Copiar enlace";
 }
 
 function openEntry(entry: Entry) {
+  if (entry.kind === "trash") return;
+  if (entry.kind === "share") {
+    openSharedFolder(entry.link);
+    return;
+  }
   if (entry.kind === "virtual") openVirtualFolder(entry.folder);
   else if (entry.kind === "folder") openFolder(entry.folder);
   else if (inMusic() || isAudio(entry.file)) void playFile(entry.file);
@@ -2504,6 +3204,11 @@ function openEntry(entry: Entry) {
 
 /** Enter: open a single selected folder, or download the selected files. */
 function openSelection() {
+  const shares = selectedShares();
+  if (shares.length === 1) {
+    openSharedFolder(shares[0].link);
+    return;
+  }
   const entries = selectedEntries();
   if (entries.length && entries[0].kind === "file" && (inMusic() || isAudio(entries[0].file))) {
     void playFile(entries[0].file);
@@ -2534,8 +3239,14 @@ function downloadSelected() {
 
 // ---------- Menus ----------
 
-function showMenu(entries: MenuEntry[], x: number, y: number) {
+/** Where the focus goes back when a menu opened with the keyboard closes. */
+let menuReturnFocus: HTMLElement | null = null;
+
+/** Show a menu at x, y. With `returnFocus` (opened with the keyboard), the
+ * focus goes into it, and back there when it closes. */
+function showMenu(entries: MenuEntry[], x: number, y: number, returnFocus?: HTMLElement) {
   const menu = $("#menu");
+  menuReturnFocus = returnFocus ?? null;
   menu.replaceChildren();
   for (const entry of entries) {
     if (entry === "separator") {
@@ -2568,10 +3279,18 @@ function showMenu(entries: MenuEntry[], x: number, y: number) {
   const rect = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  if (returnFocus) menu.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus();
 }
 
 function hideMenu() {
-  $("#menu").classList.add("hidden");
+  const menu = $("#menu");
+  menu.classList.add("hidden");
+  const back = menuReturnFocus;
+  menuReturnFocus = null;
+  // Back where it was, unless the focus went somewhere on purpose.
+  if (back && document.contains(back) && (menu.contains(document.activeElement) || document.activeElement === document.body)) {
+    back.focus();
+  }
 }
 
 function menuOpen(): boolean {
@@ -2621,6 +3340,14 @@ function selectionMenu(): MenuEntry[] {
     const why = cantAddress(entry);
     items.push({ label: "Renombrar…", disabled: !!why, run: () => openRename(entry) });
     items.push({ label: "Compartir enlace…", disabled: !!why, run: () => void shareEntry(entry) });
+    const pin = entry.kind === "folder" ? folderPin(entry) : null;
+    if (pin) {
+      items.push(
+        pinOf(pin.id)
+          ? { label: "Quitar de la barra lateral", run: () => unpinFolder(pin.id) }
+          : { label: "Añadir a la barra lateral", run: () => pinFolder(pin) },
+      );
+    }
   }
   if (entries.length) {
     items.push({ label: "Mover a…", run: () => void openMove(entries) });
@@ -2648,6 +3375,8 @@ function selectionMenu(): MenuEntry[] {
  * go to the root), or null for folders. */
 function groupedView(): "labels" | "media" | null {
   const view = currentCrumb().virtual ?? "";
+  // Papelera and Enlaces: nothing goes in either.
+  if (view === TRASH_VIEW || view === SHARES_VIEW) return "labels";
   // A folder or album of Música only shows songs: nothing is uploaded into it.
   if (view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM)) {
     return "labels";
@@ -2664,6 +3393,13 @@ function backgroundMenu(): MenuEntry[] {
     hint: SHORTCUT.refresh,
     run: () => void refresh({ fresh: true }),
   };
+  if (viewKind() === "trash") {
+    return [
+      { label: "Vaciar papelera…", danger: true, disabled: !state.listing?.trash?.items.length, run: () => void emptyTrash() },
+      "separator",
+      refreshItem,
+    ];
+  }
   const grouped = groupedView();
   if (grouped === "labels") return [refreshItem];
   if (grouped === "media") {
@@ -2678,11 +3414,18 @@ function backgroundMenu(): MenuEntry[] {
   if (state.photos.available) {
     items.push({ label: "Subir desde Fotos…", run: () => void openPhotos() });
   }
-  items.push(
-    { label: "Nueva carpeta…", hint: SHORTCUT.newFolder, run: () => createFolder() },
-    "separator",
-    { label: "Recargar", hint: SHORTCUT.refresh, run: () => void refresh({ fresh: true }) },
-  );
+  items.push({ label: "Nueva carpeta…", hint: SHORTCUT.newFolder, run: () => createFolder() });
+  // The folder on show, to the sidebar (or out of it).
+  const here = currentFolderPin();
+  if (here) {
+    items.push(
+      "separator",
+      pinOf(here.id)
+        ? { label: "Quitar de la barra lateral", run: () => unpinFolder(here.id) }
+        : { label: "Añadir a la barra lateral", run: () => pinFolder(here) },
+    );
+  }
+  items.push("separator", refreshItem);
   return items;
 }
 
@@ -2699,7 +3442,38 @@ function onRowContextMenu(event: MouseEvent, entry: Entry) {
     state.cursor = entry.key;
     updateSelection();
   }
-  showMenu(selectionMenu(), event.clientX, event.clientY);
+  const kind = viewKind();
+  showMenu(
+    kind === "trash" ? trashMenu() : kind === "shares" ? sharesMenu() : selectionMenu(),
+    event.clientX,
+    event.clientY,
+  );
+}
+
+/** Papelera's menu for what is selected. */
+function trashMenu(): MenuEntry[] {
+  const entries = selectedTrash();
+  const many = entries.length > 1 ? ` ${entries.length}` : "";
+  return [
+    { label: `Restaurar${many}`, disabled: trash.busy, run: () => void restoreTrash(entries) },
+    "separator",
+    { label: `Borrar${many} para siempre…`, danger: true, disabled: trash.busy, run: () => void deleteTrash(entries) },
+  ];
+}
+
+/** Enlaces compartidos' menu for what is selected. */
+function sharesMenu(): MenuEntry[] {
+  const entries = selectedShares();
+  const items: MenuEntry[] = [];
+  if (entries.length === 1) {
+    items.push({ label: "Abrir la carpeta", hint: "↩", run: () => openSharedFolder(entries[0].link) }, "separator");
+  }
+  items.push(
+    { label: entries.length > 1 ? "Copiar enlaces" : "Copiar enlace", run: () => void copyLinks(entries) },
+    "separator",
+    { label: "Dejar de compartir", danger: true, run: () => void unshareEntries(entries) },
+  );
+  return items;
 }
 
 // ---------- Transfers ----------
@@ -2925,6 +3699,133 @@ function renderTransfersButton(filesLeft: number) {
   if (total) $("#transfers-progress-fill").style.width = `${Math.round((done / total) * 100)}%`;
 }
 
+/** The sidebar footer's two lines: how the queue goes, and what needs you.
+ * Built once and updated in place: progress events come several times a
+ * second, and one of them may have the keyboard focus. */
+const activityLines = {
+  status: null as HTMLButtonElement | null,
+  attention: null as HTMLButtonElement | null,
+};
+
+function activityLine(kind: "status" | "attention"): HTMLButtonElement {
+  const existing = activityLines[kind];
+  if (existing) return existing;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "activity-line";
+  button.dataset.line = kind;
+  button.setAttribute("aria-controls", "transfers-popover");
+  button.setAttribute("aria-expanded", "false");
+  const text = document.createElement("span");
+  text.className = "activity-text";
+  const aside = document.createElement("span");
+  aside.className = "activity-aside";
+  button.append(icon("cloud-check"), text, aside);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (button.dataset.action === "login") showLoginModal();
+    else if (transfersOpen()) closeTransfers();
+    else openTransfers(button);
+  });
+  activityLines[kind] = button;
+  $("#activity-summary").appendChild(button);
+  return button;
+}
+
+function setActivityLine(
+  kind: "status" | "attention",
+  glyph: IconName | null,
+  tone: "" | "quiet" | "warning" | "danger",
+  text: string,
+  aside = "",
+  title = "",
+) {
+  const button = activityLine(kind);
+  button.classList.toggle("hidden", !glyph);
+  if (!glyph) return;
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.firstElementChild?.replaceWith(icon(glyph));
+  }
+  button.dataset.tone = tone;
+  const [textEl, asideEl] = [button.children[1], button.children[2]] as HTMLElement[];
+  if (textEl.textContent !== text) textEl.textContent = text;
+  // «8 min» for the eye; «, quedan 8 min» for a screen reader.
+  const spoken = aside ? `, quedan ${aside}` : "";
+  if (asideEl.dataset.spoken !== spoken) {
+    asideEl.dataset.spoken = spoken;
+    asideEl.replaceChildren();
+    if (aside) {
+      const sr = document.createElement("span");
+      sr.className = "sr-only";
+      sr.textContent = ", quedan ";
+      asideEl.append(sr, aside);
+    }
+  }
+  button.title = title || "Mostrar las transferencias";
+}
+
+/** «↑ 2 en curso · 8 min», «‖ En pausa · 3 pendientes», «! 3 necesitan
+ * algo»: the queue at a glance, from what the transfers popover lists. */
+function renderActivitySummary(top: TransferProgress[] = groupTransfers().top) {
+  const jobs = [...queueJobs.values()];
+  const pending = jobs.filter((job) => jobPending(job) || job.state === "waiting").length;
+  const running = top.filter((item) => !isFinished(item) && item.phase !== "queued");
+  const queued = top.filter((item) => item.phase === "queued").length;
+  const attention = jobs.filter(
+    (job) => job.state === "failed" || job.state === "waiting" || !!job.conflicts?.length,
+  ).length;
+
+  const signedOut = !!state.session && !state.session.logged_in;
+  const status = activityLine("status");
+  status.dataset.action = signedOut && !pending ? "login" : "";
+  // That one logs in; the others show the transfers.
+  if (status.dataset.action) {
+    status.removeAttribute("aria-controls");
+    status.removeAttribute("aria-expanded");
+  } else if (!status.hasAttribute("aria-controls")) {
+    status.setAttribute("aria-controls", "transfers-popover");
+    status.setAttribute("aria-expanded", String(transfersOpen()));
+  }
+  if (queuePaused === "session") {
+    setActivityLine("status", "key-round", "warning", "Sesión caducada · la cola espera", "", "Inicia sesión y la cola seguirá donde estaba");
+  } else if (signedOut && !pending) {
+    setActivityLine("status", "key-round", "warning", "Sin sesión", "", "Inicia sesión en O2 Cloud");
+  } else if (queuePaused) {
+    setActivityLine("status", "pause", "quiet", pending ? `En pausa · ${plural(pending, "pendiente", "pendientes")}` : "En pausa");
+  } else if (running.length) {
+    const ups = running.every((item) => item.kind === "upload");
+    const downs = running.every((item) => item.kind === "download");
+    // The longest of what's running: uploads and downloads go at once.
+    const seconds = Math.max(
+      0,
+      ...running.map((item) => {
+        const rate = transferRates.get(item.id)?.rate ?? 0;
+        return rate > 0 && item.bytes_total > item.bytes_done ? (item.bytes_total - item.bytes_done) / rate : 0;
+      }),
+    );
+    setActivityLine(
+      "status",
+      ups ? "arrow-up" : downs ? "arrow-down" : "arrow-down-up",
+      "",
+      `${running.length.toLocaleString("es-ES")} en curso`,
+      seconds >= 1 ? formatDuration(seconds) : "",
+    );
+  } else if (queued) {
+    setActivityLine("status", "arrow-down-up", "quiet", `${queued.toLocaleString("es-ES")} en cola`);
+  } else {
+    setActivityLine("status", "cloud-check", "quiet", "Todo al día", "", "No hay transferencias pendientes");
+  }
+  setActivityLine(
+    "attention",
+    attention ? "circle-alert" : null,
+    "danger",
+    `${attention.toLocaleString("es-ES")} ${attention === 1 ? "necesita" : "necesitan"} algo`,
+    "",
+    "Transferencias que fallaron, esperan o piden que elijas",
+  );
+}
+
 /** Finished transfers remembered at most. */
 const MAX_FINISHED = 100;
 /** Rows the transfers popover shows at once. */
@@ -3061,6 +3962,7 @@ function renderQueue() {
         : "Para lo que está en curso; seguirá donde se quedó al reanudar";
   $("#transfers-paused").classList.toggle("hidden", !queuePaused);
   renderTransfersButton(countFilesLeft(top, files));
+  renderActivitySummary(top);
 
   const elements = lines.map((line) => {
     if (!("item" in line)) {
@@ -3706,19 +4608,41 @@ function transfersOpen(): boolean {
   return !$("#transfers-popover").classList.contains("hidden");
 }
 
-function openTransfers() {
+/** What opened the transfers popover: the top bar's button, or a line of
+ * the sidebar's footer (the popover then opens beside the sidebar). */
+let transfersAnchor: HTMLElement | null = null;
+
+function transfersOpeners(): HTMLElement[] {
+  return [$("#transfers-btn"), ...document.querySelectorAll<HTMLElement>("#activity-summary .activity-line[aria-controls]")];
+}
+
+function openTransfers(anchor?: HTMLElement) {
   const popover = $("#transfers-popover");
-  const button = $("#transfers-btn");
-  const rect = button.getBoundingClientRect();
-  popover.style.top = `${rect.bottom + 8}px`;
-  popover.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+  transfersAnchor = anchor ?? transfersAnchor ?? $("#transfers-btn");
+  if (!document.contains(transfersAnchor) || transfersAnchor.classList.contains("hidden")) {
+    transfersAnchor = $("#transfers-btn");
+  }
+  const rect = transfersAnchor.getBoundingClientRect();
+  if (transfersAnchor.closest(".sidebar")) {
+    const side = $(".sidebar").getBoundingClientRect();
+    popover.style.top = "";
+    popover.style.right = "";
+    popover.style.left = `${side.right + 8}px`;
+    popover.style.bottom = `${Math.max(12, window.innerHeight - rect.bottom)}px`;
+  } else {
+    popover.style.left = "";
+    popover.style.bottom = "";
+    popover.style.top = `${rect.bottom + 8}px`;
+    popover.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+  }
   popover.classList.remove("hidden");
-  button.setAttribute("aria-expanded", "true");
+  for (const opener of transfersOpeners()) opener.setAttribute("aria-expanded", "true");
 }
 
 function closeTransfers() {
   $("#transfers-popover").classList.add("hidden");
-  $("#transfers-btn").setAttribute("aria-expanded", "false");
+  transfersAnchor = null;
+  for (const opener of transfersOpeners()) opener.setAttribute("aria-expanded", "false");
 }
 
 // ---------- Loading ----------
@@ -3858,6 +4782,19 @@ const pendingListings = new Map<string, boolean>();
  * search of the whole account. */
 async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing> {
   const view = crumb.virtual ?? "";
+  const own = { path: "/", folders: [], files: [], warnings: [], virtual_folders: [], stale: false };
+  if (view === TRASH_VIEW) {
+    const trash = await invoke<TrashListing>("trash_list");
+    trashCount = trash.items.length;
+    return {
+      ...own,
+      trash,
+      warnings: trash.truncated ? ["O2 no ha dado la papelera entera: aquí no está todo lo que tiene."] : [],
+    };
+  }
+  if (view === SHARES_VIEW) {
+    return { ...own, shares: await invoke<FolderLink[]>("list_shares") };
+  }
   if (!view.startsWith(SEARCH)) {
     return invoke<LogicalListing>("list_dir", {
       folderId: crumb.id,
@@ -3879,6 +4816,32 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
   };
 }
 
+/**
+ * The search box says what it searches: typing filters the view on show
+ * («Buscar en Viajes»), and Intro searches the whole account, which the
+ * option under the box says while you type (critica.md N6).
+ */
+function renderSearchScope() {
+  const input = $("#search") as HTMLInputElement;
+  const crumb = currentCrumb();
+  const label = `Buscar en ${crumb.virtual?.startsWith(SEARCH) ? "los resultados" : crumb.name}`;
+  if (input.placeholder !== label) {
+    input.placeholder = label;
+    input.setAttribute("aria-label", label);
+  }
+  const text = input.value.trim();
+  const show = !!text && document.activeElement === input;
+  $("#search-scope").classList.toggle("hidden", !show);
+  if (!show) return;
+  const option = $("#search-everywhere");
+  const short = text.length < 2;
+  option.classList.toggle("is-hint", short);
+  option.setAttribute("aria-disabled", String(short));
+  $("#search-everywhere-text").textContent = short
+    ? "Escribe 2 letras para buscar en todo O2 Cloud"
+    : `Buscar «${text}» en todo O2 Cloud`;
+}
+
 /** Search the whole account for names with `text` (`o2cloud find`). */
 function searchAccount(text: string) {
   const query = text.trim();
@@ -3889,10 +4852,18 @@ function searchAccount(text: string) {
   navigate([ROOT, { id: null, name: `Buscar «${query}»`, path: "/", virtual: `${SEARCH}${query}` }]);
 }
 
+/** Set after restoring from the trash: the next folder shown is listed
+ * afresh, as what came back may be in it. */
+let freshNextListing = false;
+
 /** List the current folder. `fresh` skips the backend's listing cache. */
 async function refresh(options: { fresh?: boolean } = {}) {
   const crumb = currentCrumb();
   const view = crumbKey(crumb);
+  if (freshNextListing && viewKind(crumb) === "files" && !crumb.virtual) {
+    freshNextListing = false;
+    options = { ...options, fresh: true };
+  }
   if (listingsInFlight.has(view)) {
     // Back to a view whose listing is on its way: show that it's loading,
     // and use that listing when it comes (only a forced reload asks again).
@@ -3973,6 +4944,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
       crumb.path = listing.path;
     }
     if (state.stack.length === 1) state.rootFolders = listing.folders;
+    reconcilePins(crumb, listing);
     // Forget selected rows that are gone.
     const keys = new Set(visibleEntries().map((entry) => entry.key));
     state.selected = new Set([...state.selected].filter((key) => keys.has(key)));
@@ -3984,6 +4956,11 @@ async function refresh(options: { fresh?: boolean } = {}) {
     if (options.fresh) void refreshQuota();
   } catch (error) {
     if (!stillHere()) return;
+    // A pinned folder that isn't there any more: the sidebar says so.
+    if (pinOf(crumb.id) && /no existe|not found|no se encuentra|does not exist|404/i.test(String(error))) {
+      missingPins.add(crumb.id!);
+      renderPlaces();
+    }
     reportError(error, 9000);
     if (listingView === view && state.listing) {
       // A failed refresh must not throw away the rows already on screen.
@@ -5488,6 +6465,10 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
       folders: folders.map(({ folder }) => folder.id),
     });
     deleted = true;
+    for (const { folder } of folders) {
+      repathPins(folder.id, folder.path ?? (crumb.virtual ? null : joinPath(crumb.path, folder.name)), null);
+    }
+    void refreshTrashCount();
     finishOperation(
       operation,
       entries.length === 1 ? "Movido a la papelera" : "Movidos a la papelera",
@@ -5596,6 +6577,12 @@ async function submitRename(event: SubmitEvent) {
   try {
     const { id, splitPath } = addressOf(entry);
     await invoke("rename_entry", { id, splitPath, newName: name });
+    if (entry.kind === "folder") {
+      const from = folderPin(entry)?.path ?? null;
+      if (from || pinOf(entry.folder.id)) {
+        repathPins(entry.folder.id, from, joinPath(parentPath(from ?? pinOf(entry.folder.id)!.path), name));
+      }
+    }
     hideRename();
     renameInView(entry, name);
     toast(`«${entry.name}» ahora se llama «${name}»`, "success");
@@ -5766,6 +6753,10 @@ async function submitMove() {
       to: target.id,
     });
     finishOperation(operation, entries.length === 1 ? "Movido" : "Movidos");
+    for (const entry of folders) {
+      const from = folderPin(entry)?.path ?? pinOf(entry.folder.id)?.path ?? null;
+      repathPins(entry.folder.id, from, joinPath(target.path, entry.folder.name));
+    }
     toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
     // The sidebar lists the root's folders.
     if (folders.length && (target.id == null || state.stack.length === 1)) void refresh({ fresh: true });
@@ -5858,175 +6849,80 @@ async function removeSharedLink(linkId: number): Promise<boolean> {
   }
 }
 
-/** «Enlaces compartidos»: the folders with a public link. */
-async function openShares() {
-  const list = $("#shares-list");
-  list.replaceChildren();
-  list.dataset.empty = "Cargando…";
-  $("#shares-error").textContent = "";
-  $("#shares-modal").classList.remove("hidden");
+/** Open a shared folder from Enlaces compartidos, by its path. */
+function openSharedFolder(link: FolderLink) {
+  if (!link.path) return;
+  navigate(stackForPath(link.path, link.folderid));
+}
+
+/** Copy these links (one a line). */
+async function copyLinks(entries: ShareEntry[]) {
+  if (!entries.length) return;
+  const text = entries.map((entry) => entry.link.url).join("\n");
   try {
-    const links = await invoke<FolderLink[]>("list_shares");
-    list.dataset.empty = "No hay carpetas compartidas.";
-    for (const link of links) {
-      const row = document.createElement("div");
-      row.className = "share-item";
-      const path = document.createElement("span");
-      path.className = "share-path";
-      path.textContent = link.path ?? link.foldername ?? link.url;
-      path.title = `${link.url}${link.uses != null ? ` · ${plural(link.uses, "visita", "visitas")}` : ""}`;
-      const copy = document.createElement("button");
-      copy.type = "button";
-      copy.className = "secondary-btn";
-      copy.textContent = "Copiar";
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(link.url);
-          toast("Enlace copiado", "success");
-        } catch {
-          toast(link.url, "success", 10000);
-        }
-      });
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "danger-btn";
-      remove.textContent = "Quitar";
-      remove.addEventListener("click", async () => {
-        remove.disabled = true;
-        if (await removeSharedLink(link.id)) row.remove();
-        else remove.disabled = false;
-      });
-      row.append(path, copy, remove);
-      list.appendChild(row);
-    }
-  } catch (error) {
-    list.dataset.empty = "";
-    $("#shares-error").textContent = String(error).split("\n")[0];
+    await navigator.clipboard.writeText(text);
+    toast(entries.length === 1 ? "Enlace copiado" : `${entries.length} enlaces copiados`, "success");
+  } catch {
+    toast(text, "success", 10000);
   }
 }
 
-function hideShares() {
-  $("#shares-modal").classList.add("hidden");
+/** Remove these folders' public links. More than one, after asking. */
+async function unshareEntries(entries: ShareEntry[]) {
+  if (!entries.length) return;
+  if (
+    entries.length > 1 &&
+    !(await confirm(
+      `¿Dejar de compartir ${plural(entries.length, "carpeta", "carpetas")}? Sus enlaces dejarán de funcionar.`,
+      { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
+    ))
+  ) {
+    return;
+  }
+  const gone = new Set<number>();
+  for (const entry of entries) {
+    try {
+      await invoke("unshare_link", { linkId: entry.link.id });
+      gone.add(entry.link.id);
+    } catch (error) {
+      reportError(error);
+      break;
+    }
+  }
+  if (gone.size) {
+    toast(gone.size === 1 ? "El enlace ya no funciona" : `${gone.size} enlaces ya no funcionan`, "success");
+  }
+  // Out of the list at once; O2 has them gone too.
+  if (state.listing?.shares) {
+    state.listing.shares = state.listing.shares.filter((link) => !gone.has(link.id));
+    entriesCache.listing = null;
+    state.selected = new Set([...state.selected].filter((key) => !gone.has(Number(key.slice("share:".length)))));
+    renderListing();
+  }
 }
 
 // ---------- Papelera ----------
 
-/** What the trash has, and what is ticked (`kind:id`). */
-let trash: { items: TrashItem[]; selected: Set<string>; busy: boolean } = {
-  items: [],
-  selected: new Set(),
-  busy: false,
-};
+/** While a trash action runs, its buttons are off. */
+const trash = { busy: false };
 
-const trashKey = (item: TrashItem) => `${item.kind}:${item.id}`;
+const trashKey = (item: TrashItem) => `trash:${item.kind}:${item.id}`;
 
-async function openTrash() {
-  $("#trash-modal").classList.remove("hidden");
-  await loadTrash();
-}
-
-function hideTrash() {
-  $("#trash-modal").classList.add("hidden");
-}
-
-async function loadTrash() {
-  const list = $("#trash-list");
-  list.replaceChildren();
-  list.dataset.empty = "Cargando la papelera…";
-  $("#trash-summary").textContent = "";
-  $("#trash-error").textContent = "";
-  trash = { items: [], selected: new Set(), busy: false };
-  renderTrashTools();
-  try {
-    const listing = await invoke<TrashListing>("trash_list");
-    trash.items = listing.items.sort((a, b) => (b.deleted ?? "").localeCompare(a.deleted ?? ""));
-    const days = listing.trash_expiry_minutes ? Math.round(listing.trash_expiry_minutes / 1440) : null;
-    $("#trash-summary").textContent =
-      (listing.items.length
-        ? `${plural(listing.items.length, "elemento", "elementos")} · ${formatSize(listing.trash_size)}.`
-        : "La papelera está vacía.") +
-      (days ? ` O2 borra para siempre lo que lleva ${days} días aquí.` : "") +
-      " Las carpetas de la papelera cuentan para el límite de unas 10.000 carpetas." +
-      (listing.truncated ? " La lista no está completa." : "");
-    list.dataset.empty = "No hay nada en la papelera.";
-    renderTrashList();
-  } catch (error) {
-    list.dataset.empty = "";
-    $("#trash-error").textContent = String(error).split("\n")[0];
-  }
-}
-
-function renderTrashList() {
-  const list = $("#trash-list");
-  list.replaceChildren();
-  for (const item of trash.items) {
-    const row = document.createElement("label");
-    row.className = "share-item";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = trash.selected.has(trashKey(item));
-    box.addEventListener("change", () => {
-      if (box.checked) trash.selected.add(trashKey(item));
-      else trash.selected.delete(trashKey(item));
-      renderTrashTools();
-    });
-    const name = document.createElement("span");
-    name.className = "share-path";
-    const icon = item.kind === "folder" ? "📁" : item.mediatype === "picture" ? "🖼" : item.mediatype === "video" ? "🎬" : item.mediatype === "audio" ? "🎵" : "📄";
-    name.textContent = `${icon} ${item.name || item.id}`;
-    name.title = item.kind === "folder" ? `${item.name}: vuelve con todo lo que tenía` : item.name;
-    const meta = document.createElement("span");
-    meta.className = "trash-meta";
-    const parts = [];
-    if (item.size != null) parts.push(formatSize(item.size));
-    if (item.deleted) parts.push(`borrado ${formatDate(item.deleted)}`);
-    meta.textContent = parts.join(" · ");
-    if (item.expires) meta.title = `O2 lo borra para siempre el ${formatDate(item.expires)}`;
-    row.append(box, name, meta);
-    list.appendChild(row);
-  }
-  renderTrashTools();
-}
-
-function renderTrashTools() {
-  const count = trash.selected.size;
-  const restore = $("#trash-restore") as HTMLButtonElement;
-  const remove = $("#trash-delete") as HTMLButtonElement;
-  restore.disabled = trash.busy || !count;
-  remove.disabled = trash.busy || !count;
-  restore.textContent = count > 1 ? `Restaurar ${count}` : "Restaurar";
-  remove.textContent = count > 1 ? `Borrar ${count} para siempre` : "Borrar para siempre";
-  ($("#trash-empty") as HTMLButtonElement).disabled = trash.busy || !trash.items.length;
-  const all = $("#trash-all") as HTMLInputElement;
-  all.disabled = trash.busy || !trash.items.length;
-  all.checked = !!trash.items.length && count === trash.items.length;
-}
-
-function selectedTrash(): { id: number; kind: string }[] {
-  return trash.items
-    .filter((item) => trash.selected.has(trashKey(item)))
-    .map((item) => ({ id: item.id, kind: item.kind }));
-}
-
-/** Run a trash action with the buttons off; reload the list after. */
+/** Run a trash action with the buttons off; list the trash again after. */
 async function trashAction(work: () => Promise<void>) {
   trash.busy = true;
-  renderTrashTools();
-  $("#trash-error").textContent = "";
+  renderListing();
   try {
     await work();
   } catch (error) {
-    if (isSessionError(String(error))) {
-      hideTrash();
-      reportError(error);
-      return;
-    }
-    $("#trash-error").textContent = String(error).split("\n")[0];
+    reportError(error);
   } finally {
     trash.busy = false;
     void refreshQuota();
   }
-  await loadTrash();
+  state.selected.clear();
+  if (viewKind() === "trash") await refresh({ fresh: true });
+  else void refreshTrashCount();
 }
 
 function reportTrashOutcome(outcome: TrashOutcome, did: string) {
@@ -6040,32 +6936,33 @@ function reportTrashOutcome(outcome: TrashOutcome, did: string) {
   );
 }
 
-async function restoreTrash() {
-  const items = selectedTrash();
-  if (!items.length) return;
+const trashRefs = (entries: TrashEntry[]) => entries.map(({ item }) => ({ id: item.id, kind: item.kind }));
+
+async function restoreTrash(entries: TrashEntry[]) {
+  if (!entries.length || trash.busy) return;
   await trashAction(async () => {
-    const outcome = await invoke<TrashOutcome>("trash_restore", { items });
+    const outcome = await invoke<TrashOutcome>("trash_restore", { items: trashRefs(entries) });
     reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
-    // They're back in their folders.
-    void refresh({ fresh: true });
+    // They're back in their folders: list those afresh.
+    freshNextListing = true;
   });
 }
 
-async function deleteTrash() {
-  const items = selectedTrash();
-  if (!items.length) return;
+async function deleteTrash(entries: TrashEntry[]) {
+  if (!entries.length || trash.busy) return;
   const ok = await confirm(
-    `¿Borrar para siempre ${plural(items.length, "elemento", "elementos")} de la papelera? No se puede deshacer.`,
+    `¿Borrar para siempre ${plural(entries.length, "elemento", "elementos")} de la papelera? No se puede deshacer.`,
     { title: "Borrar para siempre", kind: "warning" },
   );
   if (!ok) return;
   await trashAction(async () => {
-    const outcome = await invoke<TrashOutcome>("trash_delete", { items });
+    const outcome = await invoke<TrashOutcome>("trash_delete", { items: trashRefs(entries) });
     reportTrashOutcome(outcome, "borrados para siempre");
   });
 }
 
 async function emptyTrash() {
+  if (trash.busy) return;
   const ok = await confirm(
     "¿Vaciar la papelera? Todo lo que hay en ella se borra para siempre y no se puede deshacer. Así se libera también el hueco de sus carpetas.",
     { title: "Vaciar papelera", kind: "warning" },
@@ -6337,6 +7234,8 @@ async function saveSettings() {
         slideshow_music: slideshowMusic,
         upload_limit: uploadLimit,
         download_limit: downloadLimit,
+        // Not in this dialog: kept as they are.
+        pinned_folders: pinnedFolders(),
       },
     });
     ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -6846,8 +7745,6 @@ function onKeyDown(event: KeyboardEvent) {
         hideRename();
         hideMove();
         hideShare();
-        hideShares();
-        hideTrash();
         hidePhotos();
         if (state.session?.logged_in) hideLoginModal();
       }
@@ -6856,6 +7753,7 @@ function onKeyDown(event: KeyboardEvent) {
       search.value = "";
       state.filter = "";
       renderListing();
+      renderSearchScope();
     } else if (event.target === search) search.blur();
     else if (state.selected.size) clearSelection();
     return;
@@ -6893,13 +7791,15 @@ function onKeyDown(event: KeyboardEvent) {
     openSelection();
   } else if (key === "Delete" || (mod && key === "Backspace")) {
     event.preventDefault();
-    void trashEntries(selectedEntries());
+    // Not in Papelera or Enlaces: what's there has its own buttons.
+    if (viewKind() === "files") void trashEntries(selectedEntries());
   } else if (!mod && (key === "ArrowDown" || key === "ArrowUp")) {
     event.preventDefault();
     moveSelection(key === "ArrowDown" ? 1 : -1, event.shiftKey);
   } else if (!mod && key === " ") {
-    // Space: a preview, as Quick Look.
+    // Space: a preview, as Quick Look; with the list focused, never a scroll.
     const files = selectedEntries().filter((e): e is FileEntry => e.kind === "file");
+    if (target?.id === "table-wrap" || target?.id === "content") event.preventDefault();
     if (files.length === 1 && previewable(files[0].file)) {
       event.preventDefault();
       openViewer(files[0].file);
@@ -6939,8 +7839,17 @@ function applyPlatformLabels() {
   if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección)";
 }
 
+/** Icons named in index.html (`data-icon`, `data-icon-size`). */
+function hydrateIcons() {
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-icon]")) {
+    const size = slot.dataset.iconSize as "xs" | "md" | "lg" | undefined;
+    slot.replaceChildren(icon(slot.dataset.icon as IconName, size));
+  }
+}
+
 async function bootstrap() {
   applyPlatformLabels();
+  hydrateIcons();
   renderPathbar();
   renderPlaces();
   renderQueue();
@@ -6966,10 +7875,11 @@ async function bootstrap() {
 
   try {
     state.settings = await invoke<Settings>("get_settings");
-    renderPlaces();
   } catch {
     // defaults
   }
+  settingsLoaded = true;
+  renderPlaces();
 
   try {
     const access = await invoke<PhotosAccess>("photos_access_status");
@@ -7034,6 +7944,15 @@ async function bootstrap() {
     state.visibleLimit = PAGE;
     state.selected.clear();
     renderListing();
+    renderSearchScope();
+  });
+  $("#search").addEventListener("focus", renderSearchScope);
+  $("#search").addEventListener("blur", renderSearchScope);
+  // The option keeps the focus in the box: a click doesn't blur it first.
+  $("#search-everywhere").addEventListener("mousedown", (event) => event.preventDefault());
+  $("#search-everywhere").addEventListener("click", () => {
+    const text = ($("#search") as HTMLInputElement).value;
+    if (text.trim().length >= 2) searchAccount(text);
   });
   $("#upload-btn").addEventListener("click", (event) => {
     event.stopPropagation();
@@ -7050,8 +7969,14 @@ async function bootstrap() {
     showMenu(items, rect.left, rect.bottom + 4);
   });
   $("#new-folder-btn").addEventListener("click", createFolder);
+  $("#empty-trash-btn").addEventListener("click", () => void emptyTrash());
   $("#selection-download").addEventListener("click", downloadSelected);
   $("#selection-trash").addEventListener("click", () => void trashEntries(selectedEntries()));
+  $("#selection-restore").addEventListener("click", () => void restoreTrash(selectedTrash()));
+  $("#selection-delete").addEventListener("click", () => void deleteTrash(selectedTrash()));
+  $("#selection-copy-link").addEventListener("click", () => void copyLinks(selectedShares()));
+  $("#selection-unshare").addEventListener("click", () => void unshareEntries(selectedShares()));
+  $("#signed-out-login").addEventListener("click", showLoginModal);
   $("#selection-clear").addEventListener("click", clearSelection);
   $("#select-all").addEventListener("change", (event) => {
     if ((event.target as HTMLInputElement).checked) selectAll();
@@ -7060,12 +7985,11 @@ async function bootstrap() {
   for (const button of document.querySelectorAll<HTMLButtonElement>(".sort")) {
     button.addEventListener("click", () => {
       const key = button.dataset.sort as SortKey;
-      // Names A→Z first; sizes and dates largest/newest first.
-      state.sort =
-        state.sort.key === key
-          ? { key, dir: state.sort.dir === 1 ? -1 : 1 }
-          : { key, dir: key === "name" ? 1 : -1 };
-      saveSort();
+      const sort = activeSort();
+      // Names A→Z first; sizes and dates largest/newest first; when O2
+      // deletes for good, soonest first.
+      const first = key === "name" || (key === "added" && viewKind() === "trash") ? 1 : -1;
+      setActiveSort(sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: first });
       renderListing();
     });
   }
@@ -7115,16 +8039,8 @@ async function bootstrap() {
   $("#share-remove").addEventListener("click", async () => {
     if (sharedFolderLink != null && (await removeSharedLink(sharedFolderLink))) hideShare();
   });
-  $("#shares-close").addEventListener("click", hideShares);
-  $("#trash-close").addEventListener("click", hideTrash);
-  $("#trash-restore").addEventListener("click", () => void restoreTrash());
-  $("#trash-delete").addEventListener("click", () => void deleteTrash());
-  $("#trash-empty").addEventListener("click", () => void emptyTrash());
-  $("#trash-all").addEventListener("change", (event) => {
-    const all = (event.target as HTMLInputElement).checked;
-    trash.selected = all ? new Set(trash.items.map(trashKey)) : new Set();
-    renderTrashList();
-  });
+  // Sidebar
+  $("#sidebar-nav").addEventListener("keydown", onSidebarKey);
   // Intro searches the whole account; typing filters the folder shown.
   $("#search").addEventListener("keydown", (event) => {
     const key = (event as KeyboardEvent).key;
@@ -7260,7 +8176,9 @@ async function bootstrap() {
   document.addEventListener("mousedown", (event) => {
     const target = event.target as HTMLElement;
     if (menuOpen() && !target.closest("#menu")) hideMenu();
-    if (transfersOpen() && !target.closest("#transfers-popover, #transfers-btn")) closeTransfers();
+    if (transfersOpen() && !target.closest("#transfers-popover, #transfers-btn, #activity-summary")) {
+      closeTransfers();
+    }
   });
   window.addEventListener("blur", hideMenu);
   window.addEventListener("resize", () => {
@@ -7286,7 +8204,11 @@ async function bootstrap() {
     // and it avoids a second large IPC response right after showing a stale
     // saved listing, which WKWebView can drop. Listing without a session
     // would open the CLI's login window on top of ours.
-    if (state.session?.logged_in) await refresh({ fresh: true });
+    if (state.session?.logged_in) {
+      await refresh({ fresh: true });
+      // Papelera's count, once the account is on screen.
+      void refreshTrashCount();
+    }
   } else if (state.cli?.available) {
     showSettings();
     toast(

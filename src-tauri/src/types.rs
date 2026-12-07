@@ -309,6 +309,20 @@ pub struct AppSettings {
     /// in them or below: O2 allows about 10,000 folders an account.
     #[serde(default = "default_true")]
     pub skip_empty_folders: bool,
+    /// Folders the user pinned to the sidebar, in their order. Absent in
+    /// the settings of 0.5.6 and before: then none.
+    #[serde(default)]
+    pub pinned_folders: Vec<PinnedFolder>,
+}
+
+/// A folder pinned to the sidebar: O2's ID, which stays when it's renamed
+/// or moved, and the name and path it last had, to show and open it before
+/// the folder is listed again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinnedFolder {
+    pub id: u64,
+    pub name: String,
+    pub path: String,
 }
 
 fn default_slideshow_music() -> String {
@@ -328,6 +342,7 @@ impl Default for AppSettings {
             upload_limit: None,
             download_limit: None,
             skip_empty_folders: true,
+            pinned_folders: Vec::new(),
         }
     }
 }
@@ -831,5 +846,53 @@ mod tests {
         assert_eq!(tags[2].track, None);
         // An older CLI: no tags at all.
         assert!(tags[3].title.is_none() && tags[3].album.is_none() && tags[3].track.is_none());
+    }
+
+    #[test]
+    fn settings_of_older_versions_still_load() {
+        // A settings.json as 0.5.6 (and the first 1.x builds) wrote it: no
+        // pinned folders, and it keeps everything else.
+        let old: AppSettings = serde_json::from_str(
+            r#"{"group_camera":false,"hash_non_media":true,"slideshow_music":"none",
+                "upload_limit":2000000,"download_limit":null,"skip_empty_folders":false}"#,
+        )
+        .unwrap();
+        assert!(old.pinned_folders.is_empty());
+        assert!(!old.group_camera && old.hash_non_media && !old.skip_empty_folders);
+        assert_eq!(old.slideshow_music, "none");
+        assert_eq!(old.upload_limit, Some(2_000_000));
+        // An even older one, with only the first setting.
+        let oldest: AppSettings = serde_json::from_str(r#"{"group_camera":true}"#).unwrap();
+        assert!(oldest.pinned_folders.is_empty() && oldest.skip_empty_folders);
+    }
+
+    #[test]
+    fn pinned_folders_round_trip_in_order() {
+        let settings = AppSettings {
+            pinned_folders: vec![
+                PinnedFolder {
+                    id: 1002,
+                    name: "Viajes".into(),
+                    path: "/Viajes".into(),
+                },
+                PinnedFolder {
+                    id: 1007,
+                    name: "Lisboa 2024".into(),
+                    path: "/Viajes/Lisboa 2024".into(),
+                },
+            ],
+            ..AppSettings::default()
+        };
+        let raw = serde_json::to_string(&settings).unwrap();
+        let back: AppSettings = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back.pinned_folders, settings.pinned_folders);
+        // What the front sends: the same object, with its own fields.
+        let sent: AppSettings = serde_json::from_str(
+            r#"{"group_camera":true,"hash_non_media":false,"slideshow_music":"forget-me-not",
+                "pinned_folders":[{"id":5,"name":"Trabajo","path":"/Trabajo"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(sent.pinned_folders[0].id, 5);
+        assert_eq!(sent.pinned_folders[0].path, "/Trabajo");
     }
 }

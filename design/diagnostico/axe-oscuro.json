@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 14:43",
+  "generated": "2026-12-07 18:36",
   "tool": "axe-core",
   "tags": [
     "wcag2a",
@@ -123,12 +123,12 @@
     },
     "papelera": {
       "title": "papelera",
-      "scope": "#trash-modal",
+      "scope": "#content",
       "violations": []
     },
     "enlaces": {
       "title": "enlaces",
-      "scope": "#shares-modal",
+      "scope": "#content",
       "violations": []
     },
     "compartir": {

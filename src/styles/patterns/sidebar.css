@@ -1,11 +1,24 @@
-/* Barra lateral: secciones y lugares. */
+/*
+ * Barra lateral por tareas: Archivos (O2 Cloud y las carpetas fijadas),
+ * Fotos, Biblioteca, y Enlaces compartidos y Papelera en un sitio fijo;
+ * debajo, el pie fijo con la actividad y el espacio usado.
+ */
 
 .sidebar {
+  display: flex;
+  flex-direction: column;
   width: var(--ui-sidebar-width);
   flex: 0 0 var(--ui-sidebar-width);
-  padding: var(--ui-space-4) var(--ui-space-2-5);
+  min-height: 0;
   border-right: 1px solid var(--ui-border-subtle);
   background: var(--ui-surface-sidebar);
+}
+
+/* What scrolls when the places don't fit; the footer stays. */
+.sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  padding: var(--ui-space-4) var(--ui-space-2-5) var(--ui-space-2);
   overflow-y: auto;
 }
 
@@ -23,11 +36,19 @@
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-/* Each section after the first, apart from the one above. */
-.places + .sidebar-label {
+/* Each section apart from the one above; Enlaces and Papelera, untitled,
+   a little closer. */
+.sidebar-section + .sidebar-section {
   margin-top: var(--ui-space-4-5);
+}
+
+.sidebar-section + .sidebar-section-fixed {
+  margin-top: var(--ui-space-3);
 }
 
 .place {
@@ -44,6 +65,10 @@
   text-align: left;
 }
 
+.place .icon {
+  color: var(--ui-sidebar-icon);
+}
+
 .place:hover {
   background: var(--ui-hover-bg);
 }
@@ -54,10 +79,14 @@
   font-weight: var(--ui-font-weight-semibold);
 }
 
-.place-icon {
-  flex: 0 0 auto;
-  width: 18px;
-  text-align: center;
+.place.active .icon {
+  color: inherit;
+}
+
+/* Inside the button: the sidebar's scrolling doesn't cut it. */
+.place:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
+  outline-offset: calc(-1 * var(--ui-focus-width));
 }
 
 .place-label {
@@ -67,27 +96,199 @@
   white-space: nowrap;
 }
 
-/* Hoy inalcanzable: la ventana no baja de 900 px (sistema.md, M-06). */
+.place-count {
+  margin-left: auto;
+  padding-left: var(--ui-space-1);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.place.active .place-count {
+  color: inherit;
+}
+
+/* A pinned folder that is no longer where it was. */
+.place.missing {
+  color: var(--ui-text-secondary);
+}
+
+.place.missing .icon {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.sidebar-hint {
+  margin: var(--ui-space-1) var(--ui-space-2) 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  line-height: var(--ui-line-height-normal);
+}
+
+/* The footer: the queue at a glance, and the space used. */
+.sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--ui-space-0-5);
+  padding: var(--ui-space-2) var(--ui-space-2-5) var(--ui-space-3);
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.activity-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-0-5);
+}
+
+.activity-line {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-25);
+  width: 100%;
+  min-height: 28px;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-lg);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+  text-align: left;
+}
+
+.activity-line:hover {
+  background: var(--ui-hover-bg);
+}
+
+.activity-line[aria-expanded="true"] {
+  background: var(--ui-accent-subtle-bg);
+}
+
+.activity-line:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
+  outline-offset: calc(-1 * var(--ui-focus-width));
+}
+
+.activity-line .icon {
+  color: var(--ui-accent-text);
+}
+
+.activity-line[data-tone="quiet"] .icon {
+  color: var(--ui-text-secondary);
+}
+
+.activity-line[data-tone="warning"] .icon {
+  color: var(--ui-warning-fg);
+}
+
+.activity-line[data-tone="danger"] .icon {
+  color: var(--ui-danger-fg);
+}
+
+.activity-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-aside {
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quota {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1-5);
+  padding: var(--ui-space-2) var(--ui-space-2) 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quota-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-progress-track);
+  box-shadow: var(--ui-shadow-track);
+}
+
+#quota-fill {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: inherit;
+  background: var(--ui-progress-fill);
+}
+
+/* Today only with zoom: the window doesn't go below 900 px (sistema.md,
+   M-06). Icons only, each place still named for a screen reader. */
 @media (max-width: 760px) {
   .sidebar {
     width: var(--ui-sidebar-width-compact);
     flex-basis: var(--ui-sidebar-width-compact);
+  }
+
+  .sidebar-nav {
     padding: var(--ui-space-3) var(--ui-space-1-5);
   }
 
+  .sidebar-footer {
+    padding: var(--ui-space-2) var(--ui-space-1-5);
+  }
+
   .sidebar-label,
-  .place-label {
+  .sidebar-hint {
     display: none;
   }
 
+  .place-label,
+  .place-count,
+  .activity-text,
+  .activity-aside,
+  #quota-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    /* Hidden, not cut short: no ellipsis. */
+    text-overflow: clip;
+  }
+
   /* Without their titles, a line keeps the sections apart. */
-  .places ~ .places {
+  .sidebar-section + .sidebar-section {
     margin-top: var(--ui-space-2-5);
     padding-top: var(--ui-space-2-5);
     border-top: 1px solid var(--ui-border-subtle);
   }
 
-  .place {
+  .place,
+  .activity-line {
+    position: relative;
     justify-content: center;
+  }
+}
+
+/* Windows high contrast: where you are, in the system's selection colours. */
+@media (forced-colors: active) {
+  .place[aria-current="page"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .place[aria-current="page"]:focus-visible {
+    outline-color: HighlightText;
   }
 }

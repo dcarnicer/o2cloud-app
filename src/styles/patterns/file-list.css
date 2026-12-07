@@ -67,8 +67,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+.col-path {
+  width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-secondary);
+}
+
 .col-actions {
   width: 76px;
+}
+
+/* Without a session, its empty state instead of the table's headers. */
+.file-table.signed-out {
+  display: none;
+}
+
+/* A place opened from the sidebar takes the focus here (or to the content as
+   a whole, for the cards and the map); a click inside does too. The ring
+   shows only when it came from the keyboard (main.ts, openPlace). */
+.table-wrap:focus-visible,
+.content:focus-visible {
+  outline: 0;
+}
+
+.table-wrap.focus-ring:focus,
+.content.focus-ring:focus {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
+  outline-offset: calc(-1 * var(--ui-focus-width));
 }
 
 .col-date,

@@ -24,8 +24,8 @@ especificidad**; dentro de una capa mandan, como siempre, la especificidad y el 
 | `vendor` | `leaflet/dist/leaflet.css` | CSS de terceros, por debajo de todo lo nuestro. |
 | `tokens` | `tokens/primitives.css`, `tokens/semantic.css`, `tokens/components.css` | Solo propiedades personalizadas en `:root`. |
 | `base` | `base.css` | Elementos sin clase: `body`, botones, el foco global. |
-| `components` | `components/*.css` | Piezas reutilizables: botones, campos, menú, diálogo, tabla, avisos, visor, la marca… |
-| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral, lista de una carpeta, transferencias, Ajustes, inicio de sesión, Fotos, Lugares, Mover, Papelera; y el bloque de movimiento reducido, el último. |
+| `components` | `components/*.css` | Piezas reutilizables: iconos (`icon.css`, con `src/icons.ts`), botones, campos, menú, diálogo, tabla, avisos, visor, la marca… |
+| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral (con su pie), lista de una carpeta (también la de Papelera y Enlaces), transferencias, Ajustes, inicio de sesión, Fotos, Lugares, Mover; y el bloque de movimiento reducido, el último. |
 | `utilities` | `utilities.css` | `.hidden`, `.spacer`, `.muted`, `.sr-only`: ganan a todo sin `!important`. |
 
 Reglas:

@@ -241,7 +241,17 @@ function makeHelpers(page, cdp, check, result) {
     },
     /** Un lugar de la barra lateral, con el ratón (preparación). */
     async sidebar(label) {
-      const section = { Música: "#library", Momentos: "#memories", Lugares: "#memories", Personas: "#memories", Documentos: "#library", Papelera: "#library", "Enlaces compartidos": "#library" }[label] ?? "#places";
+      const section =
+        {
+          Cámara: "#nav-photos",
+          Momentos: "#nav-photos",
+          Lugares: "#nav-photos",
+          Personas: "#nav-photos",
+          Música: "#nav-library",
+          Documentos: "#nav-library",
+          Papelera: "#nav-more",
+          "Enlaces compartidos": "#nav-more",
+        }[label] ?? "#nav-files";
       await page.locator(`${section} .place`).filter({ has: page.locator(".place-label", { hasText: new RegExp(`^${escapeRe(label)}$`) }) }).first().click();
       await t.listed();
     },
@@ -459,7 +469,7 @@ const checks = [
       // Muestras del indicador de foco, ampliadas para el informe.
       await t.sidebar("Viajes");
       for (const [name, selector] of [
-        ["foco-lateral", "#places .place.active"],
+        ["foco-lateral", ".sidebar .place.active"],
         ["foco-ruta", "#breadcrumbs .crumb"],
         ["foco-subir", "#upload-btn"],
         ["foco-casilla", "#file-list tr:nth-child(2) input"],
@@ -1089,10 +1099,12 @@ const checks = [
       await t.wait(300);
       await measure("ajustes", "#settings-modal");
       await page.keyboard.press("Escape");
+      // Papelera es una vista: su tabla y su barra de acciones.
       await t.sidebar("Papelera");
-      await page.waitForSelector("#trash-list .share-item");
-      await measure("papelera", "#trash-modal");
-      await page.keyboard.press("Escape");
+      await page.waitForSelector("#file-list .trash-row");
+      await measure("papelera", "#content");
+      // De vuelta a la raíz, donde está «Subir».
+      await t.sidebar("O2 Cloud");
       await page.click("#upload-btn");
       await page.locator("#menu .menu-item", { hasText: "Desde Fotos…" }).click();
       await page.waitForSelector("#photos-list .photos-row");
@@ -1446,13 +1458,14 @@ async function runAxeStates(t, theme, result) {
       if (key === "ajustes") await t.shot("oscuro-ajustes");
       await page.keyboard.press("Escape");
     }
+    // Papelera y Enlaces son vistas: su contenido.
     await t.sidebar("Papelera");
-    await page.waitForSelector("#trash-list .share-item");
-    await run("papelera", "#trash-modal");
+    await page.waitForSelector("#file-list .trash-row");
+    await run("papelera", "#content");
     await page.keyboard.press("Escape");
     await t.sidebar("Enlaces compartidos");
-    await page.waitForSelector("#shares-list .share-item");
-    await run("enlaces", "#shares-modal");
+    await page.waitForSelector("#file-list .share-row");
+    await run("enlaces", "#content");
     await page.keyboard.press("Escape");
     await t.sidebar("Viajes");
     await t.contextMenu("Lisboa 2024");

@@ -18,6 +18,29 @@
   opacity: 0.5;
 }
 
+/* An icon of Lucide instead of the glyph (Papelera, Enlaces, sin sesión). */
+.empty-icon-svg {
+  display: grid;
+  place-items: center;
+  color: var(--ui-text-secondary);
+  opacity: 1;
+}
+
+.empty-icon-svg .icon {
+  width: var(--ui-empty-icon-size);
+  height: var(--ui-empty-icon-size);
+  stroke-width: 1.5;
+}
+
+.empty-heading {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.signed-out-state .primary-btn {
+  margin-top: var(--ui-space-3);
+}
+
 .empty-state p {
   margin: 0;
 }

@@ -82,7 +82,8 @@ Tomadas por el dueño el 7 dic 2026:
   vistas) con el panel derecho **Actividad** y el pie de actividad y cuota.
 - **Dirección «Finder de hoy»**, con la cuadrícula de fotos y la disciplina de estados.
 - **Carpetas raíz: solo las fijadas** en la barra lateral; «O2 Cloud» abre la raíz con todas.
-  Al migrar se fijan unas cuantas.
+  Sin fijados automáticos (no hay forma de saber cuáles se usan más): una pista bajo «O2 Cloud»
+  explica cómo fijar (menú contextual o el botón de la fila).
 - **macOS 11 como mínimo** (antes 10.15): CSS moderno sin PostCSS.
 
 Pendiente: el set de iconos SVG (Lucide o Phosphor, por licencia; no SF Symbols).

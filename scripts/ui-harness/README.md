@@ -24,7 +24,7 @@ Opciones:
 | Opción | Qué hace |
 | --- | --- |
 | `--only nombre[,nombre…]` | Solo esos escenarios: por nombre (`carpeta`), por número (`04`) o por parte del nombre (`modal`). |
-| `--width 1100` | Captura cada escenario elegido solo a ese ancho (alto: 700 para 900, 800 para 1280, 900 para 1440; si no, ancho × 0,625; o `--height`). Añade `-1100` al nombre. |
+| `--width 1100` | Captura cada escenario elegido solo a ese ancho (alto: 700 para 900, 720 para 1100 —la ventana por defecto—, 800 para 1280, 900 para 1440; si no, ancho × 0,625; o `--height`). Añade `-1100` al nombre. |
 | `--height 750` | Alto con `--width`. |
 | `--scale 2` | Capturas a 2× (retina). Por defecto, 1×. |
 | `--out carpeta` | Escribe las capturas, `INDEX.md`, `notas.json` y `axe.json` en esa carpeta en lugar de en `design/diagnostico/` (para compararlas con la línea base sin tocarla). |
@@ -97,9 +97,11 @@ Una cuenta mediana inventada: 12 carpetas en la raíz (una vacía, «Escaneos»)
 un .zip, un archivo en partes y otro incompleto), Cámara con 557 fotos y vídeos en
 5 años, 34 canciones en 5 álbumes y «Sin álbum», 20 momentos, 15 lugares,
 6 personas («Persona 1…6»), 15 elementos en la papelera, 4 enlaces compartidos,
-64 elementos en Fotos y la cuota al 40 %. El teléfono es +34600000000 y las rutas
-locales, `/Users/usuario/…` y `/Volumes/Externo/…`. Las miniaturas son degradados
-SVG (filas, vista previa, momentos, pase) y PNG (Fotos) generados aquí.
+64 elementos en Fotos y la cuota al 40 %. En la barra lateral hay tres carpetas
+fijadas (Viajes, Facturas 2025 y Trabajo; `config.settings` lo cambia). El
+teléfono es +34600000000 y las rutas locales, `/Users/usuario/…` y
+`/Volumes/Externo/…`. Las miniaturas son degradados SVG (filas, vista previa,
+momentos, pase) y PNG (Fotos) generados aquí.
 
 No pongas nombres reales (de personas, carpetas o archivos de nadie) en los datos.
 
@@ -128,6 +130,7 @@ Lo que un escenario puede configurar (`config`):
 | `cliUpdate` | El `CliRelease` de `check_cli_update`. |
 | `photosStatus` | Permiso de Fotos: `authorized`, `not_determined`, `denied`, `restricted`. |
 | `emptyTrash`, `emptyShares` | Papelera o enlaces vacíos. |
+| `settings` | Lo que cambia de los ajustes de la cuenta sintética (`get_settings`), p. ej. `{ pinned_folders: [] }` para la barra lateral sin carpetas fijadas. |
 | `libraryCheck` | Lo que devuelve `library_check_paths` (por defecto, un archivo de cada dos ya está en `/Viajes`). |
 | `latency` | Milisegundos de cada respuesta (25 por defecto). |
 | `appCopy` | Lo que devuelve `app_copy_status` en macOS (`{ renamed, old_name, other_copy }`): el aviso de «O2 Cloud ahora se llama Cúmulo» o el de una segunda copia de la app. Por defecto, nada que decir. |
@@ -158,9 +161,9 @@ así que mejor al final para no renumerar los demás):
   config: { emptyTrash: true },
   async run(h) {
     await h.ready();                       // arranque terminado
-    await h.sidebar("Papelera", "library"); // barra lateral (places, memories, library)
+    await h.sidebar("Papelera", "more");    // barra lateral (files, photos, library, more)
     await h.shot();                        // NN-mi-estado.png
-    await h.axe("#trash-modal");           // axe dentro del diálogo (sin argumento: la página)
+    await h.axe("#content");               // axe dentro de ese elemento (sin argumento: la página)
   },
 },
 ```

@@ -176,7 +176,7 @@ async function search(h, text) {
 }
 
 async function viewer(h, name) {
-  await h.sidebar("Viajes", "places");
+  await h.sidebar("Viajes", "files");
   await h.row(name).click();
   await h.page.keyboard.press(" ");
   await h.page.waitForSelector("#viewer:not(.hidden)");
@@ -264,7 +264,7 @@ export const scenarios = [
     title: "Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos",
     how: "Abrir la app con sesión.",
     caveat:
-      "La barra lateral lista las carpetas de la raíz en el orden en que llegan del backend (aquí, el de los datos sintéticos; en la app, el de O2), no por nombre como la tabla.",
+      "En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla.",
     widths: [900, 1440],
     dark: true,
     async run(h) {
@@ -283,7 +283,7 @@ export const scenarios = [
     dark: true,
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await h.shot();
       await h.axe();
       if (h.base) {
@@ -302,7 +302,7 @@ export const scenarios = [
     how: "Barra lateral → «Viajes» → cabecera «Añadido».",
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await h.page.click('.sort[data-sort="added"]');
       await h.settle();
       await h.shot();
@@ -314,7 +314,7 @@ export const scenarios = [
     how: "«Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra.",
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await h.row("Billetes tren Madrid-Lisboa.pdf").click();
       await h.row("Entradas museo.pdf").click({ modifiers: ["Shift"] });
       await h.row("IMG_2042.jpg").click({ modifiers: ["Meta"] });
@@ -330,7 +330,7 @@ export const scenarios = [
     parts: { varios: "menú contextual con varios elementos seleccionados (carpeta incluida)" },
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await contextMenu(h, "IMG_2042.jpg");
       await h.shot();
       await h.axe("#menu");
@@ -384,7 +384,7 @@ export const scenarios = [
     parts: { nada: "filtro sin coincidencias en la carpeta" },
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await h.page.click("#search");
       await h.page.keyboard.type("lista", { delay: 20 });
       await h.settle();
@@ -397,11 +397,11 @@ export const scenarios = [
   {
     name: "carpeta-vacia",
     title: "Carpeta vacía («Escaneos»)",
-    how: "Barra lateral → «Escaneos».",
+    how: "Raíz → doble clic en «Escaneos» (no está fijada en la barra lateral).",
     parts: { "menu-fondo": "menú contextual del fondo (subir, nueva carpeta, recargar)" },
     async run(h) {
       await h.ready();
-      await h.sidebar("Escaneos", "places");
+      await h.open("Escaneos");
       await h.shot();
       await h.axe();
       await h.page.click("#empty-state", { button: "right" });
@@ -416,7 +416,7 @@ export const scenarios = [
     how: "Barra lateral → «Cámara».",
     async run(h) {
       await h.ready();
-      await h.sidebar("Cámara", "places");
+      await h.sidebar("Cámara", "photos");
       await h.shot();
       await h.axe();
     },
@@ -427,7 +427,7 @@ export const scenarios = [
     how: "Barra lateral → «Cámara» → fila «2025».",
     async run(h) {
       await h.ready();
-      await h.sidebar("Cámara", "places");
+      await h.sidebar("Cámara", "photos");
       await h.row("2025").click();
       await h.listed();
       await h.shot();
@@ -465,19 +465,19 @@ export const scenarios = [
   },
   {
     name: "momentos",
-    title: "Recuerdos › Momentos: 20 tarjetas con portada",
+    title: "Fotos › Momentos: 20 tarjetas con portada",
     how: "Barra lateral → «Momentos».",
     caveat: "Portadas: degradados SVG del arnés (en la app son URL firmadas de O2).",
     async run(h) {
       await h.ready();
-      await h.sidebar("Momentos", "memories");
+      await h.sidebar("Momentos", "photos");
       await h.shot();
       await h.axe();
     },
   },
   {
     name: "lugares-mapa",
-    title: "Recuerdos › Lugares en el mapa (15 lugares)",
+    title: "Fotos › Lugares en el mapa (15 lugares)",
     how: "Barra lateral → «Lugares» (el mapa es la vista por defecto).",
     caveat:
       "Teselas de relleno del arnés (cuadrícula), para que la captura no dependa de la red ni de los cambios de OpenStreetMap; " +
@@ -485,7 +485,7 @@ export const scenarios = [
     allow: ["Failed to load resource", "tile.openstreetmap.org"],
     async run(h) {
       await h.ready();
-      await h.sidebar("Lugares", "memories");
+      await h.sidebar("Lugares", "photos");
       const loaded = await h.page
         .waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length >= 4, null, { timeout: 15000 })
         .then(() => true)
@@ -498,12 +498,12 @@ export const scenarios = [
   },
   {
     name: "lugares-lista",
-    title: "Recuerdos › Lugares como lista",
+    title: "Fotos › Lugares como lista",
     how: "Barra lateral → «Lugares» → «Lista».",
     allow: ["Failed to load resource", "tile.openstreetmap.org"],
     async run(h) {
       await h.ready();
-      await h.sidebar("Lugares", "memories");
+      await h.sidebar("Lugares", "photos");
       await h.page.click('#view-toggle button[data-view="list"]');
       await h.settle();
       await h.shot();
@@ -512,12 +512,12 @@ export const scenarios = [
   },
   {
     name: "personas",
-    title: "Recuerdos › Personas (6)",
+    title: "Fotos › Personas (6)",
     how: "Barra lateral → «Personas».",
     caveat: "Nombres «Persona 1…6» y caras abstractas del arnés. La lista no muestra las portadas (solo Momentos usa tarjetas).",
     async run(h) {
       await h.ready();
-      await h.sidebar("Personas", "memories");
+      await h.sidebar("Personas", "photos");
       await h.shot();
       await h.axe();
     },
@@ -528,7 +528,7 @@ export const scenarios = [
     how: "Barra lateral → «Momentos» → tarjeta «Lisboa».",
     async run(h) {
       await h.ready();
-      await h.sidebar("Momentos", "memories");
+      await h.sidebar("Momentos", "photos");
       await h.page.locator("#cards .card", { hasText: "Lisboa" }).first().click();
       await h.listed();
       await h.shot();
@@ -542,7 +542,7 @@ export const scenarios = [
     caveat: "Fotos SVG del arnés; la música del pase suena (sin altavoz en headless).",
     async run(h) {
       await h.ready();
-      await h.sidebar("Momentos", "memories");
+      await h.sidebar("Momentos", "photos");
       await h.page.locator("#cards .card", { hasText: "Lisboa" }).first().click();
       await h.listed();
       await h.page.click("#slideshow-btn");
@@ -739,7 +739,7 @@ export const scenarios = [
     how: "Momentos → soltar un archivo sobre la ventana (evento tauri://drag-drop del arnés).",
     async run(h) {
       await h.ready();
-      await h.sidebar("Momentos", "memories");
+      await h.sidebar("Momentos", "photos");
       await h.emit("tauri://drag-drop", { paths: ["/Users/usuario/Pictures/IMG_9001.jpg"], position: { x: 640, y: 400 } });
       await waitToast(h, "info");
       await h.shot();
@@ -815,7 +815,7 @@ export const scenarios = [
     how: "«Viajes» → clic derecho en «Notas del viaje.docx» → «Renombrar…».",
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await contextMenu(h, "Notas del viaje.docx");
       await menuItem(h, "Renombrar…");
       await h.page.waitForSelector("#rename-modal:not(.hidden)");
@@ -831,7 +831,7 @@ export const scenarios = [
     parts: { casa: "tras entrar en «Casa» dentro del diálogo (ruta y subcarpeta)" },
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await h.row("IMG_2041.jpg").click();
       await h.row("IMG_2044.jpg").click({ modifiers: ["Shift"] });
       await contextMenu(h, "IMG_2044.jpg");
@@ -853,7 +853,7 @@ export const scenarios = [
     caveat: "El enlace es inventado.",
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await contextMenu(h, "Lisboa 2024");
       await menuItem(h, "Compartir enlace…");
       await h.page.waitForSelector("#share-modal:not(.hidden)");
@@ -863,43 +863,49 @@ export const scenarios = [
     },
   },
   {
-    name: "modal-enlaces",
-    title: "Diálogo «Enlaces compartidos» (4 carpetas)",
+    name: "enlaces",
+    title: "Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos",
     how: "Barra lateral → «Enlaces compartidos».",
+    caveat: "Los enlaces son inventados. Antes era un diálogo (43-modal-enlaces).",
+    parts: { seleccion: "una fila seleccionada: «Copiar enlace» y «Dejar de compartir» en la barra de selección" },
     async run(h) {
       await h.ready();
-      await h.sidebar("Enlaces compartidos", "library");
-      await h.page.waitForSelector("#shares-list .share-item");
+      await h.sidebar("Enlaces compartidos", "more");
+      await h.page.waitForSelector("#file-list .share-row");
       await h.settle(200);
       await h.shot();
-      await h.axe("#shares-modal");
+      await h.axe();
+      await h.row("Reforma cocina").click();
+      await h.wait(150);
+      await h.shot("seleccion");
     },
   },
   {
-    name: "modal-enlaces-vacio",
-    title: "Diálogo «Enlaces compartidos» sin enlaces",
+    name: "enlaces-vacio",
+    title: "Vista «Enlaces compartidos» sin enlaces",
     how: "Barra lateral → «Enlaces compartidos» (list_shares → []).",
     config: { emptyShares: true },
     async run(h) {
       await h.ready();
-      await h.sidebar("Enlaces compartidos", "library");
+      await h.sidebar("Enlaces compartidos", "more");
       await h.settle(300);
       await h.shot();
     },
   },
   {
-    name: "modal-papelera",
-    title: "Diálogo «Papelera» con 15 elementos",
+    name: "papelera",
+    title: "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra",
     how: "Barra lateral → «Papelera».",
-    parts: { seleccion: "con dos elementos marcados («Restaurar 2», «Borrar 2 para siempre»)" },
+    caveat: "Antes era un diálogo (45-modal-papelera). «Se borra» cuenta desde el reloj fijo del arnés (7 dic 2026).",
+    parts: { seleccion: "con dos elementos marcados: «Restaurar» y «Borrar para siempre» en la barra de selección" },
     async run(h) {
       await h.ready();
-      await h.sidebar("Papelera", "library");
-      await h.page.waitForSelector("#trash-list .share-item");
+      await h.sidebar("Papelera", "more");
+      await h.page.waitForSelector("#file-list .trash-row");
       await h.settle(200);
       await h.shot();
-      await h.axe("#trash-modal");
-      const boxes = h.page.locator("#trash-list input[type=checkbox]");
+      await h.axe();
+      const boxes = h.page.locator("#file-list input[type=checkbox]");
       await boxes.nth(1).check();
       await boxes.nth(3).check();
       await h.wait(150);
@@ -907,13 +913,13 @@ export const scenarios = [
     },
   },
   {
-    name: "modal-papelera-vacia",
-    title: "Diálogo «Papelera» vacía",
+    name: "papelera-vacia",
+    title: "Vista «Papelera» vacía",
     how: "Barra lateral → «Papelera» (trash_list sin elementos).",
     config: { emptyTrash: true },
     async run(h) {
       await h.ready();
-      await h.sidebar("Papelera", "library");
+      await h.sidebar("Papelera", "more");
       await h.settle(300);
       await h.shot();
     },
@@ -941,7 +947,7 @@ export const scenarios = [
     how: "Raíz → evento tauri://drag-enter del arnés.",
     async run(h) {
       await h.ready();
-      await h.sidebar("Viajes", "places");
+      await h.sidebar("Viajes", "files");
       await h.emit("tauri://drag-enter", { paths: ["/Users/usuario/Pictures/IMG_9001.jpg"], position: { x: 640, y: 400 } });
       await h.wait(300);
       await h.shot();
@@ -1088,7 +1094,7 @@ export const scenarios = [
     async run(h) {
       await h.ready();
       await closeToasts(h);
-      await h.sidebar("Lugares", "memories");
+      await h.sidebar("Lugares", "photos");
       await h.page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length >= 4, null, { timeout: 15000 });
       await h.settle(400);
       await h.page.click("#settings-btn");
@@ -1106,6 +1112,89 @@ export const scenarios = [
         overPopover.length && `encima del panel de transferencias: ${overPopover.length} puntos (${overPopover.slice(0, 3).join(", ")}…)`,
       ].filter(Boolean);
       if (problems.length) throw new Error(`el mapa se dibuja ${problems.join("; ")}`);
+    },
+  },
+  {
+    name: "barra-lateral-fijadas",
+    title: "Barra lateral con cinco carpetas fijadas (una dentro de otra y una que ya no está) y una de ellas abierta",
+    how: "Ajustes del arnés con 5 carpetas fijadas → barra lateral → «Lisboa 2024».",
+    caveat:
+      "«Proyecto antiguo» no existe en los datos: el listado de la raíz la marca como que no se encuentra. " +
+      "Las capturas no ven el ratón encima: el botón de fijar de una fila se ve con la fila seleccionada.",
+    parts: {
+      menu: "menú contextual de una carpeta fijada (abrir, ordenar, quitar)",
+      fila: "«Viajes» con «Roma 2023» seleccionada: su botón para fijarla, junto a «Mover a la papelera»",
+    },
+    widths: [1100],
+    config: {
+      settings: {
+        pinned_folders: [
+          { ...folderAt("/Viajes"), name: "Viajes" },
+          { ...folderAt("/Viajes/Lisboa 2024"), name: "Lisboa 2024" },
+          { ...folderAt("/Facturas 2025"), name: "Facturas 2025" },
+          { ...folderAt("/Trabajo"), name: "Trabajo" },
+          { id: 999_999, name: "Proyecto antiguo", path: "/Proyecto antiguo" },
+        ],
+      },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Lisboa 2024", "files");
+      await h.shot();
+      await h.axe();
+      if (h.base) {
+        await h.page
+          .locator("#nav-files .place", { has: h.page.locator(".place-label", { hasText: /^Trabajo$/ }) })
+          .click({ button: "right" });
+        await h.page.waitForSelector("#menu:not(.hidden)");
+        await h.wait(150);
+        await h.shot("menu");
+        await h.page.keyboard.press("Escape");
+        await h.sidebar("Viajes", "files");
+        await h.row("Roma 2023").click();
+        await h.wait(150);
+        await h.shot("fila");
+      }
+    },
+  },
+  {
+    name: "barra-lateral-sin-fijadas",
+    title: "Barra lateral sin carpetas fijadas: la pista para fijarlas",
+    how: "Ajustes sin carpetas fijadas → raíz; clic derecho en «Viajes» → «Añadir a la barra lateral».",
+    parts: {
+      menu: "menú contextual de una carpeta con «Añadir a la barra lateral»",
+      fijada: "tras «Añadir a la barra lateral»: «Viajes» en Archivos",
+    },
+    config: { settings: { pinned_folders: [] } },
+    async run(h) {
+      await h.ready();
+      await h.shot();
+      await h.axe(".sidebar");
+      await contextMenu(h, "Viajes");
+      await h.shot("menu");
+      await menuItem(h, "Añadir a la barra lateral");
+      await h.settle(200);
+      await h.shot("fijada");
+    },
+  },
+  {
+    name: "busqueda-ambito",
+    title: "Buscador con su ámbito: «Buscar en Papelera» y, al escribir, «Buscar «img» en todo O2 Cloud ↵»",
+    how: "Barra lateral → «Papelera» → escribir «img» en el buscador, sin pulsar Intro.",
+    parts: { "una-letra": "con una sola letra en «Viajes»: la pista de 2 letras en lugar de la opción" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Papelera", "more");
+      await h.page.click("#search");
+      await h.page.keyboard.type("img", { delay: 20 });
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      await h.sidebar("Viajes", "files");
+      await h.page.click("#search");
+      await h.page.keyboard.type("f", { delay: 20 });
+      await h.settle();
+      await h.shot("una-letra");
     },
   },
 ];

@@ -1,0 +1,38 @@
+/* Iconos de Lucide (src/icons.ts): el trazo, del color del texto; 16 px salvo
+   otra medida. El sprite con los símbolos está en la página, sin ocupar sitio. */
+
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.icon {
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2; /* 1,33 px a 16 px */
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-xs {
+  width: var(--ui-icon-size-xs);
+  height: var(--ui-icon-size-xs);
+  stroke-width: 2.4;
+}
+
+.icon-md {
+  width: var(--ui-icon-size-md);
+  height: var(--ui-icon-size-md);
+  stroke-width: 1.75; /* 1,46 px a 20 px */
+}
+
+.icon-lg {
+  width: var(--ui-icon-size-lg);
+  height: var(--ui-icon-size-lg);
+  stroke-width: 1.6;
+}

@@ -36,11 +36,6 @@
 
         <div class="spacer"></div>
 
-        <div id="quota" class="quota">
-          <span id="quota-text">—</span>
-          <span id="quota-bar" class="quota-bar hidden"><span id="quota-fill"></span></span>
-        </div>
-
         <button
           id="transfers-btn"
           class="icon-btn transfers-btn"
@@ -57,17 +52,30 @@
         <button id="settings-btn" class="icon-btn" title="Ajustes" aria-label="Ajustes">⚙</button>
       </header>
 
-      <main class="layout">
-        <aside class="sidebar">
-          <h2 class="sidebar-label" id="places-title">Ubicaciones</h2>
-          <nav id="places" class="places" aria-labelledby="places-title"></nav>
-          <h2 class="sidebar-label" id="memories-title">Recuerdos</h2>
-          <nav id="memories" class="places" aria-labelledby="memories-title"></nav>
-          <h2 class="sidebar-label" id="library-title">Biblioteca</h2>
-          <nav id="library" class="places" aria-labelledby="library-title"></nav>
+      <div class="layout">
+        <!-- The task-based sidebar (design/diagnostico/critica.md §3), drawn
+             by renderPlaces() in main.ts: one Tab stop, the arrow keys go
+             from place to place. Its footer: the transfers and the quota. -->
+        <aside class="sidebar" aria-label="Barra lateral">
+          <nav id="sidebar-nav" class="sidebar-nav" aria-label="Lugares"></nav>
+          <div class="sidebar-footer">
+            <div id="activity-summary" class="activity-summary"></div>
+            <div id="quota" class="quota hidden">
+              <span id="quota-text"></span>
+              <span
+                id="quota-bar"
+                class="quota-bar hidden"
+                role="meter"
+                aria-label="Espacio usado"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              ><span id="quota-fill"></span></span>
+            </div>
+          </div>
         </aside>
 
-        <section class="content" id="content">
+        <main class="content" id="content" tabindex="-1">
           <div id="drop-overlay" class="drop-overlay hidden">
             <div id="drop-text" class="drop-overlay-inner">Suelta para subir a O2 Cloud</div>
           </div>
@@ -86,16 +94,27 @@
             <button id="refresh-btn" class="icon-btn small" title="Recargar (⌘R)" aria-label="Recargar">
               ↻
             </button>
-            <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta">
-              <span aria-hidden="true">⌕</span>
-              <input
-                id="search"
-                type="search"
-                placeholder="Buscar (Intro: en toda la cuenta)"
-                autocomplete="off"
-                spellcheck="false"
-              />
-            </label>
+            <div class="search-wrap">
+              <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en todo O2 Cloud">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  id="search"
+                  type="search"
+                  placeholder="Buscar en O2 Cloud"
+                  aria-label="Buscar en O2 Cloud"
+                  aria-describedby="search-scope-hint"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <span id="search-scope-hint" class="sr-only">Escribir filtra esta vista; Intro busca en todo O2 Cloud.</span>
+              <div id="search-scope" class="search-scope hidden">
+                <button id="search-everywhere" type="button" class="search-scope-option" tabindex="-1">
+                  <span id="search-everywhere-text" class="search-scope-text"></span>
+                  <span class="search-scope-key" data-icon="corner-down-left"></span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="actionbar">
@@ -103,6 +122,7 @@
             <button id="new-folder-btn" class="secondary-btn" title="Nueva carpeta (⇧⌘N)">
               Nueva carpeta
             </button>
+            <button id="empty-trash-btn" class="danger-btn hidden" type="button">Vaciar papelera</button>
             <button id="play-music-btn" class="primary-btn hidden" title="Reproducir la selección o desde la primera (Intro)">
               ▶ Reproducir
             </button>
@@ -124,6 +144,10 @@
               <span id="selection-text"></span>
               <button id="selection-download" class="secondary-btn">Descargar</button>
               <button id="selection-trash" class="danger-btn">Mover a la papelera</button>
+              <button id="selection-restore" class="secondary-btn hidden" type="button">Restaurar</button>
+              <button id="selection-delete" class="danger-btn hidden" type="button">Borrar para siempre</button>
+              <button id="selection-copy-link" class="secondary-btn hidden" type="button">Copiar enlace</button>
+              <button id="selection-unshare" class="danger-btn hidden" type="button">Dejar de compartir</button>
               <button
                 id="selection-clear"
                 class="icon-btn small"
@@ -148,7 +172,7 @@
             </p>
           </div>
 
-          <div id="table-wrap" class="table-wrap">
+          <div id="table-wrap" class="table-wrap" tabindex="-1">
             <div id="refresh-line" class="refresh-line hidden"></div>
             <table class="file-table">
               <thead>
@@ -156,10 +180,11 @@
                   <th class="col-check">
                     <input id="select-all" type="checkbox" aria-label="Seleccionar todo" />
                   </th>
-                  <th class="col-name"><button class="sort" data-sort="name">Nombre</button></th>
-                  <th class="col-size"><button class="sort" data-sort="size">Tamaño</button></th>
-                  <th class="col-date"><button class="sort" data-sort="date">Fecha</button></th>
-                  <th class="col-added">
+                  <th class="col-name" data-col="name"><button class="sort" data-sort="name">Nombre</button></th>
+                  <th class="col-path hidden" data-col="path">Ruta</th>
+                  <th class="col-size" data-col="size"><button class="sort" data-sort="size">Tamaño</button></th>
+                  <th class="col-date" data-col="date"><button class="sort" data-sort="date">Fecha</button></th>
+                  <th class="col-added" data-col="added">
                     <button class="sort" data-sort="added" title="Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia">Añadido</button>
                   </th>
                   <th class="col-actions"><span class="sr-only">Acciones</span></th>
@@ -174,9 +199,15 @@
               <button id="loading-retry" class="secondary-btn" type="button">Reintentar</button>
             </div>
             <div id="empty-state" class="empty-state hidden">
-              <div class="empty-icon">☁</div>
+              <div id="empty-icon" class="empty-icon">☁</div>
               <p id="empty-title">Esta carpeta está vacía.</p>
               <p id="empty-hint" class="muted">Arrastra archivos aquí o usa «Subir».</p>
+            </div>
+            <div id="signed-out-state" class="empty-state signed-out-state hidden">
+              <span class="empty-icon-svg" data-icon="key-round" data-icon-size="lg"></span>
+              <p class="empty-heading">No has iniciado sesión en O2 Cloud.</p>
+              <p class="muted">Inicia sesión para ver tus archivos. Las transferencias pendientes esperan hasta entonces.</p>
+              <button id="signed-out-login" class="primary-btn" type="button">Iniciar sesión</button>
             </div>
           </div>
 
@@ -201,8 +232,8 @@
             </div>
             <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar">✕</button>
           </section>
-        </section>
-      </main>
+        </main>
+      </div>
     </div>
 
     <div id="transfers-popover" class="popover hidden" role="dialog" aria-label="Transferencias">
@@ -300,7 +331,7 @@
       <div class="modal-card">
         <h2 id="share-title">Enlace para compartir</h2>
         <p id="share-what" class="muted"></p>
-        <div class="share-row">
+        <div class="share-url-row">
           <input id="share-url" class="text-input" type="text" readonly aria-label="Enlace" />
           <button id="share-copy" type="button" class="secondary-btn">Copiar</button>
         </div>
@@ -309,37 +340,6 @@
         <div class="modal-actions">
           <button id="share-remove" type="button" class="danger-btn hidden">Dejar de compartir</button>
           <button id="share-close" type="button" class="primary-btn">Hecho</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="trash-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="trash-title">
-      <div class="modal-card wide">
-        <div class="modal-head">
-          <h2 id="trash-title">Papelera</h2>
-          <button id="trash-close" class="icon-btn" aria-label="Cerrar">✕</button>
-        </div>
-        <p id="trash-summary" class="muted"></p>
-        <div class="trash-tools">
-          <label class="trash-all"><input id="trash-all" type="checkbox" /> Todo</label>
-          <button id="trash-restore" type="button" class="secondary-btn" disabled>Restaurar</button>
-          <button id="trash-delete" type="button" class="danger-btn" disabled>Borrar para siempre</button>
-          <span class="spacer"></span>
-          <button id="trash-empty" type="button" class="danger-btn">Vaciar papelera</button>
-        </div>
-        <div id="trash-list" class="shares-list trash-list" aria-label="Lo que hay en la papelera"></div>
-        <div id="trash-error" class="login-status error"></div>
-      </div>
-    </div>
-
-    <div id="shares-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="shares-title">
-      <div class="modal-card wide">
-        <h2 id="shares-title">Enlaces compartidos</h2>
-        <p class="muted">Carpetas con un enlace público. Los enlaces a archivos sueltos no se pueden listar.</p>
-        <div id="shares-list" class="shares-list"></div>
-        <div id="shares-error" class="login-status error"></div>
-        <div class="modal-actions">
-          <button id="shares-close" type="button" class="primary-btn">Cerrar</button>
         </div>
       </div>
     </div>
@@ -685,5 +685,7 @@
     </div>
 
     <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+    <!-- What changes out of sight (a folder pinned…), for a screen reader. -->
+    <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
   </body>
 </html>

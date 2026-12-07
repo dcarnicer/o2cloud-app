@@ -488,6 +488,11 @@ export function buildFixture() {
       upload_limit: null,
       download_limit: null,
       skip_empty_folders: true,
+      // Fijadas en la barra lateral, como en el prototipo.
+      pinned_folders: ["/Viajes", "/Facturas 2025", "/Trabajo"].map((path) => {
+        const pinned = folderByPath(path);
+        return { id: pinned.id, name: pinned.name, path };
+      }),
     },
     storage,
     session: {

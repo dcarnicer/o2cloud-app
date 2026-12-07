@@ -17,6 +17,7 @@
 
 @import "./base.css" layer(base);
 
+@import "./components/icon.css" layer(components);
 @import "./components/badge.css" layer(components);
 @import "./components/brand-mark.css" layer(components);
 @import "./components/icon-button.css" layer(components);
@@ -49,7 +50,6 @@
 @import "./patterns/photos.css" layer(patterns);
 @import "./patterns/places.css" layer(patterns);
 @import "./patterns/move-and-shares.css" layer(patterns);
-@import "./patterns/trash.css" layer(patterns);
 @import "./patterns/reduced-motion.css" layer(patterns);
 
 @import "./utilities.css" layer(utilities);
