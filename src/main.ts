@@ -3,7 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import * as L from "leaflet";
-import "leaflet/dist/leaflet.css";
+// Leaflet's CSS is imported by src/styles/index.css, in the "vendor" layer: imported
+// here it would be unlayered and win over all of the app's CSS.
 import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";

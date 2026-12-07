@@ -876,6 +876,8 @@ Cada fase acaba con el arnés: `node scripts/ui-harness/capture.mjs` (con `--no-
 
 Las estimaciones suponen a alguien que ya conoce el código, trabajando con el arnés y sin cambios de comportamiento.
 
+**Hecho: tokens y capas sin cambio visual** (las fases 1 y 2 de esta tabla, sin renombrar clases ni tocar el TS). Los tokens llevan el prefijo `--ui-`, no `--o2-`, porque la app pasa a llamarse Cúmulo. El CSS está partido en `src/styles/` y en capas, con Leaflet en `vendor`, sin `!important` y sin `color-mix()` en los componentes. Las 83 capturas salen iguales píxel a píxel. Cómo está organizado, cómo se nombran los tokens, dónde va el CSS nuevo y qué valores casi iguales quedan por fusionar: [`src/styles/README.md`](../../src/styles/README.md). Las referencias `styles.css:línea` de este documento son del archivo anterior.
+
 **Decisiones abiertas para quien proponga la dirección visual** (no se resuelven aquí):
 
 - Qué juego de iconos SVG (con iconos de tipo de archivo) y si los tipos de archivo llevan color.

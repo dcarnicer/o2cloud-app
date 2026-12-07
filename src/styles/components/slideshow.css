@@ -1,0 +1,95 @@
+/* Pase de fotos de un momento: siempre oscuro. */
+
+.slideshow {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ui-layer-slideshow);
+  background: var(--ui-surface-inverse);
+}
+
+.slideshow-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+.slideshow-title {
+  margin: 0;
+  padding: var(--ui-space-4-5) var(--ui-space-6) var(--ui-space-2-5);
+  color: var(--ui-text-on-media);
+  font-size: var(--ui-font-size-16);
+  font-weight: var(--ui-font-weight-semibold);
+  text-align: center;
+  /* A long moment name stays on one line. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slideshow-stage {
+  position: relative;
+  flex: 1;
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transition: opacity var(--ui-duration-ambient) var(--ui-ease-standard);
+}
+
+.slide.shown {
+  opacity: 1;
+}
+
+.slide.instant {
+  transition: none;
+}
+
+.slide-caption {
+  margin: 0;
+  padding: var(--ui-space-2) var(--ui-space-4) 0;
+  color: var(--ui-text-on-media-caption);
+  text-align: center;
+  font-size: var(--ui-font-size-md);
+}
+
+.slideshow-controls {
+  display: flex;
+  justify-content: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2-5) 0 var(--ui-space-4-5);
+}
+
+/*
+ * Va en la misma capa que .icon-btn: con el ratón encima le gana
+ * .icon-btn:hover:not(:disabled), más específico (así es hoy).
+ */
+.slideshow-controls .icon-btn {
+  color: var(--ui-text-on-media);
+  background: var(--ui-on-media-control-bg);
+  min-width: 40px;
+  min-height: 40px;
+  font-size: var(--ui-font-size-18);
+}
+
+.slideshow-controls .icon-btn.off {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.slideshow-controls .icon-btn:focus-visible {
+  outline: var(--ui-focus-width-thick) solid var(--ui-focus-color-on-media);
+  outline-offset: var(--ui-focus-offset-wide);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide {
+    transition: none;
+  }
+}

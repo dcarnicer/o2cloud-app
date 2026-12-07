@@ -1,0 +1,111 @@
+/* Barra de la ruta, barra de acciones y de selección, avisos de la carpeta. */
+
+/* Path bar, refresh and search */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  min-height: 34px;
+  flex: 0 0 auto;
+}
+
+.pathbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-px);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.crumb {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--ui-space-1) var(--ui-space-1-5);
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-14);
+  font-weight: var(--ui-font-weight-550);
+}
+
+.crumb:hover {
+  background: var(--ui-hover-bg-raised);
+  color: var(--ui-text-primary);
+}
+
+.crumb.current {
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-17);
+  font-weight: var(--ui-font-weight-bold);
+  letter-spacing: var(--ui-tracking-tight);
+}
+
+.crumb-sep {
+  flex: 0 0 auto;
+  color: var(--ui-border-strong);
+  font-size: var(--ui-font-size-lg);
+}
+
+/* Upload, new folder, counts or selection */
+.actionbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: 38px;
+  margin: var(--ui-space-2) 0 var(--ui-space-2-5);
+  flex: 0 0 auto;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-0-75) var(--ui-space-1) var(--ui-space-0-75) var(--ui-space-3);
+  border: 1px solid var(--ui-accent-subtle-border);
+  border-radius: var(--ui-radius-11);
+  background: var(--ui-accent-subtle-bg);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-semibold);
+  color: var(--ui-accent-subtle-fg);
+  white-space: nowrap;
+}
+
+.selection-bar .secondary-btn,
+.selection-bar .danger-btn {
+  padding: var(--ui-space-1-25) var(--ui-space-2-5);
+  font-size: var(--ui-font-size-sm);
+}
+
+.warnings {
+  margin-bottom: var(--ui-space-2-5);
+  padding: var(--ui-space-2-5) var(--ui-space-3);
+  border: 1px solid var(--ui-warning-border);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-fg-strong);
+  font-size: var(--ui-font-size-sm);
+  flex: 0 0 auto;
+}
+
+.warnings ul {
+  margin: var(--ui-space-1-25) 0 0;
+  padding-left: var(--ui-space-4-5);
+}
+
+@media (max-width: 760px) {
+  .selection-bar #selection-text {
+    display: none;
+  }
+}

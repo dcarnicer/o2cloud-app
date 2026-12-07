@@ -1,0 +1,21 @@
+/*
+ * Movimiento reducido. Va al final de los patrones: tiene que ganar a las
+ * animaciones de los componentes y a la línea de recarga (file-list.css).
+ * El del pase de fotos está en components/slideshow.css.
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill.indeterminate,
+  .refresh-line::after {
+    width: 100%;
+    opacity: 0.35;
+    animation: none;
+  }
+
+  .spinner,
+  .popover,
+  .menu,
+  .toast {
+    animation: none;
+  }
+}

@@ -1,0 +1,23 @@
+/* Lo que se ve al arrastrar archivos sobre la ventana. */
+
+.drop-overlay {
+  position: absolute;
+  inset: var(--ui-space-2-5);
+  z-index: var(--ui-layer-dropzone);
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--ui-dropzone-border);
+  border-radius: var(--ui-radius-16);
+  background: var(--ui-dropzone-bg);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+}
+
+.drop-overlay-inner {
+  padding: var(--ui-space-4) var(--ui-space-6);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-dropzone-pill-bg);
+  color: var(--ui-dropzone-pill-fg);
+  font-weight: var(--ui-font-weight-bold);
+  box-shadow: var(--ui-shadow-dropzone);
+}

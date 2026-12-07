@@ -1,0 +1,29 @@
+/*
+ * Leaflet sizes and places the marker; the number is centred inside it
+ * whatever Leaflet's own styles say. (Leaflet está en la capa vendor, por
+ * debajo: ya no hace falta !important.)
+ */
+
+.leaflet-marker-icon.place-marker {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ui-radius-full);
+  /* The same in both themes: white on it is 6.7:1. */
+  background: var(--ui-map-marker-bg);
+  color: var(--ui-map-marker-fg);
+  border: 2px solid var(--ui-map-marker-border);
+  box-shadow: var(--ui-shadow-marker);
+}
+
+.place-marker span {
+  font: var(--ui-font-weight-bold) var(--ui-font-size-xs) / var(--ui-line-height-1) var(--ui-font-system);
+  letter-spacing: var(--ui-tracking-snug);
+  white-space: nowrap;
+}
+
+.place-marker:focus-visible {
+  outline: var(--ui-focus-width-thick) solid var(--ui-map-marker-focus);
+  outline-offset: var(--ui-focus-offset-wide);
+}

@@ -1,0 +1,92 @@
+/*
+ * La lista de una carpeta: su contenedor, la línea de recarga y las columnas.
+ * Las columnas van en esta capa, por encima de la tabla (components/
+ * data-table.css): así ganan a las celdas sin !important.
+ */
+
+.table-wrap {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-xl);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-raised);
+}
+
+/* Shown while a listing of the folder on screen is being refreshed. */
+.refresh-line {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-layer-sticky-over);
+  height: 2px;
+  margin-bottom: -2px;
+  overflow: hidden;
+}
+
+.refresh-line::after {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--ui-progress-fill);
+  animation: progress-indeterminate var(--ui-duration-ambient) var(--ui-ease-in-out) infinite;
+}
+
+.col-check {
+  width: 38px;
+  padding-right: 0;
+}
+
+.col-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--ui-accent-solid);
+  vertical-align: middle;
+}
+
+.col-name {
+  width: auto;
+}
+
+.col-size {
+  width: 104px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-size .sort {
+  flex-direction: row-reverse;
+}
+
+.col-date,
+.col-added {
+  width: 150px;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-actions {
+  width: 76px;
+}
+
+.col-date,
+.col-added,
+.col-size {
+  color: var(--ui-text-secondary);
+}
+
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--ui-space-2) 0 0;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 760px) {
+  .col-date,
+  .col-added {
+    display: none;
+  }
+}

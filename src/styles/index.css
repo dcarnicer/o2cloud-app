@@ -1,0 +1,53 @@
+/*
+ * Hoja de estilos de la app: el orden de las capas y qué va en cada una.
+ * Lo que está en una capa posterior gana a lo de las anteriores, sea cual
+ * sea su especificidad. Ver README.md (en esta carpeta).
+ */
+
+@layer reset, vendor, tokens, base, components, patterns, utilities;
+
+@import "./reset.css" layer(reset);
+
+/* Leaflet (mapa de Lugares), por debajo de todo lo nuestro */
+@import "leaflet/dist/leaflet.css" layer(vendor);
+
+@import "./tokens/primitives.css" layer(tokens);
+@import "./tokens/semantic.css" layer(tokens);
+@import "./tokens/components.css" layer(tokens);
+
+@import "./base.css" layer(base);
+
+@import "./components/badge.css" layer(components);
+@import "./components/icon-button.css" layer(components);
+@import "./components/button.css" layer(components);
+@import "./components/search.css" layer(components);
+@import "./components/data-table.css" layer(components);
+@import "./components/empty-state.css" layer(components);
+@import "./components/progress.css" layer(components);
+@import "./components/drop-overlay.css" layer(components);
+@import "./components/popover.css" layer(components);
+@import "./components/menu.css" layer(components);
+@import "./components/dialog.css" layer(components);
+@import "./components/field.css" layer(components);
+@import "./components/toast.css" layer(components);
+@import "./components/segmented.css" layer(components);
+@import "./components/card.css" layer(components);
+@import "./components/map-marker.css" layer(components);
+@import "./components/slideshow.css" layer(components);
+@import "./components/player.css" layer(components);
+@import "./components/viewer.css" layer(components);
+
+@import "./patterns/app-shell.css" layer(patterns);
+@import "./patterns/topbar.css" layer(patterns);
+@import "./patterns/sidebar.css" layer(patterns);
+@import "./patterns/toolbar.css" layer(patterns);
+@import "./patterns/file-list.css" layer(patterns);
+@import "./patterns/transfers.css" layer(patterns);
+@import "./patterns/settings.css" layer(patterns);
+@import "./patterns/photos.css" layer(patterns);
+@import "./patterns/places.css" layer(patterns);
+@import "./patterns/move-and-shares.css" layer(patterns);
+@import "./patterns/trash.css" layer(patterns);
+@import "./patterns/reduced-motion.css" layer(patterns);
+
+@import "./utilities.css" layer(utilities);

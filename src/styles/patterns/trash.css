@@ -1,0 +1,28 @@
+/* Papelera (reutiliza la lista de Enlaces compartidos). */
+
+.trash-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-bottom: var(--ui-space-2-5);
+}
+
+.trash-tools .spacer {
+  flex: 1;
+}
+
+.trash-all {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+}
+
+.trash-list .share-item {
+  cursor: default;
+}
+
+.trash-list .trash-meta {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  white-space: nowrap;
+}

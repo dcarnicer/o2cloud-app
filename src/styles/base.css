@@ -1,0 +1,33 @@
+/* Elementos sin clase: el cuerpo, la selección de texto, botones y el foco. */
+
+body {
+  background: var(--ui-surface-app);
+  color: var(--ui-text-primary);
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-font-size-14);
+  line-height: var(--ui-line-height-1-45);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  /* A desktop app: text is selected on purpose, in inputs. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
+}

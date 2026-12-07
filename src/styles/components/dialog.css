@@ -1,0 +1,71 @@
+/* Diálogos: velo, tarjeta, anchos, cabecera y botones. */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ui-layer-modal);
+  display: grid;
+  place-items: center;
+  padding: var(--ui-space-6);
+  background: var(--ui-backdrop);
+  backdrop-filter: blur(5px);
+}
+
+.modal-card {
+  width: min(var(--ui-dialog-width-sm), 100%);
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: var(--ui-space-5-5);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-16);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-modal);
+}
+
+.modal-card.wide {
+  width: min(var(--ui-dialog-width-md), 100%);
+}
+
+.modal-card h2 {
+  margin: 0 0 var(--ui-space-2);
+  font-size: var(--ui-font-size-18);
+  letter-spacing: var(--ui-tracking-tight);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+}
+
+.modal-card p {
+  margin: 0 0 var(--ui-space-3-5);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-4-5);
+}
+
+.modal-actions.left {
+  justify-content: flex-start;
+}
+
+/*
+ * «Subir desde Fotos»: un diálogo alto. Va en la misma capa que .modal-card
+ * porque lleva también .wide, que hoy le gana el ancho (620 px, no 720).
+ */
+.photos-card {
+  width: min(var(--ui-dialog-width-lg), 100%);
+  height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.photos-card > * {
+  flex-shrink: 0;
+}

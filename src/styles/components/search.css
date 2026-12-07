@@ -1,0 +1,45 @@
+/* Buscador de la barra (.search) y el de «Subir desde Fotos» (.photos-search). */
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  width: 240px;
+  padding: 0 var(--ui-space-2-5);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-9);
+  background: var(--ui-search-bg);
+  color: var(--ui-text-secondary);
+}
+
+.search:focus-within {
+  border-color: var(--ui-focus-border);
+  box-shadow: 0 0 0 var(--ui-halo-width) var(--ui-focus-halo);
+}
+
+.search input {
+  min-width: 0;
+  flex: 1;
+  padding: var(--ui-space-1-5) 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+}
+
+.photos-search {
+  width: 210px;
+}
+
+@media (max-width: 900px) {
+  .search {
+    width: 180px;
+  }
+}
+
+@media (max-width: 760px) {
+  .photos-search {
+    width: 160px;
+  }
+}

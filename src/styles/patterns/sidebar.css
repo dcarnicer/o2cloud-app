@@ -1,0 +1,93 @@
+/* Barra lateral: secciones y lugares. */
+
+.sidebar {
+  width: var(--ui-sidebar-width);
+  flex: 0 0 var(--ui-sidebar-width);
+  padding: var(--ui-space-4) var(--ui-space-2-5);
+  border-right: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-sidebar);
+  overflow-y: auto;
+}
+
+.sidebar-label {
+  margin: 0 var(--ui-space-2) var(--ui-space-1-5);
+  line-height: var(--ui-line-height-normal);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-10);
+  font-weight: var(--ui-font-weight-bold);
+  letter-spacing: var(--ui-tracking-caps-wide);
+  text-transform: uppercase;
+}
+
+.places {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-px);
+}
+
+/* Each section after the first, apart from the one above. */
+.places + .sidebar-label {
+  margin-top: var(--ui-space-4-5);
+}
+
+.place {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-25);
+  width: 100%;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-lg);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  text-align: left;
+}
+
+.place:hover {
+  background: var(--ui-hover-bg);
+}
+
+.place.active {
+  background: var(--ui-accent-subtle-bg);
+  color: var(--ui-accent-subtle-fg);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.place-icon {
+  flex: 0 0 auto;
+  width: 18px;
+  text-align: center;
+}
+
+.place-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Hoy inalcanzable: la ventana no baja de 900 px (sistema.md, M-06). */
+@media (max-width: 760px) {
+  .sidebar {
+    width: var(--ui-sidebar-width-compact);
+    flex-basis: var(--ui-sidebar-width-compact);
+    padding: var(--ui-space-3) var(--ui-space-1-5);
+  }
+
+  .sidebar-label,
+  .place-label {
+    display: none;
+  }
+
+  /* Without their titles, a line keeps the sections apart. */
+  .places ~ .places {
+    margin-top: var(--ui-space-2-5);
+    padding-top: var(--ui-space-2-5);
+    border-top: 1px solid var(--ui-border-subtle);
+  }
+
+  .place {
+    justify-content: center;
+  }
+}

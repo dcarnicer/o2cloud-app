@@ -1,0 +1,62 @@
+/* Menú contextual, el de «Subir» y el del fondo de la lista. */
+
+.menu {
+  position: fixed;
+  z-index: var(--ui-layer-menu);
+  min-width: 210px;
+  padding: var(--ui-space-1-25);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-menu);
+  animation: pop-in var(--ui-duration-100) var(--ui-ease-standard);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-4-5);
+  width: 100%;
+  padding: var(--ui-space-1-5) var(--ui-space-2-5);
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  text-align: left;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  outline: 0;
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-fg);
+}
+
+.menu-item.danger {
+  color: var(--ui-danger-fg);
+}
+
+.menu-item.danger:hover:not(:disabled),
+.menu-item.danger:focus-visible {
+  background: var(--ui-danger-solid);
+  color: var(--ui-danger-on-solid);
+}
+
+.menu-hint {
+  margin-left: auto;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.menu-item:hover .menu-hint,
+.menu-item:focus-visible .menu-hint {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: var(--ui-space-1) var(--ui-space-1-5);
+  background: var(--ui-border-subtle);
+}

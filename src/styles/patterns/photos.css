@@ -1,0 +1,268 @@
+/*
+ * «Subir desde Fotos» (macOS) y la lista de conflictos, que también usa el
+ * diálogo de conflictos de subida. El ancho del diálogo (.photos-card) y el
+ * buscador (.photos-search) están en components/.
+ */
+
+#photos-browser {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#photos-browser > .photos-toolbar,
+#photos-browser > .photos-summary-row,
+#photos-browser > .photos-more,
+#photos-browser > .modal-actions {
+  flex-shrink: 0;
+}
+
+.photos-permission {
+  padding: var(--ui-space-3-5);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-surface-sunken);
+}
+
+.photos-permission p {
+  margin-bottom: 0;
+}
+
+.photos-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2-5) var(--ui-space-3-5);
+  margin: var(--ui-space-3) 0;
+}
+
+.photos-select {
+  padding: var(--ui-space-1-75) var(--ui-space-2-5);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-7);
+  background: var(--ui-field-bg);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.photos-date {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.photos-date input {
+  padding: var(--ui-space-1-25) var(--ui-space-1-75);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-7);
+  background: var(--ui-field-bg);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.photos-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  white-space: nowrap;
+}
+
+.photos-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ui-accent-solid);
+}
+
+.photos-summary-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-5);
+  margin-bottom: var(--ui-space-2);
+  font-size: var(--ui-font-size-sm);
+}
+
+.photos-summary-row .link-btn {
+  font-size: var(--ui-font-size-xs);
+}
+
+.photos-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-surface-sunken);
+}
+
+.photos-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-25);
+  padding: var(--ui-space-2) var(--ui-space-2-5);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  font-size: var(--ui-font-size-sm);
+  cursor: pointer;
+}
+
+.photos-row:last-child {
+  border-bottom: 0;
+}
+
+.photos-row:hover {
+  background: var(--ui-list-hover-bg-opaque);
+}
+
+.photos-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ui-accent-solid);
+}
+
+.photos-icon {
+  flex: 0 0 18px;
+  text-align: center;
+}
+
+.photos-thumb {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ui-radius-sm);
+  object-fit: cover;
+  background: var(--ui-surface-raised);
+  opacity: 0;
+}
+
+.photos-thumb.loaded {
+  opacity: 1;
+}
+
+.photos-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.photos-meta {
+  flex: 0 0 auto;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  white-space: nowrap;
+}
+
+.photos-size {
+  flex: 0 0 72px;
+  text-align: right;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.photos-badge {
+  flex: 0 0 auto;
+  padding: var(--ui-space-0-5) var(--ui-space-1-75);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-accent-subtle-bg);
+  color: var(--ui-accent-subtle-fg);
+  font-size: var(--ui-font-size-10);
+  font-weight: var(--ui-font-weight-bold);
+}
+
+.photos-badge.elsewhere {
+  background: var(--ui-warning-bg-translucent);
+  color: var(--ui-warning-fg);
+}
+
+.photos-more {
+  margin-top: var(--ui-space-2);
+  text-align: center;
+}
+
+.conflict-all {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-2-5);
+  padding: 0 var(--ui-space-2-5);
+  font-size: var(--ui-font-size-sm);
+  cursor: pointer;
+}
+
+.conflict-all + .library-conflict-list {
+  margin-top: var(--ui-space-1-5);
+}
+
+.library-conflict-list {
+  max-height: 220px;
+  margin-top: var(--ui-space-2-5);
+  overflow-y: auto;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-9);
+  background: var(--ui-surface-sunken);
+}
+
+.conflict-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-2-5);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  font-size: var(--ui-font-size-sm);
+  cursor: pointer;
+}
+
+.conflict-item input[type="checkbox"] {
+  margin-top: var(--ui-space-0-5);
+}
+
+.conflict-copy {
+  min-width: 0;
+}
+
+.conflict-item:last-child {
+  border-bottom: 0;
+}
+
+.conflict-item strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conflict-item span {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.conflict-more {
+  padding: var(--ui-space-2) var(--ui-space-2-5);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+
+.photos-selection {
+  align-self: center;
+  margin-right: auto;
+  font-size: var(--ui-font-size-sm);
+}
+
+.photos-card .empty-state {
+  padding: var(--ui-space-6) var(--ui-space-2-5);
+}
+
+@media (max-width: 760px) {
+  .photos-meta {
+    display: none;
+  }
+}

@@ -1,0 +1,39 @@
+/* A two-way switch: one track, the chosen option raised on it. */
+
+.segmented {
+  display: inline-flex;
+  gap: var(--ui-space-0-5);
+  padding: var(--ui-space-0-75);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-control-track);
+  box-shadow: var(--ui-shadow-track);
+}
+
+.segmented button {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: var(--ui-space-1-25) var(--ui-space-3-5);
+  border-radius: var(--ui-radius-7);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-snug);
+}
+
+.segmented button:hover {
+  color: var(--ui-text-primary);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--ui-control-bg-selected);
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
+  box-shadow: var(--ui-shadow-control);
+}
+
+.segmented button:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
+  outline-offset: var(--ui-focus-offset);
+}

@@ -1307,11 +1307,14 @@ const checks = [
       t.info("animaciones", "animaciones vivas justo tras abrir el panel", list);
       const slideshowCss = await page.evaluate(() => {
         const rules = [];
-        for (const sheet of document.styleSheets) {
-          for (const rule of sheet.cssRules) {
+        // También las que están dentro de un @layer (src/styles/index.css).
+        const walk = (list) => {
+          for (const rule of list) {
             if (rule.media && /reduced-motion/.test(rule.media.mediaText)) rules.push(rule.cssText.replace(/\s+/g, " ").slice(0, 300));
+            else if (rule.cssRules) walk(rule.cssRules);
           }
-        }
+        };
+        for (const sheet of document.styleSheets) walk(sheet.cssRules);
         return rules;
       });
       t.info("reglas-reduce", "reglas @media (prefers-reduced-motion: reduce)", slideshowCss);
@@ -1340,7 +1343,9 @@ async function runNonText(t, dark) {
     const normal = $("#file-list tr:not(.selected)");
     out.push(pair("fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)", A.background(selected).color, A.background(normal).color));
     // El anillo de foco global: el color de la regla «:focus-visible», resuelto aquí.
-    const rule = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((r) => r.selectorText === ":focus-visible");
+    // Las reglas, también las de dentro de @layer y @media.
+    const flat = (list) => [...list].flatMap((r) => [r, ...(r.cssRules ? flat(r.cssRules) : [])]);
+    const rule = [...document.styleSheets].flatMap((sheet) => flat(sheet.cssRules)).find((r) => r.selectorText === ":focus-visible");
     const probe = document.createElement("span");
     probe.style.outline = rule?.style.outline || "2px solid currentColor";
     $(".content").appendChild(probe);

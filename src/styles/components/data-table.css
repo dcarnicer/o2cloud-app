@@ -1,0 +1,188 @@
+/*
+ * La tabla de archivos: cabecera, orden, filas, celda del nombre y acciones.
+ * Las columnas concretas de la lista (anchos, alineación) están en
+ * patterns/file-list.css, una capa por encima.
+ */
+
+.file-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.file-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-layer-sticky);
+  padding: 0 var(--ui-space-3);
+  height: 34px;
+  background: var(--ui-surface-sunken);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-weight: var(--ui-font-weight-650);
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: var(--ui-tracking-caps);
+}
+
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.sort:hover {
+  color: var(--ui-text-primary);
+}
+
+.sort.asc::after,
+.sort.desc::after {
+  color: var(--ui-accent-text);
+  font-size: var(--ui-font-size-9);
+}
+
+.sort.asc::after {
+  content: "▲";
+}
+
+.sort.desc::after {
+  content: "▼";
+}
+
+.sort.asc,
+.sort.desc {
+  color: var(--ui-text-primary);
+}
+
+.file-table tbody td {
+  padding: var(--ui-space-1-75) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  vertical-align: middle;
+  font-size: var(--ui-font-size-md);
+}
+
+.file-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.row {
+  cursor: default;
+}
+
+.row:hover {
+  background: var(--ui-row-hover-bg);
+}
+
+.row.selected {
+  background: var(--ui-row-selected-bg);
+}
+
+.row.selected:hover {
+  background: var(--ui-row-selected-bg-hover);
+}
+
+.row.virtual-row {
+  cursor: pointer;
+}
+
+.row.virtual-row .name-text {
+  color: var(--ui-accent-text);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.row.trashing {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.name-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-25);
+  min-width: 0;
+}
+
+.row-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  text-align: center;
+  font-size: var(--ui-font-size-16);
+}
+
+/* A file's thumbnail, in place of its icon once it loads. */
+.row-icon.has-thumb {
+  width: 28px;
+  height: 28px;
+}
+
+.row-thumb {
+  display: block;
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-sunken);
+}
+
+.name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name-meta {
+  flex: 0 0 auto;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ui-space-0-5);
+  opacity: 0;
+}
+
+.row:hover .row-actions,
+.row.selected .row-actions,
+.row-actions:focus-within {
+  opacity: 1;
+}
+
+.row-action {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-7);
+  background: transparent;
+  color: var(--ui-text-secondary);
+}
+
+.row-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.row-action:hover {
+  border-color: var(--ui-border-default);
+  background: var(--ui-hover-bg-raised);
+  color: var(--ui-accent-text);
+}
+
+.row-action.danger:hover {
+  color: var(--ui-danger-fg);
+}

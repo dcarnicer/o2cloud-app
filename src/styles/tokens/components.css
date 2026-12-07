@@ -1,0 +1,45 @@
+/*
+ * De componente: las medidas y colores que solo usa un componente. Apuntan a
+ * primitivos o semánticos y no cambian con el tema por sí mismos (los que
+ * apuntan a un semántico lo siguen).
+ */
+
+:root {
+  /* Medidas de la ventana */
+  --ui-topbar-height: 54px;
+  --ui-sidebar-width: 210px;
+  --ui-sidebar-width-compact: 64px; /* bloque de 760 px, hoy inalcanzable */
+  --ui-dialog-width-sm: 440px;
+  --ui-dialog-width-md: 620px; /* .modal-card.wide */
+  --ui-dialog-width-lg: 720px; /* .photos-card: hoy lo pisa .wide (620) */
+
+  /* Marca */
+  --ui-brand-mark-bg: linear-gradient(145deg, var(--ui-blue-500), var(--ui-sky-500));
+  --ui-brand-mark-fg: var(--ui-neutral-0);
+
+  /* Contador de ⇅: blanco fijo sobre el acento, también en oscuro */
+  --ui-counter-bg: var(--ui-accent-solid);
+  --ui-counter-fg: var(--ui-neutral-0);
+
+  /* Zona de arrastre */
+  --ui-dropzone-border: var(--ui-accent-solid);
+  --ui-dropzone-pill-bg: var(--ui-accent-solid);
+  --ui-dropzone-pill-fg: var(--ui-neutral-0);
+
+  /* Icono de los avisos: colores fijos en los dos temas */
+  --ui-toast-icon-fg: var(--ui-neutral-0);
+  --ui-toast-icon-info: var(--ui-blue-700);
+  --ui-toast-icon-success: var(--ui-green-700);
+  --ui-toast-icon-error: var(--ui-red-700);
+
+  /* Marcador del mapa de Lugares: igual en los dos temas (blanco sobre él, 6,7:1) */
+  --ui-map-marker-bg: var(--ui-blue-700);
+  --ui-map-marker-fg: var(--ui-neutral-0);
+  --ui-map-marker-border: var(--ui-neutral-0);
+  --ui-map-marker-focus: var(--ui-neutral-1000);
+
+  /* Reproductor: el azul 700 fijo, no el acento */
+  --ui-player-play-bg: var(--ui-blue-700);
+  --ui-player-play-fg: var(--ui-neutral-0);
+  --ui-player-accent: var(--ui-blue-700);
+}

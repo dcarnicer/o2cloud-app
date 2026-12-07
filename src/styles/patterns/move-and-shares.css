@@ -1,0 +1,75 @@
+/* Mover a…, Enlace para compartir, Enlaces compartidos */
+
+.move-path {
+  margin-bottom: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.move-list,
+.shares-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-surface-sunken);
+}
+
+.move-list:empty::after,
+.shares-list:empty::after {
+  content: attr(data-empty);
+  padding: var(--ui-space-3-5);
+  color: var(--ui-text-secondary, inherit);
+  opacity: 0.75;
+}
+
+.move-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  width: 100%;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: transparent;
+  color: var(--ui-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.move-item:last-child,
+.share-item:last-child {
+  border-bottom: 0;
+}
+
+.move-item:hover:not(:disabled) {
+  background: var(--ui-list-hover-bg);
+}
+
+.move-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.share-row {
+  display: flex;
+  gap: var(--ui-space-2);
+  margin-bottom: var(--ui-space-2-5);
+}
+
+.share-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.share-item .share-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

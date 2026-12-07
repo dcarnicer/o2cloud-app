@@ -1,0 +1,64 @@
+/* Botones de texto: principal, secundario, de peligro y de enlace. */
+
+.primary-btn,
+.secondary-btn,
+.danger-btn {
+  border-radius: var(--ui-radius-9);
+  padding: var(--ui-space-1-75) var(--ui-space-3);
+  font-weight: var(--ui-font-weight-semibold);
+  font-size: var(--ui-font-size-md);
+  border: 1px solid transparent;
+  white-space: nowrap;
+  transition:
+    background var(--ui-duration-150) var(--ui-ease-standard),
+    border-color var(--ui-duration-150) var(--ui-ease-standard),
+    transform var(--ui-duration-instant) var(--ui-ease-standard);
+}
+
+.primary-btn {
+  background: var(--ui-accent-solid);
+  color: var(--ui-accent-on-solid);
+  box-shadow: var(--ui-shadow-primary);
+}
+
+.primary-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.primary-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.secondary-btn {
+  background: var(--ui-control-bg);
+  color: var(--ui-text-primary);
+  border-color: var(--ui-border-default);
+}
+
+.secondary-btn:hover:not(:disabled) {
+  border-color: var(--ui-border-strong);
+  background: var(--ui-control-bg-hover);
+}
+
+.danger-btn {
+  background: var(--ui-danger-bg);
+  border-color: var(--ui-danger-border);
+  color: var(--ui-danger-fg);
+}
+
+.danger-btn:hover:not(:disabled) {
+  background: var(--ui-danger-bg-hover);
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-link);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}

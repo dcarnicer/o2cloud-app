@@ -1,0 +1,23 @@
+/* La ventana: columna con la barra superior, y debajo barra lateral + contenido. */
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.layout {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  padding: var(--ui-space-3) var(--ui-space-4-5) var(--ui-space-3);
+  overflow: hidden;
+}

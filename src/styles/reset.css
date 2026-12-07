@@ -1,0 +1,16 @@
+/* Lo que se quita o se iguala de los estilos del navegador. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}

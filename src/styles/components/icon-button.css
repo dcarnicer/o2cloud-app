@@ -1,0 +1,73 @@
+/* Botón de icono, el estado abierto de ⇅ y su contador y mini barra. */
+
+.icon-btn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-9);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-17);
+}
+
+.icon-btn.small {
+  width: 30px;
+  height: 30px;
+  font-size: var(--ui-font-size-16);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--ui-hover-bg);
+  border-color: var(--ui-border-default);
+  color: var(--ui-text-primary);
+}
+
+.transfers-btn.active {
+  color: var(--ui-accent-text);
+}
+
+.transfers-btn[aria-expanded="true"] {
+  background: var(--ui-accent-subtle-bg);
+  border-color: var(--ui-accent-subtle-border-strong);
+  color: var(--ui-accent-subtle-fg);
+}
+
+.count-badge {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 var(--ui-space-1);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-counter-bg);
+  color: var(--ui-counter-fg);
+  font-size: var(--ui-font-size-10);
+  font-weight: var(--ui-font-weight-bold);
+  line-height: var(--ui-line-height-1);
+}
+
+.transfers-progress {
+  position: absolute;
+  right: var(--ui-space-1-5);
+  bottom: var(--ui-space-1);
+  left: var(--ui-space-1-5);
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-progress-track-strong);
+}
+
+#transfers-progress-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ui-progress-fill);
+  transition: width var(--ui-duration-250) var(--ui-ease-standard);
+}

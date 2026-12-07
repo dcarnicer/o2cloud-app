@@ -1,0 +1,58 @@
+/* Chip de sesión (.badge) y etiqueta de una fila (.pill). */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-75);
+  padding: var(--ui-space-1) var(--ui-space-2-5);
+  border-radius: var(--ui-radius-full);
+  border: 1px solid var(--ui-border-default);
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-550);
+}
+
+.badge .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ui-radius-circle);
+  background: var(--ui-text-secondary);
+}
+
+.badge.online {
+  color: var(--ui-success-fg);
+  border-color: var(--ui-success-border);
+  background: var(--ui-success-bg);
+}
+
+.badge.online .dot {
+  background: var(--ui-success-solid);
+  box-shadow: 0 0 0 var(--ui-halo-width) var(--ui-success-halo);
+}
+
+.badge.offline {
+  color: var(--ui-danger-fg);
+  border-color: var(--ui-danger-border);
+  background: var(--ui-danger-bg-subtle);
+}
+
+.badge.offline .dot {
+  background: var(--ui-danger-solid);
+}
+
+.pill {
+  flex: 0 0 auto;
+  padding: var(--ui-space-0-5) var(--ui-space-1-75);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-accent-subtle-bg);
+  color: var(--ui-accent-subtle-fg);
+  font-size: var(--ui-font-size-10);
+  font-weight: var(--ui-font-weight-bold);
+  letter-spacing: var(--ui-tracking-wide);
+}
+
+.pill.warning {
+  background: var(--ui-warning-bg-strong);
+  color: var(--ui-warning-fg);
+}

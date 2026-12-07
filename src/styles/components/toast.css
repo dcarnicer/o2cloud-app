@@ -1,0 +1,99 @@
+/* Avisos de la esquina inferior derecha. */
+
+.toast-container {
+  position: fixed;
+  right: var(--ui-space-4-5);
+  bottom: var(--ui-space-4-5);
+  z-index: var(--ui-layer-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-2-5);
+  max-width: 420px;
+  padding: var(--ui-space-2-5) var(--ui-space-3-5) var(--ui-space-2-5) var(--ui-space-2-5);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-10);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-toast);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+  line-height: var(--ui-line-height-1-45);
+  animation: toast-in var(--ui-duration-normal) var(--ui-ease-standard);
+  overflow-wrap: anywhere;
+}
+
+/* The kind as a small round icon: its colour and its symbol. */
+.toast::before {
+  /* Decorative: the message says what it is (and errors are alerts). */
+  content: "i";
+  content: "i" / "";
+  flex: 0 0 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ui-radius-circle);
+  background: var(--ui-toast-icon-info);
+  color: var(--ui-toast-icon-fg);
+  font: var(--ui-font-weight-bold) var(--ui-font-size-xs) / var(--ui-line-height-1) var(--ui-font-system);
+}
+
+.toast.success::before {
+  content: "✓";
+  content: "✓" / "";
+  background: var(--ui-toast-icon-success);
+}
+
+.toast.error::before {
+  content: "!";
+  content: "!" / "";
+  background: var(--ui-toast-icon-error);
+}
+
+/* One with a button takes clicks (the container lets them through). */
+.toast.actionable {
+  pointer-events: auto;
+  padding-right: var(--ui-space-1-5);
+}
+
+.toast-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+}
+
+.toast-body .secondary-btn {
+  padding: var(--ui-space-1) var(--ui-space-2-5);
+  font-size: var(--ui-font-size-sm);
+}
+
+.toast .toast-close {
+  width: 24px;
+  height: 24px;
+  margin: -4px 0 0;
+  font-size: var(--ui-font-size-sm);
+}
+
+.toast.leaving {
+  opacity: 0;
+  transform: translateY(4px);
+  transition: all var(--ui-duration-normal) var(--ui-ease-standard);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

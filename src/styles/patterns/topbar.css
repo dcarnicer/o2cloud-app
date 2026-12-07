@@ -1,0 +1,83 @@
+/* Barra superior: marca, chip de sesión, cuota y botones. */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-5);
+  height: var(--ui-topbar-height);
+  padding: 0 var(--ui-space-3-5) 0 var(--ui-space-4);
+  background: var(--ui-surface-toolbar);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  flex: 0 0 auto;
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-1-25);
+  margin-right: var(--ui-space-1-5);
+}
+
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-brand-mark-bg);
+  color: var(--ui-brand-mark-fg);
+  font-weight: var(--ui-font-weight-800);
+  font-size: var(--ui-font-size-sm);
+  letter-spacing: var(--ui-tracking-tighter);
+  box-shadow: var(--ui-shadow-brand);
+}
+
+.brand-name {
+  font-weight: var(--ui-font-weight-650);
+  font-size: var(--ui-font-size-16);
+  letter-spacing: var(--ui-tracking-tight);
+}
+
+.quota {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ui-space-1);
+  margin-right: var(--ui-space-1);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quota-bar {
+  display: block;
+  width: 110px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-progress-track);
+  box-shadow: var(--ui-shadow-track);
+}
+
+#quota-fill {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: inherit;
+  background: var(--ui-progress-fill);
+}
+
+/* The brand became the page's heading: keep its look. (También le quita a
+   .brand el margin-right: es más específico, y así es hoy.) */
+h1.brand {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+@media (max-width: 900px) {
+  .quota {
+    display: none;
+  }
+}

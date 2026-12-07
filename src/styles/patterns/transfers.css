@@ -1,0 +1,137 @@
+/* La cola del panel de transferencias. */
+
+.queue-list {
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: var(--ui-space-1) var(--ui-space-2-5) var(--ui-space-2);
+}
+
+.queue-empty {
+  padding: var(--ui-space-5-5) var(--ui-space-1-25);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  text-align: center;
+}
+
+.queue-item {
+  padding: var(--ui-space-2-25) var(--ui-space-1);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.queue-item:last-child {
+  border-bottom: 0;
+}
+
+/* A file of a folder upload, under the folder. */
+.queue-item.file {
+  margin-left: var(--ui-space-1-5);
+  padding: var(--ui-space-1-75) var(--ui-space-1) var(--ui-space-1-75) var(--ui-space-2-5);
+  border-left: 2px solid var(--ui-border-subtle);
+}
+
+/* A folder and its files read as one block. */
+.queue-item:has(+ .queue-item.file) {
+  padding-bottom: var(--ui-space-1-5);
+  border-bottom: 0;
+}
+
+.queue-more {
+  display: block;
+  width: 100%;
+  padding: var(--ui-space-2) var(--ui-space-1);
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: var(--ui-font-size-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.queue-more:hover {
+  color: var(--ui-text-primary);
+}
+
+.queue-more:last-child {
+  border-bottom: 0;
+}
+
+.queue-item-top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2-5);
+  margin-bottom: var(--ui-space-1-5);
+  font-size: var(--ui-font-size-sm);
+}
+
+.queue-name {
+  flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.queue-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+
+.queue-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--ui-space-2-5);
+  margin-left: auto;
+}
+
+.queue-cancel,
+.queue-repair,
+.queue-retry {
+  font-size: var(--ui-font-size-xs);
+}
+
+.queue-paused {
+  margin-left: var(--ui-space-2);
+  padding: var(--ui-space-px) var(--ui-space-1-5);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}
+
+.popover-head .link-btn + .link-btn {
+  margin-left: var(--ui-space-3);
+}
+
+.queue-detail {
+  margin-top: var(--ui-space-1);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nothing to measure yet: one line each. */
+.queue-item.queued .queue-item-top {
+  margin-bottom: 0;
+}
+
+.queue-item.queued .progress {
+  display: none;
+}
+
+.queue-item.done .queue-message {
+  color: var(--ui-success-fg);
+}
+
+.queue-item.error .queue-message {
+  color: var(--ui-danger-fg);
+}
+
+.queue-item.download .progress-fill {
+  background: var(--ui-transfer-download);
+}

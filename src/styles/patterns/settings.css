@@ -1,0 +1,55 @@
+/* Ajustes: secciones, bloques de información y atajos. */
+
+.settings-section {
+  padding: var(--ui-space-4) 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+
+.settings-section:last-of-type {
+  border-bottom: 0;
+}
+
+.settings-section h3 {
+  margin: 0 0 var(--ui-space-2-5);
+  font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-bold);
+}
+
+.cli-details,
+.update-result {
+  margin: var(--ui-space-2) 0;
+  padding: var(--ui-space-2-25) var(--ui-space-2-5);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-secondary);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-font-size-10-5);
+  line-height: var(--ui-line-height-1-55);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.update-result:empty {
+  display: none;
+}
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--ui-space-1-5) var(--ui-space-4);
+  margin: 0;
+  font-size: var(--ui-font-size-sm);
+}
+
+.shortcuts dt {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.shortcuts dd {
+  margin: 0;
+  color: var(--ui-text-secondary);
+}

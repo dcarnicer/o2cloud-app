@@ -1,0 +1,57 @@
+/* Indicador de carga (.spinner) y barra de progreso de la cola (.progress). */
+
+.spinner {
+  width: 26px;
+  height: 26px;
+  margin-bottom: var(--ui-space-2);
+  border: 3px solid var(--ui-progress-track-strong);
+  border-top-color: var(--ui-progress-fill);
+  border-radius: var(--ui-radius-circle);
+  animation: spin var(--ui-duration-800) var(--ui-ease-linear) infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.progress {
+  height: 5px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-progress-track);
+  box-shadow: var(--ui-shadow-track);
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--ui-progress-fill);
+  transition: width var(--ui-duration-250) var(--ui-ease-standard);
+}
+
+.progress-fill.done {
+  background: var(--ui-success-solid);
+}
+
+.progress-fill.error {
+  background: var(--ui-danger-solid);
+}
+
+/* Running, but nothing measurable yet (or ever, on some platforms). */
+.progress-fill.indeterminate {
+  width: 35%;
+  transition: none;
+  animation: progress-indeterminate var(--ui-duration-1400) var(--ui-ease-in-out) infinite;
+}
+
+@keyframes progress-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}

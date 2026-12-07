@@ -1,0 +1,24 @@
+/* Lugares en el mapa. El marcador está en components/map-marker.css. */
+
+.map-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+  gap: var(--ui-space-1-5);
+  /* Leaflet's panes and controls use z-index 400–1000: kept inside the map,
+     they stay below dialogs, menus and the transfers popover. */
+  isolation: isolate;
+}
+
+#map {
+  flex: 1;
+  border-radius: var(--ui-radius-xl);
+  border: 1px solid var(--ui-border-default);
+}
+
+.map-note {
+  margin: 0;
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text-secondary);
+}

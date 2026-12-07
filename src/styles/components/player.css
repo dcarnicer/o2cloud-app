@@ -1,0 +1,75 @@
+/* Reproductor de música. */
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-4);
+  margin-top: var(--ui-space-2-5);
+  padding: var(--ui-space-2-5) var(--ui-space-4);
+  border-radius: var(--ui-radius-14);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-player);
+}
+
+.player-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+}
+
+.player-play {
+  appearance: none;
+  border: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ui-radius-circle);
+  background: var(--ui-player-play-bg);
+  color: var(--ui-player-play-fg);
+  font-size: var(--ui-font-size-lg);
+}
+
+.player-play:focus-visible {
+  outline: var(--ui-focus-width-thick) solid var(--ui-focus-color-strong);
+  outline-offset: var(--ui-focus-offset-wide);
+}
+
+.player-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+}
+
+.player-title {
+  margin: 0;
+  font-weight: var(--ui-font-weight-semibold);
+  font-size: var(--ui-font-size-md);
+  color: var(--ui-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-artist {
+  font-weight: var(--ui-font-weight-regular);
+  color: var(--ui-text-secondary);
+}
+
+.player-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2-5);
+}
+
+.player-progress input {
+  flex: 1;
+  accent-color: var(--ui-player-accent);
+}
+
+.player-time {
+  font-size: var(--ui-font-size-sm);
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 3ch;
+}

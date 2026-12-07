@@ -1,0 +1,23 @@
+/* Estado vacío, de carga o de error de una vista. */
+
+.empty-state {
+  display: grid;
+  place-items: center;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-15) var(--ui-space-5);
+  color: var(--ui-text-secondary);
+  text-align: center;
+}
+
+#loading-retry {
+  margin-top: var(--ui-space-3);
+}
+
+.empty-icon {
+  font-size: var(--ui-font-size-42);
+  opacity: 0.5;
+}
+
+.empty-state p {
+  margin: 0;
+}

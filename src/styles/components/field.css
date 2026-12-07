@@ -1,0 +1,59 @@
+/* Campos de texto, mensajes de estado de un diálogo y campos de Ajustes. */
+
+.text-input {
+  width: 100%;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-field-bg);
+  color: var(--ui-text-primary);
+  outline: 0;
+}
+
+.text-input:focus {
+  border-color: var(--ui-focus-border-strong);
+  box-shadow: 0 0 0 var(--ui-halo-width) var(--ui-focus-halo-strong);
+}
+
+.login-status {
+  min-height: 18px;
+  margin-top: var(--ui-space-1-5);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  white-space: pre-wrap;
+}
+
+.login-status.error {
+  color: var(--ui-danger-fg);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-4);
+  margin-bottom: var(--ui-space-2);
+  font-size: var(--ui-font-size-md);
+}
+
+.field input {
+  width: 120px;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-7);
+  background: var(--ui-field-bg);
+  color: var(--ui-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.checkbox-field input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ui-accent-solid);
+}
+
+.help {
+  margin: 0 0 var(--ui-space-2);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+}

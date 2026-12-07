@@ -1,0 +1,56 @@
+/* Tarjetas de Momentos. */
+
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: var(--ui-space-1);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--ui-space-3-5);
+  overflow: auto;
+  flex: 1;
+}
+
+.card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-14);
+  overflow: hidden;
+  /* Dark enough for the white title when there is no cover. */
+  background: var(--ui-media-placeholder);
+  cursor: pointer;
+  text-align: left;
+}
+
+.card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.card-text {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-0-5);
+  padding: var(--ui-space-7) var(--ui-space-3) var(--ui-space-2-5);
+  color: var(--ui-text-on-media);
+  font-size: var(--ui-font-size-sm);
+  /* Text stays readable on any photo. */
+  background: var(--ui-media-scrim);
+}
+
+.card-text strong {
+  font-size: var(--ui-font-size-14);
+}
+
+.card:focus-visible {
+  outline: var(--ui-focus-width-thick) solid var(--ui-focus-color-strong);
+  outline-offset: var(--ui-focus-offset-wide);
+}
