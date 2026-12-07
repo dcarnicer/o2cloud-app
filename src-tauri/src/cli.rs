@@ -54,7 +54,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "2.2.0";
+pub const MIN_VERSION: &str = "2.2.1";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -1348,9 +1348,11 @@ mod tests {
         // 1.x prints schema 1, which the app no longer reads.
         assert!(!version_supported("1.9.1"));
         // 2.1.0 names, merges and edits people (`labels rename|merge|…`)
-        // and says where a person's face is; 2.2.0 lists links to files.
+        // and says where a person's face is; 2.2.0 lists links to files;
+        // 2.2.1 reads O2's answers with a fixed serde_json (RUSTSEC-2026-0650).
         assert!(!version_supported("2.1.0"));
-        assert!(version_supported("2.2.0"));
+        assert!(!version_supported("2.2.0"));
+        assert!(version_supported("2.2.1"));
         assert!(version_supported("2.3.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("3.0.0"));

@@ -25,7 +25,7 @@ built with Tauri 2 and backed by
   shows the days left before O2 deletes each item.
 - **Faster.** Fewer CLI calls per action, people and media kept for a
   moment, and files moved to the trash in batches.
-- **CLI 2.2.0.** Bundled and required.
+- **CLI 2.2.1.** Bundled and required.
 
 ## Downloads
 
@@ -34,7 +34,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.1 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 

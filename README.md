@@ -76,7 +76,7 @@ Tested on macOS 27 (Apple Silicon) against a real O2 Spain account:
 - Upload library: a snapshot was uploaded to, listed in, downloaded from and deleted from the real `/.o2cloud-gui/library/` folder; merge, fingerprint and prune unit tests pass. Syncing between two physical devices still needs an end-to-end run.
 - macOS bundle: the debug `.app` carries `NSPhotoLibraryUsageDescription` and `LSMinimumSystemVersion` 10.15, so the Photos permission is declared where TCC looks for it.
 
-The bundled CLI is now **2.2.0**, and the app requires 2.2.0 or later within 2.x.
+The bundled CLI is now **2.2.1**, and the app requires 2.2.1 or later within 2.x.
 The 0.2.1 macOS bundle was smoke-tested (app 0.2.1, CLI 1.3.1 in both slices);
 the 1.3.1–1.9.1 account checks are tracked in
 [`PENDING_TESTS.md`](PENDING_TESTS.md).
@@ -126,7 +126,7 @@ Pending validation tests are tracked in [`PENDING_TESTS.md`](PENDING_TESTS.md). 
 - macOS 10.15 or later, Windows 10/11 or Linux.
 - Rust 1.85+ and Node 22+ to build.
 - An O2 Cloud / Movistar Cloud account.
-- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 2.2.0 on macOS, Windows and Linux, and the app needs 2.2.0 or later within 2.x (Settings only offers updates within 2.x); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
+- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 2.2.1 on macOS, Windows and Linux, and the app needs 2.2.1 or later within 2.x (Settings only offers updates within 2.x); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
 - On Windows: Microsoft Edge WebView2 Runtime (included in Windows 10/11; the installer can bootstrap it) and the Visual Studio 2022 Build Tools with the «Desktop development with C++» workload for the MSVC Rust target.
 - On Linux: WebKitGTK 4.1 and GTK 3 development packages; the full `apt` command is in [`LINUX.md`](LINUX.md).
 - For «Subir desde Fotos»: permission to read the Photos library (macOS only).
@@ -238,8 +238,8 @@ install 0.2.5 by hand once. The key and the release steps are in
 
 ## CLI management
 
-The app requires `o2cloud` **2.2.0 or newer within 2.x**; release builds bundle
-**2.2.0**. 2.0 changed every `--json` output to one shape (schema 2,
+The app requires `o2cloud` **2.2.1 or newer within 2.x**; release builds bundle
+**2.2.1**. 2.0 changed every `--json` output to one shape (schema 2,
 [`docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/master/docs/SCHEMA.md)):
 `items` with a `kind`, `ids` always a list, a `summary`, and the error as an
 object with its `code`, last; `--json-lines` gives `item` and `end` events.
@@ -249,7 +249,8 @@ when a transfer is cancelled, and says where it keeps the session (the
 system's keychain, or `auth.json`), which Settings shows. 2.0.1 keeps a file
 uploaded moments ago listed and found after a share. 2.1.0 names people in
 O2, merges them, takes photos out of them and says where each face is; 2.2.0
-lists and removes links to files. Before 2.0: 1.0 made the app rely on exit codes, JSON errors and
+lists and removes links to files; 2.2.1 reads O2's answers with a fixed
+`serde_json` (RUSTSEC-2026-0650). Before 2.0: 1.0 made the app rely on exit codes, JSON errors and
 `--on-conflict`; 1.1 added labels; 1.2 added `media`, labels' covers,
 locations and thumbnails, and lists a file as soon as it is uploaded. 1.2.1
 stops re-uploading names with emoji (O2 drops characters outside Unicode's
@@ -358,7 +359,7 @@ it against the account when there is an active session and makes it current.
 
 On Linux, the published 0.9.0–0.12.0 binaries required GLIBC 2.43; since
 0.13 they need GLIBC 2.39 (Ubuntu 24.04, Debian 13, Fedora 40 or newer). On
-older systems build `o2cloud-cli` 2.2.0 from source and place the binary at
+older systems build `o2cloud-cli` 2.2.1 from source and place the binary at
 `src-tauri/bin/linux-x86_64/o2cloud`; [`LINUX.md`](LINUX.md) has the
 commands.
 
@@ -367,15 +368,15 @@ needs updating.
 
 ### Bundled CLI
 
-Release builds bundle `o2cloud` **2.2.0** on every platform:
+Release builds bundle `o2cloud` **2.2.1** on every platform:
 
 - **macOS:** the official Apple Silicon and Intel binaries combined into one
   universal `o2cloud`, so the app has no Intel-only executable and macOS 28
   doesn't warn about it.
 - **Windows:** the official `o2cloud.exe`. Local Windows builds do not bundle
   it and download it on first run.
-- **Linux:** compiled from source at tag `v2.2.0`, pinned to commit
-  `634f0cc`, because the official 0.13.3+ binary needs GLIBC 2.39 and the app
+- **Linux:** compiled from source at tag `v2.2.1`, pinned to commit
+  `0e844e3`, because the official 0.13.3+ binary needs GLIBC 2.39 and the app
   still supports Ubuntu 22.04 (GLIBC 2.35). The official binary works on
   Ubuntu 24.04 and later.
 
@@ -383,7 +384,7 @@ Each release build passes a platform-specific config
 (`src-tauri/tauri.{macos,windows,linux}.release.conf.json`) so an installer only
 contains its own CLI binary.
 
-The 2.2.0 CLI includes the fix for accounts with negative `creationdate`
+The 2.2.1 CLI includes the fix for accounts with negative `creationdate`
 values ([o2cloud-cli#8](https://github.com/danielperez9430/o2cloud-cli/pull/8)),
 the download/ID/SAPI fixes from 0.9.0, the by-ID/path fast path from 0.10.0,
 the linear `ls` from 0.11.0, the file-list cache from 0.12.0, the pre-1970
@@ -396,7 +397,7 @@ lookup of recent uploads from 1.4.1, the `download-dir` name fixes from
 matching and rename fixes from 1.8.2, and the `added` date and
 `upload-dir --update` change lines from 1.9.0. 1.9.1 fixes a Windows stack
 overflow and waiting for the session lock. 2.0 brings the schema-2 JSON
-above, 2.0.1 its fixes, 2.1.0 people: naming, merging and their faces, and 2.2.0 links to files.
+above, 2.0.1 its fixes, 2.1.0 people: naming, merging and their faces, 2.2.0 links to files, and 2.2.1 a fixed `serde_json` (RUSTSEC-2026-0650).
 No local patch is applied.
 
 With `--json`, the payload (including new IDs) is a single JSON value on
