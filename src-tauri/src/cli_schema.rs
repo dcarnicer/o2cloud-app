@@ -108,12 +108,24 @@ impl CliError {
         self.code == "cancelled"
     }
 
+    /// The keychain wouldn't give the CLI the session: the user answered
+    /// «Denegar» to macOS, or the keychain is locked (2.x keeps the
+    /// session's secrets there). The CLI says so as a `config` error.
+    pub fn keychain_refused(&self) -> bool {
+        self.code == "config" && self.message.contains("kept in the system's keychain")
+    }
+
     /// The error as the app reports it: `SESSION_EXPIRED` for an ended
-    /// session (the front opens the login window on it), else the CLI's
-    /// message.
+    /// session (the front opens the login window on it), the keychain's
+    /// refusal in Spanish, else the CLI's message.
     pub fn message_for_app(&self) -> String {
         if self.session_ended() {
             SESSION_EXPIRED.into()
+        } else if self.keychain_refused() {
+            "El llavero del sistema no ha dejado leer la sesión de O2: se denegó el \
+             permiso o está bloqueado. Vuelve a intentarlo y, si el sistema pregunta, \
+             pulsa «Permitir siempre»; o cierra sesión y vuelve a entrar."
+                .into()
         } else if self.message.trim().is_empty() {
             format!("El CLI falló ({}).", self.code)
         } else {
@@ -566,6 +578,30 @@ mod tests {
         );
         // For a caller that can't use half a run.
         assert_eq!(envelope.into_result().unwrap_err(), "1 of 2 files failed");
+    }
+
+    #[test]
+    fn a_keychain_that_refuses_the_session_is_said_in_spanish() {
+        // CLI 2.2.0's words (config.rs, load_auth_in), exit 1.
+        let refused = CliError {
+            code: "config".into(),
+            message: "the session is kept in the system's keychain, but the keychain \
+                      refused it. Unlock the keychain, or log in again (`o2cloud login`; \
+                      with O2CLOUD_KEYCHAIN=0 the session is kept in auth.json instead)"
+                .into(),
+            exit_code: Some(1),
+            ..Default::default()
+        };
+        assert!(refused.keychain_refused() && !refused.session_ended());
+        assert!(refused.message_for_app().starts_with("El llavero del sistema"));
+        // Another config error keeps the CLI's words.
+        let other = CliError {
+            code: "config".into(),
+            message: "Failed to parse auth file: expected value".into(),
+            ..Default::default()
+        };
+        assert!(!other.keychain_refused());
+        assert_eq!(other.message_for_app(), other.message);
     }
 
     #[test]
