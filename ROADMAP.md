@@ -31,7 +31,18 @@ En la rama:
 - mejoras de uso que abre la 2.x: «Recientes», filtros de `find`, `du`,
   espejo O2 → disco, nombrar y juntar personas, enlaces a archivos;
 - revisión general de la ventana, densidad, barra superior, panel de
-  transferencias, estados vacíos y accesibilidad.
+  transferencias, estados vacíos y accesibilidad;
+- **nombre nuevo: Cúmulo** («Cliente para O2 Cloud y Movistar Cloud»), con el
+  icono C «Ventana» y su marca en la interfaz, para no usar la marca de
+  Telefónica como nombre ni como logo. Las instalaciones 0.5.x pasan a Cúmulo
+  al actualizar, sin dejar una segunda copia: en macOS la app se renombra sola
+  en Aplicaciones, en Windows el instalador quita «O2 Cloud» y en Linux el
+  paquete `cumulo` sustituye a `o2-cloud`. Se conservan datos, cola, ajustes
+  y sesión. Plan: [`design/renombre/PLAN.md`](design/renombre/PLAN.md);
+  pruebas: [`PENDING_TESTS.md`](PENDING_TESTS.md) §38.
+
+Todo sale junto como **Cúmulo 1.0.0**, sin versiones RC; la actualización
+desde la 0.5.6 se prueba con borradores de la release.
 
 El plan detallado, el inventario de comandos y las fases están en
 [`V2_PLAN.md`](V2_PLAN.md).

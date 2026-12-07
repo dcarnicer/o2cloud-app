@@ -7,6 +7,35 @@
 > actualización desde la 0.5.6 se prueba con borradores sin publicar, con los pasos que
 > ejecuta el actualizador (ver «Comprobaciones»). `main` sigue en 0.5.x solo para arreglos.
 
+> **Implementado en `cli-v2-ux` (7 dic 2026).** Lo que se hizo distinto de este plan, o lo
+> corrige:
+>
+> - **Hook de NSIS (§3):** el boceto guardaba en `$3` si había acceso en el escritorio,
+>   pero `SetLnkAppUserModelId` (`utils.nsh`) usa `$0`–`$5`, así que al crear el acceso de
+>   Inicio se perdía y el del escritorio no se creaba nunca. Va en `$R9` (y se guardan
+>   `$0`–`$5`). Además borra `HKCU\Software\dabi\O2 Cloud` tras desinstalar: el
+>   desinstalador solo la quita con la casilla de borrar datos, y §8 espera que no quede.
+>   El boceto de §3 ya está corregido.
+> - **Renombrado en macOS (§3):** `open` se espera (`status()`, como Tauri) en lugar de
+>   `spawn()`, para deshacer el cambio si falla; la copia renombrada recibe
+>   `--renamed-from-o2-cloud` y el front avisa «O2 Cloud ahora se llama Cúmulo…» (el toast
+>   opcional de §4.B). Nada en builds de depuración. La «otra copia» solo cuenta si su
+>   `Info.plist` lleva `es.dabi.o2cloud`, y el aviso sale en un toast al arrancar y en
+>   Ajustes mientras exista (no una sola vez). Si no ha podido renombrarse, lo dice
+>   Ajustes, sin toast. El comando es `app_copy_status`.
+> - **Marca en la interfaz:** el «O2» de la barra superior pasa a ser la marca C
+>   (`marca-c.svg`, en línea, color del acento) con «Cúmulo», y el diálogo de inicio de
+>   sesión lleva encima la marca, «Cúmulo» y la descripción. Por eso, en el arnés (§4.C)
+>   cambian **todas** las capturas (la barra superior sale en todas), no solo Ajustes y la
+>   ruta del CLI; también el aviso de versión nueva («…de Cúmulo»).
+> - **Ventana de inicio de sesión de O2:** «Iniciar sesión en O2 Cloud» (la opción [opc]
+>   de §4.B): «O2 Cloud — …» parecía el nombre de la app.
+> - **Iconos:** `icon.ico`, `Square*Logo.png` y `StoreLogo.png` salen de la variante a
+>   sangre (`design/icono/README.md`); el resto, del PNG con margen.
+> - Las versiones de §0 y §7 (0.5.7 desde `main`) quedan superadas por la decisión de
+>   arriba: todo sale como 1.0.0. Las comprobaciones de §8 están, con los pasos exactos, en
+>   `PENDING_TESTS.md` §38.
+
 
 Plan de trabajo (7 dic 2026, rama `cli-v2-ux` @ `ae1a182`). Los números de línea
 son de esa revisión; en `main` pueden variar (búscalos con `git grep`).
@@ -352,38 +381,49 @@ crea:
 ; otra carpeta), así que la quita aquí, después de instalar la nueva. Los datos
 ; (%APPDATA%\es.dabi.o2cloud, %LOCALAPPDATA%\es.dabi.o2cloud) y la sesión no se
 ; tocan: el desinstalador solo los borra si se marca su casilla, y en /S no la hay.
+; SetLnkAppUserModelId (utils.nsh) usa $0-$5: el indicador va en $R9.
 !macro NSIS_HOOK_POSTINSTALL
   Push $0
   Push $1
   Push $2
   Push $3
+  Push $4
+  Push $5
+  Push $R9
   ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\O2 Cloud" "UninstallString"
   ReadRegStr $2 HKCU "Software\${MANUFACTURER}\O2 Cloud" ""
   ${If} $1 != ""
   ${AndIf} $2 != ""
   ${AndIf} $2 != $INSTDIR
-    StrCpy $3 0
+    StrCpy $R9 0
     ${If} ${FileExists} "$DESKTOP\O2 Cloud.lnk"
-      StrCpy $3 1
+      StrCpy $R9 1
     ${EndIf}
+    ClearErrors
     ExecWait '$1 /S _?=$2' $0
+    ${IfThen} ${Errors} ${|} StrCpy $0 2 ${|}
     ${If} $0 = 0
       ; En su sitio (_?=) el desinstalador no puede borrarse a sí mismo
       Delete "$2\uninstall.exe"
       RMDir "$2"
+      ; Sin la casilla de borrar datos, el desinstalador deja esta clave
+      DeleteRegKey HKCU "Software\${MANUFACTURER}\O2 Cloud"
     ${EndIf}
     ${If} $NoShortcutMode <> 1
       ${IfNot} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
         CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
         !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
       ${EndIf}
-      ${If} $3 = 1
+      ${If} $R9 = 1
       ${AndIfNot} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
         CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
         !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
       ${EndIf}
     ${EndIf}
   ${EndIf}
+  Pop $R9
+  Pop $5
+  Pop $4
   Pop $3
   Pop $2
   Pop $1
@@ -533,7 +573,7 @@ textos del servicio (`commands.rs:5716,6685`) no cambian.
 | `scenarios.mjs:979` | «App O2 Cloud» → «Cúmulo» |
 | `capture.mjs:2`, `a11y.mjs:2`, `package.json:5`, `README.md:3` | «…de O2 Cloud» → «…de Cúmulo» (comentarios y descripciones) |
 | Se quedan | `fixture.mjs:1,103`, `mock-tauri.js:317`, `scenarios.mjs:237,264`, `a11y.mjs:668` (`t.sidebar("O2 Cloud")`): servicio. `capture.mjs:399`: describe la línea base anterior. |
-| Capturas | volver a capturar y comparar (`compare.mjs`). Las diferencias esperadas son el encabezado de Ajustes y la ruta del CLI. |
+| Capturas | volver a capturar y comparar (`compare.mjs`). Las diferencias esperadas son el encabezado de Ajustes y la ruta del CLI; con la marca nueva en la barra superior (nota del principio), cambian todas. |
 
 ### D. Scripts
 

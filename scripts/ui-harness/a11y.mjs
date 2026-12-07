@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Comprobaciones de accesibilidad del front de O2 Cloud con el IPC de Tauri simulado.
+// Comprobaciones de accesibilidad del front de Cúmulo con el IPC de Tauri simulado.
 //
 //   node scripts/ui-harness/a11y.mjs [--only nombre[,nombre…]] [--no-build] [--list]
 //        [--headed] [--port 5198] [--strict] [--out carpeta] [--baseline a11y.json]
@@ -136,7 +136,7 @@ function luminance(r, g, b) {
 async function serverUp() {
   try {
     const response = await fetch(BASE_URL, { signal: AbortSignal.timeout(1500) });
-    return response.ok && (await response.text()).includes("<title>O2 Cloud</title>");
+    return response.ok && (await response.text()).includes("<title>Cúmulo</title>");
   } catch {
     return false;
   }

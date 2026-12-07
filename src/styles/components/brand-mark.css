@@ -1,0 +1,13 @@
+/*
+ * La marca de Cúmulo (design/icono/marca-c.svg): el hueco con forma de nube del
+ * icono como contorno, con el sol y la colina dentro, en SVG en línea a una
+ * tinta (currentColor). A 20 px el sol y la colina están al límite; para 16 px
+ * o menos, solo el contorno.
+ */
+
+.brand-mark {
+  flex: 0 0 auto;
+  width: var(--ui-brand-mark-size);
+  height: var(--ui-brand-mark-size);
+  color: var(--ui-brand-mark-fg);
+}

@@ -1,10 +1,10 @@
 # Capturas de diagnóstico de la interfaz
 
-Línea base de cada pantalla y estado de O2 Cloud antes del rediseño, hecha con el arnés
+Línea base de cada pantalla y estado de la app antes del rediseño, hecha con el arnés
 `scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado + datos sintéticos). Para
 regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 15:15 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-07 17:04 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -86,8 +86,8 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [49-modal-conflicto-biblioteca.png](49-modal-conflicto-biblioteca.png) | Diálogo «Ya está en O2» (duplicados en otras carpetas) | Raíz → soltar 4 archivos (tauri://drag-drop); la comprobación de la biblioteca encuentra 2 ya subidos en /Viajes. | Detrás queda abierto el panel de transferencias con «Comprobando duplicados», como en la app. |
 | [50-modal-ajustes-1.png](50-modal-ajustes-1.png) | Diálogo «Ajustes» — arriba: «Subidas y vista» y «Velocidad de las transferencias» | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
 | [50-modal-ajustes-1-dark.png](50-modal-ajustes-1-dark.png) | Diálogo «Ajustes» — arriba: «Subidas y vista» y «Velocidad de las transferencias» (modo oscuro) | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
-| [50-modal-ajustes-2.png](50-modal-ajustes-2.png) | Diálogo «Ajustes» — «App O2 Cloud» y «CLI de O2 Cloud» | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
-| [50-modal-ajustes-2-dark.png](50-modal-ajustes-2-dark.png) | Diálogo «Ajustes» — «App O2 Cloud» y «CLI de O2 Cloud» (modo oscuro) | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
+| [50-modal-ajustes-2.png](50-modal-ajustes-2.png) | Diálogo «Ajustes» — «Cúmulo» y «CLI de O2 Cloud» | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
+| [50-modal-ajustes-2-dark.png](50-modal-ajustes-2-dark.png) | Diálogo «Ajustes» — «Cúmulo» y «CLI de O2 Cloud» (modo oscuro) | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
 | [50-modal-ajustes-3.png](50-modal-ajustes-3.png) | Diálogo «Ajustes» — «Biblioteca de subidas» y «Sesión» | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
 | [50-modal-ajustes-3-dark.png](50-modal-ajustes-3-dark.png) | Diálogo «Ajustes» — «Biblioteca de subidas» y «Sesión» (modo oscuro) | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |
 | [50-modal-ajustes-4.png](50-modal-ajustes-4.png) | Diálogo «Ajustes» — final: «Sesión» y «Atajos de teclado» | Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes. | macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI. |

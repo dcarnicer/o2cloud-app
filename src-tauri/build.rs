@@ -2,7 +2,7 @@ fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "macos" {
         // PhotoKit bridge. Compiled into the app so macOS attributes the
-        // Photos permission to O2 Cloud itself (not to a helper process).
+        // Photos permission to Cúmulo itself (not to a helper process).
         println!("cargo:rerun-if-changed=src/photos.m");
         let mut build = cc::Build::new();
         build

@@ -1,6 +1,6 @@
 # Arnés de capturas de la interfaz
 
-Captura cada pantalla y estado del front de O2 Cloud en Chrome headless, con el
+Captura cada pantalla y estado del front de Cúmulo en Chrome headless, con el
 IPC de Tauri simulado y datos sintéticos. Sirve de línea base para el rediseño
 y, después, para comprobarlo: se vuelve a ejecutar y se comparan las capturas
 píxel a píxel con `compare.mjs` (ver [Cada cambio de la interfaz](#cada-cambio-de-la-interfaz)).
@@ -130,6 +130,7 @@ Lo que un escenario puede configurar (`config`):
 | `emptyTrash`, `emptyShares` | Papelera o enlaces vacíos. |
 | `libraryCheck` | Lo que devuelve `library_check_paths` (por defecto, un archivo de cada dos ya está en `/Viajes`). |
 | `latency` | Milisegundos de cada respuesta (25 por defecto). |
+| `appCopy` | Lo que devuelve `app_copy_status` en macOS (`{ renamed, old_name, other_copy }`): el aviso de «O2 Cloud ahora se llama Cúmulo» o el de una segunda copia de la app. Por defecto, nada que decir. |
 
 Y lo que deja en `window.__harness` para el guion:
 

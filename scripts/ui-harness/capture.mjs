@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Capturas de la interfaz de O2 Cloud con el IPC de Tauri simulado.
+// Capturas de la interfaz de Cúmulo con el IPC de Tauri simulado.
 //
 //   node scripts/ui-harness/capture.mjs [--only nombre[,nombre…]] [--width 1100]
 //        [--height 750] [--scale 2] [--out carpeta] [--no-build] [--no-axe]
@@ -96,7 +96,7 @@ function run(command, commandArgs, options = {}) {
 async function serverUp() {
   try {
     const response = await fetch(BASE_URL, { signal: AbortSignal.timeout(1500) });
-    return response.ok && (await response.text()).includes("<title>O2 Cloud</title>");
+    return response.ok && (await response.text()).includes("<title>Cúmulo</title>");
   } catch {
     return false;
   }
@@ -396,7 +396,7 @@ function writeIndex(runInfo, notes) {
   const lines = [
     "# Capturas de diagnóstico de la interfaz",
     "",
-    "Línea base de cada pantalla y estado de O2 Cloud antes del rediseño, hecha con el arnés",
+    "Línea base de cada pantalla y estado de la app antes del rediseño, hecha con el arnés",
     "`scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado + datos sintéticos). Para",
     "regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).",
     "",

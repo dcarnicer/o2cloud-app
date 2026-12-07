@@ -202,6 +202,12 @@ eventos.
   empezar), `shares` depende ahora también del listado de enlaces a archivos
   (arreglo en el CLI) y una sesión de tipo app «caducada» que el CLI renovaría
   solo (ya pasaba en la 0.5.6).
+- **Cúmulo** (7 dic): nombre, icono C y marca en la interfaz hechos, con el
+  paso de las instalaciones 0.5.x: el `.app` se renombra solo en macOS
+  (`rename.rs`, con tests), hook de NSIS que quita «O2 Cloud», `upgradeCode`
+  del MSI fijado (CI lo comprueba), `Conflicts`/`Replaces: o2-cloud` del
+  `.deb` y nombres ASCII en la release (`Cumulo_<versión>_…`). Falta probarlo
+  con instaladores reales: `PENDING_TESTS.md` §38.
 - **Hasta la fase 7** la app de esta rama no arranca con el CLI incluido
   (sigue siendo la 1.9.1): para probarla hace falta `O2CLOUD_CLI` apuntando a
   una 2.2.0.

@@ -19,6 +19,6 @@ any time; a broken session or API is not a vulnerability in this app.
 
 ## Scope
 
-This is a personal, unofficial client. It is not affiliated with, endorsed by
-or supported by Telefónica, O2, Movistar or Synchronoss. Use it only with your
+Cúmulo is a personal, unofficial client. It is not affiliated with, endorsed
+by or supported by Telefónica, O2, Movistar or Synchronoss. Use it only with your
 own account and in accordance with the service terms.

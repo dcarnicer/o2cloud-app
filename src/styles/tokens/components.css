@@ -13,9 +13,10 @@
   --ui-dialog-width-md: 620px; /* .modal-card.wide */
   --ui-dialog-width-lg: 720px; /* .photos-card: hoy lo pisa .wide (620) */
 
-  /* Marca */
-  --ui-brand-mark-bg: linear-gradient(145deg, var(--ui-blue-500), var(--ui-sky-500));
-  --ui-brand-mark-fg: var(--ui-neutral-0);
+  /* Marca de Cúmulo (design/icono/marca-c.svg): a una tinta, en el acento */
+  --ui-brand-mark-size: 24px; /* barra superior */
+  --ui-brand-mark-size-sm: 20px; /* inicio de sesión; por debajo de 20, solo el contorno */
+  --ui-brand-mark-fg: var(--ui-accent-text);
 
   /* Contador de ⇅: blanco fijo sobre el acento, también en oscuro */
   --ui-counter-bg: var(--ui-accent-solid);

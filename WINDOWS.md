@@ -1,4 +1,4 @@
-# O2 Cloud en Windows
+# Cúmulo en Windows
 
 Esta nota recoge la revisión de compatibilidad con Windows, los cambios hechos
 y lo que queda por probar a mano. El objetivo no era solo compilar: la app se
@@ -155,8 +155,8 @@ Salidas:
 
 ```
 src-tauri\target\release\o2cloud-app.exe
-src-tauri\target\release\bundle\nsis\O2 Cloud_0.1.0_x64-setup.exe
-src-tauri\target\release\bundle\msi\O2 Cloud_0.1.0_x64_en-US.msi
+src-tauri\target\release\bundle\nsis\Cúmulo_<versión>_x64-setup.exe
+src-tauri\target\release\bundle\msi\Cúmulo_<versión>_x64_en-US.msi
 ```
 
 ## Resultados en esta máquina
@@ -230,6 +230,29 @@ No forma parte del repositorio. Con él se comprobó:
 
 Esto valida el código de la app en Windows, no el comportamiento real de O2 ni
 del CLI de `o2cloud-cli` durante una transferencia.
+
+## Cambio de nombre: de «O2 Cloud» a «Cúmulo»
+
+La app se llamaba «O2 Cloud» hasta la 0.5.6. Con otro `productName`, los
+instaladores de Tauri no reconocen aquella instalación, así que la 1.0 lleva:
+
+- **NSIS** (`-setup.exe`, la instalación por defecto, en
+  `%LOCALAPPDATA%\Cúmulo`): `src-tauri/windows/hooks.nsh`, que después de
+  instalar ejecuta en silencio el desinstalador de «O2 Cloud» (en su sitio,
+  `_?=`), borra `%LOCALAPPDATA%\O2 Cloud` y `HKCU\Software\dabi\O2 Cloud`, y
+  crea el acceso de Inicio «Cúmulo» (y el del escritorio si había uno), que el
+  modo actualización no crea. No toca `%APPDATA%\es.dabi.o2cloud`,
+  `%LOCALAPPDATA%\es.dabi.o2cloud` ni el Administrador de credenciales: la
+  cola, los ajustes y la sesión siguen.
+- **MSI**: `bundle.windows.wix.upgradeCode` fijado al de «O2 Cloud»
+  (`fa59e285-d8c6-5eeb-93d8-d82a57b568c7`), así que el `MajorUpgrade` quita
+  `C:\Program Files\O2 Cloud` e instala `C:\Program Files\Cúmulo`. No se
+  puede cambiar nunca; CI lo comprueba.
+- El anclaje de «O2 Cloud» a la barra de tareas se pierde: hay que volver a
+  anclar Cúmulo. El ejecutable sigue siendo `o2cloud-app.exe` y el AUMID
+  `es.dabi.o2cloud`.
+
+Las comprobaciones, en `PENDING_TESTS.md` §38.
 
 ## Pruebas manuales pendientes
 

@@ -1,13 +1,40 @@
-# O2 Cloud Desktop
+# Cúmulo
 
-A native, cross-platform desktop client for **O2 Cloud / Movistar Cloud** (Telefónica España), built with **Tauri 2 + Rust** and backed by the [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli) binary.
+**Cúmulo** is a native, cross-platform desktop client for **O2 Cloud and Movistar Cloud** (Telefónica España), built with **Tauri 2 + Rust** and backed by the [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli) binary. It was called «O2 Cloud» up to 0.5.6 ([Renamed from O2 Cloud](#renamed-from-o2-cloud)).
 
 The app is a graphical layer on top of the CLI: it does not reimplement O2's private API. That keeps authentication, uploads and downloads in one audited place, and lets the app update the CLI independently.
 
-> **Unofficial project.** Not affiliated with, endorsed by or supported by Telefónica, O2, Movistar or Synchronoss. Use it only with your own account and in accordance with the service terms.
+> **Unofficial project.** Cúmulo is not affiliated with, endorsed by or supported by Telefónica, O2, Movistar or Synchronoss. Use it only with your own account and in accordance with the service terms.
 
 What's next, including the UI revamp that comes with the CLI 2.x
 migration, is in [`ROADMAP.md`](ROADMAP.md).
+
+## Renamed from O2 Cloud
+
+Up to 0.5.6 the app was called **O2 Cloud**. «O2» is a Telefónica trademark, so
+from 1.0 the app is **Cúmulo**, with a new icon. Nothing else changes: it keeps
+its identifier (`es.dabi.o2cloud`), so the settings, the transfer queue, the
+upload library and the session carry over, and the bundled CLI is still
+`o2cloud`. Updating from the app, or installing the new version over the old
+one, takes care of the name:
+
+- **macOS:** the updater installs Cúmulo where O2 Cloud was, and the first time
+  it starts the app renames itself from «O2 Cloud» to «Cúmulo» in Applications
+  and opens again. If it can't (another user's Applications folder, a
+  read-only disk), it keeps the old name and Settings says so: rename it in
+  Finder with the app closed. If the new `.dmg` was dragged in next to the old
+  app, Cúmulo asks to move «O2 Cloud» to the Trash, since two copies would
+  share the queue.
+- **Windows:** the installer removes «O2 Cloud», keeping its data, and installs
+  «Cúmulo» with its Start menu shortcut (and a desktop one if there was one).
+  Pin it to the taskbar again. An `.msi` install is upgraded in place.
+- **Linux:** the `.deb` package is now `cumulo` and replaces `o2-cloud`; the
+  launcher shows «Cúmulo». The AppImage is updated in place and keeps its file
+  name.
+
+Look for «Cúmulo», not «O2», in Spotlight, the Start menu or the launcher.
+How each platform's upgrade works, and why, is in
+[`design/renombre/PLAN.md`](design/renombre/PLAN.md).
 
 ## Why this exists
 
@@ -183,17 +210,22 @@ npm run tauri build    # .app + .dmg on macOS, .exe + .msi on Windows
 The macOS bundle is produced at:
 
 ```
-src-tauri/target/release/bundle/macos/O2 Cloud.app
-src-tauri/target/release/bundle/dmg/O2 Cloud_<version>_aarch64.dmg
+src-tauri/target/release/bundle/macos/Cúmulo.app
+src-tauri/target/release/bundle/dmg/Cúmulo_<version>_aarch64.dmg
 ```
 
 The Windows build is produced at:
 
 ```
 src-tauri\target\release\o2cloud-app.exe
-src-tauri\target\release\bundle\nsis\O2 Cloud_<version>_x64-setup.exe
-src-tauri\target\release\bundle\msi\O2 Cloud_<version>_x64_en-US.msi
+src-tauri\target\release\bundle\nsis\Cúmulo_<version>_x64-setup.exe
+src-tauri\target\release\bundle\msi\Cúmulo_<version>_x64_en-US.msi
 ```
+
+Local builds carry the name with its accent; on Linux the product name is
+`Cumulo` (a `.deb` package name can't have one). The release's files are
+renamed to ASCII by CI: `Cumulo_<version>_universal.dmg`,
+`Cumulo_<version>_x64-setup.exe`, `Cumulo_<version>_amd64.deb` and so on.
 
 The Windows installers are not code-signed, so SmartScreen may warn the first
 time they are run. Building from source avoids the installers entirely:
@@ -213,7 +245,7 @@ npm run release:version -- 0.2.0   # syncs all five version files
 npm run build
 (cd src-tauri && cargo test --locked)
 git commit -am "Release 0.2.0" && git push origin main
-git tag -a v0.2.0 -m "O2 Cloud 0.2.0"
+git tag -a v0.2.0 -m "Cúmulo 0.2.0"
 git push origin v0.2.0
 ```
 
@@ -231,7 +263,7 @@ downloads work after confirming the prompt.
 
 From 0.2.5 the app updates itself: on startup it reads `latest.json` from the
 latest GitHub release and, if there is a newer version, offers it with a
-notification and in Settings (**App O2 Cloud → Actualizar y reiniciar**). The
+notification and in Settings (**Cúmulo → Actualizar y reiniciar**). The
 update is installed only if it is signed with the app's own updater key
 (minisign, independent of code signing), never while a transfer runs, and with
 the same kind of installer the app came from (`.app`, NSIS or MSI, AppImage or
@@ -643,7 +675,10 @@ src-tauri/src/          Rust backend
   photos.m              Objective-C PhotoKit bridge
   library.rs            shared SHA-256 upload library and O2 snapshots
   commands.rs           Tauri commands
+  rename.rs             macOS: «O2 Cloud.app» renames itself to «Cúmulo.app»
 src-tauri/Info.plist    NSPhotoLibraryUsageDescription (Photos permission)
+src-tauri/windows/      NSIS hook that removes the old «O2 Cloud» install
+src-tauri/linux/        .desktop template («Cúmulo»; the Linux product name is Cumulo)
 src-tauri/bin/          bundled CLI binaries
 .githooks/              versioned Git hooks (gitleaks pre-commit)
 scripts/                hook setup and version bump
@@ -663,7 +698,7 @@ Thanks also for the quick fixes and the detailed work on 0.10–1.2, for the lab
 
 ## Disclaimer
 
-O2 Cloud and Movistar Cloud are trademarks of Telefónica. This is an unofficial client, not affiliated with, endorsed by or supported by Telefónica, O2, Movistar or Synchronoss. It uses the same unofficial SAPI as the CLI; the service can change at any time. Use it only with your own account and in accordance with the service terms.
+O2 Cloud and Movistar Cloud are trademarks of Telefónica. Cúmulo is an unofficial client, not affiliated with, endorsed by or supported by Telefónica, O2, Movistar or Synchronoss. It uses the same unofficial SAPI as the CLI; the service can change at any time. Use it only with your own account and in accordance with the service terms.
 
 ## Contributing
 

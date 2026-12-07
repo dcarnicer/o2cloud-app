@@ -24,8 +24,8 @@ especificidad**; dentro de una capa mandan, como siempre, la especificidad y el 
 | `vendor` | `leaflet/dist/leaflet.css` | CSS de terceros, por debajo de todo lo nuestro. |
 | `tokens` | `tokens/primitives.css`, `tokens/semantic.css`, `tokens/components.css` | Solo propiedades personalizadas en `:root`. |
 | `base` | `base.css` | Elementos sin clase: `body`, botones, el foco global. |
-| `components` | `components/*.css` | Piezas reutilizables: botones, campos, menú, diálogo, tabla, avisos, visor… |
-| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral, lista de una carpeta, transferencias, Ajustes, Fotos, Lugares, Mover, Papelera; y el bloque de movimiento reducido, el último. |
+| `components` | `components/*.css` | Piezas reutilizables: botones, campos, menú, diálogo, tabla, avisos, visor, la marca… |
+| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral, lista de una carpeta, transferencias, Ajustes, inicio de sesión, Fotos, Lugares, Mover, Papelera; y el bloque de movimiento reducido, el último. |
 | `utilities` | `utilities.css` | `.hidden`, `.spacer`, `.muted`, `.sr-only`: ganan a todo sin `!important`. |
 
 Reglas:
@@ -43,7 +43,7 @@ Reglas:
 
 ## Tokens
 
-Prefijo `--ui-` en todos (neutro: la app va a cambiar de nombre). Tres niveles, como en
+Prefijo `--ui-` en todos (neutro: no depende del nombre de la app). Tres niveles, como en
 sistema.md §4.2 y en `design/prototipo/tokens.css`:
 
 1. **Primitivos** (`tokens/primitives.css`): valores sin significado ni tema. Paletas
@@ -88,10 +88,9 @@ Nombres de las escalas:
 Valores que hoy son distintos (y se ven distintos, aunque sea poco) y que la escala del
 prototipo junta. No se han fusionado para no mover píxeles:
 
-- **Azules**: el acento (`--ui-blue-600` / `-400` en oscuro), el degradado de la marca
-  (`--ui-blue-500` → `--ui-sky-500`) y el `--ui-blue-700` fijo del reproductor
-  (`--ui-player-*`), el icono de los avisos (`--ui-toast-icon-info`) y el marcador del mapa
-  (`--ui-map-marker-bg`).
+- **Azules**: el acento (`--ui-blue-600` / `-400` en oscuro, también el de la marca) y el
+  `--ui-blue-700` fijo del reproductor (`--ui-player-*`), el icono de los avisos
+  (`--ui-toast-icon-info`) y el marcador del mapa (`--ui-map-marker-bg`).
 - **Texto sobre el acento**: `--ui-accent-on-solid` (oscuro en tema oscuro) frente al blanco
   fijo de `--ui-counter-fg`, `--ui-dropzone-pill-fg` y `--ui-selected-fg` (3,16:1 en
   oscuro).
@@ -111,7 +110,7 @@ prototipo junta. No se han fusionado para no mover píxeles:
   `--ui-border-default` y el de los demás campos `--ui-border-control`.
 - **Iconos de los avisos** (`--ui-toast-icon-*`, fijos) frente a los `*-solid` de cada estado.
 - **Escalas**: tamaños 9, 10 y 10,5 → `xs`; 14 → `md` o `lg`; 16, 17 y 18 → `lg` o un
-  `xl`; 30 y 42 son glifos (pasarán a tamaños de icono). Pesos 550, 650 y 800. Interlineados
+  `xl`; 30 y 42 son glifos (pasarán a tamaños de icono). Pesos 550 y 650. Interlineados
   1, 1,45 y 1,55. Radios 7, 9, 10, 11, 14 y 16, y `circle` frente a `full`. Duraciones
   100/140/150, 250 y 800/1400. Espacios de 1, 3, 5, 7, 9, 10, 11, 14, 18, 22, 28, 60 y 72 px.
 - **Capas**: el panel de transferencias y el pase de fotos empatan en 60, y el visor (55)

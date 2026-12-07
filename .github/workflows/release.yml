@@ -68,6 +68,32 @@ jobs:
           print(f"Releasing {expected}")
           PY
 
+      # The MSI's UpgradeCode is what lets an .msi install replace the one
+      # before it. Tauri derives it from productName, and the app was «O2
+      # Cloud» up to 0.5.6: pinned to that one, «Cúmulo» upgrades those
+      # installs instead of going next to them. It must never change.
+      - name: Check the MSI upgrade code
+        run: |
+          python3 - <<'PY'
+          import json
+
+          with open("src-tauri/tauri.conf.json", encoding="utf-8") as f:
+              config = json.load(f)
+          code = (
+              config.get("bundle", {})
+              .get("windows", {})
+              .get("wix", {})
+              .get("upgradeCode", "")
+          )
+          expected = "fa59e285-d8c6-5eeb-93d8-d82a57b568c7"
+          if code.lower() != expected:
+              raise SystemExit(
+                  f"bundle.windows.wix.upgradeCode is {code!r}, not {expected}: "
+                  "an .msi update would install next to the old app."
+              )
+          print(f"MSI upgrade code {code}")
+          PY
+
       - name: Check the signing secrets
         env:
           KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -103,7 +129,7 @@ jobs:
             gh release create "$TAG" \
               --draft \
               --verify-tag \
-              --title "O2 Cloud $TAG" \
+              --title "Cúmulo $TAG" \
               --notes-file .github/release-body.md
             release_id="$(gh release view "$TAG" --json databaseId --jq .databaseId)"
           fi
@@ -266,6 +292,9 @@ jobs:
         env:
           CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
+          # The certificate keeps its name: a new one would change the
+          # signature, and everyone would lose the Photos permission and
+          # the keychain's «Permitir siempre» (RELEASING.md).
           IDENTITY: O2 Cloud self-signed (dcarnicer)
         run: |
           set -euo pipefail
@@ -332,6 +361,12 @@ jobs:
           releaseDraft: true
           uploadUpdaterJson: false
           retryAttempts: 2
+          # ASCII names, the same on every platform (productName is «Cúmulo»,
+          # and «Cumulo» on Linux): Cumulo_<version>_universal.dmg,
+          # _universal.app.tar.gz, _x64-setup.exe, _x64.msi, _amd64.deb and
+          # _amd64.AppImage (and their .sig). GitHub would rewrite the «ú» in
+          # its own way. latest.json is written from these names below.
+          releaseAssetNamePattern: "Cumulo_[version]_[arch][setup][ext]"
           args: ${{ matrix.args }}
 
   updater-json:

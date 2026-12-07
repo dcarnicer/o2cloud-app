@@ -1164,7 +1164,7 @@ junto al arm64; la app y el resto de componentes ya eran universales.
       Ajustes › General › Información › Apps para Intel.
 - [ ] Probar el CLI universal en un Mac Intel.
 
-### 38. CLI 2.2.0 y la sesión en el llavero — rama `cli-v2-ux` (7 dic 2026)
+### 38. CLI 2.2.0, la sesión en el llavero y el nombre Cúmulo — rama `cli-v2-ux` (7 dic 2026)
 
 La app lee el esquema 2 del CLI y exige e incluye la 2.2.0; la 1.x ya no
 sirve. La 2.x guarda los secretos de la sesión en el llavero del sistema
@@ -1172,8 +1172,8 @@ sirve. La 2.x guarda los secretos de la sesión en el llavero del sistema
 en Linux) y el resto en `auth.json`; su primera ejecución mueve sola la
 sesión de la 1.x, y desde entonces una 0.5.x ya no la lee. La release deja
 al CLI usar el llavero (la app ya no fuerza `O2CLOUD_KEYCHAIN=0`, que queda
-para un NAS, un servidor o tareas sin escritorio). Versión de la app por
-decidir.
+para un NAS, un servidor o tareas sin escritorio). La rama sale entera como
+**Cúmulo 1.0.0** (el renombre, al final de esta sección).
 
 - [x] 156 salidas reales de la 2.2.0 contra el O2 simulado del CLI (92 de
       lecturas y acciones, 64 de transferencias), ninguna escrita a mano: un
@@ -1248,6 +1248,164 @@ decidir.
       `.app` de la release que dice 11.0, que abre en un Mac con macOS 11 si
       hay uno a mano (con «Subir desde Fotos») y que en uno con 10.15 macOS
       no la deja abrir.
+
+#### Renombre a Cúmulo
+
+La app pasa de «O2 Cloud» a **Cúmulo** («Cliente para O2 Cloud y Movistar
+Cloud») con el icono C «Ventana». Se quedan el identificador
+`es.dabi.o2cloud`, el ejecutable `o2cloud-app`, el CLI, el certificado, las
+claves `o2cloud.*` del `localStorage` y `/.o2cloud-gui`. Plan y motivos:
+`design/renombre/PLAN.md`. Lo que no se puede probar sin instaladores va con
+los pasos exactos; las pruebas que imitan al actualizador se hacen con el
+borrador, antes de publicar.
+
+- [x] `rename.rs`: 12 tests con carpetas temporales (nunca `/Applications`):
+      renombra `O2 Cloud.app` a `Cúmulo.app` y abre la copia renombrada;
+      deja cualquier otro nombre; no pisa un `Cúmulo.app` que ya esté (ni
+      en NFD); deshace el cambio si la copia renombrada no abre; sigue con el
+      nombre viejo si no puede renombrar (carpeta de solo lectura); avisa de
+      una segunda copia solo si es esta app (identificador en su
+      `Info.plist`). En builds de depuración (`tauri dev`) no hace nada.
+- [x] `npx tauri inspect wix-upgrade-code`: «Application Upgrade Code
+      override: fa59e285-d8c6-5eeb-93d8-d82a57b568c7» (el derivado de
+      «Cúmulo» sería `f9a14048-…`); el paso nuevo de `release.yml` lo
+      comprueba igual.
+- [x] Ninguna «ú» en NFD:
+      `LC_ALL=C grep -rn $'u\xcc\x81' --exclude-dir=node_modules --exclude-dir=target --exclude-dir=.git .`
+      no encuentra nada.
+- [x] `releaseAssetNamePattern` leído en el código de `tauri-action@v1`
+      (`createArtifact`, `getAssetName`, `ghAssetName`): da
+      `Cumulo_<v>_universal.dmg`, `…_universal.app.tar.gz`,
+      `…_x64-setup.exe`, `…_x64.msi`, `…_amd64.deb`, `…_amd64.AppImage` y sus
+      `.sig`; GitHub no los cambia (solo letras, cifras, `_`, `-` y puntos).
+- [x] `src-tauri/windows/hooks.nsh` revisado contra la plantilla de NSIS de
+      `tauri-bundler` 2.10.4 (no hay `makensis` aquí): se incluye antes de los
+      `!define` y se expande al final de la sección `Install`.
+      `SetLnkAppUserModelId` usa `$0`–`$5`, así que el indicador del acceso
+      del escritorio va en `$R9` (el boceto del plan lo perdía).
+- [x] `cargo test` (191, 10 en vivo ignorados), `cargo clippy --all-targets`
+      sin avisos nuevos y `npm run build`.
+- [x] Arnés: frente a la línea base anterior cambian 79 de 83 capturas, todas
+      por el nombre: la marca y «Cúmulo» en la barra superior (el chip de
+      sesión se desplaza), el diálogo de inicio de sesión (marca, nombre y
+      descripción), Ajustes (sección «Cúmulo» con la descripción y la ruta
+      real del CLI incluido, que desplaza lo de debajo), el aviso de versión
+      nueva y el permiso de Fotos («Cúmulo necesita permiso…»). Las 4 iguales
+      son el visor y el pase, que tapan la barra. Línea base rehecha; una
+      segunda comparación da 83 de 83 iguales. `axe.json` pierde el fallo de
+      contraste del distintivo «O2» (un degradado); `a11y.mjs --baseline`: 0
+      empeoran, 0 mejoran. Los avisos de renombrado y de copia duplicada se
+      miraron con un escenario temporal (no está en el arnés).
+
+Antes de etiquetar, en el Mac:
+
+- [ ] `./app.sh build` → `src-tauri/target/release/bundle/macos/Cúmulo.app`.
+      `plutil -p …/Cúmulo.app/Contents/Info.plist`: `CFBundleName` y
+      `CFBundleDisplayName` = `Cúmulo`, `CFBundleExecutable` = `o2cloud-app`,
+      `CFBundleIdentifier` = `es.dabi.o2cloud`, `NSPhotoLibraryUsageDescription`
+      = «Cúmulo necesita acceso a tu biblioteca de Fotos… a O2 Cloud.».
+      El icono del Finder es el nuevo.
+- [ ] Renombrado en local: **cierra antes la app instalada** (las dos copias
+      compartirían `queue.json`) y deja la cola vacía o en pausa.
+      `mkdir -p /tmp/renombre && cp -R src-tauri/target/release/bundle/macos/Cúmulo.app "/tmp/renombre/O2 Cloud.app" && open "/tmp/renombre/O2 Cloud.app"`
+      → queda solo `/tmp/renombre/Cúmulo.app`, la app se abre una sola vez y
+      avisa «O2 Cloud ahora se llama Cúmulo…». Ciérrala.
+- [ ] Sin poder renombrar: borra `/tmp/renombre/Cúmulo.app`, vuelve a
+      copiar la app como `/tmp/renombre/O2 Cloud.app`, `chmod a-w /tmp/renombre`
+      y ábrela: arranca con el nombre viejo, sin errores, y Ajustes › Cúmulo
+      dice que no ha podido cambiar el nombre. Ciérrala,
+      `chmod u+w /tmp/renombre && rm -rf /tmp/renombre` (una sola copia
+      instalada).
+- [ ] La ventana se titula «Cúmulo»; la de inicio de sesión de O2, «Iniciar
+      sesión en O2 Cloud».
+
+Borrador de la release:
+
+- [ ] 11 archivos `Cumulo_<v>_…` (ASCII) más `latest.json` y
+      `SHA256SUMS.txt`; `shasum -a 256 -c SHA256SUMS.txt` da OK.
+- [ ] `latest.json`: la versión y las 8 plataformas apuntan a esos archivos
+      (`gh release download vX --pattern latest.json --output - | jq '.version, (.platforms | map_values(.url))'`).
+- [ ] Título de la release «Cúmulo vX».
+- [ ] `.deb`: `dpkg-deb -f Cumulo_<v>_amd64.deb Package Conflicts Replaces Description`
+      → `cumulo`, `o2-cloud`, `o2-cloud`, «Cliente para O2 Cloud y Movistar
+      Cloud»; `dpkg-deb -c` contiene `usr/share/applications/Cumulo.desktop`
+      (con `Name=Cúmulo`) y `usr/lib/Cumulo/bin/linux-x86_64/o2cloud`.
+
+macOS, 0.5.6 → 1.0.0 imitando el actualizador. Con la app cerrada, copia de
+seguridad de `/Applications/O2 Cloud.app`; `mkdir -p /tmp/x /tmp/backup &&
+tar -xzf Cumulo_<v>_universal.app.tar.gz -C /tmp/x`; cambia el **contenido**
+manteniendo la ruta vieja (`mv "/Applications/O2 Cloud.app" /tmp/backup/ &&
+mv /tmp/x/*.app "/Applications/O2 Cloud.app"`) y abre «O2 Cloud». Después
+de publicar, otra vez con el actualizador de verdad.
+
+- [ ] Queda **una sola** app, `/Applications/Cúmulo.app`; no hay
+      `O2 Cloud.app`. Avisa «O2 Cloud ahora se llama Cúmulo…».
+- [ ] Finder, Dock (también si estaba fijada), Launchpad y Spotlight dicen
+      Cúmulo; la barra de menús, «Acerca de Cúmulo», «Ocultar Cúmulo» y
+      «Salir de Cúmulo» también.
+- [ ] El icono nuevo se ve en el Dock y en el Finder (si no, `touch` del
+      bundle).
+- [ ] La vista Fotos lista sin volver a pedir permiso; en Ajustes del
+      Sistema › Privacidad › Fotos aparece «Cúmulo».
+- [ ] La sesión sigue sin pedir la contraseña del llavero (`o2cloud` /
+      `o2cloud-cli`).
+- [ ] La cola se reanuda si estaba en marcha al actualizar
+      (`o2cloud.resumeQueueAfterUpdate`); Ajustes muestra el CLI incluido en
+      `…/Cúmulo.app/Contents/Resources/bin/macos/o2cloud`.
+- [ ] `codesign -d -r- /Applications/Cúmulo.app` → el mismo requisito
+      (`identifier "es.dabi.o2cloud" and certificate leaf = H"c3dcfb53…"`).
+- [ ] Copia duplicada: con `O2 Cloud.app` (0.5.6) y `Cúmulo.app` instaladas,
+      abrir Cúmulo → aviso «En Aplicaciones queda una copia vieja de la app,
+      «O2 Cloud»…» y la misma línea en Ajustes; no toca ninguna de las dos.
+- [ ] Un `.dmg` nuevo montado se llama «Cúmulo» y contiene `Cúmulo.app`.
+
+Windows NSIS: 0.5.6 instalada con el `-setup.exe` → 1.0.0. Imitando el
+actualizador: `Cumulo_<v>_x64-setup.exe /P /UPDATE /R`; después, con el
+actualizador de verdad.
+
+- [ ] Existe `%LOCALAPPDATA%\Cúmulo\o2cloud-app.exe`;
+      `%LOCALAPPDATA%\O2 Cloud` ya no existe.
+- [ ] En Inicio está «Cúmulo» y no «O2 Cloud». Si había acceso en el
+      escritorio, ahora es «Cúmulo».
+- [ ] En «Aplicaciones instaladas» solo está «Cúmulo» (editor «dabi»); en el
+      registro no quedan `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\O2 Cloud`
+      ni `HKCU\Software\dabi\O2 Cloud`.
+- [ ] La app se abre sola tras instalar, con la cola, los ajustes y la
+      sesión (Administrador de credenciales) intactos;
+      `%APPDATA%\es.dabi.o2cloud` intacto.
+- [ ] El Administrador de tareas muestra «Cúmulo». El anclaje a la barra de
+      tareas se ha perdido: anclar Cúmulo otra vez (dicho en las notas).
+- [ ] Instalación manual (doble clic, sin `/UPDATE`) encima de «O2 Cloud»: el
+      mismo resultado.
+- [ ] Instalación limpia, sin «O2 Cloud»: el hook no hace nada (un solo
+      acceso «Cúmulo» en Inicio).
+
+Windows MSI: 0.5.6 instalada con el `.msi` → 1.0.0. Imitando el
+actualizador: `msiexec /i Cumulo_<v>_x64.msi /passive /promptrestart AUTOLAUNCHAPP=True`.
+
+- [ ] Solo «Cúmulo» en «Aplicaciones instaladas»; existe
+      `C:\Program Files\Cúmulo` y no `C:\Program Files\O2 Cloud`; accesos
+      «Cúmulo».
+- [ ] Datos, cola y sesión intactos.
+
+Linux:
+
+- [ ] `.deb`: con `o2-cloud` 0.5.6 instalado, `sudo dpkg -i Cumulo_<v>_amd64.deb`
+      (lo que hace el actualizador con `pkexec`) → «will remove o2-cloud in
+      favour of cumulo»; `dpkg -l | grep -E 'o2-cloud|cumulo'` muestra solo
+      `cumulo`; el menú dice «Cúmulo» (y lo encuentra «O2»); la app arranca
+      (`/usr/bin/o2cloud-app`) y Ajustes encuentra el CLI incluido en
+      `/usr/lib/Cumulo/…`. Después, con el actualizador de verdad.
+- [ ] AppImage: actualizar desde la app reemplaza el archivo en su sitio y
+      arranca.
+
+Después de publicar:
+
+- [ ] Actualizar de verdad desde la 0.5.6 en el Mac (el flujo de siempre) y
+      repetir lo de macOS.
+- [ ] `gh repo edit --description "Cúmulo: unofficial desktop client for O2 Cloud and Movistar Cloud (Tauri + o2cloud-cli)."`;
+      la página de la release y el README dicen «Cúmulo» y mantienen el
+      aviso de no afiliación.
 
 ## Cómo limpiar después de una prueba
 

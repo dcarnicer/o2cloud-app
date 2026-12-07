@@ -1,4 +1,4 @@
-# O2 Cloud en Linux (WSL2)
+# Cúmulo en Linux (WSL2)
 
 Esta nota recoge la prueba de la app en Linux x86_64 mediante **WSL2 + WSLg**.
 No sustituye a una prueba en un escritorio Linux nativo, pero sirve para
@@ -200,12 +200,33 @@ un Linux nativo, `o2cloud login` debería abrir su ventana con normalidad.
 - La ventana se capturó con X11 (`import -window …`) para comprobar que se
   pintaba correctamente.
 
+## Paquetes: nombre en Linux
+
+En Linux el `productName` es **«Cumulo»**, sin tilde
+(`src-tauri/tauri.linux.conf.json`): el nombre del paquete `.deb` sale de él y
+no admite la «ú». El lanzador muestra «Cúmulo» con la plantilla
+`src-tauri/linux/cumulo.desktop` (`Name=Cúmulo`; `Keywords` incluye «O2»).
+
+- El paquete `.deb` se llama **`cumulo`** y sustituye a **`o2-cloud`** (el de
+  la app hasta la 0.5.6) con `Conflicts`/`Replaces: o2-cloud`: `dpkg -i`, lo
+  que hace el actualizador con `pkexec`, quita el viejo e instala el nuevo. Sin
+  eso fallaría, porque los dos traen `/usr/bin/o2cloud-app`.
+- El ejecutable sigue siendo `/usr/bin/o2cloud-app`; los recursos (el CLI
+  incluido) pasan de `/usr/lib/O2 Cloud/` a `/usr/lib/Cumulo/`, y la entrada
+  del menú, a `Cumulo.desktop`. Un anclaje al dock hay que rehacerlo.
+- El AppImage se actualiza en su sitio y conserva el nombre de archivo que
+  tuviera.
+
+Las rutas `~/o2cloud-app-linux` de esta nota son las del clon del repo, no de
+la app.
+
 ## Pendiente
 
 - Probar en un escritorio Linux nativo (GNOME/KDE, Wayland y X11).
 - Completar el login del CLI en Linux.
 - Probar subida, descarga, borrado y troceado en Linux.
-- Generar bundles `.deb`/AppImage y revisar iconos/recursos.
+- Generar bundles `.deb`/AppImage y revisar iconos/recursos (y la
+  actualización de `o2-cloud` 0.5.6 a `cumulo`, `PENDING_TESTS.md` §38).
 - Probar el binario oficial 2.2.0 que llevan las releases en Ubuntu 22.04 y
   24.04: login, la sesión en el Secret Service (GNOME Keyring, KWallet) y sin
   él (todo en `auth.json`).

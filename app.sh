@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Run, build or open the O2 Cloud desktop app on macOS.
+# Run, build or open the Cúmulo desktop app on macOS.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-APP_PATH="src-tauri/target/release/bundle/macos/O2 Cloud.app"
+APP_PATH="src-tauri/target/release/bundle/macos/Cúmulo.app"
 DMG_DIR="src-tauri/target/release/bundle/dmg"
 
 usage() {

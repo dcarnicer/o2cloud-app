@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="stylesheet" href="/src/styles/index.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>O2 Cloud</title>
+    <title>Cúmulo</title>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
@@ -12,8 +12,21 @@
     <div id="app">
       <header class="topbar">
         <h1 class="brand">
-          <span class="brand-mark">O2</span>
-          <span class="brand-name">Cloud</span>
+          <!-- La marca de Cúmulo (design/icono/marca-c.svg), a una tinta
+               (currentColor: el acento, components/brand-mark.css). Está
+               también en el diálogo de inicio de sesión, cada copia con su
+               propio id de recorte. -->
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <clipPath id="marca-barra">
+              <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
+            </clipPath>
+            <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
+            <g clip-path="url(#marca-barra)" fill="currentColor" stroke="none">
+              <circle cx="9.4" cy="12.1" r="1.6" />
+              <path d="M 2 17.4 C 8 17.4 12.4 15.9 22 12.8 L 22 20 L 2 20 Z" />
+            </g>
+          </svg>
+          <span class="brand-name">Cúmulo</span>
         </h1>
 
         <button id="session-badge" class="badge" title="Estado de la sesión">
@@ -209,6 +222,19 @@
     <!-- Login -->
     <div id="login-modal" class="modal hidden">
       <div class="modal-card" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="login-title">
+        <p class="login-brand">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <clipPath id="marca-login">
+              <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
+            </clipPath>
+            <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
+            <g clip-path="url(#marca-login)" fill="currentColor" stroke="none">
+              <circle cx="9.4" cy="12.1" r="1.6" />
+              <path d="M 2 17.4 C 8 17.4 12.4 15.9 22 12.8 L 22 20 L 2 20 Z" />
+            </g>
+          </svg>
+          <span><strong class="login-brand-name">Cúmulo</strong> · Cliente para O2 Cloud y Movistar Cloud</span>
+        </p>
         <h2 id="login-title">Conecta con O2 Cloud</h2>
         <p class="muted">
           Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y
@@ -395,7 +421,11 @@
         </section>
 
         <section class="settings-section">
-          <h3>App O2 Cloud</h3>
+          <h3>Cúmulo</h3>
+          <p class="help">
+            Cliente para O2 Cloud y Movistar Cloud. No oficial: no está afiliado
+            a Telefónica, O2 ni Movistar.
+          </p>
           <div id="settings-app-info" class="cli-details"></div>
           <div id="app-update-result" class="update-result"></div>
           <div class="modal-actions left">

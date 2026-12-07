@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Cumulo",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "conflicts": ["o2-cloud"],
+        "replaces": ["o2-cloud"],
+        "desktopTemplate": "./linux/cumulo.desktop"
+      }
+    }
+  }
+}

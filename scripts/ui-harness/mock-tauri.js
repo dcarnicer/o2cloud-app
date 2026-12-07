@@ -27,6 +27,7 @@
       emptyTrash: false,
       emptyShares: false,
       libraryCheck: null,
+      appCopy: null,
       latency: 25,
     },
     window.__HARNESS_CONFIG__ || {},
@@ -618,6 +619,7 @@
 
     // La app
     get_cli_info: () => F.cli,
+    app_copy_status: () => C.appCopy ?? { renamed: false, old_name: false, other_copy: null },
     get_settings: () => settings,
     save_settings: ({ settings: next }) => Object.assign(settings, next),
     photos_access_status: () => ({ available: true, status: C.photosStatus }),

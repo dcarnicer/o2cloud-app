@@ -1,6 +1,34 @@
-A native desktop client for **O2 Cloud / Movistar Cloud** (Telefónica España),
-built with Tauri 2 and backed by
+**Cúmulo** is a native desktop client for **O2 Cloud and Movistar Cloud**
+(Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
+
+## New name: O2 Cloud is now Cúmulo
+
+Up to 0.5.6 this app was called **O2 Cloud**. «O2» is a Telefónica trademark,
+and an unofficial app shouldn't use it as its name and logo, so from this
+version it is **Cúmulo**, with a new icon. It is the same app: **your
+settings, transfer queue, upload library and session are kept**, and so are
+the Photos permission on macOS and the bundled `o2cloud` CLI. Updating from
+the app («Actualizar y reiniciar») takes care of the rest; so does installing
+this version over the old one:
+
+- **macOS:** the update is installed where «O2 Cloud» was, and the first time
+  it starts the app renames itself to «Cúmulo» in Applications and opens
+  again. If it can't (for example, another user's Applications folder), it
+  keeps working under the old name and Settings says so: rename it in Finder
+  with the app closed. If you drag the new `.dmg` into Applications and keep
+  the old app, Cúmulo asks you to move «O2 Cloud» to the Trash: two copies
+  would share the same queue.
+- **Windows:** the installer removes «O2 Cloud» (without touching its data)
+  and installs «Cúmulo» with its Start menu shortcut, and a desktop one if you
+  had one. **Pin it to the taskbar again**: the old pin goes with the old app.
+  `.msi` installs are upgraded in place.
+- **Linux:** the `.deb` package is now `cumulo` and replaces `o2-cloud`; the
+  launcher shows «Cúmulo» (pin it again if it was in the dock). The AppImage
+  is updated in place and keeps its file name.
+
+Search for «Cúmulo», not «O2», in Spotlight, the Start menu or your
+launcher. Downloads are now named `Cumulo_<version>_…`.
 
 ## Changes
 
@@ -65,8 +93,9 @@ open them:
 The CLI, its O2 API implementation and the file-splitting logic come from
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), created by
 [Daniel Pérez Fernández (@danielperez9430)](https://github.com/danielperez9430)
-and released under the MIT license. This desktop app is an independent GUI
-layer and is not affiliated with O2 or Telefónica.
+and released under the MIT license. Cúmulo is an independent GUI layer and is
+not affiliated with Telefónica, O2 or Movistar. O2 Cloud and Movistar Cloud
+are trademarks of Telefónica.
 
 See
 [THIRD_PARTY_NOTICES.md](https://github.com/dcarnicer/o2cloud-app/blob/main/THIRD_PARTY_NOTICES.md)

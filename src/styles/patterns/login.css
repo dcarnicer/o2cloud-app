@@ -1,0 +1,25 @@
+/* Diálogo de inicio de sesión: la marca, el nombre y la descripción de la app
+   encima del título. */
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+/* Gana a `.modal-card p` (components) por la capa. */
+.modal-card .login-brand {
+  margin: 0 0 var(--ui-space-3);
+}
+
+.login-brand .brand-mark {
+  width: var(--ui-brand-mark-size-sm);
+  height: var(--ui-brand-mark-size-sm);
+}
+
+.login-brand-name {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
+}

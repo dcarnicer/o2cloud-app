@@ -1,5 +1,6 @@
 #!/usr/bin/env pwsh
-# Run, build or open the O2 Cloud desktop app on Windows.
+# Run, build or open the Cumulo desktop app on Windows. (ASCII on purpose:
+# Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page.)
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8

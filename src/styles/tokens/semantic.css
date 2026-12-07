@@ -132,7 +132,6 @@
   --ui-shadow-track: inset 0 0 0 1px var(--ui-border-default); /* borde interior de pistas */
   --ui-shadow-primary: 0 4px 14px var(--ui-accent-glow);
   --ui-shadow-dropzone: 0 10px 30px var(--ui-accent-glow-strong);
-  --ui-shadow-brand: 0 4px 14px var(--ui-blue-500-a35);
   --ui-shadow-marker: 0 2px 6px var(--ui-black-a35);
   --ui-shadow-media: 0 10px 40px var(--ui-black-a50);
 

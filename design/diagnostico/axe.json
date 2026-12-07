@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 14:21",
+  "generated": "2026-12-07 17:04",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -70,26 +70,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -185,26 +172,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -311,26 +285,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -647,27 +608,14 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 5,
+          "count": 4,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]",
             "#selection-clear"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -795,26 +743,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -907,26 +842,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1036,26 +958,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1187,9 +1096,8 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 28,
+          "count": 27,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]",
@@ -1198,21 +1106,10 @@
             "li:nth-child(2) > .card[type=\"button\"] > .card-text > strong",
             "li:nth-child(2) > .card[type=\"button\"] > .card-text > span",
             "li:nth-child(3) > .card[type=\"button\"] > .card-text > strong",
-            "li:nth-child(3) > .card[type=\"button\"] > .card-text > span"
+            "li:nth-child(3) > .card[type=\"button\"] > .card-text > span",
+            "li:nth-child(4) > .card[type=\"button\"] > .card-text > strong"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1308,6 +1205,18 @@
                 "fontWeight": "normal",
                 "messageKey": "bgGradient"
               }
+            },
+            {
+              "target": "li:nth-child(4) > .card[type=\"button\"] > .card-text > strong",
+              "html": "<strong>Otoño 2025</strong>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
             }
           ]
         }
@@ -1387,26 +1296,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1485,26 +1381,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1597,26 +1480,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1740,26 +1610,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1838,26 +1695,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -1936,9 +1780,8 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 6,
+          "count": 5,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]",
@@ -1946,18 +1789,6 @@
             "#player-close"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -2052,26 +1883,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",
@@ -2567,26 +2385,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            ".brand-mark",
             "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": ".brand-mark",
-              "html": "<span class=\"brand-mark\">O2</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "bold",
-                "messageKey": "bgGradient"
-              }
-            },
             {
               "target": "#transfers-btn > span[aria-hidden=\"true\"]",
               "html": "<span aria-hidden=\"true\">⇅</span>",

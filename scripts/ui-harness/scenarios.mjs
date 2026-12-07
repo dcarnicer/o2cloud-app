@@ -976,7 +976,7 @@ export const scenarios = [
     caveat: "macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI.",
     parts: {
       1: "arriba: «Subidas y vista» y «Velocidad de las transferencias»",
-      2: "«App O2 Cloud» y «CLI de O2 Cloud»",
+      2: "«Cúmulo» y «CLI de O2 Cloud»",
       3: "«Biblioteca de subidas» y «Sesión»",
       4: "final: «Sesión» y «Atajos de teclado»",
       5: "quinta pantalla",

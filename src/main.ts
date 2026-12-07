@@ -342,6 +342,17 @@ interface PhotosAccess {
   status: string;
 }
 
+/** Where this copy of the app runs from (`rename.rs`; only macOS says
+ * anything): the app was «O2 Cloud» up to 0.5.6. */
+interface AppCopy {
+  /** This launch follows the rename of «O2 Cloud.app» to «Cúmulo.app». */
+  renamed: boolean;
+  /** It still runs from «O2 Cloud.app»: it couldn't rename itself. */
+  old_name: boolean;
+  /** Another copy of the app next to this one, if there's one. */
+  other_copy: string | null;
+}
+
 interface Crumb {
   id: number | null;
   name: string;
@@ -5017,7 +5028,7 @@ function showPhotosPermission(status: string) {
 
   if (status === "not_determined") {
     text.textContent =
-      "O2 Cloud necesita permiso para leer tu biblioteca y subir los originales, también los que solo están en iCloud.";
+      "Cúmulo necesita permiso para leer tu biblioteca y subir los originales, también los que solo están en iCloud.";
     button.textContent = "Permitir acceso a Fotos";
     button.classList.remove("hidden");
   } else if (status === "denied") {
@@ -6213,7 +6224,14 @@ function populateSettings() {
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
   ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
-  $("#settings-app-info").textContent = appVersion ? `Versión: ${appVersion}` : "";
+  const appDetails = $("#settings-app-info");
+  appDetails.replaceChildren();
+  for (const line of [appVersion ? `Versión: ${appVersion}` : "", ...appCopyLines()]) {
+    if (!line) continue;
+    const div = document.createElement("div");
+    div.textContent = line;
+    appDetails.appendChild(div);
+  }
 
   const cliDetails = $("#settings-cli-info");
   cliDetails.replaceChildren();
@@ -6538,10 +6556,45 @@ function openSettingsAt(selector: string) {
 
 /** The app's version, shown in Settings. */
 let appVersion = "";
+/** Where this copy runs from, on macOS (after the rename from «O2 Cloud»). */
+let appCopy: AppCopy | null = null;
 /** A newer version found by the last check, ready to install. */
 let pendingAppUpdate: Update | null = null;
 /** Closes the notification of a new app version, if it's showing. */
 let dismissAppUpdateNotice: (() => void) | null = null;
+
+/** What to say about another copy of the app next to this one: two copies
+ * would share the queue. Empty if there's none. */
+function appCopyWarning(): string {
+  const other = appCopy?.other_copy;
+  if (!other) return "";
+  const folder = other.slice(0, other.lastIndexOf("/")) || "/";
+  const where = folder === "/Applications" ? "Aplicaciones" : folder;
+  return appCopy?.old_name
+    ? `Esta copia de la app aún se llama «O2 Cloud» y en ${where} ya está «Cúmulo». Deja solo una: cierra esta y llévala a la Papelera, porque las dos usan la misma cola.`
+    : `En ${where} queda una copia vieja de la app, «O2 Cloud». Deja solo una: ciérrala y llévala a la Papelera, porque las dos usan la misma cola.`;
+}
+
+/** The lines Settings adds about the app's name and copies, on macOS. */
+function appCopyLines(): string[] {
+  if (!appCopy) return [];
+  const warning = appCopyWarning();
+  if (warning) return [warning];
+  return appCopy.old_name
+    ? ["La app no ha podido cambiar su nombre de «O2 Cloud» a «Cúmulo». Puedes cambiárselo tú en el Finder, con la app cerrada."]
+    : [];
+}
+
+/** On start: say the app has a new name, the first time it opens as Cúmulo,
+ * and whether a second copy is next to it. */
+function noticeAppCopy() {
+  if (!appCopy) return;
+  if (appCopy.renamed) {
+    toast("O2 Cloud ahora se llama Cúmulo. Tus datos, la sesión y la cola siguen igual.", "info", 10000);
+  }
+  const warning = appCopyWarning();
+  if (warning) toast(warning, "info", 20000);
+}
 
 /** Whether an operation that isn't a queued transfer (a delete, a library
  * sync, a CLI update) is still going on. */
@@ -6591,7 +6644,7 @@ async function notifyAppUpdate() {
   showAppUpdate(update);
   if (!update) return;
   dismissAppUpdateNotice = toast(
-    `Hay una versión nueva de O2 Cloud: ${update.version} (tienes la ${update.currentVersion}).`,
+    `Hay una versión nueva de Cúmulo: ${update.version} (tienes la ${update.currentVersion}).`,
     "info",
     0,
     {
@@ -6668,7 +6721,7 @@ async function installAppUpdate() {
   // starts with the next launch.
   if (operationsRunning()) {
     resumeQueue();
-    result.textContent = `${update.version} instalada. Se usará al volver a abrir O2 Cloud.`;
+    result.textContent = `${update.version} instalada. Se usará al volver a abrir Cúmulo.`;
     button.classList.add("hidden");
     button.disabled = false;
     pendingAppUpdate = null;
@@ -6902,6 +6955,13 @@ async function bootstrap() {
     appVersion = await getVersion();
   } catch {
     // Settings just doesn't show it.
+  }
+
+  try {
+    appCopy = await invoke<AppCopy>("app_copy_status");
+    noticeAppCopy();
+  } catch {
+    // An older backend: nothing to say.
   }
 
   try {

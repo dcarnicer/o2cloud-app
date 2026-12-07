@@ -254,7 +254,8 @@ async fn login_cookies(app: &AppHandle) -> Result<(String, String), String> {
         let _ = existing.destroy();
     }
     let mut builder = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::External(url))
-        .title("O2 Cloud — Iniciar sesión")
+        // O2's own login page: the title names the service, not the app.
+        .title("Iniciar sesión en O2 Cloud")
         .inner_size(480.0, 700.0)
         .center()
         .incognito(true);

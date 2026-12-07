@@ -7,6 +7,7 @@ mod download_dir;
 mod library;
 mod photos;
 mod queue;
+mod rename;
 mod sync_dir;
 mod transfer;
 mod types;
@@ -22,7 +23,7 @@ use tauri::Manager;
 fn prevent_app_nap() {
     use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 
-    let reason = NSString::from_str("O2 Cloud listing and transfers");
+    let reason = NSString::from_str("Cúmulo listing and transfers");
     let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
         NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
         &reason,
@@ -32,6 +33,13 @@ fn prevent_app_nap() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // «O2 Cloud.app» becomes «Cúmulo.app» and opens again: before anything
+    // starts (setup() starts the queue), so two copies never share it.
+    #[cfg(target_os = "macos")]
+    if rename::rename_and_relaunch() {
+        return;
+    }
+
     #[cfg(target_os = "macos")]
     prevent_app_nap();
 
@@ -104,6 +112,7 @@ pub fn run() {
             commands::check_local_files,
             commands::sync_plan,
             commands::install_cli_update,
+            rename::app_copy_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

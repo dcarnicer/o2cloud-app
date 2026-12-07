@@ -472,7 +472,8 @@ export function buildFixture() {
   return {
     appVersion: "0.5.6",
     cli: {
-      path: "/Applications/O2 Cloud.app/Contents/MacOS/o2cloud",
+      // La ruta real del CLI incluido en la app de macOS.
+      path: "/Applications/Cúmulo.app/Contents/Resources/bin/macos/o2cloud",
       version: "2.2.0",
       source: "bundled",
       available: true,

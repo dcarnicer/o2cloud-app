@@ -1,4 +1,4 @@
-# Releasing O2 Cloud
+# Releasing Cúmulo
 
 This is the canonical release checklist. Follow it in order so every release is
 built, checked and published the same way.
@@ -44,6 +44,12 @@ signed with it; see [The updater signing key](#the-updater-signing-key).
   unless the build is actually signed.
 - Keep the bundled CLI pinned until changing it is a deliberate, reviewed
   change (see [Changing the bundled CLI](#changing-the-bundled-cli)).
+- Never change `bundle.windows.wix.upgradeCode`
+  (`fa59e285-d8c6-5eeb-93d8-d82a57b568c7`, the one Tauri derived from «O2
+  Cloud»): it is what lets an `.msi` install of Cúmulo replace the old app
+  instead of going next to it. CI refuses any other. Nor the identifier
+  (`es.dabi.o2cloud`), the executable's name (`o2cloud-app`) or the macOS
+  certificate; see [Renamed from O2 Cloud](#renamed-from-o2-cloud).
 
 ## 1. Start from a clean main
 
@@ -129,14 +135,16 @@ gh run list --workflow gitleaks --limit 1
 ## 5. Create and push the tag
 
 ```bash
-git tag -a v0.2.0 -m "O2 Cloud 0.2.0"
+git tag -a v0.2.0 -m "Cúmulo 0.2.0"
 git push origin v0.2.0
 ```
 
 Pushing the tag triggers `.github/workflows/release.yml`. It:
 
-1. verifies the tag against all version files;
-2. creates the draft release from `.github/release-body.md`;
+1. verifies the tag against all version files, and that the MSI upgrade code
+   is still the pinned one;
+2. creates the draft release, titled «Cúmulo vX.Y.Z», from
+   `.github/release-body.md`;
 3. builds macOS universal, Windows x64 and Linux x64;
 4. uploads the installers and their updater signatures (`.sig`) to the draft;
 5. writes `latest.json` for the in-app updater from those signatures,
@@ -162,15 +170,21 @@ updater-json
 checksums
 ```
 
-Expected draft assets (names include the version):
+Expected draft assets, all named in ASCII by `releaseAssetNamePattern`
+(`Cumulo_[version]_[arch][setup][ext]`; GitHub would rewrite the «ú» its own
+way):
 
-- macOS: universal `.dmg` (arm64 + x86_64).
-- Windows: `.msi` and NSIS `-setup.exe`.
-- Linux: `.AppImage` and `.deb`.
+- macOS: `Cumulo_X.Y.Z_universal.dmg` (arm64 + x86_64) and
+  `Cumulo_X.Y.Z_universal.app.tar.gz`.
+- Windows: `Cumulo_X.Y.Z_x64.msi` and `Cumulo_X.Y.Z_x64-setup.exe`.
+- Linux: `Cumulo_X.Y.Z_amd64.AppImage` and `Cumulo_X.Y.Z_amd64.deb`.
 - A `.sig` next to the macOS `.app.tar.gz`, both Windows installers and both
   Linux packages.
 - `latest.json`.
 - `SHA256SUMS.txt`.
+
+That is 11 files plus `latest.json` and `SHA256SUMS.txt`. Up to 0.5.6 they were
+`O2.Cloud_X.Y.Z_…` (and the `.msi` had `_en-US`).
 
 All build, `updater-json` and checksum jobs must be green. If one fails, see
 [Recovering from a failed run](#recovering-from-a-failed-run).
@@ -221,7 +235,15 @@ Smoke-test the installers when possible:
 - Re-run the opt-in `live_cli` with the bundled CLI: overwrite a file uploaded
   seconds earlier and confirm it waits for O2 instead of leaving two copies.
 - Check `latest.json`: its version is the tag's, and every platform points to
-  an asset of this release.
+  an asset of this release (`Cumulo_X.Y.Z_…`).
+- Check the `.deb`: `dpkg-deb -f Cumulo_X.Y.Z_amd64.deb Package Conflicts
+  Replaces Description` gives `cumulo`, `o2-cloud`, `o2-cloud` and «Cliente
+  para O2 Cloud y Movistar Cloud»; `dpkg-deb -c` lists
+  `usr/share/applications/Cumulo.desktop` and `usr/lib/Cumulo/…`.
+- **First Cúmulo release (1.0.0):** before publishing, run the upgrade checks
+  from 0.5.6 on each platform in `PENDING_TESTS.md` §38 (they imitate what the
+  updater does, so the draft is enough), and again with the real updater once
+  it is published.
 
 ```bash
 gh release download v0.2.0 --pattern latest.json --output - | jq '.version, (.platforms | map_values(.url))'
@@ -271,7 +293,7 @@ git push --delete origin v0.2.0
 git tag -d v0.2.0
 
 # fix, commit and push to main; wait for gitleaks
-git tag -a v0.2.0 -m "O2 Cloud 0.2.0"
+git tag -a v0.2.0 -m "Cúmulo 0.2.0"
 git push origin v0.2.0
 ```
 
@@ -390,7 +412,11 @@ key (below).
 ## The macOS signing certificate
 
 Release builds for macOS are signed with a self-signed code-signing
-certificate, «O2 Cloud self-signed (dcarnicer)», valid until 2036. Its
+certificate, «O2 Cloud self-signed (dcarnicer)», valid until 2036. It keeps
+the app's old name on purpose: a new certificate would change the signature,
+and everyone would lose the Photos permission and the CLI keychain's
+«Permitir siempre» (it only shows in `codesign -dv`). If it ever changes, do
+it with notarization, which changes the signature anyway. Its
 signature requirement is `identifier "es.dabi.o2cloud" and certificate leaf =
 H"c3dcfb53…"`, the same for every build, so the Photos permission survives
 updates (an ad-hoc signature is the build's hash). The hardened runtime is on,
@@ -421,8 +447,8 @@ security find-generic-password -s "o2cloud-app macOS signing certificate passwor
 Check a build's signature (step 7):
 
 ```bash
-codesign -d -r- "/Volumes/O2 Cloud/O2 Cloud.app"     # … certificate leaf = H"c3dcfb53…"
-codesign -d --entitlements - "/Volumes/O2 Cloud/O2 Cloud.app"   # photos-library
+codesign -d -r- "/Volumes/Cúmulo/Cúmulo.app"     # … certificate leaf = H"c3dcfb53…"
+codesign -d --entitlements - "/Volumes/Cúmulo/Cúmulo.app"   # photos-library
 ```
 
 ## The updater signing key
@@ -457,6 +483,28 @@ export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/o2cloud-app-updater.key)"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(security find-generic-password -s "o2cloud-app updater key password" -w)"
 ```
 
+## Renamed from O2 Cloud
+
+The app was «O2 Cloud» up to 0.5.6 and is «Cúmulo» from 1.0.0. A 0.5.x install
+may update straight to any later release, so what moves it to the new name
+stays in every release (the full reasoning is in `design/renombre/PLAN.md`):
+
+| Piece | Where | Why |
+| --- | --- | --- |
+| `productName` «Cúmulo», «Cumulo» on Linux | `tauri.conf.json`, `tauri.linux.conf.json` | A `.deb` package name can't have a «ú»; `linux/cumulo.desktop` shows «Cúmulo» in the launcher |
+| MSI `upgradeCode` `fa59e285-…` | `tauri.conf.json` (CI checks it) | Tauri derives it from the name; with the old one the `.msi` upgrades «O2 Cloud» in place |
+| NSIS post-install hook | `src-tauri/windows/hooks.nsh` | The NSIS installer doesn't see «O2 Cloud» under another name: the hook uninstalls it silently (keeping the app data) and creates the Start menu shortcut that update mode skips |
+| `Conflicts`/`Replaces: o2-cloud` | `tauri.linux.conf.json` | The `.deb` package goes from `o2-cloud` to `cumulo`; both ship `/usr/bin/o2cloud-app` |
+| Self-rename at start | `src-tauri/src/rename.rs` | The macOS updater keeps the bundle's path: the new app renames `O2 Cloud.app` to `Cúmulo.app` and opens it again |
+| `releaseAssetNamePattern` | `release.yml` | ASCII asset names; `latest.json` follows them |
+
+What stays: the identifier `es.dabi.o2cloud` (data folder, WebView storage,
+Photos permission, keychain items), the executable `o2cloud-app` (the `.deb`
+update restarts `/usr/bin/o2cloud-app`), the CLI and its keychain item, the
+certificate, the updater key and endpoint, the `o2cloud.*` `localStorage` keys
+(`o2cloud.resumeQueueAfterUpdate` carries the queue across the update) and the
+`/.o2cloud-gui` folder in the account.
+
 ## Checklist
 
 Copy this into the release pull request or issue:
@@ -469,9 +517,13 @@ Copy this into the release pull request or issue:
 - [ ] commit "Release X.Y.Z" pushed to main
 - [ ] gitleaks green on that commit
 - [ ] annotated tag vX.Y.Z pushed
-- [ ] create-release, three builds, updater-json and checksums are green
+- [ ] create-release (MSI upgrade code check included), three builds,
+      updater-json and checksums are green
+- [ ] assets named Cumulo_X.Y.Z_… (ASCII), 11 + latest.json + SHA256SUMS.txt
 - [ ] SHA256SUMS.txt downloaded and verified
 - [ ] latest.json has this version and points to this release's assets
+- [ ] .deb: Package cumulo, Conflicts/Replaces o2-cloud
+- [ ] 1.0.0 only: upgrade from 0.5.6 checked on each platform (PENDING_TESTS.md §38)
 - [ ] draft notes have a Changes section and the standard warnings
 - [ ] installers smoke-tested on macOS, Windows and Linux when available
 - [ ] release published (not draft), prerelease flag if needed

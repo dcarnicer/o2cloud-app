@@ -1,4 +1,4 @@
-/* Barra superior: marca, chip de sesión, cuota y botones. */
+/* Barra superior: marca y nombre de la app, chip de sesión, cuota y botones. */
 
 .topbar {
   display: flex;
@@ -13,23 +13,9 @@
 
 .brand {
   display: flex;
-  align-items: baseline;
-  gap: var(--ui-space-1-25);
+  align-items: center;
+  gap: var(--ui-space-1-5);
   margin-right: var(--ui-space-1-5);
-}
-
-.brand-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--ui-radius-lg);
-  background: var(--ui-brand-mark-bg);
-  color: var(--ui-brand-mark-fg);
-  font-weight: var(--ui-font-weight-800);
-  font-size: var(--ui-font-size-sm);
-  letter-spacing: var(--ui-tracking-tighter);
-  box-shadow: var(--ui-shadow-brand);
 }
 
 .brand-name {

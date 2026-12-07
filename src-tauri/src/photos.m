@@ -230,7 +230,7 @@ int o2_photos_request_access(void) {
 char *o2_photos_albums_json(void) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {
-            return O2PhotosJSONError(@"O2 Cloud no tiene permiso para leer Fotos.");
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
         }
         PHFetchOptions *options = [[PHFetchOptions alloc] init];
         options.sortDescriptors = @[
@@ -258,7 +258,7 @@ char *o2_photos_albums_json(void) {
 char *o2_photos_thumbnail_json(const char *identifier, int size) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {
-            return O2PhotosJSONError(@"O2 Cloud no tiene permiso para leer Fotos.");
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
         }
         if (identifier == NULL) {
             return O2PhotosJSONError(@"Falta el identificador del elemento de Fotos.");
@@ -318,7 +318,7 @@ char *o2_photos_list_json(
 ) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {
-            return O2PhotosJSONError(@"O2 Cloud no tiene permiso para leer Fotos.");
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
         }
         if (limit == 0) {
             limit = 10000;
@@ -413,7 +413,7 @@ char *o2_photos_list_json(
 char *o2_photos_asset_json(const char *identifier) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {
-            return O2PhotosJSONError(@"O2 Cloud no tiene permiso para leer Fotos.");
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
         }
         if (identifier == NULL) {
             return O2PhotosJSONError(@"Falta el identificador del elemento de Fotos.");
@@ -444,7 +444,7 @@ char *o2_photos_export(
 ) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {
-            return O2PhotosCopyString(@"O2 Cloud no tiene permiso para leer Fotos.");
+            return O2PhotosCopyString(@"Cúmulo no tiene permiso para leer Fotos.");
         }
         if (identifier == NULL || destination == NULL) {
             return O2PhotosCopyString(@"Faltan datos para exportar el elemento de Fotos.");

@@ -2,7 +2,7 @@
   "name": "o2cloud-ui-harness",
   "private": true,
   "type": "module",
-  "description": "Capturas de la interfaz de O2 Cloud en Chrome headless con el IPC de Tauri simulado",
+  "description": "Capturas de la interfaz de Cúmulo en Chrome headless con el IPC de Tauri simulado",
   "scripts": {
     "capture": "node capture.mjs"
   },
