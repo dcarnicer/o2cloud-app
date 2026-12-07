@@ -8,6 +8,8 @@ import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
+import { cleanSpeedText } from "./speed";
+import { cssUrl, faceSquare } from "./faces";
 import { icon, type IconName } from "./icons";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -116,7 +118,7 @@ interface TrashListing {
 
 interface TrashOutcome {
   done: unknown[];
-  failed: { name?: string; error?: string }[];
+  failed: { kind?: string; id?: number; name?: string; error?: string }[];
   warnings: string[];
 }
 
@@ -141,6 +143,11 @@ interface FolderLink {
   folderid: number | null;
   path: string | null;
   foldername: string | null;
+  /** "folder" or "file" (CLI 2.2); none, a folder. */
+  target_kind?: string | null;
+  count?: number | null;
+  created?: string | null;
+  thumbnail?: string | null;
 }
 
 interface VirtualFolder {
@@ -157,6 +164,16 @@ interface VirtualFolder {
   date?: string;
   /** An album's artist, or «Varios artistas». */
   artist?: string;
+  /** A person's face in its large cover, in fractions of it. */
+  face?: Face;
+}
+
+interface Face {
+  image: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Track {
@@ -190,6 +207,8 @@ interface LogicalListing {
   virtual_folders: VirtualFolder[];
   /** Last listing saved on disk; a fresh one is loading in the background. */
   stale: boolean;
+  /** Why the last try to list it failed (here only, not from Rust). */
+  error?: string;
 }
 
 interface CliInfo {
@@ -227,6 +246,8 @@ interface Settings {
   /** Folder uploads don't create folders with nothing to upload. */
   skip_empty_folders?: boolean;
   slideshow_music: string;
+  /** "auto" (the system's), "light" or "dark". */
+  theme?: string;
   /** Bytes a second; null or 0, no limit. */
   upload_limit?: number | null;
   download_limit?: number | null;
@@ -348,6 +369,8 @@ interface Crumb {
   name: string;
   path: string;
   virtual?: string;
+  /** What a virtual folder is (`label-people`, `music-album`…). */
+  kind?: string;
 }
 
 type SortKey = "name" | "size" | "date" | "added";
@@ -409,6 +432,7 @@ const state = {
   settings: {
     group_camera: true,
     slideshow_music: "forget-me-not",
+    theme: "auto",
     hash_non_media: false,
   } as Settings,
   queue: new Map<string, TransferProgress>(),
@@ -529,9 +553,9 @@ interface ToastAction {
 }
 
 /**
- * Show a notification. With `action` it has that button and one to close
- * it. `timeout` 0 keeps it until it's closed: one with a button mustn't
- * vanish before it can be reached.
+ * Show a notification, with a button to close it and, with `action`, that
+ * button too. `timeout` 0 keeps it until it's closed: one with a button
+ * mustn't vanish before it can be reached.
  */
 function toast(
   message: string,
@@ -540,24 +564,73 @@ function toast(
   action?: ToastAction,
 ): () => void {
   const container = $("#toast-container");
+  // The same notice again: the one showing stays, its time starts over.
+  const same = [...container.querySelectorAll<HTMLElement>(".toast:not(.leaving)")].find(
+    (shown) =>
+      shown.dataset.message === message &&
+      shown.dataset.type === type &&
+      (shown.dataset.action ?? "") === (action?.label ?? ""),
+  );
+  if (same) {
+    toastRestarts.get(same)?.();
+    return () => same.querySelector<HTMLButtonElement>(".toast-close")?.click();
+  }
+
   const el = document.createElement("div");
   el.className = `toast ${type}`;
+  // One that waits to be closed (an update, a button) is never pushed out.
+  if (timeout <= 0 || action) el.classList.add("sticky");
+  el.dataset.message = message;
+  el.dataset.type = type;
+  if (action) el.dataset.action = action.label;
   // Errors interrupt a screen reader; the rest wait their turn (the
   // container is a polite live region).
   if (type === "error") el.setAttribute("role", "alert");
   let leaving = false;
+  let timer = 0;
+  let running = false;
   const dismiss = () => {
     if (leaving) return;
     leaving = true;
+    window.clearTimeout(timer);
     el.classList.add("leaving");
     window.setTimeout(() => el.remove(), 250);
   };
+
+  const badge = document.createElement("span");
+  badge.className = "toast-icon";
+  badge.appendChild(icon(type === "success" ? "check" : type === "error" ? "alert" : "info", 15));
+
+  // The first line says it; the rest (a CLI's explanation) on request.
+  const [first, ...rest] = message.trim().split("\n");
+  const body = document.createElement("div");
+  body.className = "toast-body";
+  const text = document.createElement("div");
+  text.className = "toast-text";
+  text.textContent = first;
+  body.appendChild(text);
+  const more = rest.join("\n").trim();
+  if (more) {
+    const details = document.createElement("pre");
+    details.className = "toast-details hidden";
+    details.textContent = more;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "link-btn toast-more";
+    toggle.textContent = "Ver detalles";
+    toggle.addEventListener("click", () => {
+      const open = details.classList.toggle("hidden") === false;
+      toggle.textContent = open ? "Ocultar detalles" : "Ver detalles";
+      // Being read: it stays until closed.
+      if (open) {
+        window.clearTimeout(timer);
+        running = false;
+        el.classList.add("kept");
+      }
+    });
+    body.append(toggle, details);
+  }
   if (action) {
-    el.classList.add("actionable");
-    const body = document.createElement("div");
-    body.className = "toast-body";
-    const text = document.createElement("div");
-    text.textContent = message;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary-btn";
@@ -566,21 +639,69 @@ function toast(
       dismiss();
       action.run();
     });
-    body.append(text, button);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "icon-btn toast-close";
-    close.setAttribute("aria-label", "Cerrar aviso");
-    close.textContent = "✕";
-    close.addEventListener("click", dismiss);
-    el.append(body, close);
-  } else {
-    el.textContent = message;
+    body.appendChild(button);
+  }
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "icon-btn toast-close";
+  close.setAttribute("aria-label", "Cerrar aviso");
+  close.appendChild(icon("close", 14));
+  close.addEventListener("click", dismiss);
+  el.append(badge, body, close);
+
+  // Time left, as a bar that empties; it waits while the pointer is on it.
+  if (timeout > 0) {
+    const bar = document.createElement("span");
+    bar.className = "toast-timer";
+    bar.style.animationDuration = `${timeout}ms`;
+    el.appendChild(bar);
+    let left = timeout;
+    let started = 0;
+    const run = () => {
+      running = true;
+      started = Date.now();
+      timer = window.setTimeout(dismiss, left);
+    };
+    const pause = () => {
+      if (!running) return;
+      running = false;
+      window.clearTimeout(timer);
+      left = Math.max(1500, left - (Date.now() - started));
+    };
+    // With the pointer on it, or the keyboard in it, it waits.
+    const resume = () => {
+      if (!running && !el.classList.contains("kept") && !el.matches(":hover, :focus-within")) run();
+    };
+    el.addEventListener("mouseenter", pause);
+    el.addEventListener("focusin", pause);
+    el.addEventListener("mouseleave", resume);
+    el.addEventListener("focusout", () => setTimeout(resume));
+    toastRestarts.set(el, () => {
+      if (el.classList.contains("kept")) return;
+      window.clearTimeout(timer);
+      left = timeout;
+      bar.style.animation = "none";
+      void bar.offsetWidth;
+      bar.style.animation = "";
+      bar.style.animationDuration = `${timeout}ms`;
+      run();
+    });
+    run();
   }
   container.appendChild(el);
-  if (timeout > 0) window.setTimeout(dismiss, timeout);
+  // Not a wall of them: the oldest that would go by themselves go first.
+  const shown = container.querySelectorAll<HTMLElement>(".toast:not(.leaving)");
+  const passing = [...shown].filter((shownToast) => !shownToast.classList.contains("sticky"));
+  for (const old of passing.slice(0, Math.max(0, shown.length - MAX_TOASTS))) {
+    old.querySelector<HTMLButtonElement>(".toast-close")?.click();
+  }
   return dismiss;
 }
+
+/** At most this many notices at once. */
+const MAX_TOASTS = 4;
+/** How to start a notice's time over, when it is shown again. */
+const toastRestarts = new WeakMap<HTMLElement, () => void>();
 
 function isSessionError(message: string): boolean {
   return /sesión de O2 ha caducado|Session expired|Authentication failed|Not logged in/i.test(message);
@@ -769,7 +890,96 @@ function fillDetails(box: HTMLElement, rows: (string | null | [string, string, b
   }
 }
 
+// ---------- Ajustes: listening to the slideshow's music ----------
+
+let musicPreview: HTMLAudioElement | null = null;
+
+/** Show the preview button as playing or not, and off with no music. */
+function showMusicPreview() {
+  const button = $("#slideshow-music-preview") as HTMLButtonElement;
+  const track = ($("#slideshow-music") as HTMLSelectElement).value;
+  const playing = !!musicPreview && !musicPreview.paused;
+  button.disabled = track === "none";
+  button.setAttribute("aria-pressed", String(playing));
+  button.setAttribute("aria-label", playing ? "Pausar" : "Escuchar");
+  button.title = playing ? "Pausar" : "Escuchar";
+  button.replaceChildren(icon(playing ? "pause" : "play", 16));
+}
+
+function toggleMusicPreview() {
+  const track = ($("#slideshow-music") as HTMLSelectElement).value;
+  if (track === "none") return;
+  if (musicPreview && !musicPreview.paused) {
+    musicPreview.pause();
+  } else {
+    if (!musicPreview || !musicPreview.src.endsWith(`/music/${track}.mp3`)) {
+      stopMusicPreview();
+      musicPreview = new Audio(`/music/${track}.mp3`);
+      musicPreview.volume = 0.7;
+      musicPreview.addEventListener("ended", showMusicPreview);
+      musicPreview.addEventListener("pause", showMusicPreview);
+      musicPreview.addEventListener("play", showMusicPreview);
+    }
+    void musicPreview.play().catch(() => showMusicPreview());
+  }
+  showMusicPreview();
+}
+
+/** Another track chosen: it plays instead, if one was playing. */
+function changeMusicPreview() {
+  const playing = !!musicPreview && !musicPreview.paused;
+  stopMusicPreview();
+  if (playing) toggleMusicPreview();
+  showMusicPreview();
+}
+
+function stopMusicPreview() {
+  if (!musicPreview) return;
+  musicPreview.pause();
+  musicPreview.src = "";
+  musicPreview = null;
+}
+
+// ---------- Theme ----------
+
+const systemLight = window.matchMedia("(prefers-color-scheme: light)");
+
+/** Paint the page as Ajustes says: light, dark, or the system's. */
+function applyTheme() {
+  const theme = state.settings.theme ?? "auto";
+  const light = theme === "light" || (theme === "auto" && systemLight.matches);
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  localStorage.setItem(THEME_STORAGE, theme);
+}
+
+/** The theme last used, applied before the settings are read: the page
+ * doesn't start dark and then turn light. */
+const THEME_STORAGE = "o2cloud.theme";
+{
+  const theme = localStorage.getItem(THEME_STORAGE) ?? "auto";
+  const light = theme === "light" || (theme === "auto" && systemLight.matches);
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+}
+
+/** A theme chosen: shown at once, and kept (no need for Guardar). */
+async function changeTheme(theme: string) {
+  const before = state.settings;
+  state.settings = { ...state.settings, theme };
+  applyTheme();
+  try {
+    state.settings = await invoke<Settings>("save_settings", { settings: { ...before, theme } });
+  } catch (err) {
+    state.settings = before;
+    ($("#theme") as HTMLSelectElement).value = before.theme ?? "auto";
+    applyTheme();
+    reportError(err);
+  }
+  applyTheme();
+}
+
 function hideSettings() {
+  stopMusicPreview();
+  showMusicPreview();
   $("#settings-modal").classList.add("hidden");
 }
 
@@ -1074,7 +1284,7 @@ function openVirtualFolder(folder: VirtualFolder) {
   }
   navigate([
     ...state.stack,
-    { id: null, name: folderTitle(folder), path: currentCrumb().path, virtual: folder.key },
+    { id: null, name: folderTitle(folder), path: currentCrumb().path, virtual: folder.key, kind: folder.kind },
   ]);
 }
 
@@ -1092,8 +1302,17 @@ function folderTitle(folder: VirtualFolder): string {
 
 const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
 
+/** Names as compared by the filter, worked out once each: filtering a
+ * list of thousands doesn't redo them on every key. */
+const normalized = new Map<string, string>();
 function normalize(text: string): string {
-  return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  let plain = normalized.get(text);
+  if (plain === undefined) {
+    plain = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+    if (normalized.size > 50_000) normalized.clear();
+    normalized.set(text, plain);
+  }
+  return plain;
 }
 
 function sizeOf(entry: Entry): number {
@@ -1338,18 +1557,35 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   glyph.className = `row-icon icon-${entryIcon(entry)}`;
   glyph.appendChild(icon(entryIcon(entry)));
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
-  // A place, a person or a moment: its cover photo, as on the cards.
-  if (entry.kind === "virtual" && entry.folder.thumbnail) {
-    const cover = new Image();
-    cover.className = "row-thumb";
-    cover.alt = "";
-    cover.decoding = "async";
-    cover.referrerPolicy = "no-referrer";
-    cover.onload = () => {
-      glyph.replaceChildren(cover);
-      glyph.classList.add("has-thumb");
-    };
-    cover.src = entry.folder.thumbnail;
+  // A person: its face, as O2's website shows it.
+  // A place, a person or a moment: its cover photo, as on the cards, once
+  // the row is about to be seen.
+  const showCover = (folder: VirtualFolder) => {
+    if (!folder.thumbnail) {
+      glyph.replaceChildren(icon(entryIcon(entry)));
+      glyph.classList.remove("has-thumb");
+      return;
+    }
+    whenVisible(glyph, () => {
+      const cover = new Image();
+      cover.className = "row-thumb";
+      cover.alt = "";
+      cover.decoding = "async";
+      cover.referrerPolicy = "no-referrer";
+      cover.onload = () => {
+        glyph.replaceChildren(cover);
+        glyph.classList.add("has-thumb");
+      };
+      cover.src = folder.thumbnail!;
+    });
+  };
+  if (entry.kind === "virtual" && entry.folder.face) {
+    // A person: its face, as O2's website shows it; its cover if that fails.
+    const folder = entry.folder;
+    glyph.replaceChildren(faceThumb(folder.face!, () => showCover(folder)));
+    glyph.classList.add("has-thumb");
+  } else if (entry.kind === "virtual" && entry.folder.thumbnail) {
+    showCover(entry.folder);
   }
   const name = document.createElement("span");
   name.className = "name-text";
@@ -1463,21 +1699,51 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   return tr;
 }
 
+/** A line above the list: what it says, how much it matters, and what
+ * to do about it. */
+function notice(
+  tone: "info" | "warning" | "error",
+  text: string,
+  action?: { label: string; run: () => void },
+): HTMLElement {
+  const line = document.createElement("div");
+  line.className = `notice notice-${tone}`;
+  line.setAttribute("role", tone === "error" ? "alert" : "status");
+  const glyph = document.createElement("span");
+  glyph.className = "notice-icon";
+  glyph.appendChild(icon(tone === "info" ? "info" : "alert", 16));
+  const words = document.createElement("span");
+  words.className = "notice-text";
+  // The first line only: a CLI error can go on for a while.
+  words.textContent = text.split("\n")[0];
+  words.title = text;
+  line.append(glyph, words);
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "notice-action";
+    button.textContent = action.label;
+    button.addEventListener("click", action.run);
+    line.appendChild(button);
+  }
+  return line;
+}
+
 function renderWarnings() {
   const box = $("#warnings");
-  const warnings = state.listing?.warnings ?? [];
-  box.replaceChildren();
-  box.classList.toggle("hidden", !warnings.length);
-  if (!warnings.length) return;
-  const title = document.createElement("strong");
-  title.textContent = "Avisos";
-  const ul = document.createElement("ul");
-  for (const warning of warnings) {
-    const li = document.createElement("li");
-    li.textContent = warning;
-    ul.appendChild(li);
+  const listing = state.listing;
+  const lines: HTMLElement[] = [];
+  const reload = () => void refresh({ fresh: true });
+  if (listing?.error) lines.push(notice("error", listing.error, { label: "Reintentar", run: reload }));
+  if (listing?.stale) {
+    lines.push(notice("info", "Es el último listado guardado: puede que falte lo más reciente.", {
+      label: "Recargar",
+      run: reload,
+    }));
   }
-  box.append(title, ul);
+  for (const warning of listing?.warnings ?? []) lines.push(notice("warning", warning));
+  box.replaceChildren(...lines);
+  box.classList.toggle("hidden", !lines.length);
 }
 
 function describeListing(entries: Entry[], shown: number): string {
@@ -1566,14 +1832,28 @@ function renderListing() {
     tbody.appendChild(tr);
   }
   renderYearScrubber(sections);
+  // Columns no row has anything in (people, places, albums: no dates, no
+  // size, nothing to tick) don't take up the table.
+  const table = document.querySelector(".file-table");
+  const some = entries.length > 0;
+  table?.classList.toggle("no-check", some && entries.every((e) => e.kind === "virtual"));
+  table?.classList.toggle("no-size", some && entries.every((e) => !sizeOf(e)));
+  table?.classList.toggle("no-dates", some && entries.every((e) => e.kind !== "file"));
 
   const empty = !!listing && !entries.length && !state.loading;
   $("#empty-state").classList.toggle("hidden", !empty);
   if (empty) {
     const filtering = state.filter.trim();
-    const [title, hint] = emptyTexts(currentCrumb().virtual ?? "");
+    const view = currentCrumb().virtual ?? "";
+    const [title, hint, glyph] = emptyTexts(view);
+    $("#empty-icon").replaceChildren(icon(filtering ? "search" : glyph, 28));
     $("#empty-title").textContent = filtering ? `Nada coincide con «${filtering}».` : title;
     $("#empty-hint").textContent = filtering ? "Prueba con otro nombre." : hint;
+    // What can be done about it: clear the filter, or upload something.
+    const action = $("#empty-action");
+    const uploads = !filtering && !$("#upload-btn").classList.contains("hidden") && !view.startsWith(SEARCH);
+    action.textContent = filtering ? "Quitar el filtro" : "Subir archivos…";
+    action.classList.toggle("hidden", !filtering && !uploads);
   }
   $("#load-more-wrap").classList.toggle("hidden", shown.length >= entries.length);
   $("#folder-subtitle").textContent = describeListing(entries, shown.length);
@@ -1581,35 +1861,58 @@ function renderListing() {
   renderLabelViews();
 }
 
-/** What an empty view says: its title and a hint. */
-function emptyTexts(view: string): [string, string] {
+/** What an empty view says: its title, a hint and its icon. */
+function emptyTexts(view: string): [string, string, IconName] {
   if (view.startsWith(SEARCH)) {
-    return [`Nada en O2 Cloud se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre."];
+    return [`Nada en O2 Cloud se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre.", "search"];
   }
   switch (view) {
     case "labels:moments":
-      return ["O2 no ha creado momentos todavía.", "Los crea a partir de las fechas de tus fotos."];
+      return ["O2 no ha creado momentos todavía.", "Los crea a partir de las fechas de tus fotos.", "sparkles"];
     case "labels:places":
-      return ["Ningún lugar todavía.", "O2 agrupa las fotos que tienen ubicación GPS."];
+      return ["Ningún lugar todavía.", "O2 agrupa las fotos que tienen ubicación GPS.", "pin"];
     case "labels:people":
-      return ["Ninguna persona.", "O2 las agrupa si activas el reconocimiento facial en su web."];
+      return ["Ninguna persona.", "O2 las agrupa si activas el reconocimiento facial en su web.", "person"];
     case "media:music":
-      return ["No hay música en O2 Cloud.", "Usa «Subir»: aparecerá aquí en unos segundos."];
+      return ["No hay música en O2 Cloud.", "Sube canciones: aparecerán aquí en unos segundos.", "music"];
     case "media:documents":
-      return ["No hay documentos en O2 Cloud.", "Usa «Subir»: aparecerán aquí en unos segundos."];
+      return ["No hay documentos en O2 Cloud.", "Sube documentos: aparecerán aquí en unos segundos.", "file"];
     case "recent":
-      return ["Todavía no hay archivos.", "Usa «Subir»: los últimos que añadas aparecerán aquí."];
+      return ["Todavía no hay archivos.", "Los últimos que subas aparecerán aquí.", "clock"];
     default:
       if (view.startsWith(MUSIC_FOLDER)) {
-        return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado."];
+        return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado.", "music"];
       }
       if (view.startsWith(MUSIC_ALBUM)) {
-        return ["No hay canciones en este álbum.", "Puede que se hayan borrado o cambiado sus etiquetas."];
+        return ["No hay canciones en este álbum.", "Puede que se hayan borrado o cambiado sus etiquetas.", "disc"];
       }
       return view.startsWith("label:")
-        ? ["No hay fotos aquí.", "O2 puede haberlas quitado de este grupo."]
-        : ["Esta carpeta está vacía.", "Arrastra archivos aquí o usa «Subir»."];
+        ? ["No hay fotos aquí.", "O2 puede haberlas quitado de este grupo.", "photo"]
+        : ["Esta carpeta está vacía.", "Arrastra archivos aquí o súbelos con el botón.", "folder"];
   }
+}
+
+/** A list's own state (loading, empty, failed): an icon, a title and a hint. */
+function listState(list: HTMLElement, glyph: IconName | "loading", title: string, hint = "") {
+  const box = document.createElement("div");
+  box.className = "list-state";
+  const badge = document.createElement("div");
+  if (glyph === "loading") badge.className = "spinner";
+  else {
+    badge.className = "empty-icon";
+    badge.appendChild(icon(glyph, 24));
+  }
+  const heading = document.createElement("p");
+  heading.className = "empty-title";
+  heading.textContent = title;
+  box.append(badge, heading);
+  if (hint) {
+    const more = document.createElement("p");
+    more.className = "muted";
+    more.textContent = hint;
+    box.appendChild(more);
+  }
+  list.replaceChildren(box);
 }
 
 // ---------- Previews: thumbnails in the rows, and a viewer ----------
@@ -1727,6 +2030,8 @@ const viewer = {
   /** Bumped on every change: a late answer for another file is ignored. */
   generation: 0,
   retried: false,
+  /** The music was playing when a video started: it goes on after. */
+  resumePlayer: false,
 };
 
 function viewerOpen(): boolean {
@@ -1753,6 +2058,11 @@ function openViewer(file: LogicalFile) {
 
 function closeViewer() {
   viewer.generation++;
+  stopViewerVideo();
+  if (viewer.resumePlayer && playerAudio().getAttribute("src")) {
+    void playerAudio().play().catch(() => {});
+  }
+  viewer.resumePlayer = false;
   $("#viewer").classList.add("hidden");
   ($("#viewer-image") as HTMLImageElement).removeAttribute("src");
   const opener = viewer.opener;
@@ -1768,8 +2078,13 @@ async function showViewerFile() {
   $("#viewer-title").textContent = file.name;
   $("#viewer-count").textContent =
     viewer.files.length > 1 ? `${viewer.index + 1} de ${viewer.files.length}` : "";
-  $("#viewer-note").textContent = VIDEO_NAME.test(file.name)
-    ? "Es un vídeo: aquí se ve un fotograma. Descárgalo para verlo entero."
+  const video = VIDEO_NAME.test(file.name);
+  stopViewerVideo();
+  // Its link asked for now: ▶ then plays at once.
+  if (video && file.normal_id != null) void videoLink(file.normal_id).catch(() => {});
+  $("#viewer-play").classList.toggle("hidden", !video);
+  $("#viewer-note").textContent = video
+    ? "Pulsa ▶ para verlo aquí: se reproduce desde O2 sin descargarlo."
     : PDF_NAME.test(file.name)
       ? "La primera página del PDF. Descárgalo para leerlo entero."
       : "";
@@ -1817,6 +2132,118 @@ async function showViewerFile() {
   }
 }
 
+/** The videos' links (signed, for a while), asked for once and again when
+ * one stops opening. */
+let videoLinks: { urls: Map<number, string>; at: number } | null = null;
+const VIDEO_LINKS_FOR = 20 * 60 * 1000;
+
+/** The list being asked for: one at a time, shared by whoever waits. */
+let videoLinksLoading: Promise<void> | null = null;
+/** A list newer than this isn't asked for again for an ID not in it. */
+const VIDEO_LINKS_MISS_AFTER = 30 * 1000;
+
+async function videoLink(id: number, fresh = false): Promise<string | null> {
+  const age = videoLinks ? Date.now() - videoLinks.at : Infinity;
+  const stale = age > VIDEO_LINKS_FOR || (!videoLinks?.urls.has(id) && age > VIDEO_LINKS_MISS_AFTER);
+  if (fresh || stale) {
+    videoLinksLoading ??= invoke<Record<string, string>>("video_urls")
+      .then((urls) => {
+        videoLinks = {
+          urls: new Map(Object.entries(urls).map(([key, url]) => [Number(key), url])),
+          at: Date.now(),
+        };
+      })
+      .finally(() => (videoLinksLoading = null));
+    await videoLinksLoading;
+  }
+  return videoLinks?.urls.get(id) ?? null;
+}
+
+/** Play the video on screen in the viewer, streamed from O2: the player
+ * asks for the parts it needs, and nothing is written to disk. */
+async function playViewerVideo() {
+  const generation = viewer.generation;
+  const file = viewer.files[viewer.index];
+  if (!file?.normal_id) return;
+  const id = file.normal_id;
+  const play = $("#viewer-play") as HTMLButtonElement;
+  const player = $("#viewer-video") as HTMLVideoElement;
+  const empty = $("#viewer-empty");
+  play.disabled = true;
+  play.classList.add("loading");
+  // One sound at a time: the music waits for the viewer to close.
+  const music = playerAudio();
+  if (!music.paused) {
+    viewer.resumePlayer = true;
+    music.pause();
+  }
+  let retried = false;
+  const fail = (text: string) => {
+    if (generation !== viewer.generation) return;
+    // An expired session: the login, as anywhere else.
+    if (isSessionError(text)) reportError(text);
+    stopViewerVideo();
+    play.classList.remove("hidden");
+    empty.textContent = text;
+    empty.classList.remove("hidden");
+  };
+  const start = async (fresh: boolean) => {
+    const url = await videoLink(id, fresh);
+    if (generation !== viewer.generation) return;
+    if (!url) {
+      fail("O2 no tiene este vídeo listo para verlo (puede que aún lo esté procesando).");
+      return;
+    }
+    player.src = url;
+    // Refused without an error event (no autoplay, say): the button again.
+    void player.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (generation !== viewer.generation || !player.paused) return;
+      play.classList.remove("loading");
+      play.disabled = false;
+    });
+  };
+  player.onplaying = () => {
+    if (generation !== viewer.generation) return;
+    play.classList.add("hidden");
+    play.classList.remove("loading");
+    play.disabled = false;
+    ($("#viewer-image") as HTMLElement).classList.add("hidden");
+    empty.classList.add("hidden");
+    player.classList.remove("hidden");
+  };
+  player.onerror = () => {
+    if (generation !== viewer.generation) return;
+    // The link may have expired: ask for new ones, once. A format WebKit
+    // can't play (some .avi or .mkv) fails again: then it's to download.
+    if (!retried) {
+      retried = true;
+      void start(true).catch((error) => fail(String(error).split("\n")[0]));
+    } else {
+      fail("Este vídeo no se puede reproducir aquí. Descárgalo para verlo.");
+    }
+  };
+  try {
+    await start(false);
+  } catch (error) {
+    fail(String(error).split("\n")[0]);
+  }
+}
+
+/** Stop the viewer's video and its download. */
+function stopViewerVideo() {
+  const player = $("#viewer-video") as HTMLVideoElement;
+  player.onplaying = null;
+  player.onerror = null;
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  player.classList.add("hidden");
+  const play = $("#viewer-play") as HTMLButtonElement;
+  play.disabled = false;
+  play.classList.remove("loading");
+}
+
 function viewerStep(step: number) {
   if (viewer.files.length < 2) return;
   viewer.index = (viewer.index + step + viewer.files.length) % viewer.files.length;
@@ -1825,9 +2252,20 @@ function viewerStep(step: number) {
 
 /** Keys while the viewer is open. */
 function viewerKey(event: KeyboardEvent) {
+  const player = $("#viewer-video") as HTMLVideoElement;
+  const playing = !player.classList.contains("hidden");
+  const playable = !$("#viewer-play").classList.contains("hidden");
   switch (event.key) {
-    case "Escape":
     case " ":
+      event.preventDefault();
+      // A video: space plays and pauses it, as in any player.
+      if (playing) {
+        if (player.paused) void player.play();
+        else player.pause();
+      } else if (playable) void playViewerVideo();
+      else closeViewer();
+      return;
+    case "Escape":
       event.preventDefault();
       closeViewer();
       return;
@@ -1864,6 +2302,7 @@ function viewerKey(event: KeyboardEvent) {
 
 function bindViewer() {
   $("#viewer-close").addEventListener("click", closeViewer);
+  $("#viewer-play").addEventListener("click", () => void playViewerVideo());
   $("#viewer-prev").addEventListener("click", () => viewerStep(-1));
   $("#viewer-next").addEventListener("click", () => viewerStep(1));
   $("#viewer-download").addEventListener("click", () => {
@@ -2014,61 +2453,205 @@ function renderCards() {
   );
 }
 
+/** The places on the map now, to group them again at each zoom. */
+let mapPlaces: VirtualFolder[] = [];
+
 function renderMap() {
   if (!map) {
     map = L.map("map", { worldCopyJump: true, keyboard: true });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
+      // Darkened in the dark theme (CSS), so it doesn't dazzle.
+      className: "map-tiles",
       // Plain text: a link would load the site in the app's own window.
       attribution: "© colaboradores de OpenStreetMap",
     }).addTo(map);
     map.attributionControl.setPrefix(false);
     markers = L.layerGroup().addTo(map);
+    map.on("zoomend", drawPlaces);
+    addFitAllControl(map);
   }
   // The container was hidden: Leaflet measures it again.
   map.invalidateSize();
-  markers!.clearLayers();
   const filter = normalize(state.filter.trim());
-  const located = labelFolders().filter(
+  mapPlaces = labelFolders().filter(
     (f) => f.location && (!filter || normalize(f.name).includes(filter)),
   );
   // The map needs a view before its markers get their elements. It is
-  // fitted to the places only when they change, so a pan or zoom stays.
-  const points = located.map((f) => L.latLng(f.location!.lat, f.location!.lon));
-  const placesKey = located.map((f) => f.key).join(",");
+  // fitted to the places only when they change, so a pan or zoom stays
+  // (and going into a place and back finds the map as it was).
+  const placesKey = mapPlaces.map((f) => f.key).join(",");
   if (placesKey !== fittedPlaces || !mapHasView) {
-    if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 12 });
-    else map.setView([40.4, -3.7], 5);
+    fitAllPlaces();
     fittedPlaces = placesKey;
     mapHasView = true;
   }
-  for (const folder of located) {
-    const at = L.latLng(folder.location!.lat, folder.location!.lon);
-    const label = `${folder.name}: ${folder.files} ${folder.files === 1 ? "foto" : "fotos"}`;
-    const count = folder.files > 999 ? "999+" : String(folder.files);
-    // Wide enough for its digits: a circle up to 2, a pill beyond.
-    const width = Math.max(28, 12 + count.length * 7);
-    const icon = L.divIcon({
-      className: "place-marker",
-      html: `<span aria-hidden="true">${count}</span>`,
-      iconSize: [width, 28],
-      iconAnchor: [width / 2, 14],
+  drawPlaces();
+}
+
+/** The view with every place on the map, or Spain without any. */
+function fitAllPlaces() {
+  if (!map) return;
+  const points = mapPlaces.map((f) => L.latLng(f.location!.lat, f.location!.lon));
+  if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [50, 50], maxZoom: 12 });
+  else map.setView([40.4, -3.7], 5);
+}
+
+/** «Ver todos», over the map: back to every place after moving around. */
+function addFitAllControl(on: L.Map) {
+  const FitAll = L.Control.extend({
+    onAdd() {
+      const button = L.DomUtil.create("button", "map-fit-all");
+      button.type = "button";
+      button.title = "Ver todos los lugares";
+      button.append(icon("pin", 15), "Ver todos");
+      L.DomEvent.disableClickPropagation(button);
+      L.DomEvent.on(button, "click", () => fitAllPlaces());
+      return button;
+    },
+  });
+  new FitAll({ position: "topright" }).addTo(on);
+}
+
+/** Places this close on screen (px) are one marker: the sum of them. */
+const PLACE_CLUSTER_PX = 54;
+
+/** The places grouped as they look at this zoom: the largest first, and
+ * those near it with it. */
+function placeClusters(on: L.Map): VirtualFolder[][] {
+  const zoom = on.getZoom();
+  const clusters: { at: L.Point; places: VirtualFolder[] }[] = [];
+  for (const place of [...mapPlaces].sort((a, b) => b.files - a.files)) {
+    const at = on.project(L.latLng(place.location!.lat, place.location!.lon), zoom);
+    const near = clusters.find((cluster) => cluster.at.distanceTo(at) < PLACE_CLUSTER_PX);
+    if (near) near.places.push(place);
+    else clusters.push({ at, places: [place] });
+  }
+  return clusters.map((cluster) => cluster.places);
+}
+
+/** The markers: each place, or group of places, with its cover photo. */
+function drawPlaces() {
+  if (!map || !markers) return;
+  markers.clearLayers();
+  for (const places of placeClusters(map)) {
+    const lead = places[0];
+    const files = places.reduce((sum, place) => sum + place.files, 0);
+    const group = places.length > 1;
+    const label = group
+      ? `${plural(places.length, "lugar", "lugares")} cerca de ${lead.name}: ${plural(files, "foto", "fotos")}`
+      : `${lead.name}: ${plural(files, "foto", "fotos")}`;
+    const count = files > 999 ? "999+" : String(files);
+    const html = document.createElement("span");
+    html.className = "place-pin";
+    const cover = document.createElement("span");
+    cover.className = "place-cover";
+    if (lead.thumbnail) cover.style.backgroundImage = cssUrl(lead.thumbnail);
+    else cover.appendChild(icon("pin", 18));
+    const badge = document.createElement("span");
+    badge.className = "place-count";
+    badge.textContent = count;
+    html.append(cover, badge);
+    const markerIcon = L.divIcon({
+      className: `place-marker${group ? " group" : ""}`,
+      html,
+      iconSize: [46, 46],
+      iconAnchor: [23, 23],
     });
-    const marker = L.marker(at, { icon, title: label, alt: label, keyboard: true });
-    marker.on("click", () => openVirtualFolder(folder));
+    const at = L.latLng(lead.location!.lat, lead.location!.lon);
+    const marker = L.marker(at, { icon: markerIcon, title: label, alt: label, keyboard: true });
+    const open = () => (group ? openPlaceGroup(places) : openPlaceCard(marker, lead));
+    marker.on("click", open);
     marker.on("keypress", (event: L.LeafletKeyboardEvent) => {
-      if (event.originalEvent.key === "Enter" || event.originalEvent.key === " ") openVirtualFolder(folder);
+      if (event.originalEvent.key === "Enter" || event.originalEvent.key === " ") open();
     });
     // Names come from O2: as text, never as HTML.
     const tip = document.createElement("span");
     tip.textContent = label;
-    marker.bindTooltip(tip);
-    markers!.addLayer(marker);
-    // Leaflet's marker is a focusable image: name it as a link to the place.
+    marker.bindTooltip(tip, { direction: "top", offset: [0, -24] });
+    markers.addLayer(marker);
     const element = marker.getElement();
     element?.setAttribute("role", "button");
-    element?.setAttribute("aria-label", `Abrir ${label}`);
+    element?.setAttribute("aria-label", group ? `Acercar a ${label}` : `Abrir ${label}`);
   }
+}
+
+/** A group: closer, so its places come apart; if they can't (the same
+ * spot), a card with each of them. */
+function openPlaceGroup(places: VirtualFolder[]) {
+  if (!map) return;
+  const bounds = L.latLngBounds(places.map((p) => L.latLng(p.location!.lat, p.location!.lon)));
+  const zoom = Math.min(map.getBoundsZoom(bounds, false, L.point(80, 80)), map.getMaxZoom());
+  if (zoom > map.getZoom()) {
+    map.flyToBounds(bounds, { padding: [80, 80], maxZoom: zoom, duration: 0.5 });
+    return;
+  }
+  const list = document.createElement("div");
+  list.className = "place-card-list";
+  for (const place of places) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "place-card-item";
+    const name = document.createElement("span");
+    name.textContent = place.name;
+    const count = document.createElement("span");
+    count.className = "muted";
+    count.textContent = plural(place.files, "foto", "fotos");
+    item.append(name, count);
+    item.addEventListener("click", () => openVirtualFolder(place));
+    list.appendChild(item);
+  }
+  L.popup({ className: "place-card-popup", closeButton: true, offset: [0, -18] })
+    .setLatLng(bounds.getCenter())
+    .setContent(list)
+    .openOn(map);
+}
+
+/** A place's card: its cover, name, photos, and what to do with them. */
+function openPlaceCard(marker: L.Marker, place: VirtualFolder) {
+  if (!map) return;
+  const card = document.createElement("div");
+  card.className = "place-card";
+  if (place.thumbnail) {
+    const cover = new Image();
+    cover.className = "place-card-cover";
+    cover.alt = "";
+    cover.referrerPolicy = "no-referrer";
+    cover.onerror = () => cover.remove();
+    cover.src = place.thumbnail;
+    card.appendChild(cover);
+  }
+  const name = document.createElement("strong");
+  name.className = "place-card-name";
+  name.textContent = place.name;
+  const count = document.createElement("span");
+  count.className = "place-card-count";
+  count.textContent = plural(place.files, "foto", "fotos");
+  const actions = document.createElement("div");
+  actions.className = "place-card-actions";
+  const see = document.createElement("button");
+  see.type = "button";
+  see.className = "primary-btn";
+  see.textContent = "Ver fotos";
+  see.addEventListener("click", () => {
+    map?.closePopup();
+    openVirtualFolder(place);
+  });
+  const show = document.createElement("button");
+  show.type = "button";
+  show.className = "secondary-btn";
+  show.append(icon("play", 13), "Ver como pase");
+  show.addEventListener("click", () => {
+    map?.closePopup();
+    void openSlideshow({ id: labelIdOf(place), name: place.name });
+  });
+  actions.append(see, show);
+  card.append(name, count, actions);
+  marker.unbindPopup();
+  marker
+    .bindPopup(card, { className: "place-card-popup", offset: [0, -18], maxWidth: 320, minWidth: 290 })
+    .openPopup();
+  see.focus();
 }
 
 function setPlacesView(view: "list" | "map") {
@@ -2235,10 +2818,13 @@ function reducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-async function openSlideshow() {
+/** The slideshow of the view's place, moment or person; or of `target`
+ * (a place on the map). */
+async function openSlideshow(target?: { id: string; name: string }) {
   if (slideshow.opening) return;
-  const crumb = currentCrumb();
-  const id = crumb.virtual?.replace(/^label:/, "");
+  const crumb = target ? { ...currentCrumb(), name: target.name } : currentCrumb();
+  const here = currentCrumb();
+  const id = target?.id ?? crumb.virtual?.replace(/^label:/, "");
   if (!id) return;
   const button = $("#slideshow-btn") as HTMLButtonElement;
   slideshow.opening = true;
@@ -2254,7 +2840,7 @@ async function openSlideshow() {
     button.disabled = false;
   }
   // Somewhere else meanwhile: not opened over it.
-  if (currentCrumb() !== crumb) return;
+  if (currentCrumb() !== here) return;
   if (!slides.length) {
     toast("No hay fotos que mostrar aquí.", "info");
     return;
@@ -2871,6 +3457,19 @@ function updateSelection() {
   const why = entries.length === 1 ? cantAddress(entries[0]) : "Elige un solo archivo o carpeta para compartirlo.";
   share.disabled = !!why;
   share.title = why ?? "Compartir enlace…";
+  // Inside a person: its photos can be someone else, or nobody.
+  const person = currentPersonId() != null && entries.some((entry) => entry.kind === "file");
+  $("#selection-other-person").classList.toggle("hidden", !person);
+  $("#selection-not-person").classList.toggle("hidden", !person);
+  // Its actions first, with their words; the rest only as icons.
+  $("#selection-bar").classList.toggle("person-mode", person);
+}
+
+/** The photos selected inside a person, with the person's label ID. */
+function selectedPersonPhotos(): { person: string; files: LogicalFile[] } | null {
+  const person = currentPersonId();
+  const files = selectedEntries().flatMap((entry) => (entry.kind === "file" ? [entry.file] : []));
+  return person && files.length ? { person, files } : null;
 }
 
 function openEntry(entry: Entry) {
@@ -2995,6 +3594,23 @@ function selectionMenu(): MenuEntry[] {
     });
   }
   if (items.length) items.push("separator");
+  // Inside a person: what O2's website offers on its photos.
+  const person = currentPersonId();
+  if (person && files.length) {
+    if (files.length === 1) {
+      const file = files[0].file;
+      items.push({ label: "Usar como foto principal", run: () => void setPersonCover(person, file) });
+    }
+    items.push({
+      label: "Es otra persona…",
+      run: () => openMoveToPerson(person, files.map((entry) => entry.file)),
+    });
+    items.push({
+      label: files.length === 1 ? "No es esta persona" : `No es esta persona (${files.length})`,
+      run: () => void removeFromPerson(person, files.map((entry) => entry.file)),
+    });
+    items.push("separator");
+  }
   if (entries.length === 1) {
     const entry = entries[0];
     const why = cantAddress(entry);
@@ -3071,7 +3687,13 @@ function onRowContextMenu(event: MouseEvent, entry: Entry) {
   event.stopPropagation();
   if (entry.kind === "virtual") {
     const items: MenuEntry[] = [{ label: "Abrir", hint: "↩", run: () => openEntry(entry) }];
-    if (isPerson(entry)) items.push({ label: "Ponerle nombre…", run: () => openPersonName(entry) });
+    if (isPerson(entry)) {
+      items.push({
+        label: /^\d+$/.test(entry.name) ? "Ponerle nombre…" : "Cambiar el nombre…",
+        run: () => openPersonName(entry),
+      });
+      items.push({ label: "Es la misma persona que…", run: () => openMergePeople(entry) });
+    }
     showMenu(items, event.clientX, event.clientY);
     return;
   }
@@ -4359,15 +4981,42 @@ async function refreshHome(fresh: boolean) {
   }
 }
 
+/** Inicio is loading with nothing to show yet: its shape, without data. */
+function homeLoading(): boolean {
+  return state.loading && !home && !homeError;
+}
+
+/** Grey bars where the data will go, `widths` in percent. */
+function skeletonRow(widths: number[]): HTMLTableRowElement {
+  const tr = document.createElement("tr");
+  tr.className = "skeleton-row";
+  tr.setAttribute("aria-hidden", "true");
+  for (const width of widths) {
+    const td = document.createElement("td");
+    const bar = document.createElement("span");
+    bar.className = "skeleton";
+    bar.style.width = `${width}%`;
+    td.appendChild(bar);
+    tr.appendChild(td);
+  }
+  return tr;
+}
+
 function renderHome() {
+  const loading = homeLoading();
+  $("#home").classList.toggle("loading", loading);
+  $("#home").setAttribute("aria-busy", String(loading));
   renderHomeSpace();
-  $("#home-loading").classList.toggle("hidden", !(state.loading && !home));
-  $("#folder-subtitle").textContent = "";
+  $("#home-loading").classList.add("hidden");
+  $("#folder-subtitle").textContent = loading ? "Leyendo la cuenta…" : "";
 
   const folders = home?.folders;
+  // While loading the cards stay empty: they show a grey bar (CSS).
   $("#home-folders").textContent = folders
     ? `${folders.used.toLocaleString("es-ES")} de ${folders.max.toLocaleString("es-ES")}`
-    : "—";
+    : loading
+      ? ""
+      : "—";
   $("#home-folders-note").textContent = folders
     ? folders.trash
       ? `${folders.at_least ? "Al menos " : ""}${plural(folders.trash, "en la papelera", "en la papelera")}`
@@ -4377,12 +5026,32 @@ function renderHome() {
   const body = $("#home-recent");
   body.replaceChildren();
   for (const file of home?.recent ?? []) body.appendChild(homeRecentRow(file));
+  if (loading) {
+    for (const widths of [[70, 45, 50, 60], [55, 35, 40, 60], [80, 50, 45, 60], [60, 40, 55, 60], [65, 30, 40, 60]]) {
+      body.appendChild(skeletonRow(widths));
+    }
+  }
   $("#home-recent-empty").classList.toggle("hidden", !home || home.recent.length > 0);
   if (homeError && !home) $("#home-recent-empty").textContent = homeError;
 
   const kinds = $("#home-kinds");
   kinds.replaceChildren();
   const total = (home?.kinds ?? []).reduce((sum, kind) => sum + kind.bytes, 0);
+  if (loading) {
+    for (const width of [70, 45, 30, 20]) {
+      const li = document.createElement("li");
+      li.className = "home-kind skeleton-kind";
+      li.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.className = "skeleton";
+      name.style.width = `${width + 10}%`;
+      const bar = document.createElement("span");
+      bar.className = "skeleton skeleton-bar";
+      bar.style.width = `${width}%`;
+      li.append(name, bar);
+      kinds.appendChild(li);
+    }
+  }
   for (const kind of home?.kinds ?? []) {
     const [label, glyph] = KIND_LABELS[kind.kind];
     const li = document.createElement("li");
@@ -4412,7 +5081,8 @@ function renderHome() {
 /** The space card: used of the quota, and the ring. */
 function renderHomeSpace() {
   const quota = lastQuota;
-  $("#home-space").textContent = quota ? formatSize(quota.used) : "—";
+  const loading = homeLoading();
+  $("#home-space").textContent = quota ? formatSize(quota.used) : loading ? "" : "—";
   $("#home-space-note").textContent = quota && !quota.nolimit ? `de ${formatSize(quota.quota)}` : "";
   const percent = quota ? usedPercent(quota) : null;
   const ring = $("#home-ring");
@@ -4424,7 +5094,9 @@ function renderHomeSpace() {
     ? quota.softdeleted
       ? formatSize(quota.softdeleted)
       : "Vacía"
-    : "—";
+    : loading
+      ? ""
+      : "—";
 }
 
 function homeRecentRow(file: LogicalFile): HTMLTableRowElement {
@@ -4550,13 +5222,6 @@ async function refresh(options: { fresh?: boolean } = {}) {
     if (!stillHere()) return;
     state.listing = applyPendingMutations(view, listing);
     listingView = view;
-    if (listing.stale) {
-      // Show the saved listing at once; the whole-account `ls` can take a
-      // minute, so refresh it without making the window wait.
-      listing.warnings.push(
-        "Mostrando el último listado guardado. Pulsa Recargar para actualizarlo.",
-      );
-    }
     if (listing.path && listing.path !== crumb.path && listing.path !== "/") {
       crumb.path = listing.path;
     }
@@ -4575,24 +5240,16 @@ async function refresh(options: { fresh?: boolean } = {}) {
     reportError(error, 9000);
     if (listingView === view && state.listing) {
       // A failed refresh must not throw away the rows already on screen.
-      state.listing = {
-        ...state.listing,
-        stale: false,
-        warnings: [
-          ...state.listing.warnings.filter(
-            (warning) => !warning.startsWith("Mostrando el último listado guardado"),
-          ),
-          String(error),
-        ],
-      };
+      state.listing = { ...state.listing, stale: false, error: String(error) };
     } else {
       state.listing = {
         path: crumb.path,
         folders: [],
         files: [],
-        warnings: [String(error)],
+        warnings: [],
         virtual_folders: [],
         stale: false,
+        error: String(error),
       };
       listingView = view;
     }
@@ -6091,7 +6748,9 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
     if (crumb.virtual) forgetRemovals(crumbKey(ROOT), keys);
   } finally {
     for (const entry of entries) state.trashing.delete(entry.key);
-    state.selected.clear();
+    // Only these: what was selected meanwhile stays selected.
+    for (const key of keys) state.selected.delete(key);
+    updateSelection();
     if (!deleted) {
       // O2 rejected the delete (or only part of it): restore the real rows.
       void refresh({ fresh: true });
@@ -6145,14 +6804,282 @@ function isPerson(entry: Entry): entry is VirtualEntry {
   return entry.kind === "virtual" && entry.folder.kind === "label-people";
 }
 
+/** The O2 label ID of a person, place or moment. */
+function labelIdOf(folder: VirtualFolder): string {
+  return folder.key.slice("label:".length);
+}
+
+/** The person being looked at (its label ID), inside Personas. */
+function currentPersonId(): string | null {
+  const crumb = currentCrumb();
+  const parent = state.stack[state.stack.length - 2];
+  if (!crumb.virtual?.startsWith("label:")) return null;
+  // Opened from Personas, or a person wherever it was opened from.
+  if (crumb.kind !== "label-people" && parent?.virtual !== "labels:people") return null;
+  return crumb.virtual.slice("label:".length);
+}
+
+/** Run `start` once `element` is close to being seen (its pictures wait). */
+const visibleStarts = new WeakMap<Element, () => void>();
+let visibleObserver: IntersectionObserver | null = null;
+function whenVisible(element: HTMLElement, start: () => void) {
+  visibleObserver ??= new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        visibleObserver?.unobserve(entry.target);
+        visibleStarts.get(entry.target)?.();
+        visibleStarts.delete(entry.target);
+      }
+    },
+    { rootMargin: "300px 0px" },
+  );
+  visibleStarts.set(element, start);
+  visibleObserver.observe(element);
+}
+
+/** Each face picture's size, once loaded (null: it didn't load): drawing
+ * the list again doesn't load and decode them all again. */
+const facePictures = new Map<string, { width: number; height: number } | null>();
+
+/** A person's face cut out of its large cover, as O2's website shows it:
+ * a square around the face, larger than it, inside the picture. Loaded
+ * once it's about to be seen; if it doesn't load, `fallback`. */
+function faceThumb(face: Face, fallback?: () => void): HTMLElement {
+  const box = document.createElement("span");
+  box.className = "row-thumb face-thumb";
+  const show = (size: { width: number; height: number }) => {
+    const { x, y, w, h } = faceSquare(face, size.width, size.height);
+    box.style.backgroundImage = cssUrl(face.image);
+    box.style.backgroundSize = `${100 / w}% auto`;
+    box.style.backgroundPosition = `${w < 1 ? (x / (1 - w)) * 100 : 50}% ${h < 1 ? (y / (1 - h)) * 100 : 50}%`;
+    box.classList.add("loaded");
+  };
+  const known = facePictures.get(face.image);
+  if (known) show(known);
+  else if (known === null) queueMicrotask(() => fallback?.());
+  else {
+    whenVisible(box, () => {
+      const picture = new Image();
+      picture.decoding = "async";
+      picture.referrerPolicy = "no-referrer";
+      picture.onload = () => {
+        const size = { width: picture.naturalWidth, height: picture.naturalHeight };
+        facePictures.set(face.image, size);
+        show(size);
+      };
+      picture.onerror = () => {
+        facePictures.set(face.image, null);
+        fallback?.();
+      };
+      picture.src = face.image;
+    });
+  }
+  return box;
+}
+
+/** The people picker: «Es la misma persona que…» and «Es otra persona…». */
+interface PersonPick {
+  title: string;
+  what: string;
+  ok: string;
+  working: string;
+  /** What the choice will do, once made. */
+  warning: (other: VirtualEntry) => string;
+  run: (other: VirtualEntry) => Promise<void>;
+}
+let picking: PersonPick | null = null;
+let picked: VirtualEntry | null = null;
+/** While the choice is being carried out: nothing else can be picked. */
+let pickBusy = false;
+
+/** Open the picker: `people` are listed, or loaded when it's a promise. */
+async function openPersonPicker(pick: PersonPick, people: VirtualEntry[] | Promise<VirtualEntry[]>) {
+  picking = pick;
+  picked = null;
+  $("#merge-title").textContent = pick.title;
+  $("#merge-what").textContent = pick.what;
+  $("#merge-ok").textContent = pick.ok;
+  $("#merge-warning").textContent = "";
+  $("#merge-error").textContent = "";
+  ($("#merge-ok") as HTMLButtonElement).disabled = true;
+  const list = $("#merge-list");
+  listState(list, "loading", "Leyendo las personas…");
+  $("#merge-modal").classList.remove("hidden");
+  let others: VirtualEntry[];
+  try {
+    others = await people;
+  } catch (error) {
+    if (picking !== pick) return;
+    listState(list, "alert", "No se pudieron leer las personas.");
+    $("#merge-error").textContent = String(error).split("\n")[0];
+    return;
+  }
+  if (picking !== pick) return;
+  list.replaceChildren();
+  if (!others.length) listState(list, "person", "No hay otras personas.");
+  for (const other of others) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "merge-person";
+    button.setAttribute("aria-pressed", "false");
+    const coverOf = (box: HTMLElement) => {
+      if (other.folder.thumbnail) whenVisible(box, () => (box.style.backgroundImage = cssUrl(other.folder.thumbnail!)));
+    };
+    const picture: HTMLElement = other.folder.face
+      ? faceThumb(other.folder.face, () => coverOf(picture))
+      : document.createElement("span");
+    if (!other.folder.face) {
+      picture.className = "row-thumb face-thumb";
+      coverOf(picture);
+    }
+    const name = document.createElement("span");
+    name.className = "merge-name";
+    name.textContent = other.name;
+    const count = document.createElement("span");
+    count.className = "merge-count";
+    count.textContent = plural(other.folder.files, "foto", "fotos");
+    button.append(picture, name, count);
+    button.addEventListener("click", () => {
+      if (pickBusy) return;
+      picked = other;
+      for (const b of list.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
+      $("#merge-warning").textContent = pick.warning(other);
+      ($("#merge-ok") as HTMLButtonElement).disabled = false;
+    });
+    list.appendChild(button);
+  }
+}
+
+function hideMergePeople() {
+  // Leaving while it runs would let it be started again.
+  if (pickBusy) return;
+  $("#merge-modal").classList.add("hidden");
+  picking = picked = null;
+}
+
+async function submitMergePeople() {
+  if (!picking || !picked || pickBusy) return;
+  const [pick, other] = [picking, picked];
+  const button = $("#merge-ok") as HTMLButtonElement;
+  pickBusy = true;
+  $("#merge-list").classList.add("busy");
+  ($("#merge-cancel") as HTMLButtonElement).disabled = true;
+  button.disabled = true;
+  const spinner = document.createElement("span");
+  spinner.className = "btn-spinner";
+  button.replaceChildren(spinner, pick.working);
+  button.classList.add("working");
+  let done = false;
+  try {
+    await pick.run(other);
+    done = true;
+  } catch (err) {
+    $("#merge-error").textContent = String(err).split("\n")[0];
+    button.disabled = false;
+  } finally {
+    pickBusy = false;
+    $("#merge-list").classList.remove("busy");
+    ($("#merge-cancel") as HTMLButtonElement).disabled = false;
+    button.classList.remove("working");
+    button.textContent = pick.ok;
+  }
+  if (done) {
+    hideMergePeople();
+    await refresh({ fresh: true });
+  }
+}
+
+/** «Es la misma persona que…»: pick the other one. */
+function openMergePeople(entry: VirtualEntry) {
+  const others = visibleEntries().filter(
+    (other): other is VirtualEntry => isPerson(other) && other.key !== entry.key,
+  );
+  void openPersonPicker(
+    {
+      title: "Es la misma persona",
+      what: `¿Quién es «${entry.name}»? Sus fotos pasarán a la persona que elijas.`,
+      ok: "Fusionar",
+      working: "Fusionando…",
+      warning: (other) =>
+        `Las ${plural(entry.folder.files, "foto", "fotos")} de «${entry.name}» pasarán a «${other.name}». O2 no permite deshacerlo.`,
+      run: async (other) => {
+        await invoke("merge_people", { ids: [labelIdOf(entry.folder)], into: labelIdOf(other.folder) });
+        toast(`«${entry.name}» y «${other.name}» ya son la misma persona`, "success");
+      },
+    },
+    others,
+  );
+}
+
+/** Inside a person: these photos are someone else. */
+function openMoveToPerson(person: string, files: LogicalFile[]) {
+  const ids = files.map((file) => file.normal_id).filter((id): id is number => id != null);
+  const photos = ids.length === 1 ? "esta foto" : `estas ${ids.length} fotos`;
+  // The people, from Personas' own list (kept, or asked for).
+  const people = invoke<LogicalListing>("list_dir", {
+    folderId: null,
+    path: "/",
+    virtualPath: PEOPLE.virtual,
+    fresh: false,
+  }).then((listing) =>
+    (listing.virtual_folders ?? [])
+      .filter((folder) => folder.kind === "label-people" && labelIdOf(folder) !== person)
+      .sort((a, b) => b.files - a.files)
+      .map((folder): VirtualEntry => ({ kind: "virtual", key: `virtual:${folder.key}`, name: folder.name, folder })),
+  );
+  void openPersonPicker(
+    {
+      title: "Es otra persona",
+      what: `¿Quién sale en ${photos}? Pasarán a la persona que elijas y saldrán de esta.`,
+      ok: "Mover",
+      working: "Moviendo…",
+      warning: (other) => `${ids.length === 1 ? "La foto pasará" : `Las ${ids.length} fotos pasarán`} a «${other.name}».`,
+      run: async (other) => {
+        await invoke("move_to_person", { from: person, to: labelIdOf(other.folder), files: ids });
+        toast(
+          ids.length === 1 ? `Movida a «${other.name}»` : `${ids.length} fotos movidas a «${other.name}»`,
+          "success",
+        );
+      },
+    },
+    people,
+  );
+}
+
+/** Inside a person: these photos aren't them. */
+async function removeFromPerson(person: string, files: LogicalFile[]) {
+  const ids = files.map((file) => file.normal_id).filter((id): id is number => id != null);
+  try {
+    await invoke("remove_from_label", { id: person, files: ids });
+    toast(
+      ids.length === 1 ? "Quitada de esta persona" : `${ids.length} fotos quitadas de esta persona`,
+      "success",
+    );
+    await refresh({ fresh: true });
+  } catch (err) {
+    reportError(err);
+  }
+}
+
+async function setPersonCover(person: string, file: LogicalFile) {
+  if (file.normal_id == null) return;
+  try {
+    await invoke("set_label_cover", { id: person, file: file.normal_id });
+    toast("Es su foto principal ahora", "success");
+  } catch (err) {
+    reportError(err);
+  }
+}
+
 function openPersonName(entry: VirtualEntry) {
   renaming = entry;
-  $("#rename-title").textContent = "Ponerle nombre";
-  $("#rename-where").textContent =
-    "Solo en este ordenador: O2 no deja guardar nombres. Vacío, vuelve el de O2.";
+  const unnamed = /^\d+$/.test(entry.name);
+  $("#rename-title").textContent = unnamed ? "Ponerle nombre" : "Cambiar el nombre";
+  $("#rename-where").textContent = "Se guarda en O2 Cloud. Vacío, se queda sin nombre.";
   const input = $("#rename-name") as HTMLInputElement;
   // A person O2 didn't name goes by its ID: nothing to keep.
-  input.value = /^\d+$/.test(entry.name) ? "" : entry.name;
+  input.value = unnamed ? "" : entry.name;
   $("#rename-error").textContent = "";
   $("#rename-ok").textContent = "Guardar";
   $("#rename-modal").classList.remove("hidden");
@@ -6163,8 +7090,9 @@ function openPersonName(entry: VirtualEntry) {
 async function submitPersonName(entry: VirtualEntry, name: string) {
   const error = $("#rename-error");
   try {
-    await invoke("set_person_name", { id: entry.folder.key.slice("label:".length), name });
+    await invoke("rename_person", { id: labelIdOf(entry.folder), name });
     hideRename();
+    toast(name ? `Ahora se llama «${name}»` : "Ya no tiene nombre", "success");
     await refresh({ fresh: true });
   } catch (err) {
     error.textContent = String(err).split("\n")[0];
@@ -6483,51 +7411,275 @@ async function removeSharedLink(linkId: number): Promise<boolean> {
   }
 }
 
-/** «Enlaces compartidos»: the folders with a public link. */
+/** «Enlaces compartidos»: the folders and files with a public link. */
+/** The links listed, the ones still there, and the ones ticked. */
+const shares = {
+  links: [] as FolderLink[],
+  remaining: new Set<number>(),
+  selected: new Set<number>(),
+  busy: false,
+};
+
 async function openShares() {
   const list = $("#shares-list");
-  list.replaceChildren();
-  list.dataset.empty = "Cargando…";
+  listState(list, "loading", "Leyendo los enlaces…");
   $("#shares-error").textContent = "";
+  $("#shares-tools").classList.add("hidden");
   $("#shares-modal").classList.remove("hidden");
+  shares.links = [];
+  shares.remaining.clear();
+  shares.selected.clear();
+  let links: FolderLink[];
   try {
-    const links = await invoke<FolderLink[]>("list_shares");
-    list.dataset.empty = "No hay carpetas compartidas.";
-    for (const link of links) {
-      const row = document.createElement("div");
-      row.className = "share-item";
-      const path = document.createElement("span");
-      path.className = "share-path";
-      path.textContent = link.path ?? link.foldername ?? link.url;
-      path.title = `${link.url}${link.uses != null ? ` · ${plural(link.uses, "visita", "visitas")}` : ""}`;
-      const copy = document.createElement("button");
-      copy.type = "button";
-      copy.className = "secondary-btn";
-      copy.textContent = "Copiar";
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(link.url);
-          toast("Enlace copiado", "success");
-        } catch {
-          toast(link.url, "success", 10000);
-        }
-      });
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "danger-btn";
-      remove.textContent = "Quitar";
-      remove.addEventListener("click", async () => {
-        remove.disabled = true;
-        if (await removeSharedLink(link.id)) row.remove();
-        else remove.disabled = false;
-      });
-      row.append(path, copy, remove);
-      list.appendChild(row);
-    }
+    links = await invoke<FolderLink[]>("list_shares");
   } catch (error) {
-    list.dataset.empty = "";
+    listState(list, "alert", "No se pudieron leer los enlaces.", "Vuelve a abrir esta ventana en un momento.");
     $("#shares-error").textContent = String(error).split("\n")[0];
+    return;
   }
+  shares.links = links;
+  shares.remaining = new Set(links.map((link) => link.id));
+  list.replaceChildren();
+  for (const link of links) list.appendChild(shareRow(link, () => {
+    shares.remaining.delete(link.id);
+    shares.selected.delete(link.id);
+    summarizeShares();
+  }));
+  summarizeShares();
+}
+
+/** What is shared now, the tools for the ticked links, or the empty state. */
+function summarizeShares() {
+  const shown = shares.links.filter((link) => shares.remaining.has(link.id));
+  const files = shown.filter((link) => link.target_kind === "file").length;
+  const parts = [
+    shown.length - files ? plural(shown.length - files, "carpeta", "carpetas") : "",
+    files ? `${files} de archivos` : "",
+  ].filter(Boolean);
+  $("#shares-summary").textContent = shown.length
+    ? `${plural(shown.length, "enlace", "enlaces")}: ${parts.join(" y ")}. Quien tenga un enlace puede ver lo que hay en él.`
+    : "Carpetas y archivos con un enlace público: quien lo tenga puede verlos.";
+  $("#shares-tools").classList.toggle("hidden", !shown.length);
+  if (!shown.length) {
+    listState($("#shares-list"), "link", "No hay nada compartido.", "Selecciona una carpeta o unas fotos y pulsa «Compartir».");
+  }
+  renderSharesTools();
+}
+
+function renderSharesTools() {
+  const count = shares.selected.size;
+  const copy = $("#shares-copy") as HTMLButtonElement;
+  const remove = $("#shares-remove") as HTMLButtonElement;
+  copy.disabled = shares.busy || !count;
+  copy.textContent = count > 1 ? `Copiar ${count} enlaces` : "Copiar enlace";
+  if (!remove.classList.contains("working")) {
+    remove.disabled = shares.busy || !count;
+    remove.textContent = count > 1 ? `Dejar de compartir ${count}` : "Dejar de compartir";
+  }
+  const all = $("#shares-all") as HTMLInputElement;
+  all.disabled = shares.busy || !shares.remaining.size;
+  all.checked = !!shares.remaining.size && count === shares.remaining.size;
+  all.indeterminate = count > 0 && count < shares.remaining.size;
+  for (const row of document.querySelectorAll<HTMLElement>("#shares-list .share-item")) {
+    const box = row.querySelector<HTMLInputElement>(".share-check");
+    const ticked = shares.selected.has(Number(row.dataset.id));
+    row.classList.toggle("selected", ticked);
+    if (box) {
+      box.checked = ticked;
+      box.disabled = shares.busy;
+    }
+  }
+}
+
+function selectAllShares(on: boolean) {
+  shares.selected = on ? new Set(shares.remaining) : new Set();
+  renderSharesTools();
+}
+
+/** The ticked links' URLs, one a line, to paste anywhere. */
+async function copySelectedShares() {
+  const urls = shares.links.filter((link) => shares.selected.has(link.id)).map((link) => link.url);
+  if (!urls.length) return;
+  try {
+    await navigator.clipboard.writeText(urls.join("\n"));
+    toast(urls.length === 1 ? "Enlace copiado" : `${urls.length} enlaces copiados`, "success");
+  } catch {
+    $("#shares-error").textContent = "No se han podido copiar los enlaces.";
+  }
+}
+
+/** Remove the ticked links, one after another; each row goes as it's done. */
+async function removeSelectedShares() {
+  const ids = [...shares.selected];
+  if (!ids.length || shares.busy) return;
+  const ok = await confirm(
+    ids.length === 1
+      ? "¿Dejar de compartir este enlace? Quien lo tenga ya no podrá abrirlo, y el mismo enlace no se puede recuperar."
+      : `¿Dejar de compartir ${ids.length} enlaces? Quien los tenga ya no podrá abrirlos, y no se pueden recuperar.`,
+    { title: "Dejar de compartir", kind: "warning" },
+  );
+  if (!ok) return;
+  shares.busy = true;
+  const button = $("#shares-remove") as HTMLButtonElement;
+  const spinner = document.createElement("span");
+  spinner.className = "btn-spinner";
+  button.replaceChildren(spinner, "Quitando…");
+  button.classList.add("working");
+  button.disabled = true;
+  $("#shares-error").textContent = "";
+  renderSharesTools();
+  const rowOf = (id: number) => document.querySelector<HTMLElement>(`#shares-list .share-item[data-id="${id}"]`);
+  for (const id of ids) rowOf(id)?.classList.add("working");
+  let removed = 0;
+  const errors: string[] = [];
+  for (const id of ids) {
+    const row = rowOf(id);
+    try {
+      await invoke("unshare_link", { linkId: id });
+      removed++;
+      shares.remaining.delete(id);
+      shares.selected.delete(id);
+      row?.classList.add("gone");
+      setTimeout(() => row?.remove(), 260);
+    } catch (error) {
+      row?.classList.remove("working");
+      errors.push(String(error).split("\n")[0]);
+      if (isSessionError(String(error))) {
+        reportError(error);
+        break;
+      }
+    }
+  }
+  for (const id of ids) rowOf(id)?.classList.remove("working");
+  shares.busy = false;
+  button.classList.remove("working");
+  if (removed) toast(removed === 1 ? "El enlace ya no funciona" : `${removed} enlaces ya no funcionan`, "success");
+  if (errors.length) $("#shares-error").textContent = `${plural(errors.length, "enlace no se ha quitado", "enlaces no se han quitado")}: ${errors[0]}`;
+  setTimeout(summarizeShares, 270);
+  renderSharesTools();
+}
+
+/** One link: what it shows, and buttons to copy or remove it. */
+function shareRow(link: FolderLink, removed: () => void): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "share-item";
+  row.dataset.id = String(link.id);
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "share-check";
+  const toggle = () => {
+    if (shares.busy) return;
+    if (shares.selected.has(link.id)) shares.selected.delete(link.id);
+    else shares.selected.add(link.id);
+    renderSharesTools();
+  };
+  box.addEventListener("change", toggle);
+  // A click on the row ticks it too, not on its buttons.
+  row.addEventListener("click", (event) => {
+    if ((event.target as HTMLElement).closest("button, input")) return;
+    toggle();
+  });
+  const files = link.target_kind === "file";
+  const count = link.count ?? 1;
+  const picture = document.createElement("span");
+  picture.className = `share-thumb${files ? " kind-photos" : ""}`;
+  picture.appendChild(icon(files ? "photo" : "folder", 20));
+  if (files && link.thumbnail) {
+    const image = new Image();
+    image.alt = "";
+    image.decoding = "async";
+    image.referrerPolicy = "no-referrer";
+    // Only once it opens: a link O2 no longer signs leaves the icon.
+    image.onload = () => {
+      picture.querySelector("svg")?.replaceWith(image);
+      picture.classList.add("has-image");
+    };
+    image.src = link.thumbnail;
+  }
+  if (files && count > 1) {
+    const more = document.createElement("span");
+    more.className = "share-count";
+    more.textContent = `${count}`;
+    more.title = plural(count, "archivo", "archivos");
+    picture.appendChild(more);
+  }
+  const text = document.createElement("span");
+  text.className = "share-text";
+  const name = document.createElement("span");
+  name.className = "share-path";
+  const detail = document.createElement("span");
+  detail.className = "share-detail";
+  if (files) {
+    name.textContent = link.foldername
+      ? count > 1 ? `${link.foldername} y ${plural(count - 1, "más", "más")}` : link.foldername
+      : plural(count, "archivo", "archivos");
+    const day = link.created ? new Date(link.created) : null;
+    detail.textContent = [
+      plural(count, "archivo", "archivos"),
+      day && !Number.isNaN(day.getTime())
+        ? `compartido el ${day.toLocaleDateString("es-ES", { dateStyle: "medium" })}`
+        : "",
+    ].filter(Boolean).join(" · ");
+  } else {
+    name.textContent = link.path ?? link.foldername ?? link.url;
+    detail.textContent = ["Carpeta", link.uses != null ? plural(link.uses, "visita", "visitas") : ""]
+      .filter(Boolean).join(" · ");
+  }
+  name.title = name.textContent ?? "";
+  const url = document.createElement("span");
+  url.className = "share-url";
+  url.textContent = link.url.replace(/^https?:\/\//, "");
+  url.title = link.url;
+  text.append(name, detail, url);
+
+  const actions = document.createElement("span");
+  actions.className = "share-actions";
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "icon-btn";
+  copy.title = "Copiar el enlace";
+  copy.setAttribute("aria-label", `Copiar el enlace de ${name.textContent}`);
+  copy.appendChild(icon("copy", 17));
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      copy.replaceChildren(icon("check", 17));
+      copy.classList.add("done");
+      setTimeout(() => {
+        copy.replaceChildren(icon("copy", 17));
+        copy.classList.remove("done");
+      }, 1500);
+    } catch {
+      toast(link.url, "success", 10000);
+    }
+  });
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon-btn danger";
+  remove.title = "Dejar de compartir";
+  remove.setAttribute("aria-label", `Dejar de compartir ${name.textContent}`);
+  remove.appendChild(icon("unlink", 17));
+  remove.addEventListener("click", async () => {
+    if (shares.busy) return;
+    const ok = await confirm(
+      "¿Dejar de compartir este enlace? Quien lo tenga ya no podrá abrirlo, y el mismo enlace no se puede recuperar.",
+      { title: "Dejar de compartir", kind: "warning" },
+    );
+    if (!ok) return;
+    remove.disabled = true;
+    row.classList.add("busy");
+    if (await removeSharedLink(link.id)) {
+      row.remove();
+      removed();
+    } else {
+      remove.disabled = false;
+      row.classList.remove("busy");
+    }
+  });
+  actions.append(copy, remove);
+  box.setAttribute("aria-label", `Seleccionar ${name.textContent}`);
+  row.append(box, picture, text, actions);
+  return row;
 }
 
 function hideShares() {
@@ -6537,11 +7689,20 @@ function hideShares() {
 // ---------- Papelera ----------
 
 /** What the trash has, and what is ticked (`kind:id`). */
-let trash: { items: TrashItem[]; selected: Set<string>; busy: boolean } = {
+let trash: {
+  items: TrashItem[];
+  selected: Set<string>;
+  busy: boolean;
+  /** The button whose action is running, and what it says meanwhile. */
+  working?: { button: string; label: string };
+} = {
   items: [],
   selected: new Set(),
   busy: false,
 };
+
+/** How many days O2 keeps what is in the trash, if it says. */
+let trashDays: number | null = null;
 
 const trashKey = (item: TrashItem) => `${item.kind}:${item.id}`;
 
@@ -6554,17 +7715,21 @@ function hideTrash() {
   $("#trash-modal").classList.add("hidden");
 }
 
-async function loadTrash() {
+async function loadTrash(quiet = false) {
   const list = $("#trash-list");
-  list.replaceChildren();
-  list.dataset.empty = "Cargando la papelera…";
+  // After an action the rows left stay until the new list replaces them.
+  if (!quiet) listState(list, "loading", "Leyendo la papelera…");
   $("#trash-summary").textContent = "";
-  $("#trash-error").textContent = "";
+  // After an action, its error (if any) stays, and so does what is still
+  // ticked and still there.
+  const kept = quiet ? trash.selected : new Set<string>();
+  if (!quiet) $("#trash-error").textContent = "";
   trash = { items: [], selected: new Set(), busy: false };
   renderTrashTools();
   try {
     const listing = await invoke<TrashListing>("trash_list");
     trash.items = listing.items.sort((a, b) => (b.deleted ?? "").localeCompare(a.deleted ?? ""));
+    trash.selected = new Set(trash.items.map(trashKey).filter((key) => kept.has(key)));
     const days = listing.trash_expiry_minutes ? Math.round(listing.trash_expiry_minutes / 1440) : null;
     $("#trash-summary").textContent =
       (listing.items.length
@@ -6573,10 +7738,10 @@ async function loadTrash() {
       (days ? ` O2 borra para siempre lo que lleva ${days} días aquí.` : "") +
       " Las carpetas de la papelera cuentan para el límite de unas 10.000 carpetas." +
       (listing.truncated ? " La lista no está completa." : "");
-    list.dataset.empty = "No hay nada en la papelera.";
+    trashDays = days;
     renderTrashList();
   } catch (error) {
-    list.dataset.empty = "";
+    listState(list, "alert", "No se pudo leer la papelera.", "Vuelve a abrirla en un momento.");
     $("#trash-error").textContent = String(error).split("\n")[0];
   }
 }
@@ -6584,39 +7749,66 @@ async function loadTrash() {
 function renderTrashList() {
   const list = $("#trash-list");
   list.replaceChildren();
+  if (!trash.items.length) {
+    listState(
+      list,
+      "trash",
+      "La papelera está vacía.",
+      trashDays
+        ? `Lo que borres se queda aquí ${trashDays} días: hasta entonces puedes restaurarlo.`
+        : "Lo que borres se queda aquí un tiempo: hasta entonces puedes restaurarlo.",
+    );
+  }
   for (const item of trash.items) {
     const row = document.createElement("label");
-    row.className = "share-item";
+    row.className = "share-item trash-item";
+    row.dataset.key = trashKey(item);
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = trash.selected.has(trashKey(item));
+    box.disabled = trash.busy;
+    box.setAttribute("aria-label", `Seleccionar ${item.name || item.id}`);
     box.addEventListener("change", () => {
       if (box.checked) trash.selected.add(trashKey(item));
       else trash.selected.delete(trashKey(item));
       renderTrashTools();
     });
+    const [glyph, tone]: [IconName, string] =
+      item.kind === "folder"
+        ? ["folder", ""]
+        : item.mediatype === "picture"
+          ? ["photo", "kind-photos"]
+          : item.mediatype === "video"
+            ? ["video", "kind-videos"]
+            : item.mediatype === "audio"
+              ? ["music", "kind-music"]
+              : ["file", "kind-other"];
+    const picture = document.createElement("span");
+    picture.className = `share-thumb ${tone}`.trim();
+    picture.appendChild(icon(glyph, 18));
+    const text = document.createElement("span");
+    text.className = "share-text";
     const name = document.createElement("span");
     name.className = "share-path";
-    const kind: IconName =
-      item.kind === "folder"
-        ? "folder"
-        : item.mediatype === "picture"
-          ? "photo"
-          : item.mediatype === "video"
-            ? "video"
-            : item.mediatype === "audio"
-              ? "music"
-              : "file";
-    name.append(icon(kind, 16), ` ${item.name || item.id}`);
-    name.title = item.kind === "folder" ? `${item.name}: vuelve con todo lo que tenía` : item.name;
-    const meta = document.createElement("span");
-    meta.className = "trash-meta";
-    const parts = [];
+    name.textContent = item.name || String(item.id);
+    name.title = name.textContent;
+    const detail = document.createElement("span");
+    detail.className = "share-detail";
+    const parts = [item.kind === "folder" ? "Carpeta, con todo lo que tenía" : ""];
     if (item.size != null) parts.push(formatSize(item.size));
     if (item.deleted) parts.push(`borrado ${formatDate(item.deleted)}`);
-    meta.textContent = parts.join(" · ");
-    if (item.expires) meta.title = `O2 lo borra para siempre el ${formatDate(item.expires)}`;
-    row.append(box, name, meta);
+    detail.textContent = parts.filter(Boolean).join(" · ");
+    text.append(name, detail);
+    row.append(box, picture, text);
+    // How long it has left before O2 deletes it for good.
+    const left = item.expires ? Math.ceil((Date.parse(item.expires) - Date.now()) / 86_400_000) : NaN;
+    if (Number.isFinite(left)) {
+      const chip = document.createElement("span");
+      chip.className = `trash-left${left <= 3 ? " soon" : ""}`;
+      chip.textContent = left <= 0 ? "hoy" : left === 1 ? "1 día" : `${left} días`;
+      chip.title = `O2 lo borra para siempre el ${formatDate(item.expires!)}`;
+      row.appendChild(chip);
+    }
     list.appendChild(row);
   }
   renderTrashTools();
@@ -6630,6 +7822,15 @@ function renderTrashTools() {
   remove.disabled = trash.busy || !count;
   restore.textContent = count > 1 ? `Restaurar ${count}` : "Restaurar";
   remove.textContent = count > 1 ? `Borrar ${count} para siempre` : "Borrar para siempre";
+  $("#trash-empty").textContent = "Vaciar papelera";
+  for (const button of [restore, remove, $("#trash-empty")]) button.classList.remove("working");
+  if (trash.busy && trash.working) {
+    const button = $(trash.working.button);
+    const spinner = document.createElement("span");
+    spinner.className = "btn-spinner";
+    button.replaceChildren(spinner, trash.working.label);
+    button.classList.add("working");
+  }
   ($("#trash-empty") as HTMLButtonElement).disabled = trash.busy || !trash.items.length;
   const all = $("#trash-all") as HTMLInputElement;
   all.disabled = trash.busy || !trash.items.length;
@@ -6642,15 +7843,34 @@ function selectedTrash(): { id: number; kind: string }[] {
     .map((item) => ({ id: item.id, kind: item.kind }));
 }
 
-/** Run a trash action with the buttons off; reload the list after. */
-async function trashAction(work: () => Promise<void>) {
+/** Run a trash action with the buttons off and the rows it is about
+ * pulsing; they fold away when it is done, then the list is read again. */
+async function trashAction(
+  /** Its work; what failed, as `kind:id`, stays in the list. */
+  work: () => Promise<string[] | void>,
+  working: { button: string; label: string },
+  keys: string[],
+) {
   trash.busy = true;
+  trash.working = working;
   renderTrashTools();
   $("#trash-error").textContent = "";
+  const rows = [...document.querySelectorAll<HTMLElement>("#trash-list .trash-item")];
+  const wanted = new Set(keys);
+  const affected = rows.filter((row) => wanted.has(row.dataset.key ?? ""));
+  for (const row of rows) {
+    row.querySelector("input")!.disabled = true;
+    row.classList.toggle("working", wanted.has(row.dataset.key ?? ""));
+  }
+  let done = false;
+  let failed = new Set<string>();
   try {
-    await work();
+    failed = new Set((await work()) ?? []);
+    done = true;
   } catch (error) {
     if (isSessionError(String(error))) {
+      trash.busy = false;
+      trash.working = undefined;
       hideTrash();
       reportError(error);
       return;
@@ -6658,10 +7878,23 @@ async function trashAction(work: () => Promise<void>) {
     $("#trash-error").textContent = String(error).split("\n")[0];
   } finally {
     trash.busy = false;
+    trash.working = undefined;
     void refreshQuota();
   }
-  await loadTrash();
+  const gone = affected.filter((row) => !failed.has(row.dataset.key ?? ""));
+  if (done && gone.length) {
+    for (const row of gone) row.classList.add("gone");
+    await new Promise((resolve) => setTimeout(resolve, 260));
+  }
+  // Only what went is unticked: what failed stays ticked, to try again.
+  if (done) for (const key of wanted) if (!failed.has(key)) trash.selected.delete(key);
+  for (const row of rows) row.classList.remove("working");
+  await loadTrash(true);
 }
+
+/** What failed of an action, as `kind:id`. */
+const failedTrash = (outcome: TrashOutcome) =>
+  outcome.failed.flatMap((item) => (item.kind && item.id != null ? [`${item.kind}:${item.id}`] : []));
 
 function reportTrashOutcome(outcome: TrashOutcome, did: string) {
   const failed = outcome.failed.length;
@@ -6677,12 +7910,17 @@ function reportTrashOutcome(outcome: TrashOutcome, did: string) {
 async function restoreTrash() {
   const items = selectedTrash();
   if (!items.length) return;
-  await trashAction(async () => {
-    const outcome = await invoke<TrashOutcome>("trash_restore", { items });
-    reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
-    // They're back in their folders.
-    void refresh({ fresh: true });
-  });
+  await trashAction(
+    async () => {
+      const outcome = await invoke<TrashOutcome>("trash_restore", { items });
+      reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
+      // They're back in their folders.
+      void refresh({ fresh: true });
+      return failedTrash(outcome);
+    },
+    { button: "#trash-restore", label: "Restaurando…" },
+    [...trash.selected],
+  );
 }
 
 async function deleteTrash() {
@@ -6693,10 +7931,15 @@ async function deleteTrash() {
     { title: "Borrar para siempre", kind: "warning" },
   );
   if (!ok) return;
-  await trashAction(async () => {
-    const outcome = await invoke<TrashOutcome>("trash_delete", { items });
-    reportTrashOutcome(outcome, "borrados para siempre");
-  });
+  await trashAction(
+    async () => {
+      const outcome = await invoke<TrashOutcome>("trash_delete", { items });
+      reportTrashOutcome(outcome, "borrados para siempre");
+      return failedTrash(outcome);
+    },
+    { button: "#trash-delete", label: "Borrando…" },
+    [...trash.selected],
+  );
 }
 
 async function emptyTrash() {
@@ -6705,20 +7948,24 @@ async function emptyTrash() {
     { title: "Vaciar papelera", kind: "warning" },
   );
   if (!ok) return;
-  await trashAction(async () => {
-    const emptied = await invoke<TrashEmptied>("trash_empty");
-    const stuck = emptied.not_deleted;
-    const first = stuck[0];
-    toast(
-      `Papelera vacía: ${plural(emptied.folders, "carpeta", "carpetas")} y ${plural(emptied.files, "archivo", "archivos")}` +
-        (emptied.freed != null ? `, ${formatSize(emptied.freed)}` : "") +
-        (first
-          ? `. ${stuck.length === 1 ? "Queda 1 que O2 no ha borrado" : `Quedan ${stuck.length} que O2 no ha borrado`} (${first.name}: ${first.error}).`
-          : "."),
-      first ? "error" : "success",
-      10000,
-    );
-  });
+  await trashAction(
+    async () => {
+      const emptied = await invoke<TrashEmptied>("trash_empty");
+      const stuck = emptied.not_deleted;
+      const first = stuck[0];
+      toast(
+        `Papelera vacía: ${plural(emptied.folders, "carpeta", "carpetas")} y ${plural(emptied.files, "archivo", "archivos")}` +
+          (emptied.freed != null ? `, ${formatSize(emptied.freed)}` : "") +
+          (first
+            ? `. ${stuck.length === 1 ? "Queda 1 que O2 no ha borrado" : `Quedan ${stuck.length} que O2 no ha borrado`} (${first.name}: ${first.error}).`
+            : "."),
+        first ? "error" : "success",
+        10000,
+      );
+    },
+    { button: "#trash-empty", label: "Vaciando…" },
+    trash.items.map(trashKey),
+  );
 }
 
 function createFolder() {
@@ -6838,6 +8085,11 @@ async function startLogin() {
       return;
     }
     hideLoginModal();
+    // Maybe another account: what was kept of the last one goes.
+    home = null;
+    lastQuota = null;
+    thumbnails.clear();
+    videoLinks = null;
     toast("Sesión iniciada", "success");
     resumeQueueAfterLogin();
     await refresh({ fresh: true });
@@ -6894,6 +8146,8 @@ function populateSettings() {
   void refreshCacheUsage();
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  ($("#theme") as HTMLSelectElement).value = state.settings.theme || "auto";
+  showMusicPreview();
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
   ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -6940,6 +8194,10 @@ function populateSettings() {
   } else {
     sessionDetails.textContent = "No hay sesión iniciada.";
   }
+  // One or the other: logging in again over an open session makes no sense.
+  const loggedIn = !!state.session?.logged_in;
+  $("#settings-login").classList.toggle("hidden", loggedIn);
+  $("#settings-logout").classList.toggle("hidden", !loggedIn);
 }
 
 /** Where the session is kept, as Settings says it. */
@@ -6961,6 +8219,19 @@ function sessionStoredLabel(stored?: string | null): string {
 function formatSpeedLimit(limit?: number | null): string {
   if (!limit) return "";
   return (limit / 1e6).toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: false });
+}
+
+/** Keep a speed input to `cleanSpeedText`, the caret where it was. */
+function numericSpeedInput(input: HTMLInputElement) {
+  input.addEventListener("input", () => {
+    const clean = cleanSpeedText(input.value);
+    if (clean === input.value) return;
+    const caret = input.selectionStart ?? clean.length;
+    const removed = input.value.length - clean.length;
+    input.value = clean;
+    const at = Math.max(0, Math.min(clean.length, caret - removed));
+    input.setSelectionRange(at, at);
+  });
 }
 
 /** A speed limit typed in MB/s ("2,5" or "2.5"), in bytes a second; null
@@ -6989,6 +8260,7 @@ async function saveSettings() {
         hash_non_media: hashNonMedia,
         skip_empty_folders: skipEmptyFolders,
         slideshow_music: slideshowMusic,
+        theme: state.settings.theme ?? "auto",
         upload_limit: uploadLimit,
         download_limit: downloadLimit,
       },
@@ -7390,6 +8662,26 @@ async function installCliUpdate() {
   }
 }
 
+/** Nothing of an account stays on screen or in memory once it is gone:
+ * its listing, its folders, Inicio, its quota, its links. */
+function forgetAccountView() {
+  state.listing = null;
+  state.rootFolders = [];
+  state.selected.clear();
+  state.anchor = null;
+  state.cursor = null;
+  state.stack = [HOME];
+  home = null;
+  lastQuota = null;
+  thumbnails.clear();
+  videoLinks = null;
+  rowByKey.clear();
+  renderPlaces();
+  renderPathbar();
+  renderListing();
+  renderHome();
+}
+
 async function logout() {
   try {
     await invoke("logout");
@@ -7398,6 +8690,7 @@ async function logout() {
     stopPlayer();
     tracks = [];
     allTracks = [];
+    forgetAccountView();
     state.session = {
       logged_in: false,
       raw: "",
@@ -7464,6 +8757,7 @@ function onKeyDown(event: KeyboardEvent) {
         hideSettings();
         hideFolderModal();
         hideRename();
+        hideMergePeople();
         hideMove();
         hideShare();
         hideShares();
@@ -7579,6 +8873,7 @@ async function bootstrap() {
 
   try {
     state.settings = await invoke<Settings>("get_settings");
+    applyTheme();
     renderPlaces();
   } catch {
     // defaults
@@ -7642,11 +8937,27 @@ async function bootstrap() {
   $("#back-btn").addEventListener("click", goUp);
   $("#loading-retry").addEventListener("click", () => window.location.reload());
   $("#refresh-btn").addEventListener("click", () => void refresh({ fresh: true }));
+  $("#empty-action").addEventListener("click", () => {
+    if (state.filter.trim()) {
+      ($("#search") as HTMLInputElement).value = "";
+      state.filter = "";
+      renderListing();
+    } else void chooseFiles(false);
+  });
+  // The list is drawn again once typing pauses, not on every key.
+  let filterTimer = 0;
   $("#search").addEventListener("input", (event) => {
-    state.filter = (event.target as HTMLInputElement).value;
-    state.visibleLimit = PAGE;
-    state.selected.clear();
-    renderListing();
+    const value = (event.target as HTMLInputElement).value;
+    window.clearTimeout(filterTimer);
+    filterTimer = window.setTimeout(() => {
+      // What the box says now (Esc may have emptied it meanwhile).
+      const now = ($("#search") as HTMLInputElement).value;
+      if (now === state.filter) return;
+      state.filter = now;
+      state.visibleLimit = PAGE;
+      state.selected.clear();
+      renderListing();
+    }, value ? 120 : 0);
   });
   $("#upload-btn").addEventListener("click", (event) => {
     event.stopPropagation();
@@ -7664,6 +8975,14 @@ async function bootstrap() {
   });
   $("#new-folder-btn").addEventListener("click", createFolder);
   $("#selection-download").addEventListener("click", downloadSelected);
+  $("#selection-other-person").addEventListener("click", () => {
+    const chosen = selectedPersonPhotos();
+    if (chosen) openMoveToPerson(chosen.person, chosen.files);
+  });
+  $("#selection-not-person").addEventListener("click", () => {
+    const chosen = selectedPersonPhotos();
+    if (chosen) void removeFromPerson(chosen.person, chosen.files);
+  });
   $("#selection-trash").addEventListener("click", () => void trashEntries(selectedEntries()));
   $("#selection-move").addEventListener("click", () => void openMove(selectedEntries()));
   $("#selection-share").addEventListener("click", () => {
@@ -7763,6 +9082,11 @@ async function bootstrap() {
     if (sharedFolderLink != null && (await removeSharedLink(sharedFolderLink))) hideShare();
   });
   $("#shares-close").addEventListener("click", hideShares);
+  $("#shares-all").addEventListener("change", (event) =>
+    selectAllShares((event.target as HTMLInputElement).checked),
+  );
+  $("#shares-copy").addEventListener("click", () => void copySelectedShares());
+  $("#shares-remove").addEventListener("click", () => void removeSelectedShares());
   $("#trash-close").addEventListener("click", hideTrash);
   $("#trash-restore").addEventListener("click", () => void restoreTrash());
   $("#trash-delete").addEventListener("click", () => void deleteTrash());
@@ -7788,6 +9112,14 @@ async function bootstrap() {
   $("#settings-library-forget").addEventListener("click", () => void forgetUploadLibrary());
   $("#settings-library-index").addEventListener("click", () => void indexLibraryManifests());
   $("#settings-clear-cache").addEventListener("click", () => void clearCache());
+  $("#theme").addEventListener("change", (event) => void changeTheme((event.target as HTMLSelectElement).value));
+  systemLight.addEventListener("change", applyTheme);
+  $("#slideshow-music-preview").addEventListener("click", toggleMusicPreview);
+  $("#slideshow-music").addEventListener("change", changeMusicPreview);
+  numericSpeedInput($("#upload-limit") as HTMLInputElement);
+  numericSpeedInput($("#download-limit") as HTMLInputElement);
+  $("#merge-cancel").addEventListener("click", hideMergePeople);
+  $("#merge-ok").addEventListener("click", () => void submitMergePeople());
   $("#settings-check-app-update").addEventListener("click", () => void checkAppUpdate());
   $("#settings-install-app-update").addEventListener("click", () => void installAppUpdate());
   $("#settings-check-update").addEventListener("click", () => void checkCliUpdate());

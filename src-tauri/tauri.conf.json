@@ -15,10 +15,10 @@
       {
         "title": "O2 Cloud",
         "width": 1100,
-        "height": 720,
+        "height": 800,
+        "center": true,
         "minWidth": 900,
         "minHeight": 600,
-        "theme": "Dark",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 18, "y": 28 },

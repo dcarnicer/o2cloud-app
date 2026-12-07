@@ -16,7 +16,7 @@ use crate::library::{self, NewUpload, UploadLibrary};
 use crate::photos;
 use crate::transfer::{self, ExistingFiles, UploadOutcome};
 use crate::types::{
-    AppSettings, CliInfo, CliRelease, Location, LogicalFile, LogicalListing, LsResponse,
+    AppSettings, CliInfo, CliRelease, Face, Location, LogicalFile, LogicalListing, LsResponse,
     MkdirOutput, RemoteFile, RemoteFolder, SessionStatus, Slide, SongTags, StatusOutput,
     StorageSpace, Track, TransferProgress, VirtualFolder,
 };
@@ -58,6 +58,7 @@ impl AppState {
 
     /// Forget the whole account's listing kept in memory (Cámara, Inicio).
     pub fn forget_account_files(&self) {
+        cli::forget_cached_runs();
         *self.all_files.write().unwrap() = AllFilesCache::default();
         *self.root_folder_files.write().unwrap() = None;
     }
@@ -86,6 +87,26 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join("settings.json"))
+}
+
+/// The window as the chosen theme: its title bar and what the page sees
+/// as the system's (`prefers-color-scheme`).
+pub fn apply_theme(app: &AppHandle, settings: &AppSettings) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_theme(settings.window_theme());
+        // The window's own colour, under the page while it loads: the
+        // theme's, so a light theme doesn't start with a dark flash.
+        let light = match settings.window_theme() {
+            Some(theme) => theme == tauri::Theme::Light,
+            None => window.theme().is_ok_and(|theme| theme == tauri::Theme::Light),
+        };
+        let background = if light {
+            tauri::window::Color(0xf4, 0xf7, 0xfb, 0xff)
+        } else {
+            tauri::window::Color(0x0b, 0x12, 0x20, 0xff)
+        };
+        let _ = window.set_background_color(Some(background));
+    }
 }
 
 fn load_settings(app: &AppHandle) -> AppSettings {
@@ -131,8 +152,11 @@ pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
 pub fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    if !["auto", "light", "dark"].contains(&settings.theme.as_str()) {
+        settings.theme = "auto".into();
+    }
     for limit in [settings.upload_limit, settings.download_limit]
         .into_iter()
         .flatten()
@@ -147,6 +171,7 @@ pub fn save_settings(
     let raw = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(settings_path(&app)?, raw).map_err(|e| e.to_string())?;
     cli::set_speed_limits(settings.upload_limit, settings.download_limit);
+    apply_theme(&app, &settings);
     *state.settings.write().unwrap() = settings.clone();
     Ok(settings)
 }
@@ -155,7 +180,9 @@ async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionSta
     let args = vec!["status".to_string(), "--json".to_string()];
     let output = cli::run(app, path, &args).await?;
     let status = StatusOutput::from_run(&cli::parse_run(&output)?)?;
-    Ok(session_status(status, output.text().to_string()))
+    let status = session_status(status, output.text().to_string());
+    cli::note_session(status.logged_in);
+    Ok(status)
 }
 
 fn session_status(status: StatusOutput, raw: String) -> SessionStatus {
@@ -189,8 +216,9 @@ async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String
 
 /// Refuse a CLI command when the session is expired, before the CLI can try
 /// to open its own login window and wait there.
-async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
-    if session_active(app, cli_path).await? {
+pub(crate) async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
+    // Accepted moments ago: not asked again before every command.
+    if cli::session_recently_active() || session_active(app, cli_path).await? {
         Ok(())
     } else {
         Err(SESSION_EXPIRED.into())
@@ -215,7 +243,8 @@ pub async fn login(app: AppHandle, state: State<'_, AppState>) -> Result<Session
         }
         return Err(error);
     }
-    state.listings.clear();
+    // Another account maybe: nothing of the last one is kept.
+    state.forget_listings();
     fetch_session_status(&app, &path).await
 }
 
@@ -341,7 +370,8 @@ async fn wait_for_cookies(
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let path = state.cli.path_or_err()?;
     cli::run(&app, &path, &vec!["logout".to_string()]).await?;
-    state.listings.clear();
+    cli::note_session(false);
+    state.forget_listings();
     Ok(())
 }
 
@@ -1257,6 +1287,7 @@ fn year_folders(files: &[LogicalFile]) -> Vec<VirtualFolder> {
         location: None,
         date: None,
         artist: None,
+        face: None,
     });
     for (year, count, size) in years {
         let key = if year == "Sin fecha" {
@@ -1274,6 +1305,7 @@ fn year_folders(files: &[LogicalFile]) -> Vec<VirtualFolder> {
             location: None,
             date: None,
             artist: None,
+            face: None,
         });
     }
     folders
@@ -1291,7 +1323,7 @@ async fn media_files(
     }
     if kind == "documents" {
         let args = vec!["media".to_string(), kind.to_string(), "--json".to_string()];
-        let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+        let files: Vec<RemoteFile> = cli::run_json_cached(app, cli_path, &args)
             .await?
             .items_of("file")?;
         return Ok(media_listing(files));
@@ -1320,7 +1352,7 @@ async fn cli_songs(app: &AppHandle, cli_path: &Path) -> Result<Vec<CliSong>, Str
         "music".to_string(),
         "--json".to_string(),
     ];
-    cli::run_json(app, cli_path, &args).await?.items_of("file")
+    cli::run_json_cached(app, cli_path, &args).await?.items_of("file")
 }
 
 /// The songs to show: not those in hidden folders, as `shown_media`.
@@ -1436,6 +1468,7 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
             } else {
                 album.artist.map(String::from)
             },
+            face: None,
         })
         .collect()
 }
@@ -1488,7 +1521,7 @@ async fn music_folder_files(
         "music".to_string(),
         "--json".to_string(),
     ];
-    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+    let files: Vec<RemoteFile> = cli::run_json_cached(app, cli_path, &args)
         .await?
         .items_of("file")?;
     let in_folder = files
@@ -1534,6 +1567,7 @@ fn music_folders(files: &[RemoteFile]) -> Vec<VirtualFolder> {
             location: None,
             date: None,
             artist: None,
+            face: None,
         })
         .collect()
 }
@@ -1584,7 +1618,7 @@ pub async fn music_tracks(
         "music".to_string(),
         "--json".to_string(),
     ];
-    let songs = cli::run_json(&app, &cli_path, &args).await?.items;
+    let songs = cli::run_json_cached(&app, &cli_path, &args).await?.items;
     Ok(tracks_of(songs))
 }
 
@@ -1629,7 +1663,7 @@ pub async fn label_slides(
     }
     let cli_path = state.cli.path_or_err()?;
     let args = vec!["labels".to_string(), id, "--json".to_string()];
-    let files = cli::run_json(&app, &cli_path, &args)
+    let files = cli::run_json_cached(&app, &cli_path, &args)
         .await?
         .items_of("file")?;
     Ok(slides_of(SlideSource { files }))
@@ -1643,7 +1677,10 @@ struct SlideSource {
 
 #[derive(serde::Deserialize)]
 struct SlideFile {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     id: u64,
     #[serde(default)]
     name: Option<String>,
@@ -1674,11 +1711,13 @@ fn slides_of(label: SlideSource) -> Vec<Slide> {
         .collect()
 }
 
-
 /// A label as `o2cloud labels --json` describes it.
 #[derive(serde::Deserialize)]
 struct CliLabel {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     id: u64,
     #[serde(default)]
     name: Option<String>,
@@ -1688,8 +1727,27 @@ struct CliLabel {
     date: Option<String>,
     #[serde(default)]
     thumbnail: Option<String>,
+    /// Its cover, larger (CLI 2.1).
+    #[serde(default)]
+    preview: Option<String>,
+    /// A person's face in that cover (CLI 2.1).
+    #[serde(default)]
+    face: Option<CliFace>,
     #[serde(default)]
     location: Option<Location>,
+}
+
+#[derive(Deserialize)]
+struct CliFace {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// Only O2's own HTTPS URLs reach the page.
+fn o2_url(url: Option<String>) -> Option<String> {
+    url.filter(|u| u.starts_with("https://cloud.o2online.es/"))
 }
 
 /// The moments, places or people (`kind`) O2 has grouped photos into, as
@@ -1705,14 +1763,10 @@ async fn label_folders(
         kind.to_string(),
         "--json".to_string(),
     ];
-    let labels: Vec<CliLabel> = cli::run_json(app, cli_path, &args)
+    let labels: Vec<CliLabel> = cli::run_json_cached(app, cli_path, &args)
         .await?
         .items_of("label")?;
-    let mut listing = label_listing(kind, labels);
-    if kind == "people" {
-        crate::person_names::apply(&mut listing.virtual_folders, &crate::person_names::saved(app));
-    }
-    Ok(listing)
+    Ok(label_listing(kind, labels))
 }
 
 /// `label_folders`' listing from the CLI's labels.
@@ -1740,12 +1794,19 @@ fn label_listing(kind: &str, mut labels: Vec<CliLabel>) -> LogicalListing {
                 kind: format!("label-{kind}"),
                 // The page shows a moment's day next to its name.
                 date: label.date.filter(|_| kind == "moments"),
-                // Only O2's own HTTPS URLs reach the page.
-                thumbnail: label
-                    .thumbnail
-                    .filter(|u| u.starts_with("https://cloud.o2online.es/")),
+                thumbnail: o2_url(label.thumbnail),
                 location: label.location,
                 artist: None,
+                face: label
+                    .face
+                    .zip(o2_url(label.preview))
+                    .map(|(face, image)| Face {
+                        image,
+                        x: face.x,
+                        y: face.y,
+                        w: face.w,
+                        h: face.h,
+                    }),
             }
         })
         .collect();
@@ -1763,13 +1824,10 @@ fn label_listing(kind: &str, mut labels: Vec<CliLabel>) -> LogicalListing {
 /// stay where they are in O2's folders).
 async fn label_files(app: &AppHandle, cli_path: &Path, id: &str) -> Result<LogicalListing, String> {
     let args = vec!["labels".to_string(), id.to_string(), "--json".to_string()];
-    let files: Vec<RemoteFile> = cli::run_json(app, cli_path, &args)
+    let files: Vec<RemoteFile> = cli::run_json_cached(app, cli_path, &args)
         .await?
         .items_of("file")?;
-    let named = files
-        .into_iter()
-        .filter(|f| !f.name.is_empty())
-        .collect();
+    let named = files.into_iter().filter(|f| !f.name.is_empty()).collect();
     let (files, warnings) = transfer::group_logical_files(named);
     Ok(LogicalListing {
         path: "/".into(),
@@ -1801,6 +1859,10 @@ pub async fn list_dir(
         .is_some_and(|v| v.starts_with("label") || v.starts_with("media:"))
     {
         ensure_session(&app, &cli_path).await?;
+        // «Recargar»: asked to O2 again, not answered from what was kept.
+        if fresh == Some(true) {
+            cli::forget_cached_runs();
+        }
     }
     if let Some(kind) = virtual_path
         .as_deref()
@@ -1921,6 +1983,7 @@ pub async fn list_dir(
                         location: None,
                         date: None,
                         artist: None,
+                        face: None,
                     });
                 }
                 files = other;
@@ -2228,7 +2291,11 @@ fn folder_room_problem(live: usize, trashed: usize, new: usize) -> Option<String
 
 /// `count` and the word, with Spanish thousands («9.884 carpetas»).
 fn plural_es(count: usize, one: &str, many: &str) -> String {
-    format!("{} {}", thousands(count), if count == 1 { one } else { many })
+    format!(
+        "{} {}",
+        thousands(count),
+        if count == 1 { one } else { many }
+    )
 }
 
 fn thousands(count: usize) -> String {
@@ -2488,7 +2555,11 @@ impl CameraFilter {
         if camera::media_kind(&file.name).is_none() {
             return false;
         }
-        let ids = || file.normal_id.into_iter().chain(file.parts.iter().map(|part| part.id));
+        let ids = || {
+            file.normal_id
+                .into_iter()
+                .chain(file.parts.iter().map(|part| part.id))
+        };
         !ids().any(|id| self.in_root_folder.contains(&id))
             || ids().any(|id| self.photos_ids.contains(&id))
             || self.photos_names.contains(&transfer::name_key(&file.name))
@@ -3324,7 +3395,10 @@ async fn download_file(
 /// The thumbnail and preview of one file, from `o2cloud thumbnails`.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct FileThumbnail {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     pub id: u64,
     /// O2's kind: "picture", "video", "file"…
     #[serde(default, rename = "type")]
@@ -3358,6 +3432,36 @@ pub async fn file_thumbnails(
         .await?
         .items_of("file")?;
     Ok(only_o2_links(thumbnails))
+}
+
+/// The account's videos' links, by file ID, to play one in the viewer.
+/// They are signed and serve ranges: the video streams, nothing is saved.
+#[tauri::command]
+pub async fn video_urls(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<HashMap<u64, String>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let args = vec![
+        "media".to_string(),
+        "videos".to_string(),
+        "--json".to_string(),
+    ];
+    let videos = cli::run_json_cached(&app, &cli_path, &args).await?.items;
+    Ok(video_links(videos))
+}
+
+/// Each video's ID and link, only O2's own HTTPS ones.
+fn video_links(videos: Vec<serde_json::Value>) -> HashMap<u64, String> {
+    videos
+        .iter()
+        .filter_map(|video| {
+            let id = video["ids"].get(0)?.as_u64()?;
+            let url = video["url"].as_str()?;
+            url.starts_with("https://cloud.o2online.es/")
+                .then(|| (id, url.to_string()))
+        })
+        .collect()
 }
 
 /// Only O2's own HTTPS links reach the page, as for the slideshow.
@@ -4184,16 +4288,79 @@ async fn delete_entries_inner(
     }
 }
 
-/// `rm` each of `ids`, `PARALLEL_DELETES` at a time (each `rm` lists the
-/// whole account first). Errors go to `errors`; returns the IDs that
-/// failed, or `None` if a task died and the failures aren't all known.
+/// How many files one `rm` takes: it lists the folders once for all.
+const RM_BATCH: usize = 200;
+
+/// `rm` `ids`, `RM_BATCH` to a command (`rm 1 2 3 --json` goes on past
+/// one that fails and says which). Errors go to `errors`; returns the IDs
+/// that failed (all of a batch the CLI couldn't say about).
 async fn rm_parallel(
     app: &AppHandle,
     cli_path: &Path,
     ids: Vec<u64>,
     errors: &mut Vec<String>,
 ) -> Option<HashSet<u64>> {
-    each_parallel(app, cli_path, ids, None, errors).await
+    let mut failed = HashSet::new();
+    let mut batches = ids.chunks(RM_BATCH);
+    for batch in batches.by_ref() {
+        let mut args = vec!["rm".to_string()];
+        args.extend(batch.iter().map(u64::to_string));
+        args.push("--json".into());
+        let outcome = match cli::run_exit(app, cli_path, &args).await {
+            Ok(exit) => rm_failures(batch, &exit),
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(failures) => {
+                for (id, error) in failures {
+                    failed.insert(id);
+                    errors.push(error);
+                }
+            }
+            Err(error) => {
+                failed.extend(batch);
+                let ended = error == SESSION_EXPIRED;
+                errors.push(error);
+                // Without a session the rest would fail the same way.
+                if ended {
+                    break;
+                }
+            }
+        }
+    }
+    for batch in batches {
+        failed.extend(batch);
+    }
+    Some(failed)
+}
+
+/// What failed of an `rm <ids…> --json`, by ID with why; `Err` when the
+/// whole batch failed (or the CLI couldn't say which).
+fn rm_failures(batch: &[u64], exit: &cli::CliExit) -> Result<Vec<(u64, String)>, String> {
+    if exit.code == 4 {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let Ok(run) = cli::parse_run(&exit.output) else {
+        return if exit.code == 0 {
+            Ok(Vec::new())
+        } else {
+            Err(cli::error_detail(&exit.output.stderr).to_string())
+        };
+    };
+    let failures: Vec<(u64, String)> = run
+        .items
+        .iter()
+        .filter(|item| item["action"] == "failed")
+        .filter_map(|item| {
+            let id = item["target"].as_str()?.parse().ok()?;
+            batch.contains(&id).then(|| (id, cli::item_error(item)))
+        })
+        .collect();
+    match &run.error {
+        // Failed, and not because of the ones it names: all of them.
+        Some(error) if failures.is_empty() => Err(error.to_message()),
+        _ => Ok(failures),
+    }
 }
 
 /// `rm` (with no `to`) or `mv … <to>` each of `ids`, `PARALLEL_DELETES`
@@ -4468,7 +4635,10 @@ impl FindOutput {
 
 #[derive(Deserialize, Serialize, Clone)]
 pub struct FoundFolder {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     pub id: u64,
     pub name: String,
     pub path: String,
@@ -4729,7 +4899,10 @@ pub async fn recent_account_files(
 /// A public link (`o2cloud share --json`).
 #[derive(Deserialize, Serialize)]
 pub struct SharedLink {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     pub id: u64,
     pub url: String,
     #[serde(default)]
@@ -4773,11 +4946,14 @@ pub async fn share_entry(
         .map_err(|err| explain_organize_error(&err))
 }
 
-/// A folder's public link (`o2cloud shares --json`): only folders' links
-/// can be listed and removed.
+/// A public link (`o2cloud shares --json`): to a folder, or (CLI 2.2) to
+/// files.
 #[derive(Deserialize, Serialize)]
 pub struct FolderLink {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     pub id: u64,
     pub url: String,
     #[serde(default)]
@@ -4786,9 +4962,28 @@ pub struct FolderLink {
     pub folderid: Option<u64>,
     #[serde(default)]
     pub path: Option<String>,
-    /// The folder's name (`name` in the CLI's JSON).
+    /// The folder's name, or a link to files' first file (`name` in the
+    /// CLI's JSON).
     #[serde(default, alias = "name")]
     pub foldername: Option<String>,
+    /// `folder` or `file`; none from a CLI before 2.2 (folders only).
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    /// How many files a link to files has.
+    #[serde(default)]
+    pub count: Option<u64>,
+    /// When a link to files was made (ISO).
+    #[serde(default)]
+    pub created: Option<String>,
+    /// Its first file's thumbnail, from O2 only.
+    #[serde(default, deserialize_with = "o2_thumbnail")]
+    pub thumbnail: Option<String>,
+}
+
+fn o2_thumbnail<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    Ok(o2_url(Option::<String>::deserialize(deserializer)?))
 }
 
 #[tauri::command]
@@ -4824,7 +5019,10 @@ pub async fn unshare_link(
 /// inside a trashed folder isn't listed: it comes back with the folder.
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct TrashItem {
-    #[serde(rename(deserialize = "ids"), deserialize_with = "crate::types::first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        deserialize_with = "crate::types::first_id"
+    )]
     pub id: u64,
     /// `folder`, `file`, or `unknown` for one the CLI can't handle.
     pub kind: String,
@@ -4915,6 +5113,8 @@ impl TrashOutcome {
                 .into_iter()
                 .map(|item| {
                     serde_json::json!({
+                        "kind": item["kind"],
+                        "id": item["ids"][0],
                         "name": item["name"],
                         "error": cli::item_error(&item),
                     })
@@ -4924,7 +5124,11 @@ impl TrashOutcome {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|w| w.as_str().map(str::to_string).unwrap_or_else(|| w.to_string()))
+                .map(|w| {
+                    w.as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| w.to_string())
+                })
                 .collect(),
         }
     }
@@ -5093,7 +5297,14 @@ fn trash_emptied(code: i32, output: &cli::CliOutput) -> Result<TrashEmptied, Str
 #[tauri::command]
 pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<StorageSpace, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
+    // `status` checks the session and says the space too: one command.
+    let status = fetch_session_status(&app, &cli_path).await?;
+    if !status.logged_in {
+        return Err(SESSION_EXPIRED.into());
+    }
+    if let Some(storage) = status.storage {
+        return Ok(storage);
+    }
     let args = vec!["quota".to_string(), "--json".to_string()];
     cli::run_json(&app, &cli_path, &args).await?.summary_as()
 }
@@ -5283,7 +5494,6 @@ mod tests {
         .unwrap()
     }
 
-
     #[test]
     fn lists_labels_as_virtual_folders() {
         let labels: Vec<CliLabel> = serde_json::from_str(
@@ -5318,6 +5528,29 @@ mod tests {
                 lon: -8.7
             })
         );
+        // A person's face, over its large cover; none without one, or
+        // from a host that isn't O2's.
+        let people: Vec<CliLabel> = serde_json::from_str(
+            r#"[{"ids":[1],"count":2,"preview":"https://cloud.o2online.es/l","face":{"x":0.2,"y":0.1,"w":0.05,"h":0.08}},
+                {"ids":[2],"count":2,"face":{"x":0.2,"y":0.1,"w":0.05,"h":0.08}},
+                {"ids":[3],"count":2,"preview":"https://evil.example/l","face":{"x":0.2,"y":0.1,"w":0.05,"h":0.08}}]"#,
+        )
+        .unwrap();
+        let shown = label_listing("people", people).virtual_folders;
+        assert_eq!(
+            shown[0].face,
+            Some(Face {
+                image: "https://cloud.o2online.es/l".into(),
+                x: 0.2,
+                y: 0.1,
+                w: 0.05,
+                h: 0.08
+            })
+        );
+        assert_eq!(
+            (shown[1].face.is_none(), shown[2].face.is_none()),
+            (true, true)
+        );
         // Empty ones (their photos deleted) don't show.
         let places: Vec<CliLabel> = serde_json::from_str(
             r#"[{"ids":[10],"name":"Vigo","count":0},{"ids":[11],"name":"Baiona","count":1}]"#,
@@ -5331,6 +5564,52 @@ mod tests {
         // No people yet: says why.
         let empty = label_listing("people", Vec::new());
         assert!(empty.warnings[0].contains("reconocimiento facial"));
+    }
+
+    #[test]
+    fn says_which_files_rm_could_not_delete() {
+        let exit = |code: i32, stdout: &str| cli::CliExit {
+            code,
+            output: cli::CliOutput {
+                stdout: stdout.into(),
+                stderr: "Error: boom".into(),
+            },
+        };
+        // One deleted, one not: only that one failed, with why.
+        let partial = exit(
+            6,
+            r#"{"schema":2,"command":"rm","run":"r","items":[{"kind":"file","action":"deleted","ids":[1]},{"kind":null,"action":"failed","target":"2","error":{"code":"not_found","message":"gone","retryable":false,"status":null,"sapi_code":null}}],"summary":{"deleted":1,"failed":1},"error":{"code":"partial_failure","message":"1 failed","retryable":false,"exit_code":6,"status":null,"sapi_code":null}}"#,
+        );
+        assert_eq!(rm_failures(&[1, 2], &partial).unwrap(), [(2, "gone".to_string())]);
+        // All went.
+        let done = exit(
+            0,
+            r#"{"schema":2,"command":"rm","run":"r","items":[{"kind":"file","action":"deleted","ids":[1]}],"summary":{"deleted":1,"failed":0}}"#,
+        );
+        assert!(rm_failures(&[1], &done).unwrap().is_empty());
+        // Failed before any file: the whole batch, with the CLI's words.
+        assert_eq!(rm_failures(&[1], &exit(1, "")).unwrap_err(), "boom");
+        assert_eq!(rm_failures(&[1], &exit(4, "")).unwrap_err(), SESSION_EXPIRED);
+        let refused = exit(
+            1,
+            r#"{"schema":2,"command":"rm","run":"r","items":[],"summary":{},"error":{"code":"api_error","message":"no","retryable":false,"exit_code":1,"status":500,"sapi_code":null}}"#,
+        );
+        assert_eq!(rm_failures(&[1], &refused).unwrap_err(), "no");
+    }
+
+    #[test]
+    fn video_links_for_the_viewer() {
+        let videos: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"ids":[1],"name":"a.mp4","url":"https://cloud.o2online.es/sapi/download/video?k=1"},
+                {"ids":[2],"name":"b.mov","url":"https://evil.example/b.mov"},
+                {"ids":[3],"name":"c.mp4","url":null},
+                {"ids":[],"name":"d.mp4","url":"https://cloud.o2online.es/d"},
+                {"name":"e.mp4","url":"https://cloud.o2online.es/e"}]"#,
+        )
+        .unwrap();
+        let links = video_links(videos);
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[&1], "https://cloud.o2online.es/sapi/download/video?k=1");
     }
 
     #[test]
@@ -5480,10 +5759,13 @@ mod tests {
             );
             out.stdout
         };
-        let files: Vec<RemoteFile> =
-            run_of(&String::from_utf8_lossy(&run(&["ls".into(), "-a".into(), "--json".into()])))
-                .items_of("file")
-                .unwrap();
+        let files: Vec<RemoteFile> = run_of(&String::from_utf8_lossy(&run(&[
+            "ls".into(),
+            "-a".into(),
+            "--json".into(),
+        ])))
+        .items_of("file")
+        .unwrap();
         let pick = |ext: &[&str]| -> Vec<u64> {
             files
                 .iter()
@@ -5726,8 +6008,9 @@ mod tests {
             println!("{kind}: {} folders", listing.virtual_folders.len());
             if let Some(first) = listing.virtual_folders.first() {
                 let id = first.key.trim_start_matches("label:");
-                let label: Vec<RemoteFile> =
-                    run_of(&run(&["labels", id, "--json"])).items_of("file").unwrap();
+                let label: Vec<RemoteFile> = run_of(&run(&["labels", id, "--json"]))
+                    .items_of("file")
+                    .unwrap();
                 let (files, _) = transfer::group_logical_files(label);
                 println!(
                     "  first: {} photos listed, {} files shown",
@@ -5736,17 +6019,21 @@ mod tests {
                 );
                 assert_eq!(first.files as usize, files.len());
                 assert!(files.iter().all(|f| f.normal_id.is_some()));
-                let files = run_of(&run(&["labels", id, "--json"])).items_of("file").unwrap();
+                let files = run_of(&run(&["labels", id, "--json"]))
+                    .items_of("file")
+                    .unwrap();
                 println!("  slides: {}", slides_of(SlideSource { files }).len());
             }
         }
         for kind in ["music", "documents"] {
-            let files: Vec<RemoteFile> =
-                run_of(&run(&["media", kind, "--json"])).items_of("file").unwrap();
+            let files: Vec<RemoteFile> = run_of(&run(&["media", kind, "--json"]))
+                .items_of("file")
+                .unwrap();
             println!("{kind}: {} shown", media_listing(files).files.len());
         }
-        let songs: Vec<CliSong> =
-            run_of(&run(&["media", "music", "--json"])).items_of("file").unwrap();
+        let songs: Vec<CliSong> = run_of(&run(&["media", "music", "--json"]))
+            .items_of("file")
+            .unwrap();
         let songs = shown_songs(songs);
         let untagged = songs.iter().filter(|s| s.tags.album.is_none()).count();
         let albums = music_albums(&songs);
@@ -5895,9 +6182,8 @@ mod tests {
             for _ in 0..12 {
                 let (code, out) = run(&["find", &tag, "--json"]);
                 assert_eq!(code, 0, "{}", out.stderr);
-                let result = search_result(
-                    FindOutput::from_run(&cli::parse_run(&out).unwrap()).unwrap(),
-                );
+                let result =
+                    search_result(FindOutput::from_run(&cli::parse_run(&out).unwrap()).unwrap());
                 found = result.files.into_iter().find(|f| f.file.name == zip);
                 if found.is_some() {
                     break;
@@ -5933,7 +6219,10 @@ mod tests {
             let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
             assert_eq!(code, 5, "{}", out.stdout);
             let err = explain_organize_error(cli::error_detail(&out.stderr));
-            assert!(err.starts_with("Ya hay un archivo con ese nombre allí."), "{err}");
+            assert!(
+                err.starts_with("Ya hay un archivo con ese nombre allí."),
+                "{err}"
+            );
 
             // A public link to the file.
             let (code, out) = run(&["share", &id.to_string(), "--json"]);
@@ -5984,7 +6273,11 @@ mod tests {
         let existing: HashSet<String> = account.folders.iter().map(|f| path_key(&f.path)).collect();
         // A folder with a subfolder, best with an accent in its names.
         let paths: HashSet<&str> = account.folders.iter().map(|f| f.path.as_str()).collect();
-        let parent_of = |path: &str| path.rsplit_once('/').map(|(p, _)| if p.is_empty() { "/" } else { p }).map(str::to_string);
+        let parent_of = |path: &str| {
+            path.rsplit_once('/')
+                .map(|(p, _)| if p.is_empty() { "/" } else { p })
+                .map(str::to_string)
+        };
         let pick = account
             .folders
             .iter()
@@ -5994,7 +6287,11 @@ mod tests {
             .expect("a folder inside another");
         let top = parent_of(&pick.path).unwrap();
         let (top_parent, top_name) = top.rsplit_once('/').unwrap();
-        let top_parent = if top_parent.is_empty() { "/" } else { top_parent };
+        let top_parent = if top_parent.is_empty() {
+            "/"
+        } else {
+            top_parent
+        };
         let nfd = |name: &str| name.nfd().collect::<String>();
         let root = std::env::temp_dir()
             .join(format!("o2-room-{}", std::process::id()))
@@ -6002,7 +6299,10 @@ mod tests {
         let dirs = [root.join(nfd(&pick.name)), root.join("o2app-carpeta-nueva")];
         let refs: Vec<&PathBuf> = dirs.iter().collect();
         println!("{} with {} (NFD) and a new one", top, pick.name);
-        assert_eq!(folders_to_create(&root, top_parent, &nfd(top_name), &refs, &existing), 1);
+        assert_eq!(
+            folders_to_create(&root, top_parent, &nfd(top_name), &refs, &existing),
+            1
+        );
         assert_eq!(folder_room_problem(live, 0, 1), None);
         assert!(folder_room_problem(live, 0, MAX_FOLDERS - live + 1).is_some());
     }
@@ -6048,14 +6348,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(stuck.not_deleted[0].name, "a.001");
-        assert_eq!((stuck.not_deleted[0].id, stuck.not_deleted[0].kind.as_str()), (7, "file"));
+        assert_eq!(
+            (stuck.not_deleted[0].id, stuck.not_deleted[0].kind.as_str()),
+            (7, "file")
+        );
         // What the CLI couldn't learn after is `null`.
         let unknown = trash_emptied(
             0,
             &out(r#"{"schema":2,"command":"trash empty","run":"r","items":[],"summary":{"emptied":true,"files":1,"folders":2,"freed":null,"left":null,"failed":0,"purged":null,"trash_size":5,"verified":false}}"#),
         )
         .unwrap();
-        assert_eq!((unknown.freed, unknown.left, unknown.purged), (None, None, None));
+        assert_eq!(
+            (unknown.freed, unknown.left, unknown.purged),
+            (None, None, None)
+        );
         assert_eq!(stuck.not_deleted[0].error, "in use");
         let expired = cli::CliOutput {
             stdout: String::new(),
@@ -6069,9 +6375,17 @@ mod tests {
         let deleted = TrashOutcome::from_run(&run_of(
             r#"{"schema":2,"command":"trash rm","run":"r","items":[{"kind":"file","action":"purged","ids":[1],"name":"a"},{"kind":"file","action":"failed","ids":[2],"name":"b","error":{"code":"api_error","message":"e","retryable":false,"status":409,"sapi_code":"FOL-1036"}}],"summary":{"purged":1,"failed":1,"verified":true},"error":{"code":"partial_failure","message":"1 failed","retryable":false,"exit_code":6,"status":null,"sapi_code":null}}"#,
         ));
-        assert_eq!((restored.done.len(), restored.warnings.as_slice()), (1, &["x".to_string()][..]));
+        assert_eq!(
+            (restored.done.len(), restored.warnings.as_slice()),
+            (1, &["x".to_string()][..])
+        );
         assert_eq!((deleted.done.len(), deleted.failed.len()), (1, 1));
         assert_eq!(deleted.failed[0]["name"], "b");
+        // Which one, so the page keeps it in the list.
+        assert_eq!(
+            (&deleted.failed[0]["kind"], &deleted.failed[0]["id"]),
+            (&serde_json::json!("file"), &serde_json::json!(2))
+        );
         assert_eq!(deleted.failed[0]["error"], "e (FOL-1036)");
         // A folder and a file can share an ID: the CLI gets the kind too.
         let refs = [
@@ -6180,7 +6494,12 @@ mod tests {
             // A file the app sent in parts counts once, with all its bytes.
             remote("big.mkv.o2part.001", "/V/big.mkv.o2part.001", 300, None),
             remote("big.mkv.o2part.002", "/V/big.mkv.o2part.002", 200, None),
-            remote("big.mkv.o2manifest.json", "/V/big.mkv.o2manifest.json", 2, None),
+            remote(
+                "big.mkv.o2manifest.json",
+                "/V/big.mkv.o2manifest.json",
+                2,
+                None,
+            ),
         ];
         let kinds = space_by_kind(&files);
         let got: Vec<(&str, u64, u64)> = kinds.iter().map(|k| (k.kind, k.bytes, k.files)).collect();
@@ -6208,17 +6527,41 @@ mod tests {
             remote("mid.txt", "/mid.txt", 3, Some("2025-06-01T00:00:00Z")),
             remote("unknown.txt", "/unknown.txt", 4, None),
             // In parts, as the app sends them: one file.
-            remote("v.mkv.o2part.001", "/V/v.mkv.o2part.001", 5, Some("2026-11-30T00:00:00Z")),
-            remote("v.mkv.o2part.002", "/V/v.mkv.o2part.002", 6, Some("2026-11-30T00:00:01Z")),
-            remote("v.mkv.o2manifest.json", "/V/v.mkv.o2manifest.json", 7, Some("2026-11-30T00:00:02Z")),
+            remote(
+                "v.mkv.o2part.001",
+                "/V/v.mkv.o2part.001",
+                5,
+                Some("2026-11-30T00:00:00Z"),
+            ),
+            remote(
+                "v.mkv.o2part.002",
+                "/V/v.mkv.o2part.002",
+                6,
+                Some("2026-11-30T00:00:01Z"),
+            ),
+            remote(
+                "v.mkv.o2manifest.json",
+                "/V/v.mkv.o2manifest.json",
+                7,
+                Some("2026-11-30T00:00:02Z"),
+            ),
         ];
         let recent = recent_files(&files, 3);
         let names: Vec<&str> = recent.iter().map(|f| f.file.name.as_str()).collect();
         assert_eq!(names, ["new.pdf", "v.mkv", "mid.txt"]);
         assert_eq!(recent[0].folder_path, "/Docs");
-        assert!(recent_files(&files, 10).iter().all(|f| f.file.name != "unknown.txt"));
+        assert!(
+            recent_files(&files, 10)
+                .iter()
+                .all(|f| f.file.name != "unknown.txt")
+        );
         // The app's hidden folder isn't shown.
-        let hidden = [remote("x.json", "/.o2cloud-gui/x.json", 1, Some("2026-12-02T00:00:00Z"))];
+        let hidden = [remote(
+            "x.json",
+            "/.o2cloud-gui/x.json",
+            1,
+            Some("2026-12-02T00:00:00Z"),
+        )];
         assert!(recent_files(&hidden, 3).is_empty());
     }
 
@@ -6231,7 +6574,10 @@ mod tests {
             .unwrap()
         };
         let folder = link("folder");
-        assert_eq!((folder.id, folder.url.as_str()), (5, "https://cloud.o2online.es/s/x"));
+        assert_eq!(
+            (folder.id, folder.url.as_str()),
+            (5, "https://cloud.o2online.es/s/x")
+        );
         assert!(folder.folder);
         assert!(!link("file").folder);
         // Without the link item: an error, not an empty link.
@@ -6385,14 +6731,38 @@ mod tests {
             paths.iter().map(|path| path_key(path)).collect()
         };
         // Nothing there yet: the folder and its 4.
-        assert_eq!(folders_to_create(&root, "/Fotos", "pueblo", &dirs, &existing(&["/", "/Fotos"])), 5);
+        assert_eq!(
+            folders_to_create(
+                &root,
+                "/Fotos",
+                "pueblo",
+                &dirs,
+                &existing(&["/", "/Fotos"])
+            ),
+            5
+        );
         // Part of it there, with its accents composed (NFC) where the disk
         // has them decomposed: the same folder.
-        let there = existing(&["/", "/Fotos", "/Fotos/pueblo", "/Fotos/pueblo/2019", "/Fotos/pueblo/Teruél"]);
-        assert_eq!(folders_to_create(&root, "/Fotos", "pueblo", &dirs, &there), 2);
+        let there = existing(&[
+            "/",
+            "/Fotos",
+            "/Fotos/pueblo",
+            "/Fotos/pueblo/2019",
+            "/Fotos/pueblo/Teruél",
+        ]);
+        assert_eq!(
+            folders_to_create(&root, "/Fotos", "pueblo", &dirs, &there),
+            2
+        );
         // To the root.
-        assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/"])), 1);
-        assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/", "/pueblo"])), 0);
+        assert_eq!(
+            folders_to_create(&root, "/", "pueblo", &[], &existing(&["/"])),
+            1
+        );
+        assert_eq!(
+            folders_to_create(&root, "/", "pueblo", &[], &existing(&["/", "/pueblo"])),
+            0
+        );
     }
 
     #[test]
@@ -6438,8 +6808,12 @@ mod tests {
             stderr: String::new(),
         };
         let fix_run = |items: &str, summary: &str, error: Option<&str>| {
-            let error = error.map(|e| format!(r#","error":{e}"#)).unwrap_or_default();
-            format!(r#"{{"schema":2,"command":"fix","run":"r","items":[{items}],"summary":{summary}{error}}}"#)
+            let error = error
+                .map(|e| format!(r#","error":{e}"#))
+                .unwrap_or_default();
+            format!(
+                r#"{{"schema":2,"command":"fix","run":"r","items":[{items}],"summary":{summary}{error}}}"#
+            )
         };
         // As CLI 2.0 gives it: a PNG named .jpg and a name in quotes.
         let found = local_problems(
@@ -6457,7 +6831,10 @@ mod tests {
         assert_eq!(found[0].path, "/d/e/\"citado.txt\"");
         assert!(!found[0].fixed);
         assert_eq!(found[1].rename_to.as_deref(), Some("/d/foto.png"));
-        assert_eq!((found[1].named_as.as_deref(), found[1].is.as_deref()), (Some("JPEG"), Some("PNG")));
+        assert_eq!(
+            (found[1].named_as.as_deref(), found[1].is.as_deref()),
+            (Some("JPEG"), Some("PNG"))
+        );
         assert_eq!(found[2].problem, "damaged");
         assert_eq!(found[2].error, None);
         let none = fix_run("", r#"{"checked":1,"found":0,"fixed":0,"failed":0}"#, None);
@@ -6474,20 +6851,28 @@ mod tests {
         )
         .unwrap();
         assert!(partly[0].fixed);
-        assert_eq!(partly[1].error.as_deref(), Some("a path given to fix isn't renamed"));
+        assert_eq!(
+            partly[1].error.as_deref(),
+            Some("a path given to fix isn't renamed")
+        );
         assert!(!partly[1].fixed);
         // A mistake in the command line is `invalid` too, with no list: an
         // error, not «nothing found».
         let wrong = fix_run(
             "",
             "{}",
-            Some(r#"{"code":"invalid","message":"unexpected argument '--x'","retryable":false,"exit_code":2,"status":null,"sapi_code":null}"#),
+            Some(
+                r#"{"code":"invalid","message":"unexpected argument '--x'","retryable":false,"exit_code":2,"status":null,"sapi_code":null}"#,
+            ),
         );
         let wrong = cli::CliOutput {
             stdout: wrong,
             stderr: "Error: unexpected argument '--x'".into(),
         };
-        assert_eq!(local_problems(2, &wrong).unwrap_err(), "unexpected argument '--x'");
+        assert_eq!(
+            local_problems(2, &wrong).unwrap_err(),
+            "unexpected argument '--x'"
+        );
         let failed = cli::CliOutput {
             stdout: String::new(),
             stderr: "Error: no such file: x".into(),
@@ -6512,7 +6897,10 @@ mod tests {
             "{full}"
         );
         let trash = folder_room_problem(8_927, 957, 117).unwrap();
-        assert!(trash.contains("8.927 carpetas y 957 carpetas en la papelera"), "{trash}");
+        assert!(
+            trash.contains("8.927 carpetas y 957 carpetas en la papelera"),
+            "{trash}"
+        );
         assert!(folder_room_problem(9_999, 0, 1).is_none());
         assert_eq!(thousands(1_000_000), "1.000.000");
         assert_eq!(thousands(999), "999");

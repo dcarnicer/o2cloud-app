@@ -5,7 +5,7 @@ mod commands;
 mod download_dir;
 mod library;
 mod local_cache;
-mod person_names;
+mod people;
 mod photos;
 mod queue;
 mod sync_dir;
@@ -45,6 +45,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
+            commands::apply_theme(app.handle(), &state.settings.read().unwrap());
             app.manage(state);
             // Zips of folders no job will upload any more go.
             commands::prune_zip_cache(app.handle());
@@ -81,6 +82,7 @@ pub fn run() {
             commands::library_match_photos,
             commands::library_check_paths,
             commands::file_thumbnails,
+            commands::video_urls,
             commands::queue_view,
             commands::queue_add,
             commands::queue_pause,
@@ -98,7 +100,11 @@ pub fn run() {
             commands::recent_account_files,
             local_cache::cache_usage,
             local_cache::clear_cache,
-            person_names::set_person_name,
+            people::rename_person,
+            people::merge_people,
+            people::remove_from_label,
+            people::move_to_person,
+            people::set_label_cover,
             commands::share_entry,
             commands::list_shares,
             commands::unshare_link,

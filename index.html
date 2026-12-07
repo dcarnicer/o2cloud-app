@@ -107,9 +107,6 @@
             <button id="play-music-btn" class="primary-btn hidden" title="Reproducir la selección o desde la primera (Intro)">
               ▶ Reproducir
             </button>
-            <button id="slideshow-btn" class="secondary-btn hidden" title="Pase de fotos con música">
-              ▶ Ver como pase
-            </button>
             <div id="view-toggle" class="segmented hidden" role="group" aria-label="Vista de lugares">
               <button type="button" data-view="list" aria-pressed="false">Lista</button>
               <button type="button" data-view="map" aria-pressed="true">Mapa</button>
@@ -126,24 +123,35 @@
             </div>
             <div class="spacer"></div>
             <p id="folder-subtitle" class="subtitle"></p>
+            <button id="slideshow-btn" class="secondary-btn slideshow-btn hidden" title="Pase de fotos con música">
+              <span data-icon="play" data-size="14"></span> Ver como pase
+            </button>
             <div id="selection-bar" class="selection-bar hidden" role="toolbar" aria-label="Selección">
               <span id="selection-text"></span>
               <span class="selection-sep" aria-hidden="true"></span>
-              <button id="selection-download" class="selection-btn" type="button">
-                <span data-icon="download" data-size="16"></span> Descargar
+              <button id="selection-other-person" title="Es otra persona…" class="selection-btn hidden" type="button">
+                <span data-icon="person-swap" data-size="16"></span> <span class="selection-label">Es otra persona…</span>
               </button>
-              <button id="selection-move" class="selection-btn" type="button">
-                <span data-icon="move" data-size="16"></span> Mover
+              <button id="selection-not-person" title="No es esta persona" class="selection-btn hidden" type="button">
+                <span data-icon="person-off" data-size="16"></span> <span class="selection-label">No es esta persona</span>
               </button>
-              <button id="selection-share" class="selection-btn" type="button">
-                <span data-icon="share" data-size="16"></span> Compartir
+              <button id="selection-download" title="Descargar" class="selection-btn" type="button">
+                <span data-icon="download" data-size="16"></span> <span class="selection-label">Descargar</span>
               </button>
-              <button id="selection-trash" class="selection-btn danger" type="button">
-                <span data-icon="trash" data-size="16"></span> Papelera
+              <button id="selection-move" title="Mover a…" class="selection-btn" type="button">
+                <span data-icon="move" data-size="16"></span> <span class="selection-label">Mover</span>
+              </button>
+              <button id="selection-share" title="Compartir enlace…" class="selection-btn" type="button">
+                <span data-icon="share" data-size="16"></span> <span class="selection-label">Compartir</span>
+              </button>
+              <span class="selection-sep subtle" aria-hidden="true"></span>
+              <button id="selection-trash" title="Mover a la papelera" class="selection-btn danger" type="button">
+                <span data-icon="trash" data-size="16"></span> <span class="selection-label">Papelera</span>
               </button>
               <div class="spacer"></div>
-              <button id="selection-clear" class="selection-btn" type="button" title="Deseleccionar (Esc)">
-                Deseleccionar
+              <button id="selection-clear" class="selection-btn selection-clear" type="button" title="Deseleccionar (Esc)">
+                <span class="selection-label">Deseleccionar</span>
+                <kbd class="selection-kbd">Esc</kbd>
               </button>
             </div>
           </div>
@@ -245,9 +253,10 @@
               <button id="loading-retry" class="secondary-btn" type="button">Reintentar</button>
             </div>
             <div id="empty-state" class="empty-state hidden">
-              <div class="empty-icon">☁</div>
-              <p id="empty-title">Esta carpeta está vacía.</p>
+              <div id="empty-icon" class="empty-icon"><span data-icon="folder" data-size="28"></span></div>
+              <p id="empty-title" class="empty-title">Esta carpeta está vacía.</p>
               <p id="empty-hint" class="muted">Arrastra archivos aquí o usa «Subir».</p>
+              <button id="empty-action" class="secondary-btn hidden" type="button"></button>
             </div>
           </div>
 
@@ -350,6 +359,20 @@
       </form>
     </div>
 
+    <div id="merge-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="merge-title">
+      <div class="modal-card wide">
+        <h2 id="merge-title">Es la misma persona</h2>
+        <p id="merge-what" class="muted"></p>
+        <div id="merge-list" class="merge-list" role="group" aria-label="Personas"></div>
+        <p id="merge-warning" class="merge-warning"></p>
+        <div id="merge-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="merge-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="merge-ok" type="button" class="primary-btn" disabled>Fusionar</button>
+        </div>
+      </div>
+    </div>
+
     <div id="move-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="move-title">
       <div class="modal-card wide">
         <h2 id="move-title">Mover a…</h2>
@@ -402,13 +425,19 @@
 
     <div id="shares-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="shares-title">
       <div class="modal-card wide">
-        <h2 id="shares-title">Enlaces compartidos</h2>
-        <p class="muted">Carpetas con un enlace público. Los enlaces a archivos sueltos no se pueden listar.</p>
+        <div class="modal-head">
+          <h2 id="shares-title">Enlaces compartidos</h2>
+          <button id="shares-close" class="icon-btn" aria-label="Cerrar"><span data-icon="close"></span></button>
+        </div>
+        <p id="shares-summary" class="muted">Carpetas y archivos con un enlace público: quien lo tenga puede verlos.</p>
+        <div id="shares-tools" class="trash-tools hidden">
+          <label class="trash-all"><input id="shares-all" type="checkbox" /> Todo</label>
+          <button id="shares-copy" type="button" class="secondary-btn" disabled>Copiar enlaces</button>
+          <span class="spacer"></span>
+          <button id="shares-remove" type="button" class="danger-btn" disabled>Dejar de compartir</button>
+        </div>
         <div id="shares-list" class="shares-list"></div>
         <div id="shares-error" class="login-status error"></div>
-        <div class="modal-actions">
-          <button id="shares-close" type="button" class="primary-btn">Cerrar</button>
-        </div>
       </div>
     </div>
 
@@ -426,6 +455,17 @@
 
         <section class="settings-section">
           <h3>Subidas y vista</h3>
+          <label class="setting-row">
+            <span class="setting-text">
+              <span class="setting-title">Tema</span>
+              <span class="help">Automático sigue al del sistema.</span>
+            </span>
+            <select id="theme">
+              <option value="auto">Automático</option>
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+            </select>
+          </label>
           <label class="setting-row">
             <span class="setting-text">
               <span class="setting-title">Agrupar fotos y vídeos en «Cámara»</span>
@@ -452,11 +492,16 @@
               <span class="setting-title">Música del pase de fotos</span>
               <span class="help">Piezas de Kistol en dominio público (CC0), incluidas en la app.</span>
             </span>
-            <select id="slideshow-music">
-              <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
-              <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
-              <option value="none">Sin música</option>
-            </select>
+            <span class="setting-control">
+              <button id="slideshow-music-preview" type="button" class="icon-btn music-preview" aria-label="Escuchar" aria-pressed="false">
+                <span data-icon="play" data-size="16"></span>
+              </button>
+              <select id="slideshow-music">
+                <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
+                <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
+                <option value="none">Sin música</option>
+              </select>
+            </span>
           </label>
           <div class="modal-actions left">
             <button id="save-settings" class="primary-btn">Guardar</button>
@@ -679,8 +724,8 @@
             <p class="muted">Puede tardar si hay muchos elementos.</p>
           </div>
           <div id="photos-empty" class="empty-state hidden">
-            <div class="empty-icon">🖼</div>
-            <p id="photos-empty-title">No hay elementos que coincidan.</p>
+            <div class="empty-icon"><span data-icon="photo" data-size="28"></span></div>
+            <p id="photos-empty-title" class="empty-title">No hay elementos que coincidan.</p>
             <p class="muted">Prueba con otro filtro o con «Fotos y vídeos».</p>
           </div>
           <div id="photos-list" class="photos-list"></div>
@@ -738,6 +783,10 @@
         <div id="viewer-stage" class="viewer-stage">
           <button id="viewer-prev" type="button" class="viewer-nav prev" aria-label="Anterior">‹</button>
           <img id="viewer-image" class="viewer-image hidden" alt="" />
+          <video id="viewer-video" class="viewer-image hidden" controls playsinline preload="none"></video>
+          <button id="viewer-play" type="button" class="viewer-play hidden" aria-label="Reproducir el vídeo">
+            <span data-icon="play" data-size="30"></span>
+          </button>
           <p id="viewer-empty" class="viewer-empty" role="status"></p>
           <button id="viewer-next" type="button" class="viewer-nav next" aria-label="Siguiente">›</button>
         </div>

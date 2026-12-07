@@ -102,6 +102,7 @@ impl ListingCache {
     /// many places, but deleting the cache would make the next root open wait
     /// for the whole-account `ls` again.
     pub fn mark_all_stale(&self) {
+        crate::cli::forget_cached_runs();
         let mut inner = self.inner.lock().unwrap();
         let stale_at = now_ms().saturating_sub(TTL.as_millis() as u64);
         for entry in inner.entries.values_mut() {
@@ -134,6 +135,7 @@ impl ListingCache {
     /// the whole cache. A deleted folder's own cached listing is dropped; the
     /// listings of folders that contained it are updated in place.
     pub fn remove_entries(&self, file_ids: &HashSet<u64>, folder_ids: &HashSet<u64>) {
+        crate::cli::forget_cached_runs();
         let mut inner = self.inner.lock().unwrap();
         for entry in inner.entries.values_mut() {
             entry
@@ -155,6 +157,7 @@ impl ListingCache {
     /// Forget every listing. Called after anything that can affect the
     /// account, such as login or logout.
     pub fn clear(&self) {
+        crate::cli::forget_cached_runs();
         self.inner.lock().unwrap().entries.clear();
         self.save();
     }

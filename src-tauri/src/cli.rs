@@ -54,7 +54,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "2.0.1";
+pub const MIN_VERSION: &str = "2.2.0";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -64,6 +64,28 @@ pub const SUPPORTED_MAJOR: u64 = 2;
 /// Returned when O2 no longer accepts the stored session. The frontend opens
 /// the app's login window when it sees this.
 pub const SESSION_EXPIRED: &str = "La sesión de O2 ha caducado. Vuelve a iniciar sesión.";
+
+/// How long a session O2 accepted is taken as still good, before asking
+/// again (`status`) ahead of a command. If it ends meanwhile, the command
+/// itself says so (the CLI's login window, which the runner stops).
+pub const SESSION_TRUSTED_FOR: Duration = Duration::from_secs(45);
+
+/// When O2 last accepted the session; none once it ended.
+static SESSION_SEEN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Note whether the session is active, as `status` or a command said.
+pub fn note_session(active: bool) {
+    *SESSION_SEEN.lock().unwrap() = active.then(std::time::Instant::now);
+}
+
+/// Whether O2 accepted the session in the last `SESSION_TRUSTED_FOR`.
+pub fn session_recently_active() -> bool {
+    trusted(*SESSION_SEEN.lock().unwrap(), std::time::Instant::now())
+}
+
+fn trusted(seen: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    seen.is_some_and(|seen| now.saturating_duration_since(seen) < SESSION_TRUSTED_FOR)
+}
 
 /// Any authenticated command opens the CLI's own login window when the session
 /// has expired. That window crashes on macOS 27 when it loses key, and the app
@@ -719,6 +741,7 @@ async fn run_inner(
                     let _ = child.kill().await;
                     let _ = drain_stream(out_task).await;
                     let _ = drain_stream(err_task).await;
+                    note_session(false);
                     return Err(SESSION_EXPIRED.into());
                 }
                 // The stderr stream ended normally: stop watching it.
@@ -737,6 +760,7 @@ async fn run_inner(
     // If the CLI announced a login window and exited before the select could
     // stop it, treat the command as an expired session anyway.
     if matches!(login_rx.try_recv(), Ok(())) {
+        note_session(false);
         return Err(SESSION_EXPIRED.into());
     }
     let stdout = drain_stream(out_task).await?;
@@ -803,6 +827,7 @@ impl RunError {
     /// What the app shows for it.
     pub fn to_message(&self) -> String {
         if self.session_ended() {
+            note_session(false);
             SESSION_EXPIRED.to_string()
         } else {
             self.message.clone()
@@ -872,6 +897,47 @@ pub fn parse_run(output: &CliOutput) -> Result<Run, String> {
 }
 
 /// Run a `--json` command, failing with its error if it had one.
+/// How long an account-wide read (`labels`, `media <kind>`) is kept:
+/// going back to Personas or into a Música album doesn't ask O2 again.
+/// Anything that changes the account forgets them (`forget_cached_runs`).
+const CACHED_RUN_FOR: Duration = Duration::from_secs(90);
+
+/// What those reads printed, by their arguments, and when.
+static CACHED_RUNS: std::sync::LazyLock<
+    Mutex<std::collections::HashMap<Vec<String>, (std::time::Instant, String)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Forget every kept read: something in the account changed.
+pub fn forget_cached_runs() {
+    CACHED_RUNS.lock().unwrap().clear();
+}
+
+/// `run_json`, answered from a read kept less than `CACHED_RUN_FOR` ago.
+pub async fn run_json_cached(app: &AppHandle, path: &Path, args: &[String]) -> Result<Run, String> {
+    let kept = CACHED_RUNS
+        .lock()
+        .unwrap()
+        .get(args)
+        .filter(|(at, _)| at.elapsed() < CACHED_RUN_FOR)
+        .map(|(_, stdout)| stdout.clone());
+    if let Some(stdout) = kept {
+        return parse_run(&CliOutput {
+            stdout,
+            stderr: String::new(),
+        });
+    }
+    let output = self::run(app, path, args).await?;
+    let run = parse_run(&output)?;
+    if let Some(error) = &run.error {
+        return Err(error.to_message());
+    }
+    CACHED_RUNS
+        .lock()
+        .unwrap()
+        .insert(args.to_vec(), (std::time::Instant::now(), output.stdout));
+    Ok(run)
+}
+
 pub async fn run_json(app: &AppHandle, path: &Path, args: &[String]) -> Result<Run, String> {
     let run = parse_run(&self::run(app, path, args).await?)?;
     match &run.error {
@@ -1119,6 +1185,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn trusts_a_session_only_while_recent_and_not_ended() {
+        let now = std::time::Instant::now();
+        assert!(trusted(Some(now), now));
+        assert!(trusted(Some(now), now + SESSION_TRUSTED_FOR - Duration::from_secs(1)));
+        assert!(!trusted(Some(now), now + SESSION_TRUSTED_FOR));
+        // Ended (a command said so, or logout): asked again next time.
+        assert!(!trusted(None, now));
+    }
+
+    #[test]
     fn uses_the_newest_of_the_apps_own_clis() {
         let cli = |source: &str, version: &str| {
             (
@@ -1133,26 +1209,26 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "2.0.2"), cli("bundled", "2.0.3")];
-        assert_eq!(chosen(&found), some("bundled 2.0.3"));
+        let found = [cli("managed", "2.2.2"), cli("bundled", "2.2.3")];
+        assert_eq!(chosen(&found), some("bundled 2.2.3"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "2.0.4"), cli("bundled", "2.0.3")];
-        assert_eq!(chosen(&found), some("managed 2.0.4"));
-        let found = [cli("managed", "2.0.3"), cli("bundled", "2.0.3")];
-        assert_eq!(chosen(&found), some("managed 2.0.3"));
+        let found = [cli("managed", "2.2.4"), cli("bundled", "2.2.3")];
+        assert_eq!(chosen(&found), some("managed 2.2.4"));
+        let found = [cli("managed", "2.2.3"), cli("bundled", "2.2.3")];
+        assert_eq!(chosen(&found), some("managed 2.2.3"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "2.0.2"), cli("bundled", "2.0.3")];
-        assert_eq!(chosen(&found), some("env 2.0.2"));
-        let found = [cli("env", "1.9.1"), cli("bundled", "2.0.3")];
-        assert_eq!(chosen(&found), some("bundled 2.0.3"));
+        let found = [cli("env", "2.2.2"), cli("bundled", "2.2.3")];
+        assert_eq!(chosen(&found), some("env 2.2.2"));
+        let found = [cli("env", "1.9.1"), cli("bundled", "2.2.3")];
+        assert_eq!(chosen(&found), some("bundled 2.2.3"));
         // Unsupported ones (too old, another major) are skipped.
-        let found = [cli("managed", "3.0.0"), cli("bundled", "2.0.3")];
-        assert_eq!(chosen(&found), some("bundled 2.0.3"));
+        let found = [cli("managed", "3.0.0"), cli("bundled", "2.2.3")];
+        assert_eq!(chosen(&found), some("bundled 2.2.3"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "2.0.3"), cli("system", "2.0.4")];
-        assert_eq!(chosen(&found), some("bundled 2.0.3"));
-        let found = [cli("system", "2.0.2")];
-        assert_eq!(chosen(&found), some("system 2.0.2"));
+        let found = [cli("bundled", "2.2.3"), cli("system", "2.2.4")];
+        assert_eq!(chosen(&found), some("bundled 2.2.3"));
+        let found = [cli("system", "2.2.2")];
+        assert_eq!(chosen(&found), some("system 2.2.2"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.4.3"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.4.3"));
@@ -1232,7 +1308,10 @@ mod tests {
     #[cfg(unix)]
     fn looping_shell(on_term: &str) -> tokio::process::Child {
         tokio::process::Command::new("/bin/sh")
-            .args(["-c", &format!("trap '{on_term}' TERM; while :; do sleep 0.05; done")])
+            .args([
+                "-c",
+                &format!("trap '{on_term}' TERM; while :; do sleep 0.05; done"),
+            ])
             .kill_on_drop(true)
             .spawn()
             .unwrap()
@@ -1268,10 +1347,10 @@ mod tests {
         assert!(!version_supported("not-a-version"));
         // 1.x prints schema 1, which the app no longer reads.
         assert!(!version_supported("1.9.1"));
-        // 2.0.1 keeps a new upload listed, finds it for `rm` after a share,
-        // and lets `--update` win over `on_conflict = overwrite`.
-        assert!(!version_supported("2.0.0"));
-        assert!(version_supported("2.0.1"));
+        // 2.1.0 names, merges and edits people (`labels rename|merge|…`)
+        // and says where a person's face is; 2.2.0 lists links to files.
+        assert!(!version_supported("2.1.0"));
+        assert!(version_supported("2.2.0"));
         assert!(version_supported("2.3.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("3.0.0"));
@@ -1311,7 +1390,9 @@ mod tests {
         );
         // As the CLI writes it, keys in alphabetical order.
         assert_eq!(
-            waiting_event(r#"{"code":"MED-1017","event":"waiting","name":"a","reason":"validating"}"#),
+            waiting_event(
+                r#"{"code":"MED-1017","event":"waiting","name":"a","reason":"validating"}"#
+            ),
             Some(Waiting::Validating)
         );
         assert_eq!(
@@ -1385,7 +1466,10 @@ mod tests {
         assert_eq!(item_error(&item), "Upload failed (MED-1050)");
         let item = serde_json::json!({"error":{"message":"Upload failed: MED-1050","sapi_code":"MED-1050"}});
         assert_eq!(item_error(&item), "Upload failed: MED-1050");
-        assert_eq!(item_error(&serde_json::json!({"error":{"message":"x"}})), "x");
+        assert_eq!(
+            item_error(&serde_json::json!({"error":{"message":"x"}})),
+            "x"
+        );
         assert_eq!(item_error(&serde_json::json!({})), "error");
     }
 

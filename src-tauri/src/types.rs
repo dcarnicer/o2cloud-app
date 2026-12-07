@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFolder {
     /// `ids` from the CLI; `id` in the app's own listing cache.
-    #[serde(rename(deserialize = "ids"), alias = "id", deserialize_with = "first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        alias = "id",
+        deserialize_with = "first_id"
+    )]
     pub id: u64,
     /// O2 keeps a folder created with a name of only emoji with none
     /// (CLI 1.6.0 lists it with an empty one): it shows as «(sin nombre)».
@@ -23,7 +27,11 @@ pub struct RemoteFolder {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFile {
     /// `ids` from the CLI; `id` in the app's own listing cache.
-    #[serde(rename(deserialize = "ids"), alias = "id", deserialize_with = "first_id")]
+    #[serde(
+        rename(deserialize = "ids"),
+        alias = "id",
+        deserialize_with = "first_id"
+    )]
     pub id: u64,
     /// `null` or missing reads as empty: one odd file doesn't fail a list.
     #[serde(default, deserialize_with = "null_as_empty")]
@@ -112,6 +120,21 @@ pub struct VirtualFolder {
     /// An album's artist, or «Varios artistas».
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist: Option<String>,
+    /// A person's face: the large picture of its cover and where the face
+    /// is in it, to show the face rather than the whole photo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Face>,
+}
+
+/// Where a face is in a picture, in fractions of it from its top left.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Face {
+    /// The picture (a signed O2 URL, about 1440 px).
+    pub image: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 /// A point on the map.
@@ -246,6 +269,24 @@ pub struct AppSettings {
     /// in them or below: O2 allows about 10,000 folders an account.
     #[serde(default = "default_true")]
     pub skip_empty_folders: bool,
+    /// "auto" (the system's), "light" or "dark".
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+fn default_theme() -> String {
+    "auto".to_string()
+}
+
+impl AppSettings {
+    /// The window's theme: None follows the system.
+    pub fn window_theme(&self) -> Option<tauri::Theme> {
+        match self.theme.as_str() {
+            "light" => Some(tauri::Theme::Light),
+            "dark" => Some(tauri::Theme::Dark),
+            _ => None,
+        }
+    }
 }
 
 fn default_slideshow_music() -> String {
@@ -265,6 +306,7 @@ impl Default for AppSettings {
             upload_limit: None,
             download_limit: None,
             skip_empty_folders: true,
+            theme: default_theme(),
         }
     }
 }
@@ -510,7 +552,8 @@ mod tests {
     #[test]
     fn a_file_with_no_name_still_reads() {
         let files: Vec<RemoteFile> =
-            serde_json::from_str(r#"[{"ids":[1],"name":null},{"ids":[2]},{"ids":[3],"name":"a"}]"#).unwrap();
+            serde_json::from_str(r#"[{"ids":[1],"name":null},{"ids":[2]},{"ids":[3],"name":"a"}]"#)
+                .unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, vec!["", "", "a"]);
     }
@@ -536,5 +579,22 @@ mod tests {
         assert_eq!(tags[2].track, None);
         // An older CLI: no tags at all.
         assert!(tags[3].title.is_none() && tags[3].album.is_none() && tags[3].track.is_none());
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn the_theme_follows_the_system_unless_chosen() {
+        // Settings saved before there was a theme: the system's.
+        let old: AppSettings = serde_json::from_str(r#"{"group_camera":true}"#).unwrap();
+        assert_eq!(old.theme, "auto");
+        assert_eq!(old.window_theme(), None);
+        let with = |theme: &str| AppSettings { theme: theme.into(), ..AppSettings::default() };
+        assert_eq!(with("light").window_theme(), Some(tauri::Theme::Light));
+        assert_eq!(with("dark").window_theme(), Some(tauri::Theme::Dark));
+        assert_eq!(with("purple").window_theme(), None);
     }
 }

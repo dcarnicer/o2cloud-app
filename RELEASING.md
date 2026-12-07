@@ -208,7 +208,7 @@ git log --oneline v0.1.0..v0.2.0
 Smoke-test the installers when possible:
 
 - macOS: mount the `.dmg`, open the app, accept the Gatekeeper prompt, check
-  that Settings shows the bundled CLI 2.0.1.
+  that Settings shows the bundled CLI 2.2.0.
 - Windows: install the `.msi` or `-setup.exe`, accept the SmartScreen prompt,
   check the same.
 - Linux: run the `.AppImage` or install the `.deb`, check the same.
@@ -301,12 +301,12 @@ release. Bump the version.
 
 ## Changing the bundled CLI
 
-The workflow pins `o2cloud` 2.0.1 in three places:
+The workflow pins `o2cloud` 2.2.0 in three places:
 
 - macOS download URLs and SHA-256 hashes, combined with `lipo` into one
   universal `bin/macos/o2cloud` (no Intel-only component in the universal app);
 - Windows download URL and SHA-256 hash;
-- Linux source tag and commit (`f08c6e9`), built on Ubuntu 22.04.
+- Linux source tag and commit (`634f0cc`), built on Ubuntu 22.04.
 
 The CI-only configs `src-tauri/tauri.macos.release.conf.json`,
 `tauri.windows.release.conf.json` and `tauri.linux.release.conf.json` select the
