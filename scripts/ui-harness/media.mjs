@@ -91,6 +91,25 @@ export function scenePng(seed, size = 64) {
   return encodePng(size, size, rgb);
 }
 
+/**
+ * Tesela de relleno del mapa (256×256): papel claro con una cuadrícula. Sustituye
+ * a las de OpenStreetMap para que las capturas no dependan de la red ni de los
+ * cambios del mapa (todas las teselas son la misma).
+ */
+export function placeholderTile(size = 256) {
+  const paper = [238, 240, 234];
+  const grid = [226, 229, 221];
+  const edge = [212, 216, 206];
+  const rgb = Buffer.alloc(size * size * 3);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const c = x === 0 || y === 0 ? edge : x % 32 === 0 || y % 32 === 0 ? grid : paper;
+      rgb.set(c, (y * size + x) * 3);
+    }
+  }
+  return encodePng(size, size, rgb);
+}
+
 /** WAV de silencio (8 kHz, 8 bits, mono) de `seconds` segundos. */
 export function silentWav(seconds) {
   const rate = 8000;

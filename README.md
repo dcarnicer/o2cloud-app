@@ -74,7 +74,7 @@ Tested on macOS 27 (Apple Silicon) against a real O2 Spain account:
 - Virtual camera folder: 46,433 items / ~525 GB classified. The 161 non-camera root files were moved to `/Varios`, leaving the root clean.
 - PhotoKit (standalone harness, macOS 27): listed the library's videos with their original filenames and sizes, and exported one original byte for byte. The permission prompt and the full Photos view still need a run in the bundled app.
 - Upload library: a snapshot was uploaded to, listed in, downloaded from and deleted from the real `/.o2cloud-gui/library/` folder; merge, fingerprint and prune unit tests pass. Syncing between two physical devices still needs an end-to-end run.
-- macOS bundle: the debug `.app` carries `NSPhotoLibraryUsageDescription` and `LSMinimumSystemVersion` 10.15, so the Photos permission is declared where TCC looks for it.
+- macOS bundle: the debug `.app` carries `NSPhotoLibraryUsageDescription` and `LSMinimumSystemVersion` (10.15 when this was checked; 11.0 since the minimum was raised for the redesign), so the Photos permission is declared where TCC looks for it.
 
 The bundled CLI is now **2.2.0** (JSON schema 2), and the app requires 2.2.0 or
 later within 2.x; 1.x is no longer supported. The session's secrets now live
@@ -125,7 +125,7 @@ Pending validation tests are tracked in [`PENDING_TESTS.md`](PENDING_TESTS.md). 
 
 ## Requirements
 
-- macOS 10.15 or later, Windows 10/11 or Linux.
+- macOS 11 (Big Sur) or later, Windows 10/11 or Linux.
 - Rust 1.85+ and Node 22+ to build.
 - An O2 Cloud / Movistar Cloud account.
 - The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 2.2.0 on macOS, Windows and Linux, and the app needs 2.2.0 or later within 2.x (Settings only offers updates within 2.x; 1.x is no longer supported); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.

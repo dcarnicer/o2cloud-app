@@ -4,7 +4,8 @@ Línea base de cada pantalla y estado de O2 Cloud antes del rediseño, hecha con
 `scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado + datos sintéticos). Para
 regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 14:21 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-07 15:15 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
 
@@ -12,7 +13,7 @@ Salvo que se diga otra cosa, cada captura es a 1280×800 en modo claro. Los nomb
 `NN-nombre[-parte][-ancho][-dark].png`. Advertencia común a todas: las fuentes son las del
 Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico al de la app.
 
-81 capturas.
+83 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -46,7 +47,7 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [16-vista-previa-pdf.png](16-vista-previa-pdf.png) | Vista previa de un PDF (primera página) | «Viajes» → seleccionar «Itinerario.pdf» → Espacio. | La página es un dibujo SVG del arnés. |
 | [17-vista-previa-video.png](17-vista-previa-video.png) | Vista previa de un vídeo (un fotograma) | «Viajes» → seleccionar «Tranvía 28.mp4» → Espacio. |  |
 | [18-momentos.png](18-momentos.png) | Recuerdos › Momentos: 20 tarjetas con portada | Barra lateral → «Momentos». | Portadas: degradados SVG del arnés (en la app son URL firmadas de O2). |
-| [19-lugares-mapa.png](19-lugares-mapa.png) | Recuerdos › Lugares en el mapa (15 lugares) | Barra lateral → «Lugares» (el mapa es la vista por defecto). | Las teselas vienen de tile.openstreetmap.org (la única red permitida); si no cargan, el mapa sale gris (se anota abajo). |
+| [19-lugares-mapa.png](19-lugares-mapa.png) | Recuerdos › Lugares en el mapa (15 lugares) | Barra lateral → «Lugares» (el mapa es la vista por defecto). | Teselas de relleno del arnés (cuadrícula), para que la captura no dependa de la red ni de los cambios de OpenStreetMap; con `--osm-tiles` salen las de tile.openstreetmap.org (si no cargan, el mapa sale gris y se anota aquí). |
 | [20-lugares-lista.png](20-lugares-lista.png) | Recuerdos › Lugares como lista | Barra lateral → «Lugares» → «Lista». |  |
 | [21-personas.png](21-personas.png) | Recuerdos › Personas (6) | Barra lateral → «Personas». | Nombres «Persona 1…6» y caras abstractas del arnés. La lista no muestra las portadas (solo Momentos usa tarjetas). |
 | [22-momento-abierto.png](22-momento-abierto.png) | Un momento abierto como carpeta virtual («Lisboa», 96 fotos) | Barra lateral → «Momentos» → tarjeta «Lisboa». |  |
@@ -55,13 +56,13 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [25-musica-albumes.png](25-musica-albumes.png) | Biblioteca › Música: álbumes | Música → «Álbumes». |  |
 | [26-musica-carpetas.png](26-musica-carpetas.png) | Biblioteca › Música: carpetas | Música → «Carpetas». |  |
 | [27-musica-album.png](27-musica-album.png) | Un álbum abierto («Mareas · Los Ejemplos»), por número de pista | Música → «Álbumes» → «Mareas». |  |
-| [28-reproductor.png](28-reproductor.png) | Reproductor de música sonando (barra inferior) | Música → «▶ Reproducir»; el arnés adelanta la canción a 1:04. | El audio es un WAV de silencio de 3:50 servido por el arnés; su duración sustituye a la de la canción. |
+| [28-reproductor.png](28-reproductor.png) | Reproductor de música sonando (barra inferior) | Música → «▶ Reproducir»; el arnés adelanta la canción a 1:04. | El audio es un WAV de silencio de 3:50 servido por el arnés; su duración sustituye a la de la canción. Sigue «sonando» a velocidad 0 para que la posición no avance entre ejecuciones. |
 | [29-documentos.png](29-documentos.png) | Biblioteca › Documentos | Barra lateral → «Documentos». |  |
-| [30-transferencias.png](30-transferencias.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque. |
-| [30-transferencias-900.png](30-transferencias-900.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas (900×700) | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque. |
-| [30-transferencias-1440.png](30-transferencias-1440.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas (1440×900) | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque. |
-| [30-transferencias-final.png](30-transferencias-final.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas — la lista bajada hasta el final: fallidas (Reintentar, Reparar…) y hechas | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque. |
-| [30-transferencias-todas.png](30-transferencias-todas.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas — «Ver todas»: toda la cola | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque. |
+| [30-transferencias.png](30-transferencias.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso (siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque. |
+| [30-transferencias-900.png](30-transferencias-900.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas (900×700) | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso (siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque. |
+| [30-transferencias-1440.png](30-transferencias-1440.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas (1440×900) | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso (siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque. |
+| [30-transferencias-final.png](30-transferencias-final.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas — la lista bajada hasta el final: fallidas (Reintentar, Reparar…) y hechas | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso (siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque. |
+| [30-transferencias-todas.png](30-transferencias-todas.png) | Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas — «Ver todas»: toda la cola | Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅. | Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso (siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque. |
 | [31-transferencias-esperando-o2.png](31-transferencias-esperando-o2.png) | Transferencias: subida enviada, esperando a que O2 la confirme | Cola con una subida en curso cuyo progreso dice «O2 no ha contestado al recibirlo…». |  |
 | [32-transferencias-en-pausa.png](32-transferencias-en-pausa.png) | Transferencias: cola en pausa por el usuario | Arranque con la cola en pausa (paused: "user") → botón ⇅. |  |
 | [33-transferencias-vacio.png](33-transferencias-vacio.png) | Transferencias sin nada | Botón ⇅ con la cola vacía. |  |
@@ -97,6 +98,8 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [53-modal-login.png](53-modal-login.png) | Diálogo de login abierto desde Ajustes | ⚙ → «Iniciar sesión» (sección Sesión). |  |
 | [53-modal-login-abriendo.png](53-modal-login-abriendo.png) | Diálogo de login abierto desde Ajustes — tras pulsar «Iniciar sesión»: esperando la ventana de O2 | ⚙ → «Iniciar sesión» (sección Sesión). |  |
 | [54-cargando.png](54-cargando.png) | Cargando la cuenta (primer listado) | Arranque con list_dir sin contestar. | El listado no acaba nunca a propósito. |
+| [55-lugares-mapa-encima.png](55-lugares-mapa-encima.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y ⇅ (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. |
+| [55-lugares-mapa-encima-transferencias.png](55-lugares-mapa-encima-transferencias.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa — el panel de transferencias abierto sobre el mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y ⇅ (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. |
 
 ## No capturado
 

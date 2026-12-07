@@ -9,7 +9,7 @@ El estilo visual queda a propuesta del diagnóstico.
 | [`critica.md`](critica.md) | Crítica de diseño: 8 problemas principales, 50 hallazgos por área, modelos de navegación, tres direcciones visuales, 17 mejoras rápidas. |
 | [`accesibilidad.md`](accesibilidad.md) | WCAG 2.1 AA: 25 problemas (2 bloqueantes, 7 altos), requisitos para el rediseño. |
 | [`sistema.md`](sistema.md) | Auditoría del CSS y los componentes: 71 hallazgos, estructura de tokens y 26 componentes base, plan de migración. |
-| [`capturas/`](capturas/INDEX.md) | 81 capturas de 54 escenarios (900, 1100, 1280, 1440 px; claro y oscuro) con datos inventados. |
+| [`capturas/`](capturas/INDEX.md) | 83 capturas de 55 escenarios (900, 1100, 1280, 1440 px; claro y oscuro) con datos inventados. Es la línea base con la que `compare.mjs` compara cada cambio. |
 | `axe.json`, `axe-oscuro.json`, `a11y.json` | Resultados de axe-core (claro y oscuro) y de los 20 controles de accesibilidad (54 de 130 aserciones pasan hoy). |
 
 Todo se regenera con el arnés de [`scripts/ui-harness/`](../../scripts/ui-harness/README.md)
@@ -42,7 +42,8 @@ Todo se regenera con el arnés de [`scripts/ui-harness/`](../../scripts/ui-harne
 8. **Búsqueda con dos modos invisibles** (filtrar al escribir, toda la cuenta con Intro).
 
 Fallo real encontrado de paso: el mapa de Lugares (Leaflet) se dibuja **por encima** de los
-diálogos, el menú contextual y el panel de transferencias.
+diálogos, el menú contextual y el panel de transferencias. Arreglado en la fase 0
+(`isolation: isolate` en `.map-wrap`); lo vigila el escenario `55-lugares-mapa-encima`.
 
 ## Propuesta
 

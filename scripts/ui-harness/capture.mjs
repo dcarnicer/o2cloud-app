@@ -2,29 +2,29 @@
 // Capturas de la interfaz de O2 Cloud con el IPC de Tauri simulado.
 //
 //   node scripts/ui-harness/capture.mjs [--only nombre[,nombre…]] [--width 1100]
-//        [--height 750] [--scale 2] [--no-build] [--no-axe] [--list] [--headed]
+//        [--height 750] [--scale 2] [--out carpeta] [--no-build] [--no-axe]
+//        [--osm-tiles] [--list] [--headed]
 //
 // Compila el front (`npm run build`), lo sirve con `vite preview` en el
-// puerto 5199, abre el Chrome del sistema en headless con mock-tauri.js
-// inyectado y recorre los escenarios de scenarios.mjs. Deja los PNG y su
-// INDEX.md en design/diagnostico/capturas/ y el resultado de axe-core en
-// design/diagnostico/axe.json. Nunca abre la app real ni llama al CLI.
+// puerto 5199, abre el Chrome del sistema en headless con stable.js y
+// mock-tauri.js inyectados y recorre los escenarios de scenarios.mjs. Deja los
+// PNG y su INDEX.md en design/diagnostico/capturas/ (o en --out) y el resultado
+// de axe-core en design/diagnostico/axe.json (o en --out). Nunca abre la app
+// real ni llama al CLI. Para comparar dos ejecuciones: compare.mjs.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 import { buildFixture } from "./fixture.mjs";
-import { silentWav } from "./media.mjs";
+import { placeholderTile, silentWav } from "./media.mjs";
 import { NOT_CAPTURED, scenarios } from "./scenarios.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
-const OUT = join(REPO, "design", "diagnostico", "capturas");
-const AXE_OUT = join(REPO, "design", "diagnostico", "axe.json");
 const PORT = 5199;
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
@@ -33,7 +33,7 @@ const HEIGHTS = { 900: 700, 1280: 800, 1440: 900 };
 // ---------- Argumentos ----------
 
 function parseArgs(argv) {
-  const args = { only: null, width: null, height: null, scale: 1, build: true, axe: true, list: false, headed: false };
+  const args = { only: null, width: null, height: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -49,8 +49,10 @@ function parseArgs(argv) {
     else if (arg === "--no-axe") args.axe = false;
     else if (arg === "--list") args.list = true;
     else if (arg === "--headed") args.headed = true;
+    else if (arg === "--out") args.out = value();
+    else if (arg === "--osm-tiles") args.osmTiles = true;
     else if (arg === "--help" || arg === "-h") {
-      console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 6).join("\n"));
+      console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 7).join("\n"));
       process.exit(0);
     } else throw new Error(`Argumento desconocido: ${arg}`);
   }
@@ -59,6 +61,10 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+
+// La línea base, salvo --out: entonces las capturas, INDEX.md y axe.json van allí.
+const OUT = args.out ? resolve(args.out) : join(REPO, "design", "diagnostico", "capturas");
+const AXE_OUT = args.out ? join(OUT, "axe.json") : join(REPO, "design", "diagnostico", "axe.json");
 
 /** Número de cada escenario (01, 02…), fijo según su orden en scenarios.mjs. */
 const numbered = scenarios.map((scenario, index) => ({ ...scenario, nn: String(index + 1).padStart(2, "0") }));
@@ -121,6 +127,8 @@ async function startServer() {
 
 const fixture = buildFixture();
 const MOCK = readFileSync(join(HERE, "mock-tauri.js"), "utf8");
+const STABLE = readFileSync(join(HERE, "stable.js"), "utf8");
+const TILE = placeholderTile();
 const AXE_SOURCE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const WAV = silentWav(230);
 
@@ -170,14 +178,17 @@ async function runScenario(browser, scenario, variant, report) {
     colorScheme: variant.dark ? "dark" : "light",
     reducedMotion: "no-preference",
   });
-  // Solo la página servida, los teselas del mapa y la URL inventada del
-  // audio: nada más sale a la red.
+  // Solo la página servida y, con --osm-tiles, las teselas del mapa: nada más
+  // sale a la red. Sin --osm-tiles, cada tesela es la de relleno de media.mjs,
+  // y la URL inventada del audio, el WAV de silencio.
   const blocked = new Set();
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.hostname === "media.harness.invalid") return serveAudio(route);
     if (url.origin === new URL(BASE_URL).origin) return route.continue();
-    if (url.hostname === "tile.openstreetmap.org") return route.continue();
+    if (url.hostname === "tile.openstreetmap.org") {
+      return args.osmTiles ? route.continue() : route.fulfill({ status: 200, contentType: "image/png", body: TILE });
+    }
     blocked.add(url.origin);
     return route.abort();
   });
@@ -192,6 +203,7 @@ async function runScenario(browser, scenario, variant, report) {
   await page.addInitScript({
     content: `window.__HARNESS_FIXTURE__ = ${JSON.stringify(fixture)};\nwindow.__HARNESS_CONFIG__ = ${JSON.stringify(config)};`,
   });
+  await page.addInitScript({ content: STABLE });
   await page.addInitScript({ content: MOCK });
 
   const shots = [];
@@ -292,7 +304,9 @@ function makeHelpers(page, scenario, variant, shots, report) {
       // El ratón, fuera de filas y botones: sin estados :hover por accidente.
       if (!keepMouse) await page.mouse.move(Math.round(variant.width * 0.45), 20);
       await page.waitForTimeout(120);
-      await page.screenshot({ path: join(OUT, name) });
+      // Animaciones y transiciones, paradas: las finitas, en su final; las
+      // infinitas (indicadores de carga, barras indeterminadas), en su inicio.
+      await page.screenshot({ path: join(OUT, name), animations: "disabled" });
       shots.push({ file: name, part, what });
       report.notes[name] = notes.join(" ");
       process.stdout.write(`  ${name}\n`);
@@ -387,6 +401,7 @@ function writeIndex(runInfo, notes) {
     "regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).",
     "",
     `Última ejecución: ${runInfo.date} · Chrome ${runInfo.chrome} · escala ${args.scale}× · app ${fixture.appVersion}.`,
+    `Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa ${args.osmTiles ? "de OpenStreetMap (--osm-tiles: no comparables)" : "de relleno del arnés"}.`,
     "Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono",
     "+34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).",
     "",

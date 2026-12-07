@@ -134,6 +134,15 @@ const DOWN_PROGRESS = {
   message: "Descargando Timelapse puerto.mov",
 };
 
+/** La cola en pausa por el usuario: tres en cola y una hecha. */
+const PAUSED_QUEUE = {
+  paused: "user",
+  jobs: [
+    ...[4140, 4141, 4142].map((n) => upload(`job-p${n}`, `/Users/usuario/Pictures/Exportadas/IMG_${n}.MOV`, ROOT, "queued", { size: Math.round(300 * MB) })),
+    upload("job-p-done", "/Users/usuario/Documents/Factura agua T2.pdf", FACTURAS, "done", { size: 180_224, message: "Subido" }),
+  ],
+};
+
 // ---------- Ayudas comunes ----------
 
 async function openTransfers(h) {
@@ -178,6 +187,46 @@ async function viewer(h, name) {
 async function waitToast(h, type) {
   await h.page.waitForSelector(`.toast.${type}`, { timeout: 10000 });
   await h.wait(450);
+}
+
+/**
+ * Puntos del mapa de Lugares que se dibujan por encima de `selector` (un diálogo
+ * o un panel abierto): una rejilla sobre la zona en que se solapan, más el centro
+ * de los botones de zoom y de cada marcador que caiga dentro. Vacío si el mapa
+ * queda debajo, como debe. Las teselas de Leaflet no reciben el ratón
+ * (`pointer-events: none`) y `elementFromPoint` las atravesaría: mientras se
+ * mide, todo el mapa lo recibe, y así el punto da lo que está pintado encima.
+ */
+async function mapAbove(h, selector) {
+  return h.page.evaluate((selector) => {
+    const probe = document.createElement("style");
+    probe.textContent = "#map, #map * { pointer-events: auto !important; }";
+    document.head.append(probe);
+    try {
+      const map = document.querySelector("#map").getBoundingClientRect();
+      const box = document.querySelector(selector).getBoundingClientRect();
+      const left = Math.max(map.left, box.left);
+      const right = Math.min(map.right, box.right);
+      const top = Math.max(map.top, box.top);
+      const bottom = Math.min(map.bottom, box.bottom);
+      if (right - left < 4 || bottom - top < 4) throw new Error(`${selector} no se solapa con el mapa`);
+      const points = [];
+      for (let i = 1; i < 12; i++) {
+        for (let j = 1; j < 8; j++) points.push({ x: left + ((right - left) * i) / 12, y: top + ((bottom - top) * j) / 8, what: "mapa" });
+      }
+      for (const el of document.querySelectorAll("#map .leaflet-control a, #map .place-marker")) {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        if (x > left && x < right && y > top && y < bottom) points.push({ x, y, what: el.className.split(" ")[0] });
+      }
+      return points
+        .filter((p) => document.elementFromPoint(p.x, p.y)?.closest(".leaflet-container"))
+        .map((p) => `${p.what} (${Math.round(p.x)}, ${Math.round(p.y)})`);
+    } finally {
+      probe.remove();
+    }
+  }, selector);
 }
 
 // ---------- Escenarios ----------
@@ -430,7 +479,9 @@ export const scenarios = [
     name: "lugares-mapa",
     title: "Recuerdos › Lugares en el mapa (15 lugares)",
     how: "Barra lateral → «Lugares» (el mapa es la vista por defecto).",
-    caveat: "Las teselas vienen de tile.openstreetmap.org (la única red permitida); si no cargan, el mapa sale gris (se anota abajo).",
+    caveat:
+      "Teselas de relleno del arnés (cuadrícula), para que la captura no dependa de la red ni de los cambios de OpenStreetMap; " +
+      "con `--osm-tiles` salen las de tile.openstreetmap.org (si no cargan, el mapa sale gris y se anota aquí).",
     allow: ["Failed to load resource", "tile.openstreetmap.org"],
     async run(h) {
       await h.ready();
@@ -555,7 +606,9 @@ export const scenarios = [
     name: "reproductor",
     title: "Reproductor de música sonando (barra inferior)",
     how: "Música → «▶ Reproducir»; el arnés adelanta la canción a 1:04.",
-    caveat: "El audio es un WAV de silencio de 3:50 servido por el arnés; su duración sustituye a la de la canción.",
+    caveat:
+      "El audio es un WAV de silencio de 3:50 servido por el arnés; su duración sustituye a la de la canción. " +
+      "Sigue «sonando» a velocidad 0 para que la posición no avance entre ejecuciones.",
     async run(h) {
       await h.ready();
       await h.sidebar("Música", "library");
@@ -566,6 +619,8 @@ export const scenarios = [
         () =>
           new Promise((resolve) => {
             const audio = document.querySelector("#player-audio");
+            // Sin pausarla (el botón sigue en «Pausa», como sonando), pero quieta en 1:04.
+            audio.playbackRate = 0;
             audio.addEventListener("seeked", resolve, { once: true });
             audio.currentTime = 64;
           }),
@@ -590,7 +645,9 @@ export const scenarios = [
     name: "transferencias",
     title: "Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas",
     how: "Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅.",
-    caveat: "Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque.",
+    caveat:
+      "Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso " +
+      "(siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque.",
     parts: { final: "la lista bajada hasta el final: fallidas (Reintentar, Reparar…) y hechas", todas: "«Ver todas»: toda la cola" },
     widths: [900, 1440],
     config: { queue: MIXED_QUEUE },
@@ -658,15 +715,7 @@ export const scenarios = [
     name: "transferencias-en-pausa",
     title: "Transferencias: cola en pausa por el usuario",
     how: "Arranque con la cola en pausa (paused: \"user\") → botón ⇅.",
-    config: {
-      queue: {
-        paused: "user",
-        jobs: [
-          ...[4140, 4141, 4142].map((n) => upload(`job-p${n}`, `/Users/usuario/Pictures/Exportadas/IMG_${n}.MOV`, ROOT, "queued", { size: Math.round(300 * MB) })),
-          upload("job-p-done", "/Users/usuario/Documents/Factura agua T2.pdf", FACTURAS, "done", { size: 180_224, message: "Subido" }),
-        ],
-      },
-    },
+    config: { queue: PAUSED_QUEUE },
     async run(h) {
       await h.ready();
       await closeToasts(h);
@@ -1024,6 +1073,39 @@ export const scenarios = [
       await h.settle(300);
       await h.shot();
       await h.axe();
+    },
+  },
+  {
+    name: "lugares-mapa-encima",
+    title: "Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa",
+    how: "Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y ⇅ (cola en pausa).",
+    caveat:
+      "Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: " +
+      "`.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura.",
+    parts: { transferencias: "el panel de transferencias abierto sobre el mapa" },
+    config: { queue: PAUSED_QUEUE },
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      await h.sidebar("Lugares", "memories");
+      await h.page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length >= 4, null, { timeout: 15000 });
+      await h.settle(400);
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      const overDialog = await mapAbove(h, "#settings-modal");
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#settings-modal.hidden", { state: "attached" });
+      await openTransfers(h);
+      await h.shot("transferencias");
+      const overPopover = await mapAbove(h, "#transfers-popover");
+      const problems = [
+        overDialog.length && `encima de «Ajustes»: ${overDialog.length} puntos (${overDialog.slice(0, 3).join(", ")}…)`,
+        overPopover.length && `encima del panel de transferencias: ${overPopover.length} puntos (${overPopover.slice(0, 3).join(", ")}…)`,
+      ].filter(Boolean);
+      if (problems.length) throw new Error(`el mapa se dibuja ${problems.join("; ")}`);
     },
   },
 ];

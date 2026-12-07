@@ -778,12 +778,20 @@
       queue = clone(view);
       emit("queue-changed", queue);
     },
-    /** Progreso de una transferencia en pasos reales de tiempo (para su velocidad). */
+    /**
+     * Progreso de una transferencia en pasos de `every` ms (para su velocidad).
+     * Con stable.js, cada evento sale con `performance.now()` en su paso exacto:
+     * la velocidad no depende de lo que tarde cada `setTimeout`.
+     */
     async progress(item, { to, steps = 6, every = 300 } = {}) {
       const from = item.bytes_done;
+      const clock = window.__harnessClock;
+      const start = performance.now();
       for (let i = 0; i <= steps; i++) {
         const bytes = Math.round(from + ((to - from) * i) / steps);
-        emit("transfer-progress", { ...item, bytes_done: bytes });
+        const send = () => emit("transfer-progress", { ...item, bytes_done: bytes });
+        if (clock) clock.at(start + i * every, send);
+        else send();
         if (i < steps) await new Promise((r) => window.setTimeout(r, every));
       }
     },

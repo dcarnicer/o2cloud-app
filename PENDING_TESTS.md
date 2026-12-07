@@ -1241,6 +1241,13 @@ decidir.
       en la 0.5.6), ahora con la renovación en el llavero.
 - [ ] `O2CLOUD_KEYCHAIN=0` en el entorno de la app: la sesión vuelve a
       `auth.json` y se queda allí.
+- [ ] macOS 11 como mínimo (antes 10.15; decidido para el rediseño, que usa
+      CSS moderno sin PostCSS): `minimumSystemVersion` 11.0 en
+      `tauri.conf.json`, que Tauri lleva al `LSMinimumSystemVersion` del
+      `Info.plist` y al `MACOSX_DEPLOYMENT_TARGET` del build. Comprobar en la
+      `.app` de la release que dice 11.0, que abre en un Mac con macOS 11 si
+      hay uno a mano (con «Subir desde Fotos») y que en uno con 10.15 macOS
+      no la deja abrir.
 
 ## Cómo limpiar después de una prueba
 

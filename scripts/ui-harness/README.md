@@ -2,7 +2,8 @@
 
 Captura cada pantalla y estado del front de O2 Cloud en Chrome headless, con el
 IPC de Tauri simulado y datos sintéticos. Sirve de línea base para el rediseño
-y, después, para comprobarlo: se vuelve a ejecutar y se comparan las capturas.
+y, después, para comprobarlo: se vuelve a ejecutar y se comparan las capturas
+píxel a píxel con `compare.mjs` (ver [Cada cambio de la interfaz](#cada-cambio-de-la-interfaz)).
 
 Nunca abre la app real, ni `tauri dev`, ni el CLI, ni toca
 `~/Library/Application Support/es.dabi.o2cloud` (la cola, la sesión): todo lo que
@@ -26,8 +27,10 @@ Opciones:
 | `--width 1100` | Captura cada escenario elegido solo a ese ancho (alto: 700 para 900, 800 para 1280, 900 para 1440; si no, ancho × 0,625; o `--height`). Añade `-1100` al nombre. |
 | `--height 750` | Alto con `--width`. |
 | `--scale 2` | Capturas a 2× (retina). Por defecto, 1×. |
+| `--out carpeta` | Escribe las capturas, `INDEX.md`, `notas.json` y `axe.json` en esa carpeta en lugar de en `design/diagnostico/` (para compararlas con la línea base sin tocarla). |
 | `--no-build` | No ejecuta `npm run build`: usa el `dist/` que haya. |
 | `--no-axe` | No ejecuta axe-core. |
+| `--osm-tiles` | El mapa de Lugares con las teselas reales de `tile.openstreetmap.org` en lugar de las de relleno. Para mirarlo, no para comparar: dependen de la red y de cuándo se pidan. |
 | `--list` | Lista los escenarios con su número. |
 | `--headed` | Abre Chrome con ventana (para depurar un escenario). |
 
@@ -45,10 +48,15 @@ Lo que hace, en orden:
 3. Abre el Chrome del sistema con `playwright-core` (`channel: "chrome"`, headless).
 4. Para cada escenario y variante, un contexto nuevo (sin `localStorage` de antes)
    en español y con la hora de Madrid. Antes de la app se inyectan los datos
-   (`fixture.mjs`), la configuración del escenario y `mock-tauri.js`.
-5. La red está cortada: solo pasan la página servida, las teselas de
-   `tile.openstreetmap.org` (el mapa de Lugares) y la URL inventada del audio,
-   que se contesta con un WAV de silencio.
+   (`fixture.mjs`), la configuración del escenario, `stable.js` (reloj fijo) y
+   `mock-tauri.js`.
+5. La red está cortada: solo pasa la página servida. Las teselas de
+   `tile.openstreetmap.org` (el mapa de Lugares) se contestan con una de relleno
+   (`media.mjs`; las reales, con `--osm-tiles`) y la URL inventada del audio, con
+   un WAV de silencio.
+6. Cada captura se hace con las animaciones paradas (`animations: "disabled"` de
+   Playwright): las finitas, en su final; las infinitas (indicadores de carga,
+   barras indeterminadas), en su inicio. El cursor de texto no sale.
 
 ## Salida
 
@@ -64,7 +72,8 @@ Lo que hace, en orden:
   número de elementos y, para el contraste, colores y proporción. Las pantallas
   principales se analizan enteras; los diálogos, solo dentro de su elemento.
 
-Una ejecución completa borra antes los PNG de la carpeta; con `--only` o `--width`
+Con `--out carpeta`, todo eso (`axe.json` incluido) va a esa carpeta y la línea base
+no se toca. Una ejecución completa borra antes los PNG de la carpeta; con `--only` o `--width`
 solo se reescriben los de esos escenarios y `axe.json` se combina con el anterior.
 Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código 1.
 
@@ -73,10 +82,13 @@ Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código
 | Archivo | Qué es |
 | --- | --- |
 | `capture.mjs` | El programa: compila, sirve, abre Chrome, recorre los escenarios, escribe PNG, `INDEX.md` y `axe.json`. |
+| `compare.mjs` | Compara dos carpetas de capturas píxel a píxel y escribe el informe. |
 | `scenarios.mjs` | Un escenario por pantalla o estado, y la lista de lo no capturado. |
 | `mock-tauri.js` | El IPC de Tauri simulado (se ejecuta en la página). |
+| `stable.js` | Reloj fijo y `performance.now()` controlable (se ejecuta en la página, antes que el mock). |
 | `fixture.mjs` | La cuenta sintética: carpetas, archivos, música, recuerdos, papelera, enlaces, Fotos. |
-| `media.mjs` | Imágenes PNG y el WAV de silencio, generados sin dependencias. |
+| `media.mjs` | Imágenes PNG (miniaturas de Fotos, tesela de relleno del mapa) y el WAV de silencio, generados sin dependencias. |
+| `a11y.mjs`, `a11y-page.js` | Las comprobaciones de accesibilidad y sus utilidades en la página. |
 
 ## Los datos
 
@@ -124,7 +136,7 @@ Y lo que deja en `window.__harness` para el guion:
 | Miembro | Para qué |
 | --- | --- |
 | `emit(evento, payload)` | Emite un evento a la app: `transfer-progress`, `queue-changed`, `tauri://drag-enter`, `tauri://drag-drop`… |
-| `progress(item, { to, steps, every })` | Varios `transfer-progress` espaciados en el tiempo, para que la app calcule velocidad y tiempo restante. |
+| `progress(item, { to, steps, every })` | Varios `transfer-progress` espaciados en el tiempo, para que la app calcule velocidad y tiempo restante. Cada uno sale con `performance.now()` fijado en su paso exacto (`stable.js`), así que la velocidad es siempre la misma. |
 | `setQueue(view)` | Cambia la cola y emite `queue-changed`. |
 | `pending` | Comandos contestándose ahora (el guion espera a que sea 0). |
 | `calls`, `unknown`, `dialogs` | Registro de llamadas, comandos sin simular y diálogos nativos pedidos. |
@@ -159,6 +171,94 @@ pendientes e imágenes cargadas), `sidebar(nombre, sección)`, `row(nombre)`,
 variante 1280 en claro). Antes de cada captura el ratón se aparta a la barra
 superior, para no dejar estados `:hover` por accidente.
 
+## Comparar capturas (`compare.mjs`)
+
+```sh
+node scripts/ui-harness/compare.mjs <base> <nuevas> [--threshold 0] [--color 0.1]
+     [--include-aa] [--partial] [--exclude patrón[,patrón…]] [--report carpeta]
+```
+
+Empareja los PNG de las dos carpetas por nombre y los compara con
+[pixelmatch](https://github.com/mapbox/pixelmatch). Las dos ejecuciones tienen
+que ser del mismo Chrome y la misma escala.
+
+| Opción | Qué hace |
+| --- | --- |
+| `--threshold 0.5` | Porcentaje de píxeles distintos que se tolera en una captura antes de darla por cambiada. Por defecto 0: cualquier píxel distinto cuenta (dos ejecuciones sin cambios dan 0). |
+| `--color 0.1` | Sensibilidad de pixelmatch a la diferencia de color de un píxel (0 a 1; más bajo, más estricto). |
+| `--include-aa` | Cuenta también los píxeles que pixelmatch toma por suavizado de bordes (por defecto no cuentan). |
+| `--partial` | Solo compara las capturas que hay en `<nuevas>` (tras un `capture.mjs --only …`): no da por faltantes las demás. |
+| `--exclude 19-,*-dark.png` | No compara esas capturas (parte del nombre, o patrón con `*`); salen como excluidas en el informe. |
+| `--report carpeta` | Dónde dejar el informe (por defecto, `<nuevas>/comparacion/`). |
+
+Deja en la carpeta del informe:
+
+- `informe.md`: resultado, umbral, y las listas de **cambiadas** (píxeles distintos,
+  porcentaje y el rectángulo que los encierra), **faltan** (en la base y no en
+  las nuevas: un escenario que ya no llega a su captura), **sin base** (nuevas,
+  p. ej. un escenario añadido o un `-ERROR.png`) y excluidas.
+- `informe.json`: lo mismo, para leerlo desde un programa.
+- Por cada captura cambiada, una imagen con el mismo nombre: base, nueva y las
+  diferencias (en rojo sobre la base apagada; en amarillo, el suavizado), en ese
+  orden, una al lado de otra.
+
+Sale con código 0 si no hay cambios por encima del umbral ni faltan capturas, 1 si
+los hay y 2 si los argumentos están mal.
+
+### Qué se hace estable
+
+Dos ejecuciones seguidas sin cambiar nada dan las mismas capturas, píxel a píxel
+(comprobado el 7 dic 2026: dos ejecuciones completas, 82 de 82 iguales; y otra
+posterior frente a la línea base, 83 de 83). Lo que variaba y cómo se fija:
+
+| Qué | Por qué variaba | Cómo se fija |
+| --- | --- | --- |
+| Mapa de Lugares | Teselas de la red: cuáles han llegado y con qué fundido al capturar, y los cambios de OpenStreetMap. | Tesela de relleno local (`placeholderTile` en `media.mjs`); `--osm-tiles` para ver las reales. |
+| Velocidad y tiempo restante de las transferencias | La app los calcula con `performance.now()` entre eventos que el arnés espacia con `setTimeout` (300 ms ± lo que tarde). | `__harness.progress` emite cada evento con `performance.now()` fijado en su paso exacto (`stable.js`). |
+| Posición del reproductor | La canción sigue sonando entre el salto a 1:04 y la captura (1:04 o 1:05, y la barra). | El escenario pone `playbackRate = 0` antes de saltar: sigue «sonando» (botón de pausa), quieta en 1:04. |
+| Indicadores de carga, barras indeterminadas, aparición de avisos y menús, fundido del pase de fotos | Animaciones a medias al capturar. | Capturas con las animaciones paradas (ver arriba). |
+| Lo que depende de «hoy» (filtro de fechas de «Subir desde Fotos», «hace 40 min») | El día en que se ejecuta. | `Date` empieza siempre el 7 dic 2026 a las 15:20 (Madrid) y avanza con la página (`stable.js`). |
+
+No queda ningún escenario excluido. Si alguno vuelve a variar, se puede dejar fuera
+con `--exclude` mientras se arregla (y anotarlo aquí). Lo que no se fija: el Chrome
+instalado. Al actualizarse puede cambiar el dibujo de las letras en todas las
+capturas; entonces se rehace la línea base entera en un commit aparte, sin cambios
+de la interfaz (`INDEX.md` dice con qué Chrome se hizo).
+
+## Cada cambio de la interfaz
+
+Antes de dar por bueno un cambio del front (CSS, HTML o `main.ts`), las tres cosas,
+desde la raíz del repo (`scripts/ui-harness/out/` está en `.gitignore`):
+
+```sh
+# 1. Capturas nuevas, sin tocar la línea base
+node scripts/ui-harness/capture.mjs --out scripts/ui-harness/out/capturas --no-axe
+
+# 2. Comparación con la línea base
+node scripts/ui-harness/compare.mjs design/diagnostico/capturas scripts/ui-harness/out/capturas
+
+# 3. Accesibilidad: nada de lo que pasaba puede fallar ahora
+node scripts/ui-harness/a11y.mjs --no-build --out scripts/ui-harness/out/a11y \
+     --baseline design/diagnostico/a11y.json
+```
+
+- Si `compare.mjs` da 0 cambiadas y 0 faltan, el cambio no se ve (lo que pide,
+  por ejemplo, la fase 1 del rediseño: tokens y capas sin cambio visual).
+- Si hay cambiadas, se mira cada imagen de `out/capturas/comparacion/`. Las que
+  cambian a propósito se rehacen en la línea base y van en el mismo commit que el
+  cambio: `node scripts/ui-harness/capture.mjs --only nombre[,nombre…]` (escribe en
+  `design/diagnostico/capturas/`); después se repiten 1 y 2 hasta que no quede nada
+  sin explicar. Las que no se esperaban son un fallo del cambio.
+- Si `a11y.mjs --baseline` dice que algo empeora, es un fallo del cambio. Si algo
+  mejora, se rehace la base con `node scripts/ui-harness/a11y.mjs` y va en el commit.
+- Para revisar solo unas pantallas mientras se trabaja:
+  `capture.mjs --only carpeta,busqueda --out scripts/ui-harness/out/parcial` y
+  `compare.mjs design/diagnostico/capturas scripts/ui-harness/out/parcial --partial`.
+
+Un escenario puede además comprobar algo y fallar si no se cumple (después de su
+captura, para que se vea): `lugares-mapa-encima` falla si algún punto del mapa de
+Lugares queda por encima de «Ajustes» o del panel de transferencias.
+
 ## Comprobaciones de accesibilidad (`a11y.mjs`)
 
 Recorre la interfaz con el teclado y la mide, con el mismo mock y los mismos datos
@@ -179,6 +279,8 @@ node scripts/ui-harness/a11y.mjs --list       # las comprobaciones
 | `--no-build` | Usa el `dist/` que haya. |
 | `--port 5198` | Puerto del `vite preview` propio (5198 por defecto, para no chocar con `capture.mjs`). |
 | `--strict` | Sale con código 1 si alguna afirmación falla (para usarlo como prueba del rediseño). |
+| `--baseline a11y.json` | Compara con esa base: lista lo que pasaba y ahora falla (o ya no se comprueba) y lo que fallaba y ahora pasa, y sale con código 1 si algo empeora. Es la puerta de cada cambio mientras `--strict` no pueda pasar. |
+| `--out carpeta` | Escribe `a11y.json`, `axe-oscuro.json` y `accesibilidad/` en esa carpeta en lugar de en `design/diagnostico/`. |
 | `--headed` | Chrome con ventana. |
 
 Salida:

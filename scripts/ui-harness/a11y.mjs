@@ -2,37 +2,35 @@
 // Comprobaciones de accesibilidad del front de O2 Cloud con el IPC de Tauri simulado.
 //
 //   node scripts/ui-harness/a11y.mjs [--only nombre[,nombre…]] [--no-build] [--list]
-//        [--headed] [--port 5198] [--strict]
+//        [--headed] [--port 5198] [--strict] [--out carpeta] [--baseline a11y.json]
 //
 // Cada comprobación recorre la interfaz con el teclado o la mide (foco, nombres y
 // estados, menús y diálogos, tamaños de objetivo, zoom, movimiento reducido, axe en
 // oscuro) y anota afirmaciones «ok/fallo» con sus datos: lo que el rediseño tiene que
 // cumplir. Escribe design/diagnostico/a11y.json, design/diagnostico/axe-oscuro.json
-// y capturas en design/diagnostico/accesibilidad/. Nunca abre la app real ni el CLI.
+// y capturas en design/diagnostico/accesibilidad/ (o en --out). Con --baseline, sale
+// con código 1 si algo que pasaba en esa base falla ahora (la puerta de cada cambio).
+// Nunca abre la app real ni el CLI.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { chromium } from "playwright-core";
 
 import { buildFixture } from "./fixture.mjs";
-import { silentWav } from "./media.mjs";
+import { placeholderTile, silentWav } from "./media.mjs";
 import { scenarios } from "./scenarios.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
-const DIAG = join(REPO, "design", "diagnostico");
-const SHOTS = join(DIAG, "accesibilidad");
-const OUT = join(DIAG, "a11y.json");
-const AXE_DARK_OUT = join(DIAG, "axe-oscuro.json");
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
 
 // ---------- Argumentos ----------
 
-const args = { only: null, build: true, list: false, headed: false, port: 5198, strict: false };
+const args = { only: null, build: true, list: false, headed: false, port: 5198, strict: false, out: null, baseline: null };
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg === "--only") args.only = process.argv[++i].split(",").map((s) => s.trim());
@@ -41,14 +39,24 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (arg === "--headed") args.headed = true;
   else if (arg === "--port") args.port = Number(process.argv[++i]);
   else if (arg === "--strict") args.strict = true;
+  else if (arg === "--out") args.out = resolve(process.argv[++i]);
+  else if (arg === "--baseline") args.baseline = resolve(process.argv[++i]);
   else throw new Error(`Argumento desconocido: ${arg}`);
 }
+if (args.baseline && !existsSync(args.baseline)) throw new Error(`No existe ${args.baseline}`);
+// La línea base, salvo --out: entonces a11y.json, axe-oscuro.json y las capturas van allí.
+const DIAG = args.out ?? join(REPO, "design", "diagnostico");
+const SHOTS = join(DIAG, "accesibilidad");
+const OUT = join(DIAG, "a11y.json");
+const AXE_DARK_OUT = join(DIAG, "axe-oscuro.json");
 const BASE_URL = `http://127.0.0.1:${args.port}/`;
 
 // ---------- Datos y código inyectado ----------
 
 const fixture = buildFixture();
 const MOCK = readFileSync(join(HERE, "mock-tauri.js"), "utf8");
+const STABLE = readFileSync(join(HERE, "stable.js"), "utf8");
+const TILE = placeholderTile();
 const PAGE_UTILS = readFileSync(join(HERE, "a11y-page.js"), "utf8");
 const AXE_SOURCE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const WAV = silentWav(230);
@@ -184,13 +192,15 @@ async function openPage(browser, check) {
     const url = new URL(route.request().url());
     if (url.hostname === "media.harness.invalid") return serveAudio(route);
     if (url.origin === new URL(BASE_URL).origin) return route.continue();
-    if (url.hostname === "tile.openstreetmap.org") return route.continue();
+    // Las teselas, las de relleno (como en capture.mjs): sin red.
+    if (url.hostname === "tile.openstreetmap.org") return route.fulfill({ status: 200, contentType: "image/png", body: TILE });
     return route.abort();
   });
   const page = await context.newPage();
   await page.addInitScript({
     content: `window.__HARNESS_FIXTURE__ = ${JSON.stringify(fixture)};\nwindow.__HARNESS_CONFIG__ = ${JSON.stringify(check.config ?? {})};`,
   });
+  await page.addInitScript({ content: STABLE });
   await page.addInitScript({ content: MOCK });
   await page.addInitScript({ content: PAGE_UTILS });
   const cdp = await context.newCDPSession(page);
@@ -1524,6 +1534,7 @@ async function main() {
     Object.entries(results).map(([name, r]) => [name, { ok: r.items.filter((i) => i.ok === true).length, fallos: r.items.filter((i) => i.ok === false).length, error: r.error }]),
   );
   const generated = new Date().toISOString().slice(0, 16).replace("T", " ");
+  mkdirSync(DIAG, { recursive: true });
   writeFileSync(OUT, `${JSON.stringify({ generated, chrome, note: "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.", summary, checks: results }, null, 2)}\n`);
   if (axeDark) {
     writeFileSync(
@@ -1534,7 +1545,38 @@ async function main() {
   const fails = Object.values(summary).reduce((s, x) => s + x.fallos, 0);
   const errs = Object.values(summary).filter((x) => x.error).length;
   console.log(`\n${relative(REPO, OUT)}: ${fails} fallos${errs ? `, ${errs} comprobaciones con error` : ""}`);
-  if (errs || (args.strict && fails)) process.exitCode = 1;
+  const regressions = args.baseline ? compareWithBaseline(results, selected) : 0;
+  if (errs || regressions || (args.strict && fails)) process.exitCode = 1;
+}
+
+/**
+ * Lo que pasaba en la base (`ok: true`) y ahora falla o ya no se comprueba, y lo
+ * que fallaba y ahora pasa. Solo las comprobaciones de esta ejecución; los datos
+ * medidos (`ok: null`) no cuentan.
+ */
+function compareWithBaseline(results, selected) {
+  const base = JSON.parse(readFileSync(args.baseline, "utf8")).checks ?? {};
+  const worse = [];
+  const better = [];
+  for (const check of selected) {
+    const before = base[check.name];
+    const now = results[check.name];
+    if (!before) continue;
+    if (now.error && !before.error) worse.push(`${check.name}: error al ejecutarse (${now.error})`);
+    for (const item of before.items) {
+      const current = now.items.find((i) => i.id === item.id);
+      if (item.ok === true && current?.ok !== true) {
+        worse.push(`${check.name} › ${item.id}: ${current ? `falla («${current.text}»)` : "ya no se comprueba"}`);
+      } else if (item.ok === false && current?.ok === true) {
+        better.push(`${check.name} › ${item.id}: pasa («${current.text}»)`);
+      }
+    }
+  }
+  const shown = relative(REPO, args.baseline);
+  console.log(`\nFrente a ${shown.startsWith("..") ? args.baseline : shown}: ${worse.length} empeoran, ${better.length} mejoran.`);
+  for (const line of worse) console.log(`  ✗ ${line}`);
+  for (const line of better) console.log(`  ✓ ${line}`);
+  return worse.length;
 }
 
 main().catch((error) => {
