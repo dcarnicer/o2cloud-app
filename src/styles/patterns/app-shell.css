@@ -1,5 +1,8 @@
-/* La ventana: columna con la barra superior, y debajo barra lateral +
-   contenido + Actividad (patterns/activity.css). */
+/* La ventana: barra lateral · contenido · Actividad (patterns/activity.css),
+   a toda la altura. No hay barra superior: la fila de la barra de
+   herramientas del contenido es también la de título en macOS (sus semáforos
+   van sobre la franja de arriba de la barra lateral, patterns/sidebar.css) y
+   la cabecera de Actividad va en la misma fila. */
 
 #app {
   display: flex;
@@ -14,21 +17,32 @@
   flex: 1 1 auto;
 }
 
-/* The content: its bars inset to where the rows' text starts; the list, the
-   player and the bottom edge go from edge to edge (file-list.css). */
+/* The content: its bars go from edge to edge; what is in them starts where
+   the rows' text does. */
 .content {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1;
-  padding: var(--ui-space-3) var(--ui-content-padding-x) 0;
   overflow: hidden;
   background: var(--ui-surface-app);
   container: contenido / inline-size;
 }
 
-/* What fills the content and scrolls stops short of its bottom edge. */
+/* What fills the content between its bars, inset as the rows' text. */
+.content > :is(.warnings, .cards, .map-wrap) {
+  margin-inline: var(--ui-content-padding-x);
+}
+
+.content > .warnings {
+  margin-top: var(--ui-space-2);
+}
+
+.content > :is(.cards, .map-wrap) {
+  margin-top: var(--ui-space-3);
+}
+
 .content > .map-wrap {
   margin-bottom: var(--ui-space-3);
 }

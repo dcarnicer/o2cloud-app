@@ -5,7 +5,7 @@
   display: flex;
   align-items: center;
   gap: var(--ui-space-4);
-  margin-inline: calc(-1 * var(--ui-content-padding-x));
+  flex: none;
   padding: var(--ui-space-2) var(--ui-content-padding-x);
   border-top: 1px solid var(--ui-border-subtle);
   background: var(--ui-surface-toolbar);
@@ -23,9 +23,16 @@
   width: var(--ui-control-height-lg);
   height: var(--ui-control-height-lg);
   border-radius: var(--ui-radius-full);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   background: var(--ui-accent-solid);
   color: var(--ui-accent-on-solid);
-  font-size: var(--ui-icon-size-sm);
+}
+
+/* Lucide's play and pause, filled as the system's. */
+.player-play .icon {
+  fill: currentColor;
 }
 
 .player-play:hover {

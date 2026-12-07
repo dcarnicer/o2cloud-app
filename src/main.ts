@@ -14,6 +14,10 @@ import { icon, type IconName } from "./icons";
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
 const IS_MAC = /Mac/i.test(navigator.userAgent);
 const IS_WINDOWS = /Windows/i.test(navigator.userAgent);
+/** The window's chrome: on macOS the toolbar is the title bar, with the
+ * window's buttons over the sidebar's top (titleBarStyle Overlay in
+ * tauri.conf.json); Windows and Linux keep their own title bar. */
+const PLATFORM: "mac" | "windows" | "linux" = IS_MAC ? "mac" : IS_WINDOWS ? "windows" : "linux";
 
 const SHORTCUT = {
   refresh: IS_MAC ? "⌘R" : "Ctrl+R",
@@ -24,6 +28,10 @@ const SHORTCUT = {
   newFolder: IS_MAC ? "⇧⌘N" : "Ctrl+Shift+N",
   open: IS_MAC ? "↩" : "Intro",
   activity: IS_MAC ? "⌥⌘0" : "Ctrl+Alt+0",
+  back: IS_MAC ? "⌘[ ⌘]" : "Alt+← Alt+→",
+  settings: IS_MAC ? "⌘," : "Ctrl+,",
+  menu: IS_MAC ? "⇧F10" : "Mayús+F10",
+  zoom: IS_MAC ? "⌘+ ⌘− ⌘0" : "Ctrl++ Ctrl+− Ctrl+0",
 };
 
 /** O2 allows characters and device names that Windows cannot save. */
@@ -389,7 +397,17 @@ type ShareEntry = { kind: "share"; key: string; name: string; link: FolderLink }
 type Entry = VirtualEntry | FolderEntry | FileEntry | TrashEntry | ShareEntry;
 
 type MenuEntry =
-  | { label: string; hint?: string; danger?: boolean; disabled?: boolean; run: () => void }
+  | {
+      label: string;
+      /** Its icon, in a column of its own (decoration: the label says it). */
+      icon?: IconName;
+      hint?: string;
+      danger?: boolean;
+      disabled?: boolean;
+      /** Also a button of the status bar: left out of its ⋯ menu. */
+      inBar?: boolean;
+      run: () => void;
+    }
   | "separator";
 
 const ROOT: Crumb = { id: null, name: "O2 Cloud", path: "/" };
@@ -563,6 +581,11 @@ function toast(
   const container = $("#toast-container");
   const el = document.createElement("div");
   el.className = `toast ${type}`;
+  // The kind, as an icon in its colour (decoration: the message says it,
+  // and errors are alerts).
+  const glyph = icon(type === "error" ? "circle-alert" : type === "success" ? "circle-check" : "info", "md");
+  glyph.classList.add("toast-icon");
+  el.appendChild(glyph);
   // Errors interrupt a screen reader; the rest wait their turn (the
   // container is a polite live region).
   if (type === "error") el.setAttribute("role", "alert");
@@ -592,11 +615,14 @@ function toast(
     close.type = "button";
     close.className = "icon-btn toast-close";
     close.setAttribute("aria-label", "Cerrar aviso");
-    close.textContent = "✕";
+    close.appendChild(icon("x"));
     close.addEventListener("click", dismiss);
     el.append(body, close);
   } else {
-    el.textContent = message;
+    const text = document.createElement("div");
+    text.className = "toast-body";
+    text.textContent = message;
+    el.appendChild(text);
   }
   container.appendChild(el);
   if (timeout > 0) window.setTimeout(dismiss, timeout);
@@ -703,12 +729,21 @@ function visibleFocusables(root: Element): HTMLElement[] {
  */
 function manageDialogFocus() {
   const returnTo = new Map<Element, HTMLElement | null>();
+  // What had the focus before a dialog: the code that opens one may already
+  // have put it in its field when this hears of it (accesibilidad.md A2).
+  let outside: HTMLElement | null = null;
+  document.addEventListener("focusin", (event) => {
+    const target = event.target as HTMLElement;
+    // Not a menu's item: the menu is gone by then.
+    if (!target.closest?.(".modal, #menu")) outside = target;
+  });
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       const modal = record.target as HTMLElement;
       const open = !modal.classList.contains("hidden");
       if (open && !returnTo.has(modal)) {
-        returnTo.set(modal, document.activeElement as HTMLElement | null);
+        const active = document.activeElement as HTMLElement | null;
+        returnTo.set(modal, active && modal.contains(active) ? outside : active);
         // After the code that opened it has filled it in.
         window.setTimeout(() => {
           if (modal.contains(document.activeElement)) return;
@@ -726,7 +761,9 @@ function manageDialogFocus() {
       } else if (!open && returnTo.has(modal)) {
         const previous = returnTo.get(modal);
         returnTo.delete(modal);
-        if (previous && document.contains(previous)) previous.focus();
+        // Back where it was; if that is gone (or hidden), to the list.
+        if (previous && document.contains(previous) && previous !== document.body && previous.offsetParent !== null) previous.focus();
+        else if (!anyModalOpen()) focusView();
       }
     }
   });
@@ -753,28 +790,15 @@ function manageDialogFocus() {
   });
 }
 
-// ---------- Top bar ----------
+// ---------- Session ----------
 
+/** No chip for the session any more (critica.md §3): connected is the normal
+ * state. Without one, the sidebar's footer says so and logs in
+ * (renderActivitySummary), and so does the content; who is connected is in
+ * Ajustes › Sesión and in the space used's tooltip. */
 function renderSession() {
-  const badge = $("#session-badge");
-  const text = $("#session-text");
-  if (state.session?.logged_in) {
-    badge.classList.add("online");
-    badge.classList.remove("offline");
-    text.textContent = "Conectado";
-    badge.title = [
-      state.session.phone,
-      state.session.storage ? storageLabel(state.session.storage) : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  } else {
-    badge.classList.add("offline");
-    badge.classList.remove("online");
-    text.textContent = "Sin sesión";
-    badge.title = "Pulsa para iniciar sesión";
-  }
-  // The content's empty state and the footer say it too.
+  document.body.dataset.session = state.session?.logged_in ? "in" : "out";
+  // The content's empty state and the footer say it.
   renderListing();
   renderQueue();
 }
@@ -802,6 +826,7 @@ async function refreshQuota() {
       bar.setAttribute("aria-valuetext", storageLabel(quota));
     }
     box.title = [
+      state.session?.phone ? `Sesión de ${state.session.phone}` : "",
       quota.free ? `Libre: ${formatSize(quota.free)}` : "",
       quota.softdeleted ? `En la papelera: ${formatSize(quota.softdeleted)}` : "",
     ]
@@ -1065,6 +1090,8 @@ function focusPlace(button: HTMLButtonElement) {
  * where the focus went (a click focuses the list too, without it). */
 function openPlace(place: Place, keyboard = false) {
   sidebar.focusKey = place.key;
+  // A drawer gives way to what it opened.
+  if (drawerOpen()) closeDrawer({ restoreFocus: false });
   navigate(place.stack);
   // Moments are cards and Lugares a map: the content as a whole.
   const tableShown =
@@ -1120,12 +1147,12 @@ function showPlaceMenu(place: Place, x: number, y: number, returnFocus?: HTMLEle
   const index = pins.findIndex((item) => item.id === pin.id);
   showMenu(
     [
-      { label: "Abrir", hint: "↩", run: () => openPlace(place) },
+      { label: "Abrir", icon: "folder-open", hint: "↩", run: () => openPlace(place) },
       "separator",
-      { label: "Subir en la lista", disabled: index <= 0, run: () => movePin(pin.id, -1) },
-      { label: "Bajar en la lista", disabled: index >= pins.length - 1, run: () => movePin(pin.id, 1) },
+      { label: "Subir en la lista", icon: "arrow-up", disabled: index <= 0, run: () => movePin(pin.id, -1) },
+      { label: "Bajar en la lista", icon: "arrow-down", disabled: index >= pins.length - 1, run: () => movePin(pin.id, 1) },
       "separator",
-      { label: "Quitar de la barra lateral", run: () => unpinFolder(pin.id) },
+      { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(pin.id) },
     ],
     x,
     y,
@@ -1297,21 +1324,37 @@ function renderPathbar() {
   state.stack.forEach((crumb, index) => {
     if (index < first) return;
     if (index > first) {
-      const sep = document.createElement("span");
-      sep.className = "crumb-sep";
-      sep.textContent = "›";
+      const sep = icon("chevron-right", "xs");
+      sep.classList.add("crumb-sep");
       nav.appendChild(sep);
     }
+    // Where you are: the view's title, and the page's heading.
+    if (index === state.stack.length - 1) {
+      const title = document.createElement("h1");
+      title.className = "crumb current";
+      title.textContent = crumb.name;
+      title.title = crumb.name;
+      title.setAttribute("aria-current", "location");
+      nav.appendChild(title);
+      return;
+    }
     const button = document.createElement("button");
+    button.type = "button";
     button.className = "crumb";
     button.textContent = crumb.name;
     button.title = crumb.name;
-    if (index === state.stack.length - 1) button.classList.add("current");
-    button.addEventListener("click", () => navigate(state.stack.slice(0, index + 1)));
+    button.addEventListener("click", () => {
+      navigate(state.stack.slice(0, index + 1));
+      // The crumbs are drawn again: the focus goes to what they open.
+      focusView();
+    });
     nav.appendChild(button);
   });
-  ($("#back-btn") as HTMLButtonElement).disabled = state.stack.length === 1;
+  renderHistoryButtons();
+  fitPathbar();
   const crumb = currentCrumb();
+  document.title = `${crumb.name} — Cúmulo`;
+  $(".file-table").setAttribute("aria-label", crumb.name);
   renderSearchScope();
   const kinds: Record<string, string> = { "media:music": "Música", "media:documents": "Documentos" };
   $("#drop-text").textContent = kinds[crumb.virtual ?? ""]
@@ -1321,7 +1364,69 @@ function renderPathbar() {
       : `Suelta para subir a ${crumb.virtual ? "O2 Cloud" : crumb.name}`;
 }
 
-function navigate(stack: Crumb[]) {
+/** Where you have been, for ‹ and › (⌘[ and ⌘]), as in Finder; the up
+ * arrow (⌘↑) and the path go to the folders above. */
+const visits = { back: [] as Crumb[][], forward: [] as Crumb[][] };
+const VISITS_KEPT = 50;
+
+/** Show `stack`. A visit goes into the history (unless it is where you
+ * already are); going back or forward through it doesn't. */
+/** The path when it doesn't fit (a deep folder, a narrow window, Actividad
+ * docked): the folders above go, from the first, into a «…» with a menu,
+ * so the title keeps its room and every folder above is still a click (or
+ * ⌘↑) away. Measured again when the toolbar changes width. */
+function fitPathbar() {
+  const nav = $("#breadcrumbs");
+  nav.querySelector(".crumb-more")?.remove();
+  const crumbs = [...nav.querySelectorAll<HTMLButtonElement>("button.crumb")];
+  for (const crumb of crumbs) {
+    crumb.hidden = false;
+    (crumb.nextElementSibling as HTMLElement | null)?.removeAttribute("hidden");
+  }
+  // Too narrow: the path overflows, or the title is cut short (it gives way
+  // first, down to a few letters).
+  const title = nav.querySelector<HTMLElement>(".crumb.current");
+  const cramped = () => nav.scrollWidth > nav.clientWidth + 1 || (!!title && title.scrollWidth > title.clientWidth + 1);
+  if (!crumbs.length || !cramped()) return;
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "crumb crumb-more";
+  more.setAttribute("aria-haspopup", "menu");
+  more.setAttribute("aria-expanded", "false");
+  more.setAttribute("aria-label", "Carpetas de más arriba");
+  more.title = "Carpetas de más arriba";
+  more.appendChild(icon("ellipsis"));
+  const sep = icon("chevron-right", "xs");
+  sep.classList.add("crumb-sep", "crumb-more-sep");
+  nav.prepend(more, sep);
+  const hidden: HTMLButtonElement[] = [];
+  for (const crumb of crumbs) {
+    if (!cramped()) break;
+    crumb.hidden = true;
+    (crumb.nextElementSibling as HTMLElement | null)?.setAttribute("hidden", "");
+    hidden.push(crumb);
+  }
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (menuButton === more && menuOpen()) {
+      hideMenu();
+      return;
+    }
+    showMenuFrom(
+      more,
+      hidden.map((crumb) => ({ label: crumb.textContent ?? "", icon: "folder", run: () => crumb.click() })),
+      "start",
+      event.detail === 0,
+    );
+  });
+}
+
+function navigate(stack: Crumb[], how: "visit" | "history" = "visit") {
+  if (how === "visit" && crumbKey(currentCrumb()) !== crumbKey(stack[stack.length - 1])) {
+    visits.back.push(state.stack);
+    if (visits.back.length > VISITS_KEPT) visits.back.shift();
+    visits.forward = [];
+  }
   state.stack = stack;
   state.selected.clear();
   state.anchor = null;
@@ -1335,6 +1440,38 @@ function navigate(stack: Crumb[]) {
 
 function goUp() {
   if (state.stack.length > 1) navigate(state.stack.slice(0, -1));
+}
+
+function goBack() {
+  const previous = visits.back.pop();
+  if (!previous) return;
+  visits.forward.push(state.stack);
+  navigate(previous, "history");
+}
+
+function goForward() {
+  const next = visits.forward.pop();
+  if (!next) return;
+  visits.back.push(state.stack);
+  navigate(next, "history");
+}
+
+function renderHistoryButtons() {
+  const back = $("#back-btn") as HTMLButtonElement;
+  const forward = $("#forward-btn") as HTMLButtonElement;
+  // A disabled button can't keep the focus: it goes to the list.
+  const lost = (back === document.activeElement && !visits.back.length) || (forward === document.activeElement && !visits.forward.length);
+  back.disabled = !visits.back.length;
+  forward.disabled = !visits.forward.length;
+  if (lost) focusView();
+}
+
+/** The focus to what the view shows: its list, or the content as a whole
+ * (Momentos' cards, Lugares' map). */
+function focusView() {
+  const list = $("#table-wrap");
+  const target = !list.classList.contains("hidden") && list.offsetParent !== null ? list : $("#content");
+  target.focus({ preventScroll: true });
 }
 
 function openFolder(folder: RemoteFolder) {
@@ -1524,6 +1661,16 @@ function selectableKeys(): string[] {
     .map((entry) => entry.key);
 }
 
+/** Every row the arrow keys go through: the virtual ones too (Cámara's
+ * years, albums, people, places), which open but aren't selected. */
+function cursorKeys(): string[] {
+  return visibleEntries().map((entry) => entry.key);
+}
+
+function entryOf(key: string | null): Entry | undefined {
+  return key == null ? undefined : visibleEntries().find((entry) => entry.key === key);
+}
+
 /** The folders and files selected (none in Papelera or Enlaces). */
 function selectedEntries(): (FolderEntry | FileEntry)[] {
   return visibleEntries().filter(
@@ -1555,28 +1702,6 @@ function shareName(link: FolderLink): string {
 
 const rowByKey = new Map<string, HTMLTableRowElement>();
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const ICON_PATHS = {
-  download: "M12 4v11m0 0-4-4m4 4 4-4M5 19h14",
-  trash: "M4 7h16M10 11v6m4-6v6M9 7V5h6v2M6 7l1 12h10l1-12",
-  play: "M8 5.5v13l10.5-6.5z",
-};
-
-function svgIcon(name: keyof typeof ICON_PATHS): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("d", ICON_PATHS[name]);
-  svg.appendChild(path);
-  return svg;
-}
-
 const VIDEO_NAME = /\.(mov|mp4|m4v|3gp|3g2|avi|mkv|webm|mts|m2ts|mpe?g|wmv|flv)$/i;
 const AUDIO_NAME = /\.(mp3|m4a|flac|wav|aac|ogg|opus|aiff?)$/i;
 const IMAGE_NAME = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|bmp|dng|raw|cr[23]|nef|arw|avif)$/i;
@@ -1603,43 +1728,66 @@ function parentPath(path: string): string {
   return `/${parts.slice(0, -1).join("/")}`;
 }
 
-const FILE_ICONS: [RegExp, string][] = [
-  [IMAGE_NAME, "🖼️"],
-  [VIDEO_NAME, "🎬"],
-  [AUDIO_NAME, "🎵"],
-  [/\.(zip|rar|7z|tar|gz|tgz|bz2|xz|dmg|iso)$/i, "🗜️"],
-  [/\.pdf$/i, "📕"],
+/** A file's kind, by its name: the icon of its row (grey; folders are the
+ * accent's) and the word a screen reader says after its name. */
+const FILE_KINDS: [RegExp, IconName, string][] = [
+  [IMAGE_NAME, "file-image", "foto"],
+  [VIDEO_NAME, "file-video-camera", "vídeo"],
+  [AUDIO_NAME, "file-music", "audio"],
+  [/\.(dmg|iso|img|vhdx?|vmdk|sparseimage)$/i, "hard-drive", "imagen de disco"],
+  [/\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i, "file-archive", "archivo comprimido"],
+  [PDF_NAME, "file-text", "PDF"],
+  [/\.(txt|md|rtf|docx?|odt|pages|epub|csv|xlsx?|ods|numbers|pptx?|odp|key)$/i, "file-text", "documento"],
 ];
 
-function entryIcon(entry: Entry): string {
-  if (entry.kind === "trash") {
-    const item = entry.item;
-    if (item.kind === "folder") return "📁";
-    const kinds: Record<string, string> = { picture: "🖼️", video: "🎬", audio: "🎵" };
-    return kinds[item.mediatype ?? ""] ?? "📄";
-  }
-  if (entry.kind === "share") return "📁";
-  if (entry.kind === "virtual") {
-    if (entry.folder.kind === "music-album") return "💿";
-    if (entry.folder.kind === "music-folder") return "📁";
-    return entry.folder.kind === "camera" ? "📷" : entry.folder.kind === "year" ? "🗓️" : "🗂️";
-  }
-  if (entry.kind === "folder") return "📁";
-  if (entry.file.chunked) return "🧩";
-  return FILE_ICONS.find(([pattern]) => pattern.test(entry.name))?.[1] ?? "📄";
+/** The kinds of O2's trash items that have no name to go by. */
+const TRASH_KINDS: Record<string, [IconName, string]> = {
+  picture: ["file-image", "foto"],
+  video: ["file-video-camera", "vídeo"],
+  audio: ["file-music", "audio"],
+};
+
+function fileKind(name: string): [IconName, string] {
+  const found = FILE_KINDS.find(([pattern]) => pattern.test(name));
+  return found ? [found[1], found[2]] : ["file", "archivo"];
 }
 
-function makeAction(
-  glyph: keyof typeof ICON_PATHS | IconName,
-  title: string,
-  onClick: () => void,
-  danger = false,
-): HTMLButtonElement {
+/** The icon of a row, and its kind in words: «carpeta», «foto», «álbum»… */
+function entryKind(entry: Entry): { icon: IconName; kind: string; folder: boolean } {
+  const folder = (icon: IconName = "folder", kind = "carpeta") => ({ icon, kind, folder: true });
+  if (entry.kind === "trash") {
+    if (entry.item.kind === "folder") return folder();
+    const [glyph, kind] = TRASH_KINDS[entry.item.mediatype ?? ""] ?? fileKind(entry.name);
+    return { icon: glyph, kind, folder: false };
+  }
+  if (entry.kind === "share") return folder("folder", "carpeta compartida");
+  if (entry.kind === "virtual") {
+    const kinds: Record<string, [IconName, string]> = {
+      camera: ["camera", "vista de fotos"],
+      year: ["calendar", "año"],
+      "music-album": ["disc-3", "álbum"],
+      "music-folder": ["folder", "carpeta de música"],
+      "label-moments": ["sparkles", "momento"],
+      "label-places": ["map-pin", "lugar"],
+      "label-people": ["user-round", "persona"],
+    };
+    const [glyph, kind] = kinds[entry.folder.kind] ?? ["folder", "grupo"];
+    return folder(glyph, kind);
+  }
+  if (entry.kind === "folder") return folder();
+  const [glyph, kind] = fileKind(entry.name);
+  return { icon: glyph, kind, folder: false };
+}
+
+function makeAction(glyph: IconName, title: string, onClick: () => void, danger = false): HTMLButtonElement {
   const button = document.createElement("button");
+  button.type = "button";
   button.className = `row-action${danger ? " danger" : ""}`;
   button.title = title;
   button.setAttribute("aria-label", title);
-  button.appendChild(glyph in ICON_PATHS ? svgIcon(glyph as keyof typeof ICON_PATHS) : icon(glyph as IconName));
+  // Not a Tab stop: the row is (with its menu, Mayús+F10, and the status bar).
+  button.tabIndex = -1;
+  button.appendChild(icon(glyph));
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     onClick();
@@ -1709,7 +1857,11 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   const tr = document.createElement("tr");
   tr.className = `row ${entry.kind}-row`;
   tr.dataset.key = entry.key;
+  // The list is one Tab stop: the cursor's row (updateSelection); the arrow
+  // keys move the focus from row to row (moveSelection).
+  tr.tabIndex = -1;
   tr.classList.toggle("selected", state.selected.has(entry.key));
+  tr.setAttribute("aria-selected", String(state.selected.has(entry.key)));
   tr.classList.toggle("trashing", state.trashing.has(entry.key));
   tr.addEventListener("click", (event) => onRowClick(event, entry));
   tr.addEventListener("dblclick", () => openEntry(entry));
@@ -1719,6 +1871,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   if (entry.kind !== "virtual") {
     const box = document.createElement("input");
     box.type = "checkbox";
+    box.tabIndex = -1;
     box.checked = state.selected.has(entry.key);
     box.setAttribute("aria-label", `Seleccionar ${entry.name}`);
     box.addEventListener("click", (event) => {
@@ -1735,15 +1888,20 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   const nameCell = cell("col-name");
   const wrap = document.createElement("div");
   wrap.className = "name-wrap";
+  const kind = entryKind(entry);
   const glyph = document.createElement("span");
-  glyph.className = "row-icon";
-  glyph.textContent = entryIcon(entry);
+  glyph.className = `row-icon${kind.folder ? " is-folder" : ""}`;
+  glyph.appendChild(icon(kind.icon));
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = entry.name;
   name.title = entry.kind === "virtual" ? entry.folder.name : entry.name;
-  wrap.append(glyph, name);
+  // What it is, for a screen reader (the icon is decoration).
+  const spoken = document.createElement("span");
+  spoken.className = "sr-only";
+  spoken.textContent = `, ${kind.kind}`;
+  wrap.append(glyph, name, spoken);
   const musicFolderRow = entry.kind === "virtual" && entry.folder.kind === "music-folder";
   const musicAlbumRow = entry.kind === "virtual" && entry.folder.kind === "music-album";
   if (musicFolderRow) {
@@ -1778,9 +1936,10 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     wrap.appendChild(meta);
   }
   if (entry.kind === "file" && entry.file.chunked) {
+    // In parts: said in words, with an icon; amber when one is missing.
     const pill = document.createElement("span");
     pill.className = `pill${entry.file.incomplete ? " warning" : ""}`;
-    pill.textContent = entry.file.incomplete ? "incompleto" : "trozos";
+    pill.append(icon(entry.file.incomplete ? "triangle-alert" : "puzzle", "xs"), entry.file.incomplete ? "Incompleto" : "En partes");
     pill.title = entry.file.incomplete
       ? "Faltan el manifiesto o algún fragmento"
       : entry.file.cli_split
@@ -1831,9 +1990,9 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   if (entry.kind === "file") {
     if (inMusic() || isAudio(entry.file)) {
       const file = entry.file;
-      actions.appendChild(makeAction("play", "Reproducir", () => void playFile(file)));
+      actions.appendChild(makeAction("play", `Reproducir ${entry.name}`, () => void playFile(file)));
     }
-    actions.appendChild(makeAction("download", "Descargar", () => void downloadFiles([entry.file])));
+    actions.appendChild(makeAction("download", `Descargar ${entry.name}`, () => void downloadFiles([entry.file])));
   }
   if (entry.kind === "folder" && folderPin(entry)) {
     const pin = makeAction("pin", "", () => {
@@ -1847,7 +2006,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   }
   if (entry.kind === "folder" || entry.kind === "file") {
     actions.appendChild(
-      makeAction("trash", "Mover a la papelera", () => void trashEntries([entry]), true),
+      makeAction("trash-2", `Mover ${entry.name} a la papelera`, () => void trashEntries([entry]), true),
     );
   }
   actionsCell.appendChild(actions);
@@ -1988,6 +2147,10 @@ function renderSortHeaders() {
     const active = sortable && button.dataset.sort === sort.key;
     button.classList.toggle("asc", active && sort.dir === 1);
     button.classList.toggle("desc", active && sort.dir === -1);
+    // The order, for a screen reader, on the column's header.
+    const th = button.closest("th");
+    if (active) th?.setAttribute("aria-sort", sort.dir === 1 ? "ascending" : "descending");
+    else th?.removeAttribute("aria-sort");
   }
 }
 
@@ -2024,21 +2187,22 @@ function renderListing() {
     const [title, hint] = emptyTexts(view);
     $("#empty-title").textContent = filtering ? `Nada coincide con «${filtering}».` : title;
     $("#empty-hint").textContent = filtering ? "Prueba con otro nombre." : hint;
-    // Papelera and Enlaces say it with their own icon.
+    // Papelera and Enlaces say it with their own icon; a search, with a
+    // magnifier; the rest, with the cloud.
     const glyph = $("#empty-icon");
-    const own: IconName | null = filtering ? null : view === TRASH_VIEW ? "trash-2" : view === SHARES_VIEW ? "link" : null;
-    if (own) glyph.replaceChildren(icon(own, "lg"));
-    else if (glyph.textContent !== "☁") glyph.textContent = "☁";
-    glyph.classList.toggle("empty-icon-svg", !!own);
+    const own: IconName = filtering || view.startsWith(SEARCH) ? "search" : view === TRASH_VIEW ? "trash-2" : view === SHARES_VIEW ? "link" : "cloud";
+    if (glyph.dataset.icon !== own) {
+      glyph.dataset.icon = own;
+      glyph.replaceChildren(icon(own, "lg"));
+    }
   }
   $("#load-more-wrap").classList.toggle("hidden", shown.length >= entries.length);
-  $("#folder-subtitle").textContent = describeListing(entries, shown.length);
-  // Papelera's rules, where its count is.
+  status.listing = describeListing(entries, shown.length);
+  // Papelera's rules, above its list.
   const days = listing?.trash?.trash_expiry_minutes ? Math.round(listing.trash.trash_expiry_minutes / 1440) : null;
-  $("#folder-subtitle").title = listing?.trash
-    ? (days ? `O2 borra para siempre lo que lleva ${days} días en la papelera. ` : "") +
-      "Sus carpetas cuentan para el límite de unas 10.000 carpetas por cuenta."
-    : "";
+  const rules = $("#viewbar-text");
+  setText(rules, listing?.trash?.items.length && days ? `O2 borra para siempre lo que lleva ${days} días en la papelera.` : "");
+  rules.title = listing?.trash ? "Sus carpetas cuentan para el límite de unas 10.000 carpetas por cuenta." : "";
   updateSelection();
   renderLabelViews();
 }
@@ -2294,8 +2458,14 @@ function viewerStep(step: number) {
 /** Keys while the viewer is open. */
 function viewerKey(event: KeyboardEvent) {
   switch (event.key) {
-    case "Escape":
     case " ":
+      // On a button, Space presses it (Descargar); elsewhere it closes, as
+      // Quick Look's.
+      if ((event.target as HTMLElement | null)?.closest("button")) return;
+      event.preventDefault();
+      closeViewer();
+      return;
+    case "Escape":
       event.preventDefault();
       closeViewer();
       return;
@@ -2384,28 +2554,29 @@ function renderLabelViews() {
   const music = inMusic();
   const playable = music ? !!state.listing?.files.length : !!state.listing?.files.some(isAudio);
   $("#play-music-btn").classList.toggle("hidden", !playable);
-  // One main button per view: «Reproducir» in Música, «Subir» anywhere else
-  // (a folder with a song in it plays it with a normal button).
+  // One main button per view, and none in the toolbar (as Finder's):
+  // «Reproducir» is the main one in Música; in a folder with a song in it, a
+  // normal button.
   $("#play-music-btn").classList.toggle("primary-btn", music);
   $("#play-music-btn").classList.toggle("secondary-btn", !music);
-  $("#upload-btn").classList.toggle("primary-btn", !(music && playable));
-  $("#upload-btn").classList.toggle("secondary-btn", music && playable);
-  // Nothing goes into a moment or place (O2 makes them), and none of these
-  // views is a folder to create one in. Música and Documentos take uploads:
-  // they go to O2 Cloud's root, and O2 files them there by their kind.
-  // Nor does anything go into Papelera or Enlaces: Papelera can be emptied.
+  // Nothing goes into a moment or place (O2 makes them). Música and
+  // Documentos take uploads: they go to O2 Cloud's root, and O2 files them
+  // there by their kind. Nor does anything go into Papelera or Enlaces:
+  // Papelera can be emptied.
   const ownTable = view === TRASH_VIEW || view === SHARES_VIEW;
   $("#upload-btn").classList.toggle(
     "hidden",
     view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || ownTable,
   );
-  $("#new-folder-btn").classList.toggle(
-    "hidden",
-    view.startsWith("label") || view.startsWith("media:") || ownTable,
-  );
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
   emptyTrash.disabled = trash.busy || !state.listing?.trash?.items.length;
+  // The bar under the toolbar, with what only some views have.
+  const viewbar = $("#viewbar");
+  const anyShown = [...viewbar.querySelectorAll<HTMLElement>(":scope > :is(button, .segmented)")].some(
+    (element) => !element.classList.contains("hidden"),
+  );
+  viewbar.classList.toggle("hidden", !anyShown && !$("#viewbar-text").textContent);
   const special = moments || showMap;
   const filter = normalize(state.filter.trim());
   const shown = labelFolders().filter((f) => !filter || normalize(f.name).includes(filter));
@@ -2684,7 +2855,7 @@ function scheduleSlide(seconds: number) {
 function setSlideshowPlaying(playing: boolean) {
   slideshow.playing = playing;
   const button = $("#slide-play");
-  button.textContent = playing ? "❚❚" : "▶";
+  button.replaceChildren(icon(playing ? "pause" : "play", "md"));
   button.setAttribute("aria-label", playing ? "Pausar" : "Seguir");
   if (playing) scheduleSlide(SLIDE_SECONDS);
   else window.clearTimeout(slideshow.timer);
@@ -2726,6 +2897,7 @@ function setMuted(muted: boolean) {
   button.setAttribute("aria-pressed", String(muted));
   button.setAttribute("aria-label", muted ? "Activar música" : "Silenciar música");
   button.classList.toggle("off", muted);
+  button.replaceChildren(icon(muted ? "volume-x" : "volume-2", "md"));
   const { audio, gain } = slideshow;
   if (audio && gain) {
     // The fade-in may still be ramping: it would undo this.
@@ -2991,7 +3163,11 @@ function stopPlayer() {
 function updatePlayButton() {
   const playing = !playerAudio().paused;
   const button = $("#player-toggle");
-  button.textContent = playing ? "❚❚" : "▶";
+  const glyph = playing ? "pause" : "play";
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.replaceChildren(icon(glyph));
+  }
   button.setAttribute("aria-label", playing ? "Pausar" : "Reproducir");
 }
 
@@ -3122,6 +3298,9 @@ function onRowClick(event: MouseEvent, entry: Entry) {
     openEntry(entry);
     return;
   }
+  // The list has the focus (its selection in the accent), on this row.
+  const row = rowByKey.get(entry.key);
+  if (row && !row.contains(document.activeElement)) row.focus({ preventScroll: true });
   const additive = event.metaKey || event.ctrlKey;
   if (event.shiftKey && state.anchor) {
     selectRange(state.anchor, entry.key, additive);
@@ -3136,69 +3315,105 @@ function onRowClick(event: MouseEvent, entry: Entry) {
   updateSelection();
 }
 
-/** Arrow keys: move the selection one row; with Shift, extend it. */
+/** Arrow keys: move the selection and the focus one row (`step` ±1), or to
+ * the first or last (±Infinity); with Shift, extend the selection. A
+ * virtual row (a year, an album) takes the cursor, not the selection. */
 function moveSelection(step: number, extend: boolean) {
-  const keys = selectableKeys();
+  const keys = cursorKeys();
   if (!keys.length) return;
   const from = state.cursor ? keys.indexOf(state.cursor) : -1;
-  const next =
-    from < 0 ? (step > 0 ? 0 : keys.length - 1) : Math.max(0, Math.min(keys.length - 1, from + step));
+  // From nowhere, ↓ goes to the first row and ↑ to the last.
+  const base = from < 0 ? (step > 0 ? -1 : keys.length) : from;
+  const next = Math.max(0, Math.min(keys.length - 1, base + step));
   const key = keys[next];
+  const virtual = entryOf(key)?.kind === "virtual";
   state.cursor = key;
-  if (extend && state.anchor) {
+  if (extend && state.anchor && !virtual) {
     selectRange(state.anchor, key, false);
   } else {
     state.selected = new Set([key]);
-    state.anchor = key;
+    state.anchor = virtual ? null : key;
   }
   if (!rowByKey.has(key)) {
-    state.visibleLimit += PAGE;
+    state.visibleLimit = Math.max(state.visibleLimit + PAGE, next + 1);
     renderListing();
   } else {
     updateSelection();
   }
-  rowByKey.get(key)?.scrollIntoView({ block: "nearest" });
+  const row = rowByKey.get(key);
+  row?.scrollIntoView({ block: "nearest" });
+  row?.focus({ preventScroll: true });
 }
 
-/** Reflect the selection on the rows on screen and in the action bar. */
+/** What the status bar says with nothing selected: what the view has. */
+const status = { listing: "" };
+
+/** Reflect the selection on the rows on screen and in the status bar. */
 function updateSelection() {
+  // The list's one Tab stop: the cursor's row, or the first.
+  const stop = (state.cursor && rowByKey.get(state.cursor)) || rowByKey.values().next().value;
   for (const [key, tr] of rowByKey) {
     const selected = state.selected.has(key);
     tr.classList.toggle("selected", selected);
+    tr.setAttribute("aria-selected", String(selected));
+    tr.tabIndex = tr === stop ? 0 : -1;
     const box = tr.querySelector<HTMLInputElement>(".col-check input");
     if (box) box.checked = selected;
   }
 
-  const all = selectableKeys().length;
+  const selectable = selectableKeys();
+  const chosen = selectable.filter((key) => state.selected.has(key)).length;
   const selectAllBox = $("#select-all") as HTMLInputElement;
-  selectAllBox.checked = all > 0 && state.selected.size === all;
-  selectAllBox.indeterminate = state.selected.size > 0 && state.selected.size < all;
-  selectAllBox.disabled = all === 0;
+  selectAllBox.checked = selectable.length > 0 && chosen === selectable.length;
+  selectAllBox.indeterminate = chosen > 0 && chosen < selectable.length;
+  selectAllBox.disabled = selectable.length === 0;
 
   const kind = viewKind();
   const entries: Entry[] =
     kind === "trash" ? selectedTrash() : kind === "shares" ? selectedShares() : selectedEntries();
-  $("#selection-bar").classList.toggle("hidden", !entries.length);
-  $("#folder-subtitle").classList.toggle("hidden", entries.length > 0);
+  // The buttons that had the focus may go: it stays in the status bar's
+  // place, on the list.
+  const bar = $("#selection-bar");
+  const hadFocus = bar.contains(document.activeElement);
+  bar.classList.toggle("hidden", !entries.length);
   const show = (id: string, shown: boolean) => $(id).classList.toggle("hidden", !shown);
-  show("#selection-download", kind === "files");
-  show("#selection-trash", kind === "files");
+  for (const id of ["#selection-download", "#selection-move", "#selection-trash"]) show(id, kind === "files");
+  // ⋯ only when it has something (several folders: nothing beyond the bar's).
+  show("#selection-more", kind === "files" && entries.length > 0 && selectionMoreMenu().length > 0);
   show("#selection-restore", kind === "trash");
   show("#selection-delete", kind === "trash");
   show("#selection-copy-link", kind === "shares");
   show("#selection-unshare", kind === "shares");
+  if (hadFocus && !entries.length) focusView();
+  renderStatus(entries);
   if (!entries.length) return;
-  const size = entries.reduce((sum, entry) => sum + sizeOf(entry), 0);
-  $("#selection-text").textContent =
-    kind === "shares"
-      ? plural(entries.length, "seleccionada", "seleccionadas")
-      : `${plural(entries.length, "seleccionado", "seleccionados")} · ${formatSize(size)}`;
   // Folders download with everything in them.
   ($("#selection-download") as HTMLButtonElement).disabled = false;
   for (const id of ["#selection-restore", "#selection-delete"]) {
     ($(id) as HTMLButtonElement).disabled = trash.busy;
   }
-  $("#selection-copy-link").textContent = entries.length > 1 ? "Copiar enlaces" : "Copiar enlace";
+  setText($("#selection-copy-link-text"), entries.length > 1 ? "Copiar enlaces" : "Copiar enlace");
+}
+
+/** The status bar's text: «4 seleccionados de 64 · 1,21 GB», or what the
+ * view has («3 carpetas · 61 archivos») when nothing is selected. */
+function renderStatus(entries: Entry[]) {
+  const text = $("#status-text");
+  // Nothing to say (no session, no listing): no bar.
+  $("#statusbar").classList.toggle("hidden", !entries.length && !status.listing);
+  if (!entries.length) {
+    if (text.textContent !== status.listing || text.childElementCount) text.textContent = status.listing;
+    return;
+  }
+  const kind = viewKind();
+  const count = document.createElement("strong");
+  count.textContent =
+    kind === "shares"
+      ? plural(entries.length, "seleccionada", "seleccionadas")
+      : plural(entries.length, "seleccionado", "seleccionados");
+  const parts = [` de ${selectableKeys().length.toLocaleString("es-ES")}`];
+  if (kind !== "shares") parts.push(` · ${formatSize(entries.reduce((sum, entry) => sum + sizeOf(entry), 0))}`);
+  text.replaceChildren(count, parts.join(""));
 }
 
 function openEntry(entry: Entry) {
@@ -3214,8 +3429,14 @@ function openEntry(entry: Entry) {
   else void downloadFiles([entry.file]);
 }
 
-/** Enter: open a single selected folder, or download the selected files. */
+/** Enter: open a single selected folder, or download the selected files;
+ * on a virtual row (a year, an album, a person), open it. */
 function openSelection() {
+  const cursor = entryOf(state.cursor);
+  if (cursor?.kind === "virtual" && state.selected.has(cursor.key)) {
+    openEntry(cursor);
+    return;
+  }
   const shares = selectedShares();
   if (shares.length === 1) {
     openSharedFolder(shares[0].link);
@@ -3253,30 +3474,49 @@ function downloadSelected() {
 
 /** Where the focus goes back when a menu opened with the keyboard closes. */
 let menuReturnFocus: HTMLElement | null = null;
+/** The button that opened the menu: `aria-expanded` while it is open. */
+let menuButton: HTMLElement | null = null;
 
 /** Show a menu at x, y. With `returnFocus` (opened with the keyboard), the
  * focus goes into it, and back there when it closes. */
 function showMenu(entries: MenuEntry[], x: number, y: number, returnFocus?: HTMLElement) {
   const menu = $("#menu");
+  if (menuButton) menuButton.setAttribute("aria-expanded", "false");
+  menuButton = null;
   menuReturnFocus = returnFocus ?? null;
   menu.replaceChildren();
+  // A column for the icons only when some item has one.
+  const icons = entries.some((entry) => entry !== "separator" && entry.icon);
+  menu.classList.toggle("with-icons", icons);
   for (const entry of entries) {
     if (entry === "separator") {
       const separator = document.createElement("div");
       separator.className = "menu-separator";
+      separator.setAttribute("role", "separator");
       menu.appendChild(separator);
       continue;
     }
     const item = document.createElement("button");
+    item.type = "button";
     item.className = `menu-item${entry.danger ? " danger" : ""}`;
     item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
     item.disabled = !!entry.disabled;
+    if (icons) {
+      const slot = document.createElement("span");
+      slot.className = "menu-icon";
+      if (entry.icon) slot.appendChild(icon(entry.icon));
+      item.appendChild(slot);
+    }
     const label = document.createElement("span");
+    label.className = "menu-label";
     label.textContent = entry.label;
     item.appendChild(label);
     if (entry.hint) {
+      // The shortcut for the eye; a screen reader has it apart from the name.
       const hint = document.createElement("span");
       hint.className = "menu-hint";
+      hint.setAttribute("aria-hidden", "true");
       hint.textContent = entry.hint;
       item.appendChild(hint);
     }
@@ -3294,9 +3534,29 @@ function showMenu(entries: MenuEntry[], x: number, y: number, returnFocus?: HTML
   if (returnFocus) menu.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus();
 }
 
+/** A menu button's menu: under it (over it if it doesn't fit, as the status
+ * bar's), lined up with its left or right edge. The focus goes into it when
+ * it was opened with the keyboard, and always back to the button. */
+function showMenuFrom(button: HTMLElement, entries: MenuEntry[], align: "start" | "end", keyboard: boolean) {
+  showMenu(entries, 0, 0, button);
+  const menu = $("#menu");
+  const anchor = button.getBoundingClientRect();
+  const rect = menu.getBoundingClientRect();
+  const below = anchor.bottom + 4 + rect.height <= window.innerHeight - 8;
+  const x = align === "start" ? anchor.left : anchor.right - rect.width;
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+  menu.style.top = `${Math.max(8, below ? anchor.bottom + 4 : anchor.top - 4 - rect.height)}px`;
+  menuButton = button;
+  button.setAttribute("aria-expanded", "true");
+  // Opened with the mouse, the focus stays on the button (↓ goes in).
+  if (!keyboard) button.focus({ preventScroll: true });
+}
+
 function hideMenu() {
   const menu = $("#menu");
   menu.classList.add("hidden");
+  menuButton?.setAttribute("aria-expanded", "false");
+  menuButton = null;
   const back = menuReturnFocus;
   menuReturnFocus = null;
   // Back where it was, unless the focus went somewhere on purpose.
@@ -3309,11 +3569,15 @@ function menuOpen(): boolean {
   return !$("#menu").classList.contains("hidden");
 }
 
+/** ↓ ↑ (round), Inicio and Fin in a menu. From outside it, ↓ goes to the
+ * first item and ↑ to the last. */
 function moveMenuFocus(step: number) {
   const items = [...document.querySelectorAll<HTMLButtonElement>("#menu .menu-item:not(:disabled)")];
   if (!items.length) return;
   const index = items.indexOf(document.activeElement as HTMLButtonElement);
-  items[(index + step + items.length) % items.length].focus();
+  if (Math.abs(step) === Infinity) items[step > 0 ? items.length - 1 : 0].focus();
+  else if (index < 0) items[step > 0 ? 0 : items.length - 1].focus();
+  else items[(index + step + items.length) % items.length].focus();
 }
 
 function selectionMenu(): MenuEntry[] {
@@ -3322,18 +3586,20 @@ function selectionMenu(): MenuEntry[] {
   const items: MenuEntry[] = [];
   if (entries.length === 1 && entries[0].kind === "folder") {
     const folder = entries[0];
-    items.push({ label: "Abrir", hint: "↩", run: () => openEntry(folder) });
+    items.push({ label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(folder) });
   }
   if (files.length === 1 && previewable(files[0].file) && !inMusic()) {
     const file = files[0].file;
-    items.push({ label: "Vista previa", hint: "Espacio", run: () => openViewer(file) });
+    items.push({ label: "Vista previa", icon: "eye", hint: "Espacio", run: () => openViewer(file) });
   }
   if (files.length === 1 && (inMusic() || isAudio(files[0].file))) {
-    items.push({ label: "Reproducir", hint: "↩", run: () => void playFile(files[0].file) });
+    items.push({ label: "Reproducir", icon: "play", hint: "↩", run: () => void playFile(files[0].file) });
   }
   const folders = entries.length - files.length;
   if (entries.length) {
     items.push({
+      icon: "download",
+      inBar: true,
       label:
         entries.length === 1
           ? folders
@@ -3350,24 +3616,25 @@ function selectionMenu(): MenuEntry[] {
   if (entries.length === 1) {
     const entry = entries[0];
     const why = cantAddress(entry);
-    items.push({ label: "Renombrar…", disabled: !!why, run: () => openRename(entry) });
-    items.push({ label: "Compartir enlace…", disabled: !!why, run: () => void shareEntry(entry) });
+    items.push({ label: "Renombrar…", icon: "pencil", disabled: !!why, run: () => openRename(entry) });
+    items.push({ label: "Compartir enlace…", icon: "link", disabled: !!why, run: () => void shareEntry(entry) });
     const pin = entry.kind === "folder" ? folderPin(entry) : null;
     if (pin) {
       items.push(
         pinOf(pin.id)
-          ? { label: "Quitar de la barra lateral", run: () => unpinFolder(pin.id) }
-          : { label: "Añadir a la barra lateral", run: () => pinFolder(pin) },
+          ? { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(pin.id) }
+          : { label: "Añadir a la barra lateral", icon: "pin", run: () => pinFolder(pin) },
       );
     }
   }
   if (entries.length) {
-    items.push({ label: "Mover a…", run: () => void openMove(entries) });
+    items.push({ label: "Mover a…", icon: "folder-input", inBar: true, run: () => void openMove(entries) });
     // `cp` copies files on O2's side; not folders.
     if (!folders) {
       const why = entries.map(cantAddress).find((reason) => reason != null);
       items.push({
         label: "Copiar a…",
+        icon: "copy",
         disabled: !!why,
         run: () => void openMove(entries, "copy"),
       });
@@ -3376,11 +3643,24 @@ function selectionMenu(): MenuEntry[] {
   }
   items.push({
     label: "Mover a la papelera",
+    icon: "trash-2",
     hint: SHORTCUT.trash,
     danger: true,
+    inBar: true,
     run: () => void trashEntries(entries),
   });
   return items;
+}
+
+/** The status bar's ⋯: the selection's menu without what the bar already
+ * has (Descargar, Mover a…, the trash). */
+function selectionMoreMenu(): MenuEntry[] {
+  const items = selectionMenu().filter((entry) => entry === "separator" || !entry.inBar);
+  // No separators at the ends, nor two in a row.
+  return items.filter(
+    (entry, index) =>
+      entry !== "separator" || (index > 0 && index < items.length - 1 && items[index + 1] !== "separator"),
+  );
 }
 
 /** Where O2 groups by itself: "labels" (nothing goes in), "media" (uploads
@@ -3399,15 +3679,33 @@ function groupedView(): "labels" | "media" | null {
   return null;
 }
 
+/** What «Subir» offers here (also the list's background menu): files,
+ * folders, Fotos, and a new folder where folders can be made. */
+function uploadMenu(): MenuEntry[] {
+  if (groupedView() === "media") return [{ label: "Archivos…", icon: "file-up", run: () => void chooseFiles(false) }];
+  const items: MenuEntry[] = [
+    { label: "Archivos…", icon: "file-up", run: () => void chooseFiles(false) },
+    { label: "Carpeta…", icon: "folder-up", run: () => void chooseFiles(true) },
+    { label: "Carpeta como .zip…", icon: "file-archive", run: () => void chooseZipFolders() },
+    { label: "Sincronizar carpeta…", icon: "folder-sync", run: () => void chooseSyncFolder() },
+  ];
+  if (state.photos.available) items.push("separator", { label: "Desde Fotos…", icon: "image", run: () => void openPhotos() });
+  if (!groupedView()) {
+    items.push("separator", { label: "Nueva carpeta…", icon: "folder-plus", hint: SHORTCUT.newFolder, run: () => createFolder() });
+  }
+  return items;
+}
+
 function backgroundMenu(): MenuEntry[] {
   const refreshItem: MenuEntry = {
     label: "Recargar",
+    icon: "rotate-cw",
     hint: SHORTCUT.refresh,
     run: () => void refresh({ fresh: true }),
   };
   if (viewKind() === "trash") {
     return [
-      { label: "Vaciar papelera…", danger: true, disabled: !state.listing?.trash?.items.length, run: () => void emptyTrash() },
+      { label: "Vaciar papelera…", icon: "trash-2", danger: true, disabled: !state.listing?.trash?.items.length, run: () => void emptyTrash() },
       "separator",
       refreshItem,
     ];
@@ -3415,51 +3713,66 @@ function backgroundMenu(): MenuEntry[] {
   const grouped = groupedView();
   if (grouped === "labels") return [refreshItem];
   if (grouped === "media") {
-    return [{ label: "Subir archivos…", run: () => void chooseFiles(false) }, "separator", refreshItem];
+    return [{ label: "Subir archivos…", icon: "file-up", run: () => void chooseFiles(false) }, "separator", refreshItem];
   }
   const items: MenuEntry[] = [
-    { label: "Subir archivos…", run: () => void chooseFiles(false) },
-    { label: "Subir carpeta…", run: () => void chooseFiles(true) },
-    { label: "Subir carpeta como .zip…", run: () => void chooseZipFolders() },
-    { label: "Sincronizar carpeta…", run: () => void chooseSyncFolder() },
+    { label: "Subir archivos…", icon: "file-up", run: () => void chooseFiles(false) },
+    { label: "Subir carpeta…", icon: "folder-up", run: () => void chooseFiles(true) },
+    { label: "Subir carpeta como .zip…", icon: "file-archive", run: () => void chooseZipFolders() },
+    { label: "Sincronizar carpeta…", icon: "folder-sync", run: () => void chooseSyncFolder() },
   ];
   if (state.photos.available) {
-    items.push({ label: "Subir desde Fotos…", run: () => void openPhotos() });
+    items.push({ label: "Subir desde Fotos…", icon: "image", run: () => void openPhotos() });
   }
-  items.push({ label: "Nueva carpeta…", hint: SHORTCUT.newFolder, run: () => createFolder() });
+  items.push({ label: "Nueva carpeta…", icon: "folder-plus", hint: SHORTCUT.newFolder, run: () => createFolder() });
   // The folder on show, to the sidebar (or out of it).
   const here = currentFolderPin();
   if (here) {
     items.push(
       "separator",
       pinOf(here.id)
-        ? { label: "Quitar de la barra lateral", run: () => unpinFolder(here.id) }
-        : { label: "Añadir a la barra lateral", run: () => pinFolder(here) },
+        ? { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(here.id) }
+        : { label: "Añadir a la barra lateral", icon: "pin", run: () => pinFolder(here) },
     );
   }
   items.push("separator", refreshItem);
   return items;
 }
 
-function onRowContextMenu(event: MouseEvent, entry: Entry) {
-  event.preventDefault();
-  event.stopPropagation();
-  if (entry.kind === "virtual") {
-    showMenu([{ label: "Abrir", hint: "↩", run: () => openEntry(entry) }], event.clientX, event.clientY);
-    return;
-  }
+/** The menu of what is selected, by the kind of view. */
+function viewSelectionMenu(): MenuEntry[] {
+  const kind = viewKind();
+  return kind === "trash" ? trashMenu() : kind === "shares" ? sharesMenu() : selectionMenu();
+}
+
+/** A row's menu: a virtual row's (open it), or the selection's, with the
+ * row in it (it alone, if it wasn't). */
+function rowMenu(entry: Entry): MenuEntry[] {
+  if (entry.kind === "virtual") return [{ label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(entry) }];
   if (!state.selected.has(entry.key)) {
     state.selected = new Set([entry.key]);
     state.anchor = entry.key;
     state.cursor = entry.key;
     updateSelection();
   }
-  const kind = viewKind();
-  showMenu(
-    kind === "trash" ? trashMenu() : kind === "shares" ? sharesMenu() : selectionMenu(),
-    event.clientX,
-    event.clientY,
-  );
+  return viewSelectionMenu();
+}
+
+function onRowContextMenu(event: MouseEvent, entry: Entry) {
+  event.preventDefault();
+  event.stopPropagation();
+  showMenu(rowMenu(entry), event.clientX, event.clientY);
+}
+
+/** Mayús+F10 or the menu key on a row: its menu, under its name, with the
+ * focus in it (and back on the row when it closes). */
+function openRowMenu(row: HTMLTableRowElement) {
+  const entry = entryOf(row.dataset.key ?? null);
+  if (!entry) return;
+  state.cursor = entry.key;
+  const items = rowMenu(entry);
+  const name = row.querySelector(".name-text")?.getBoundingClientRect() ?? row.getBoundingClientRect();
+  showMenu(items, name.left, name.bottom + 2, row);
 }
 
 /** Papelera's menu for what is selected. */
@@ -3467,9 +3780,9 @@ function trashMenu(): MenuEntry[] {
   const entries = selectedTrash();
   const many = entries.length > 1 ? ` ${entries.length}` : "";
   return [
-    { label: `Restaurar${many}`, disabled: trash.busy, run: () => void restoreTrash(entries) },
+    { label: `Restaurar${many}`, icon: "rotate-ccw", disabled: trash.busy, run: () => void restoreTrash(entries) },
     "separator",
-    { label: `Borrar${many} para siempre…`, danger: true, disabled: trash.busy, run: () => void deleteTrash(entries) },
+    { label: `Borrar${many} para siempre…`, icon: "trash-2", danger: true, disabled: trash.busy, run: () => void deleteTrash(entries) },
   ];
 }
 
@@ -3478,12 +3791,12 @@ function sharesMenu(): MenuEntry[] {
   const entries = selectedShares();
   const items: MenuEntry[] = [];
   if (entries.length === 1) {
-    items.push({ label: "Abrir la carpeta", hint: "↩", run: () => openSharedFolder(entries[0].link) }, "separator");
+    items.push({ label: "Abrir la carpeta", icon: "folder-open", hint: "↩", run: () => openSharedFolder(entries[0].link) }, "separator");
   }
   items.push(
-    { label: entries.length > 1 ? "Copiar enlaces" : "Copiar enlace", run: () => void copyLinks(entries) },
+    { label: entries.length > 1 ? "Copiar enlaces" : "Copiar enlace", icon: "copy", run: () => void copyLinks(entries) },
     "separator",
-    { label: "Dejar de compartir", danger: true, run: () => void unshareEntries(entries) },
+    { label: "Dejar de compartir", icon: "link-2-off", danger: true, run: () => void unshareEntries(entries) },
   );
   return items;
 }
@@ -4620,16 +4933,18 @@ function activityMenu(view: ActivityView): MenuEntry[] {
   return [
     {
       label: retryable ? `Reintentar las fallidas (${retryable})` : "Reintentar las fallidas",
+      icon: "rotate-ccw",
       disabled: !retryable,
       run: retryAllFailed,
     },
     {
       label: failed ? `Quitar las fallidas (${failed})` : "Quitar las fallidas",
+      icon: "x",
       disabled: !failed,
       run: () => void clearFailedTransfers(),
     },
     "separator",
-    { label: "Limpiar terminadas", disabled: !view.done.length, run: () => void clearFinishedTransfers() },
+    { label: "Limpiar terminadas", icon: "check", disabled: !view.done.length, run: () => void clearFinishedTransfers() },
   ];
 }
 
@@ -5059,19 +5374,25 @@ function leaveActivity() {
 /** F6 / Shift+F6: from the sidebar to the content to Actividad, and round
  * (accesibilidad.md §3.3). */
 function cycleRegions(back: boolean) {
-  const regions: { root: HTMLElement; focus: () => void }[] = [
-    {
+  const regions: { root: HTMLElement; focus: () => void }[] = [];
+  // A closed drawer is no region: its button, in the toolbar, opens it.
+  if (!drawerQuery.matches || drawerOpen()) {
+    regions.push({
       root: $(".sidebar"),
       focus: () => document.querySelector<HTMLElement>('#sidebar-nav .place[tabindex="0"]')?.focus(),
-    },
+    });
+  }
+  regions.push(
     {
       root: $("#content"),
       focus: () => {
+        // The list's own stop (its cursor's row), or the list, or the content.
+        const row = $("#file-list").querySelector<HTMLElement>('tr[tabindex="0"]');
         const list = $("#table-wrap");
-        (list.offsetParent !== null ? list : $("#content")).focus();
+        (row && list.offsetParent !== null ? row : list.offsetParent !== null ? list : $("#content")).focus();
       },
     },
-  ];
+  );
   if (activityOpen()) regions.push({ root: $("#activity"), focus: () => $("#activity-title").focus() });
   const at = regions.findIndex((region) => region.root.contains(document.activeElement));
   const next =
@@ -6729,9 +7050,9 @@ function createPhotoRow(
   thumbnail.className = "photos-thumb";
   thumbnail.alt = "";
 
-  const icon = document.createElement("span");
-  icon.className = "photos-icon";
-  icon.textContent = asset.media_type === "video" ? "🎬" : "🖼";
+  const kind = document.createElement("span");
+  kind.className = "photos-icon";
+  kind.appendChild(icon(asset.media_type === "video" ? "file-video-camera" : "file-image"));
 
   const name = document.createElement("span");
   name.className = "photos-name";
@@ -6762,7 +7083,7 @@ function createPhotoRow(
   }
   badge.title = copyPaths.join("\n");
 
-  row.append(check, thumbnail, icon, name, meta, size, badge);
+  row.append(check, thumbnail, kind, name, meta, size, badge);
   if (photoThumbnails.has(asset.id)) void loadPhotoThumbnail(asset.id, thumbnail);
   else observePhotoThumbnail(asset.id, thumbnail);
   return row;
@@ -7686,9 +8007,8 @@ async function renderMoveTarget() {
   nav.replaceChildren();
   stack.forEach((item, index) => {
     if (index) {
-      const sep = document.createElement("span");
-      sep.className = "crumb-sep";
-      sep.textContent = "›";
+      const sep = icon("chevron-right", "xs");
+      sep.classList.add("crumb-sep");
       nav.appendChild(sep);
     }
     const button = document.createElement("button");
@@ -7726,7 +8046,10 @@ async function renderMoveTarget() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "move-item";
-      button.textContent = `📁 ${folder.name}`;
+      const label = document.createElement("span");
+      label.className = "move-item-name";
+      label.textContent = folder.name;
+      button.append(icon("folder"), label);
       button.disabled = insideMoved(path);
       if (button.disabled) button.title = "Es lo que se mueve";
       button.addEventListener("click", () => {
@@ -8715,6 +9038,72 @@ async function logout() {
   }
 }
 
+// ---------- The window's chrome and the sidebar as a drawer ----------
+
+/** macOS: the toolbar is the window's title bar (titleBarStyle Overlay), so
+ * where nothing takes the click it drags the window and a double click zooms
+ * it, as a title bar does (Tauri's `data-tauri-drag-region`; «deep»: what's
+ * inside it too). Windows and Linux keep their own title bar: the toolbar is
+ * only a toolbar there. The platform goes on <html> for the CSS (the band
+ * under the window buttons, the drawer's room for them). */
+function applyPlatformChrome() {
+  document.documentElement.dataset.platform = PLATFORM;
+  if (PLATFORM !== "mac") return;
+  for (const region of document.querySelectorAll<HTMLElement>("[data-drag-region]")) {
+    region.setAttribute("data-tauri-drag-region", region.dataset.dragRegion || "");
+  }
+  // What covers the toolbar drags too: a dialog's backdrop (a click right
+  // on it), the viewer's top row and the slideshow's title.
+  for (const modal of document.querySelectorAll<HTMLElement>(".modal")) modal.setAttribute("data-tauri-drag-region", "");
+  $(".viewer-head").setAttribute("data-tauri-drag-region", "deep");
+  $(".slideshow-title").setAttribute("data-tauri-drag-region", "");
+  // The window's buttons are the system's: with zoom (⌘+) they keep their
+  // size in points while CSS pixels grow, so the room kept for them shrinks
+  // by as much. The zoom, from the window's width in points against the
+  // page's in CSS pixels (1 when it can't be told).
+  const fitTrafficLights = () => {
+    const zoom = window.outerWidth > 0 && window.innerWidth > 0 ? window.outerWidth / window.innerWidth : 1;
+    const scale = Math.min(4, Math.max(1, Math.round(zoom * 20) / 20));
+    document.documentElement.style.setProperty("--ui-traffic-lights-width", `${Math.ceil(78 / scale)}px`);
+  };
+  fitTrafficLights();
+  window.addEventListener("resize", fitTrafficLights);
+}
+
+/** Below this width (a narrow window, or zoom: 200 % of the default window
+ * is ≈ 550 px) the sidebar is a drawer over the content, opened from the
+ * toolbar (patterns/sidebar.css has the same width). */
+const drawerQuery = window.matchMedia("(max-width: 759px)");
+let drawerReturnFocus: HTMLElement | null = null;
+
+function drawerOpen(): boolean {
+  return document.documentElement.classList.contains("drawer-open");
+}
+
+/** Open the drawer with the focus on its place (the one you are in). The
+ * rest of the window can't be reached until it closes (`inert`). */
+function openDrawer() {
+  if (!drawerQuery.matches || drawerOpen()) return;
+  drawerReturnFocus = document.activeElement as HTMLElement | null;
+  document.documentElement.classList.add("drawer-open");
+  $("#sidebar-toggle").setAttribute("aria-expanded", "true");
+  for (const id of ["#content", "#activity"]) $(id).inert = true;
+  document.querySelector<HTMLElement>('#sidebar-nav .place[tabindex="0"]')?.focus();
+}
+
+function closeDrawer({ restoreFocus = true }: { restoreFocus?: boolean } = {}) {
+  if (!drawerOpen()) return;
+  const hadFocus = $("#sidebar").contains(document.activeElement);
+  document.documentElement.classList.remove("drawer-open");
+  $("#sidebar-toggle").setAttribute("aria-expanded", "false");
+  for (const id of ["#content", "#activity"]) $(id).inert = false;
+  if (restoreFocus && hadFocus) {
+    const back = drawerReturnFocus;
+    (back && document.contains(back) && back.offsetParent !== null ? back : $("#sidebar-toggle")).focus();
+  }
+  drawerReturnFocus = null;
+}
+
 // ---------- Keyboard ----------
 
 function isTyping(target: EventTarget | null): boolean {
@@ -8751,6 +9140,7 @@ function onKeyDown(event: KeyboardEvent) {
     // What is on top first: a dialog covers Actividad (the duplicate
     // check opens it right before asking).
     if (menuOpen()) hideMenu();
+    else if (drawerOpen() && !anyModalOpen()) closeDrawer();
     else if (anyModalOpen()) {
       if (conflictResolve) {
         // Cancel the duplicate prompt but leave the Photos view open.
@@ -8786,10 +9176,39 @@ function onKeyDown(event: KeyboardEvent) {
     cycleRegions(event.shiftKey);
     return;
   }
-  if (menuOpen() && (key === "ArrowDown" || key === "ArrowUp")) {
+  if (menuOpen()) {
+    const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+    if (key in steps) {
+      event.preventDefault();
+      moveMenuFocus(steps[key]);
+      return;
+    }
+    // Tab leaves the menu: it closes, and Tab goes on from its button.
+    if (key === "Tab") {
+      hideMenu();
+      return;
+    }
+  }
+  // ⌘, (Ctrl+,): Ajustes, as in every Mac app.
+  if (mod && key === ",") {
     event.preventDefault();
-    moveMenuFocus(key === "ArrowDown" ? 1 : -1);
+    hideMenu();
+    closeDrawer({ restoreFocus: false });
+    showSettings();
     return;
+  }
+  // The row's menu, from the keyboard: Mayús+F10 or the menu key, on the
+  // focused row (or the cursor's, with the focus in the list).
+  if (key === "ContextMenu" || (key === "F10" && event.shiftKey)) {
+    const inList = !!target?.closest("#table-wrap");
+    const row =
+      target?.closest<HTMLTableRowElement>("#file-list tr.row") ??
+      (inList && state.cursor ? (rowByKey.get(state.cursor) ?? null) : null);
+    if (row) {
+      event.preventDefault();
+      openRowMenu(row);
+      return;
+    }
   }
   if (mod && key.toLowerCase() === "r") {
     event.preventDefault();
@@ -8818,12 +9237,22 @@ function onKeyDown(event: KeyboardEvent) {
   } else if (mod && key.toLowerCase() === "a") {
     event.preventDefault();
     selectAll();
-  } else if (mod && (key === "ArrowUp" || key === "[")) {
+  } else if (mod && key === "ArrowUp") {
     event.preventDefault();
     goUp();
+  } else if ((mod && key === "[") || (!IS_MAC && event.altKey && key === "ArrowLeft")) {
+    event.preventDefault();
+    goBack();
+  } else if ((mod && key === "]") || (!IS_MAC && event.altKey && key === "ArrowRight")) {
+    event.preventDefault();
+    goForward();
   } else if (key === "Enter" || (mod && key === "ArrowDown")) {
     event.preventDefault();
-    openSelection();
+    // The focused row opens; with it selected, what is selected.
+    const row = target?.closest<HTMLTableRowElement>("#file-list tr.row");
+    const entry = row ? entryOf(row.dataset.key ?? null) : undefined;
+    if (entry && !state.selected.has(entry.key)) openEntry(entry);
+    else openSelection();
   } else if (key === "Delete" || (mod && key === "Backspace")) {
     event.preventDefault();
     // Not in Papelera or Enlaces: what's there has its own buttons.
@@ -8831,10 +9260,21 @@ function onKeyDown(event: KeyboardEvent) {
   } else if (!mod && (key === "ArrowDown" || key === "ArrowUp")) {
     event.preventDefault();
     moveSelection(key === "ArrowDown" ? 1 : -1, event.shiftKey);
+  } else if (!mod && ["Home", "End", "PageUp", "PageDown"].includes(key) && (!target || target === document.body || target.closest("#table-wrap"))) {
+    // In the list: to the first or last row, or a page up or down.
+    event.preventDefault();
+    const page = Math.max(1, Math.floor($("#table-wrap").clientHeight / (rowByKey.values().next().value?.offsetHeight || 28)) - 2);
+    const steps: Record<string, number> = { Home: -Infinity, End: Infinity, PageUp: -page, PageDown: page };
+    moveSelection(steps[key], event.shiftKey);
   } else if (!mod && key === " ") {
     // Space: a preview, as Quick Look; with the list focused, never a scroll.
-    const files = selectedEntries().filter((e): e is FileEntry => e.kind === "file");
-    if (target?.id === "table-wrap" || target?.id === "content") event.preventDefault();
+    const row = target?.closest<HTMLTableRowElement>("#file-list tr.row");
+    const focused = row ? entryOf(row.dataset.key ?? null) : undefined;
+    const files =
+      focused?.kind === "file" && !state.selected.has(focused.key)
+        ? [focused]
+        : selectedEntries().filter((e): e is FileEntry => e.kind === "file");
+    if (row || target?.id === "table-wrap" || target?.id === "content") event.preventDefault();
     if (files.length === 1 && previewable(files[0].file)) {
       event.preventDefault();
       openViewer(files[0].file);
@@ -8848,12 +9288,14 @@ function onKeyDown(event: KeyboardEvent) {
 function applyPlatformLabels() {
   if (IS_MAC) return;
   const titles: Record<string, string> = {
-    "back-btn": `Carpeta superior (${SHORTCUT.up})`,
+    "back-btn": "Atrás (Alt+←)",
+    "forward-btn": "Adelante (Alt+→)",
     "refresh-btn": `Recargar (${SHORTCUT.refresh})`,
     "search-label": `Buscar en esta carpeta (${SHORTCUT.search}); Intro busca en toda la cuenta`,
-    "new-folder-btn": `Nueva carpeta (${SHORTCUT.newFolder})`,
     "activity-btn": `Actividad (${SHORTCUT.activity})`,
     "activity-close": `Ocultar Actividad (${SHORTCUT.activity})`,
+    "settings-btn": `Ajustes (${SHORTCUT.settings})`,
+    "selection-trash": `Mover a la papelera (${SHORTCUT.trash})`,
   };
   for (const [id, title] of Object.entries(titles)) {
     const element = document.getElementById(id);
@@ -8868,6 +9310,10 @@ function applyPlatformLabels() {
     newFolder: SHORTCUT.newFolder,
     open: SHORTCUT.open,
     activity: SHORTCUT.activity,
+    back: SHORTCUT.back,
+    settings: SHORTCUT.settings,
+    menu: SHORTCUT.menu,
+    zoom: SHORTCUT.zoom,
   };
   for (const element of document.querySelectorAll<HTMLElement>("[data-shortcut]")) {
     const key = element.dataset.shortcut;
@@ -8878,6 +9324,11 @@ function applyPlatformLabels() {
   const regions = document.querySelector<HTMLElement>("[data-shortcut-help='regions']");
   if (regions) regions.textContent = "Pasar a la barra lateral, a la lista o a Actividad (con Mayús, al revés)";
   $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+0");
+  $("#settings-btn").setAttribute("aria-keyshortcuts", "Control+Comma");
+  $("#refresh-btn").setAttribute("aria-keyshortcuts", "Control+R");
+  $("#selection-trash").setAttribute("aria-keyshortcuts", "Delete");
+  $("#back-btn").setAttribute("aria-keyshortcuts", "Alt+ArrowLeft");
+  $("#forward-btn").setAttribute("aria-keyshortcuts", "Alt+ArrowRight");
 }
 
 /** Icons named in index.html (`data-icon`, `data-icon-size`). */
@@ -8889,6 +9340,7 @@ function hydrateIcons() {
 }
 
 async function bootstrap() {
+  applyPlatformChrome();
   applyPlatformLabels();
   hydrateIcons();
   renderPathbar();
@@ -8982,7 +9434,27 @@ async function bootstrap() {
   });
 
   // Toolbar and list
-  $("#back-btn").addEventListener("click", goUp);
+  $("#back-btn").addEventListener("click", goBack);
+  $("#forward-btn").addEventListener("click", goForward);
+  $("#sidebar-toggle").addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (drawerOpen()) closeDrawer();
+    else openDrawer();
+  });
+  $("#drawer-scrim").addEventListener("click", () => closeDrawer());
+  // The path folds and unfolds with the toolbar's width (the window, the
+  // drawer, Actividad docked).
+  let toolbarWidth = 0;
+  new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    if (width === toolbarWidth) return;
+    toolbarWidth = width;
+    fitPathbar();
+  }).observe($(".toolbar"));
+  // Wide again: the sidebar is in its place, not a drawer.
+  drawerQuery.addEventListener("change", () => {
+    if (!drawerQuery.matches) closeDrawer({ restoreFocus: false });
+  });
   $("#loading-retry").addEventListener("click", () => window.location.reload());
   $("#refresh-btn").addEventListener("click", () => void refresh({ fresh: true }));
   $("#search").addEventListener("input", (event) => {
@@ -9002,28 +9474,31 @@ async function bootstrap() {
   });
   $("#upload-btn").addEventListener("click", (event) => {
     event.stopPropagation();
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const items: MenuEntry[] = [
-      { label: "Archivos…", run: () => void chooseFiles(false) },
-      { label: "Carpeta…", run: () => void chooseFiles(true) },
-      { label: "Carpeta como .zip…", run: () => void chooseZipFolders() },
-      { label: "Sincronizar carpeta…", run: () => void chooseSyncFolder() },
-    ];
-    if (state.photos.available) {
-      items.push("separator", { label: "Desde Fotos…", run: () => void openPhotos() });
+    const button = event.currentTarget as HTMLElement;
+    if (menuButton === button && menuOpen()) {
+      hideMenu();
+      return;
     }
-    showMenu(items, rect.left, rect.bottom + 4);
+    showMenuFrom(button, uploadMenu(), "start", event.detail === 0);
   });
-  $("#new-folder-btn").addEventListener("click", createFolder);
   $("#empty-trash-btn").addEventListener("click", () => void emptyTrash());
   $("#selection-download").addEventListener("click", downloadSelected);
+  $("#selection-move").addEventListener("click", () => void openMove(selectedEntries()));
   $("#selection-trash").addEventListener("click", () => void trashEntries(selectedEntries()));
+  $("#selection-more").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const button = event.currentTarget as HTMLElement;
+    if (menuButton === button && menuOpen()) {
+      hideMenu();
+      return;
+    }
+    showMenuFrom(button, selectionMoreMenu(), "end", event.detail === 0);
+  });
   $("#selection-restore").addEventListener("click", () => void restoreTrash(selectedTrash()));
   $("#selection-delete").addEventListener("click", () => void deleteTrash(selectedTrash()));
   $("#selection-copy-link").addEventListener("click", () => void copyLinks(selectedShares()));
   $("#selection-unshare").addEventListener("click", () => void unshareEntries(selectedShares()));
   $("#signed-out-login").addEventListener("click", showLoginModal);
-  $("#selection-clear").addEventListener("click", clearSelection);
   $("#select-all").addEventListener("change", (event) => {
     if ((event.target as HTMLInputElement).checked) selectAll();
     else clearSelection();
@@ -9069,10 +9544,9 @@ async function bootstrap() {
     showMenu(activityMenu(activityView()), rect.right - 220, rect.bottom + 4, button);
   });
   $("#activity-close").addEventListener("click", () => closeActivity());
-  $("#settings-btn").addEventListener("click", showSettings);
-  $("#session-badge").addEventListener("click", () => {
-    if (state.session?.logged_in) showSettings();
-    else showLoginModal();
+  $("#settings-btn").addEventListener("click", () => {
+    closeDrawer({ restoreFocus: false });
+    showSettings();
   });
 
   // Modals
@@ -9225,9 +9699,13 @@ async function bootstrap() {
 
   // Close menus when clicking elsewhere; and Actividad, when it is over
   // the content (docked, it stays).
-  document.addEventListener("mousedown", (event) => {
+  // In the capture phase: before Tauri's window dragging (macOS), which
+  // takes the mouse-down on the toolbar's empty places for itself.
+  window.addEventListener("mousedown", (event) => {
     const target = event.target as HTMLElement;
-    if (menuOpen() && !target.closest("#menu")) hideMenu();
+    if (menuOpen() && !target.closest("#menu, [aria-haspopup=menu]")) hideMenu();
+    // The drawer, from anywhere outside it (its scrim, or the toolbar).
+    if (drawerOpen() && !target.closest("#sidebar, #sidebar-toggle, #menu, .modal")) closeDrawer({ restoreFocus: false });
     if (
       activityOpen() &&
       activityOverlays() &&
@@ -9235,7 +9713,7 @@ async function bootstrap() {
     ) {
       closeActivity({ restoreFocus: false });
     }
-  });
+  }, true);
   window.addEventListener("blur", hideMenu);
   window.addEventListener("resize", hideMenu);
   // No browser menu ("Reload", "Inspect"); ours is shown where it applies.
@@ -9243,6 +9721,19 @@ async function bootstrap() {
     if (!isTyping(event.target)) event.preventDefault();
   });
   window.addEventListener("keydown", onKeyDown);
+  // ⌥⌘0 is Actividad's: in the capture phase, before Tauri's zoom keys
+  // (zoomHotkeysEnabled), which would take its 0 for «actual size» where ⌥
+  // doesn't change the key (Linux).
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.code === "Digit0" && event.altKey && (event.metaKey || event.ctrlKey)) {
+        event.stopPropagation();
+        onKeyDown(event);
+      }
+    },
+    true,
+  );
 
   // Alongside loading the account: GitHub may answer slowly or not at all.
   void notifyAppUpdate();

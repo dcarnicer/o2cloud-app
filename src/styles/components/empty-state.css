@@ -13,22 +13,16 @@
   margin-top: var(--ui-space-3);
 }
 
-/* The glyph (☁, 🖼), at the size of the empty state's icon. */
+/* The view's icon (the cloud, Papelera, Enlaces, a search, the key without
+   a session), large and in grey. */
 .empty-icon {
-  font-size: var(--ui-empty-icon-size);
-  line-height: var(--ui-line-height-tight);
-  opacity: 0.5;
-}
-
-/* An icon of Lucide instead of the glyph (Papelera, Enlaces, sin sesión). */
-.empty-icon-svg {
   display: grid;
   place-items: center;
+  margin-bottom: var(--ui-space-1);
   color: var(--ui-text-secondary);
-  opacity: 1;
 }
 
-.empty-icon-svg .icon {
+.empty-icon .icon {
   width: var(--ui-empty-icon-size);
   height: var(--ui-empty-icon-size);
   stroke-width: 1.5;

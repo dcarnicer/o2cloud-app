@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 20:11",
+  "generated": "2026-12-07 21:16",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -7,20 +7,7 @@
     "wcag21aa"
   ],
   "note": "Pantallas principales: axe sobre todo el documento. Diálogos y menús: solo dentro del elemento indicado en «scope». Capturado en Chrome headless con datos sintéticos (1280×800, modo claro). «incomplete» son comprobaciones que axe no pudo decidir (p. ej. contraste sobre imágenes).",
-  "summary": {
-    "label": {
-      "impact": "critical",
-      "help": "Form elements must have labels",
-      "screens": 1,
-      "nodes": 1
-    },
-    "aria-required-children": {
-      "impact": "critical",
-      "help": "Certain ARIA roles must contain particular children",
-      "screens": 1,
-      "nodes": 1
-    }
-  },
+  "summary": {},
   "screens": {
     "01-login-sin-sesion": {
       "title": "Arranque sin sesión: diálogo «Conecta con O2 Cloud»",
@@ -32,154 +19,25 @@
       "title": "Ventana principal sin sesión, tras «Ahora no»",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "03-raiz": {
       "title": "Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "04-carpeta": {
       "title": "Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "06-seleccion": {
-      "title": "Varias filas seleccionadas: barra de selección con Descargar / Mover a la papelera",
+      "title": "Varias filas seleccionadas: la barra de estado con la selección y sus acciones (Descargar, Mover a…, papelera, ⋯)",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]",
-            "#selection-clear"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#selection-clear",
-              "html": "<button id=\"selection-clear\" class=\"icon-btn small\" title=\"Deseleccionar (Esc)\" aria-label=\"Deseleccionar\"> ✕ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "07-menu-contextual": {
       "title": "Menú contextual de un archivo",
@@ -193,12 +51,12 @@
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
           "count": 1,
           "targets": [
-            ".menu-item.danger[role=\"menuitem\"] > .menu-hint"
+            ".menu-item.danger[role=\"menuitem\"] > .menu-hint[aria-hidden=\"true\"]"
           ],
           "nodes": [
             {
-              "target": ".menu-item.danger[role=\"menuitem\"] > .menu-hint",
-              "html": "<span class=\"menu-hint\">⌘⌫</span>",
+              "target": ".menu-item.danger[role=\"menuitem\"] > .menu-hint[aria-hidden=\"true\"]",
+              "html": "<span class=\"menu-hint\" aria-hidden=\"true\">⌘⌫</span>",
               "failure": "Fix any of the following: Element content contains only non-text characters",
               "contrast": {
                 "messageKey": "nonBmp"
@@ -212,72 +70,13 @@
       "title": "Búsqueda en toda la cuenta: «factura»",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "12-carpeta-vacia": {
       "title": "Carpeta vacía («Escaneos»)",
       "scope": "document",
       "violations": [],
       "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        },
         {
           "id": "th-has-data-cells",
           "impact": "serious",
@@ -290,7 +89,7 @@
           "nodes": [
             {
               "target": "table",
-              "html": "<table class=\"file-table\">",
+              "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"Escaneos\">",
               "failure": "Fix all of the following: Table data cells are missing or empty"
             }
           ]
@@ -301,37 +100,7 @@
       "title": "Cámara agrupada por año (vista virtual)",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "15-vista-previa-foto": {
       "title": "Vista previa (Quick Look) de una foto",
@@ -343,11 +112,9 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 1,
           "targets": [
-            "#viewer-title",
-            "#viewer-count",
-            "#viewer-close"
+            "#viewer-title"
           ],
           "nodes": [
             {
@@ -360,26 +127,6 @@
                 "fontSize": "9.8pt (13px)",
                 "fontWeight": "normal",
                 "messageKey": "elmPartiallyObscured"
-              }
-            },
-            {
-              "target": "#viewer-count",
-              "html": "<span id=\"viewer-count\" class=\"viewer-count\">8 de 50</span>",
-              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
-              "contrast": {
-                "contrastRatio": 0,
-                "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
-                "fontWeight": "normal",
-                "messageKey": "elmPartiallyObscured"
-              }
-            },
-            {
-              "target": "#viewer-close",
-              "html": "<button id=\"viewer-close\" type=\"button\" class=\"icon-btn viewer-close\" aria-label=\"Cerrar la vista previa\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
               }
             }
           ]
@@ -396,10 +143,8 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 26,
+          "count": 24,
           "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]",
             "li:nth-child(1) > .card[type=\"button\"] > .card-text > strong",
             "li:nth-child(1) > .card[type=\"button\"] > .card-text > span",
             "li:nth-child(2) > .card[type=\"button\"] > .card-text > strong",
@@ -407,25 +152,11 @@
             "li:nth-child(3) > .card[type=\"button\"] > .card-text > strong",
             "li:nth-child(3) > .card[type=\"button\"] > .card-text > span",
             "li:nth-child(4) > .card[type=\"button\"] > .card-text > strong",
-            "li:nth-child(4) > .card[type=\"button\"] > .card-text > span"
+            "li:nth-child(4) > .card[type=\"button\"] > .card-text > span",
+            "li:nth-child(5) > .card[type=\"button\"] > .card-text > strong",
+            "li:nth-child(5) > .card[type=\"button\"] > .card-text > span"
           ],
           "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "li:nth-child(1) > .card[type=\"button\"] > .card-text > strong",
               "html": "<strong>Un día como hoy</strong>",
@@ -521,6 +252,30 @@
                 "fontWeight": "normal",
                 "messageKey": "bgGradient"
               }
+            },
+            {
+              "target": "li:nth-child(5) > .card[type=\"button\"] > .card-text > strong",
+              "html": "<strong>Vacaciones de verano</strong>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "li:nth-child(5) > .card[type=\"button\"] > .card-text > span",
+              "html": "<span>3 ago 2025 · 120 fotos</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
             }
           ]
         }
@@ -554,316 +309,49 @@
       "title": "Fotos › Lugares como lista",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "21-personas": {
       "title": "Fotos › Personas (6)",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "22-momento-abierto": {
       "title": "Un momento abierto como carpeta virtual («Lisboa», 96 fotos)",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "23-pase-de-fotos": {
       "title": "Pase de fotos de un momento",
       "scope": "#slideshow",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
-          "targets": [
-            "#slide-play",
-            "#slide-mute",
-            "#slide-close"
-          ],
-          "nodes": [
-            {
-              "target": "#slide-play",
-              "html": "<button id=\"slide-play\" class=\"icon-btn\" aria-label=\"Pausar\" title=\"Pausar o seguir (espacio)\">❚❚</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#slide-mute",
-              "html": "<button id=\"slide-mute\" class=\"icon-btn\" aria-label=\"Silenciar música\" aria-pressed=\"false\" title=\"Música (M)\">♪</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#slide-close",
-              "html": "<button id=\"slide-close\" class=\"icon-btn\" aria-label=\"Cerrar el pase\" title=\"Cerrar (Esc)\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "24-musica-canciones": {
       "title": "Biblioteca › Música: canciones (34)",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "25-musica-albumes": {
       "title": "Biblioteca › Música: álbumes",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "28-reproductor": {
       "title": "Reproductor de música sonando (barra inferior)",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span",
-            "#player-toggle",
-            "#player-close"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#player-toggle",
-              "html": "<button id=\"player-toggle\" class=\"player-play\" aria-label=\"Pausar\" title=\"Reproducir o pausar\">❚❚</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#player-close",
-              "html": "<button id=\"player-close\" class=\"icon-btn\" aria-label=\"Cerrar el reproductor\" title=\"Cerrar\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "29-documentos": {
       "title": "Biblioteca › Documentos",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "30-transferencias": {
       "title": "Actividad: necesita tu atención (conflicto, rechazado, fallido, esperando al disco), en curso (velocidad y tiempo), en cola y terminadas",
@@ -877,12 +365,12 @@
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
           "count": 2,
           "targets": [
-            ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(1)",
+            "span[aria-hidden=\"true\"]:nth-child(1)",
             ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(3)"
           ],
           "nodes": [
             {
-              "target": ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(1)",
+              "target": "span[aria-hidden=\"true\"]:nth-child(1)",
               "html": "<span aria-hidden=\"true\">↑ </span>",
               "failure": "Fix any of the following: Element content contains only non-text characters",
               "contrast": {
@@ -911,28 +399,7 @@
       "title": "Aviso con botón: hay una versión nueva de la app",
       "scope": "#toast-container",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 1,
-          "targets": [
-            ".toast-close"
-          ],
-          "nodes": [
-            {
-              "target": ".toast-close",
-              "html": "<button type=\"button\" class=\"icon-btn toast-close\" aria-label=\"Cerrar aviso\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "39-modal-nueva-carpeta": {
       "title": "Diálogo «Nueva carpeta»",
@@ -943,49 +410,13 @@
     "40-modal-renombrar": {
       "title": "Diálogo «Renombrar archivo»",
       "scope": "#rename-modal",
-      "violations": [
-        {
-          "id": "label",
-          "impact": "critical",
-          "help": "Form elements must have labels",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI",
-          "count": 1,
-          "targets": [
-            "#rename-name"
-          ],
-          "nodes": [
-            {
-              "target": "#rename-name",
-              "html": "<input id=\"rename-name\" class=\"text-input\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" style=\"\">",
-              "failure": "Fix any of the following: Element does not have an implicit (wrapped) <label> Element does not have an explicit <label> aria-label attribute does not exist or is empty aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty Element has no title attribute Ele"
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": []
     },
     "41-modal-mover": {
       "title": "Diálogo «Mover a…» con el árbol de carpetas",
       "scope": "#move-modal",
-      "violations": [
-        {
-          "id": "aria-required-children",
-          "impact": "critical",
-          "help": "Certain ARIA roles must contain particular children",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/aria-required-children?application=axeAPI",
-          "count": 1,
-          "targets": [
-            "#move-list"
-          ],
-          "nodes": [
-            {
-              "target": "#move-list",
-              "html": "<div id=\"move-list\" class=\"move-list\" role=\"listbox\" aria-label=\"Carpetas\" data-empty=\"No hay subcarpetas aquí.\">",
-              "failure": "Fix any of the following: Element has children which are not allowed: button"
-            }
-          ]
-        }
-      ],
+      "violations": [],
       "incomplete": []
     },
     "42-modal-compartir": {
@@ -998,73 +429,13 @@
       "title": "Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "45-papelera": {
       "title": "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "47-modal-conflicto-subida": {
       "title": "Diálogo «Otra versión en O2» (conflicto de subida)",
@@ -1082,91 +453,19 @@
       "title": "Diálogo «Ajustes»",
       "scope": "#settings-modal",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 1,
-          "targets": [
-            "#settings-close"
-          ],
-          "nodes": [
-            {
-              "target": "#settings-close",
-              "html": "<button id=\"settings-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "51-modal-fotos": {
       "title": "Diálogo «Subir desde Fotos»",
       "scope": "#photos-modal",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#photos-close",
-            ".photos-search > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#photos-close",
-              "html": "<button id=\"photos-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": ".photos-search > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "52-modal-fotos-permiso": {
       "title": "Diálogo «Subir desde Fotos» pidiendo permiso",
       "scope": "#photos-modal",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 1,
-          "targets": [
-            "#photos-close"
-          ],
-          "nodes": [
-            {
-              "target": "#photos-close",
-              "html": "<button id=\"photos-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "53-modal-login": {
       "title": "Diálogo de login abierto desde Ajustes",
@@ -1180,35 +479,6 @@
       "violations": [],
       "incomplete": [
         {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        },
-        {
           "id": "th-has-data-cells",
           "impact": "serious",
           "help": "Table headers in a data table must refer to data cells",
@@ -1220,7 +490,7 @@
           "nodes": [
             {
               "target": "table",
-              "html": "<table class=\"file-table\">",
+              "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"O2 Cloud\">",
               "failure": "Fix all of the following: Table data cells are missing or empty"
             }
           ]
@@ -1231,37 +501,7 @@
       "title": "Barra lateral con cinco carpetas fijadas (una dentro de otra y una que ya no está) y una de ellas abierta",
       "scope": "document",
       "violations": [],
-      "incomplete": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 2,
-          "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]"
-          ],
-          "nodes": [
-            {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            }
-          ]
-        }
-      ]
+      "incomplete": []
     },
     "57-barra-lateral-sin-fijadas": {
       "title": "Barra lateral sin carpetas fijadas: la pista para fijarlas",
@@ -1273,6 +513,18 @@
       "title": "Buscador con su ámbito: «Buscar en Papelera» y, al escribir, «Buscar «img» en todo O2 Cloud ↵»",
       "scope": "document",
       "violations": [],
+      "incomplete": []
+    },
+    "59-transferencias-sesion-caducada": {
+      "title": "Actividad: la sesión caduca con la cola a medias; un solo mensaje, en la cabecera, con «Iniciar sesión…»",
+      "scope": "#activity",
+      "violations": [],
+      "incomplete": []
+    },
+    "60-ventana-estrecha": {
+      "title": "La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas",
+      "scope": "document",
+      "violations": [],
       "incomplete": [
         {
           "id": "color-contrast",
@@ -1281,35 +533,43 @@
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
           "count": 3,
           "targets": [
-            "#refresh-btn",
-            "#search-label > span[aria-hidden=\"true\"]",
-            "#folder-subtitle"
+            "span[title=\"Entradas museo.pdf\"]",
+            "tr[data-key=\"file:50049\"] > .col-size",
+            "tr[data-key=\"file:50049\"] > .col-date"
           ],
           "nodes": [
             {
-              "target": "#refresh-btn",
-              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#search-label > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⌕</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
-            {
-              "target": "#folder-subtitle",
-              "html": "<p id=\"folder-subtitle\" class=\"subtitle\" title=\"O2 borra para siempre lo que lleva 60 días en la papelera. Sus carpetas cuentan para el límite de unas 10.000 ca",
+              "target": "span[title=\"Entradas museo.pdf\"]",
+              "html": "<span class=\"name-text\" title=\"Entradas museo.pdf\">Entradas museo.pdf</span>",
               "failure": "Fix any of the following: Element's background color could not be determined because it is overlapped by another element",
               "contrast": {
                 "contrastRatio": 0,
                 "expectedContrastRatio": "4.5:1",
-                "fontSize": "9.0pt (12px)",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "bgOverlap"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50049\"] > .col-size",
+              "html": "<td class=\"col-size\">98,0 KB</td>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it is overlapped by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "bgOverlap"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50049\"] > .col-date",
+              "html": "<td class=\"col-date\">10/06/2024, 09:00</td>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it is overlapped by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
                 "fontWeight": "normal",
                 "messageKey": "bgOverlap"
               }
@@ -1318,9 +578,42 @@
         }
       ]
     },
-    "59-transferencias-sesion-caducada": {
-      "title": "Actividad: la sesión caduca con la cola a medias; un solo mensaje, en la cabecera, con «Iniciar sesión…»",
-      "scope": "#activity",
+    "60-ventana-estrecha-cajon": {
+      "title": "La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas (cajon)",
+      "scope": "#sidebar",
+      "violations": [],
+      "incomplete": []
+    },
+    "61-menu-fila-teclado-menu": {
+      "title": "El menú de una fila desde el teclado (Mayús+F10), con el foco en su primera orden (menu)",
+      "scope": "#menu",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".menu-item.danger[role=\"menuitem\"] > .menu-hint[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".menu-item.danger[role=\"menuitem\"] > .menu-hint[aria-hidden=\"true\"]",
+              "html": "<span class=\"menu-hint\" aria-hidden=\"true\">⌘⌫</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "62-seleccion-mas-menu": {
+      "title": "La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a (menu)",
+      "scope": "#menu",
       "violations": [],
       "incomplete": []
     }

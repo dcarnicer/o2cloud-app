@@ -24,8 +24,9 @@ Opciones:
 | Opción | Qué hace |
 | --- | --- |
 | `--only nombre[,nombre…]` | Solo esos escenarios: por nombre (`carpeta`), por número (`04`) o por parte del nombre (`modal`). |
-| `--width 1100` | Captura cada escenario elegido solo a ese ancho (alto: 700 para 900, 720 para 1100 —la ventana por defecto—, 800 para 1280, 900 para 1440; si no, ancho × 0,625; o `--height`). Añade `-1100` al nombre. |
+| `--width 1100` | Captura cada escenario elegido solo a ese ancho (alto: 360 para 550 —la ventana por defecto al 200 %—, 700 para 900, 720 para 1100 —la ventana por defecto—, 800 para 1280, 900 para 1440; si no, ancho × 0,625; o `--height`). Añade `-1100` al nombre. Desde 400. |
 | `--height 750` | Alto con `--width`. |
+| `--platform linux` | Captura todo como si la app corriera en `windows` o `linux` (por defecto, `mac`): ver [La ventana de cada sistema](#la-ventana-de-cada-sistema). Las capturas se llaman igual que las de macOS: mejor con `--out`. |
 | `--scale 2` | Capturas a 2× (retina). Por defecto, 1×. |
 | `--out carpeta` | Escribe las capturas, `INDEX.md`, `notas.json` y `axe.json` en esa carpeta en lugar de en `design/diagnostico/` (para compararlas con la línea base sin tocarla). |
 | `--no-build` | No ejecuta `npm run build`: usa el `dist/` que haya. |
@@ -158,6 +159,8 @@ así que mejor al final para no renumerar los demás):
   caveat: "En qué difiere de la app real, si en algo.",
   widths: [900, 1440],   // variantes de ancho, opcional
   dark: true,            // variante en oscuro, opcional
+  platforms: ["linux"],  // variantes en Windows o Linux, opcional (-linux, -windows)
+  size: { width: 550, height: 360 }, // otro tamaño de ventana para todas, opcional
   config: { emptyTrash: true },
   async run(h) {
     await h.ready();                       // arranque terminado
@@ -168,12 +171,28 @@ así que mejor al final para no renumerar los demás):
 },
 ```
 
-Ayudas de `h`: `ready()`, `listed()` (la vista cargó), `settle()` (sin comandos
-pendientes e imágenes cargadas), `sidebar(nombre, sección)`, `row(nombre)`,
-`open(nombre)`, `emit(evento, payload)`, `shot(parte)`, `axe(selector)`,
-`note(texto)`, `wait(ms)`, `page` (la de Playwright) y `base` (true solo en la
-variante 1280 en claro). Antes de cada captura el ratón se aparta a la barra
-superior, para no dejar estados `:hover` por accidente.
+Ayudas de `h`: `ready()` (la sesión comprobada: `body[data-session]` deja de ser
+`checking`, y la vista cargada), `listed()` (la vista cargó), `settle()` (sin comandos
+pendientes e imágenes cargadas), `sidebar(nombre, sección)` (en una ventana estrecha
+abre antes el cajón), `showSidebar()`, `row(nombre)`, `open(nombre)`,
+`emit(evento, payload)`, `shot(parte)`, `axe(selector)`, `note(texto)`, `wait(ms)`,
+`page` (la de Playwright) y `base` (true solo en la variante principal en claro). Antes
+de cada captura el ratón se aparta a la franja vacía de arriba de la barra lateral (o al
+borde izquierdo de la ventana si es estrecha), para no dejar estados `:hover` por
+accidente.
+
+## La ventana de cada sistema
+
+La app mira `navigator.userAgent` para saber en qué sistema está (`IS_MAC`,
+`PLATFORM` en `src/main.ts`) y lo pone en `<html data-platform>`. Chrome en el Mac ya dice
+«Macintosh»: por defecto las capturas son las de macOS, donde la barra de herramientas es
+también la de título y los botones de la ventana van sobre la franja de arriba de la barra
+lateral. Como el arnés solo dibuja la vista web, esos tres semáforos los pinta él, donde
+los pone `trafficLightPosition` y como el prototipo (`TRAFFIC_LIGHTS` en `capture.mjs`;
+no son de la app). Para Windows y Linux (`platforms` de un escenario, o `--platform`) el
+contexto cambia el agente de usuario: la app deja su barra de título al sistema (que el
+arnés no dibuja), no deja sitio a los semáforos y muestra los atajos con Ctrl. Las fuentes
+siguen siendo las del Mac.
 
 ## Comparar capturas (`compare.mjs`)
 
@@ -213,8 +232,8 @@ los hay y 2 si los argumentos están mal.
 
 Dos ejecuciones seguidas sin cambiar nada dan las mismas capturas, píxel a píxel
 (comprobado el 7 dic 2026: dos ejecuciones completas, 82 de 82 iguales; y otra
-posterior frente a la línea base, 83 de 83; con Actividad, 99 de 99). Lo que variaba y
-cómo se fija:
+posterior frente a la línea base, 83 de 83; con Actividad, 99 de 99; con la fase 3B, 114
+de 114). Lo que variaba y cómo se fija:
 
 | Qué | Por qué variaba | Cómo se fija |
 | --- | --- | --- |
@@ -314,7 +333,7 @@ Qué comprueba:
 | `objetivos` | WCAG 2.5.8 (24×24 o separados) en raíz, selección, menú, Actividad, Ajustes, Papelera, Fotos y reproductor. |
 | `contraste-no-texto`, `contraste-no-texto-oscuro` | 1.4.11: bordes de campos y buscador, fila seleccionada, anillo de foco, segmentado, pistas de progreso, separador de la ruta. El fondo de una fila se mide en su celda del nombre (desde la fase 3A lo pintan las celdas, para poder redondear la selección) y el anillo, con el color que toma donde se pinta (dentro de una fila seleccionada, el blanco). |
 | `axe-estados`, `axe-oscuro` | axe en estados que `capture.mjs` no cubre (menú con foco, insignia, arrastrar) y todas las pantallas principales en oscuro. |
-| `zoom` | `zoomHotkeysEnabled` en `tauri.conf.json`, y la interfaz a 640×400, 550×360 y 450×300 (200 % de 1280×800, de la ventana por defecto y de la mínima): controles cortados, textos recortados, barra lateral solo con iconos; espaciado de texto de 1.4.12. |
+| `zoom` | `zoomHotkeysEnabled` en `tauri.conf.json`, y la interfaz a 640×400, 550×360 y 450×300 (200 % de 1280×800, de la ventana por defecto y de la mínima): controles cortados, textos recortados, barra lateral solo con iconos (con el cajón abierto); espaciado de texto de 1.4.12. |
 | `colores-forzados` | Con `forced-colors: active` (contraste alto de Windows): foco de los elementos de menú, fila seleccionada, lugar activo y segmentado. |
 | `movimiento-reducido` | Con `prefers-reduced-motion: reduce`, animaciones que siguen (infinitas o no). |
 

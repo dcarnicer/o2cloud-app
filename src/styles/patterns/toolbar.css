@@ -1,39 +1,89 @@
-/* Barra de la ruta, barra de acciones y de selección, avisos de la carpeta. */
+/*
+ * La barra de herramientas unificada (design/prototipo/archivos.html): una
+ * fila de 52 px con ‹ › (atrás y adelante), la ruta con la vista como título
+ * de 20 px, el segmentado de la vista donde lo hay, Subir, Recargar, el
+ * buscador y el botón de Actividad. En macOS es también la barra de título
+ * de la ventana (la arrastra donde nada coge el clic: data-tauri-drag-region
+ * en main.ts); en Windows y Linux, solo la barra de herramientas, bajo la
+ * barra de título del sistema. Debajo, la barra de algunas vistas (Música,
+ * Papelera, un grupo de fotos) y los avisos de la carpeta.
+ */
 
-/* Path bar, refresh and search */
 .toolbar {
   display: flex;
   align-items: center;
   gap: var(--ui-space-1-5);
-  min-height: var(--ui-control-height-md);
-  flex: 0 0 auto;
+  height: var(--ui-toolbar-height);
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--ui-space-3) 0 var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-toolbar);
 }
+
+/* The drawer's button: only when the sidebar is one (patterns/sidebar.css,
+   the same width). */
+.sidebar-toggle {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  .sidebar-toggle {
+    display: inline-grid;
+  }
+
+  /* macOS: the window's buttons stay at the window's corner, over the
+     toolbar now; it starts after them. */
+  :root[data-platform="mac"] .toolbar {
+    padding-left: var(--ui-traffic-lights-width);
+  }
+}
+
+.toolbar-nav {
+  display: flex;
+  gap: var(--ui-space-0-5);
+  flex: none;
+}
+
+.toolbar-spacer {
+  flex: 1 1 0;
+  min-width: var(--ui-space-2);
+  align-self: stretch;
+}
+
+/* ---- The path: the folders above, small; where you are, the title ---- */
 
 .pathbar {
   display: flex;
   align-items: center;
   gap: var(--ui-space-0-5);
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
 }
 
+.toolbar .pathbar {
+  margin-left: var(--ui-space-1);
+}
+
 .crumb {
-  /* The folders above give way before the one you are in. */
-  flex: 0 100 auto;
-  min-width: 2em;
+  flex: none;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  margin: 0;
   padding: var(--ui-space-0-5) var(--ui-space-1-5);
   border: 0;
   border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-regular);
+  line-height: var(--ui-line-height-normal);
 }
 
-.crumb:hover {
+button.crumb:hover {
   background: var(--ui-hover-bg);
   color: var(--ui-text-primary);
 }
@@ -41,6 +91,14 @@
 /* Inside the button: .pathbar clips what goes past it. */
 .crumb:focus-visible {
   outline-offset: calc(-1 * var(--ui-focus-width));
+}
+
+/* The folders that don't fit, in a menu (fitPathbar in main.ts). */
+.crumb-more {
+  display: inline-grid;
+  place-items: center;
+  width: var(--ui-control-height-sm);
+  padding: 0;
 }
 
 /* Where you are (also in «Mover a…»). */
@@ -54,58 +112,90 @@
 
 /* In the window's bar it is the view's title, as large as in Finder. */
 .toolbar .crumb.current {
+  padding-inline: var(--ui-space-1);
   font-size: var(--ui-font-size-xl);
   letter-spacing: var(--ui-tracking-tight);
   line-height: var(--ui-line-height-tight);
 }
 
 .crumb-sep {
-  flex: 0 0 auto;
+  flex: none;
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-md);
 }
 
-/* Upload, new folder, counts or selection. It wraps when the window is
-   narrow and there is a selection, rather than cut it. */
-.actionbar {
+.pathbar [hidden] {
+  display: none;
+}
+
+/* ---- Buttons ---- */
+
+/* «Subir»: a button without a border, its icon in grey, as Finder's toolbar
+   has no blue buttons (design/prototipo/README.md, 4). */
+.toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  flex: none;
+  height: var(--ui-control-height-md);
+  padding: 0 var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  white-space: nowrap;
+}
+
+.toolbar-btn > [data-icon]:first-child,
+.toolbar-btn-chevron {
+  color: var(--ui-text-secondary);
+}
+
+.toolbar-btn:hover:not(:disabled) {
+  background: var(--ui-hover-bg);
+}
+
+.toolbar-btn:active:not(:disabled),
+.toolbar-btn[aria-expanded="true"] {
+  background: var(--ui-pressed-bg);
+}
+
+.toolbar .search {
+  width: 188px;
+}
+
+.toolbar .search-wrap,
+.toolbar .segmented {
+  flex: none;
+}
+
+/* ---- The bar of some views, under the toolbar ---- */
+
+.viewbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-2);
-  min-height: var(--ui-control-height-md);
-  margin: var(--ui-space-2) 0;
-  flex: 0 0 auto;
+  min-height: var(--ui-viewbar-height);
+  flex: none;
+  padding: var(--ui-space-2) var(--ui-content-padding-x) var(--ui-space-1);
 }
 
-.subtitle {
+.viewbar-text {
+  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* The selection's count and its actions: no box, no tint; the count says
-   what they act on. */
-.selection-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  margin-left: auto;
-  color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-sm);
-  white-space: nowrap;
+.viewbar-text:empty {
+  display: none;
 }
 
-#selection-text {
-  color: var(--ui-text-primary);
-  font-weight: var(--ui-font-weight-medium);
-}
+/* ---- The folder's warnings ---- */
 
 .warnings {
-  margin-bottom: var(--ui-space-2);
   padding: var(--ui-space-2) var(--ui-space-3);
   border: 1px solid var(--ui-warning-border);
   border-radius: var(--ui-radius-lg);
@@ -120,21 +210,54 @@
   padding-left: var(--ui-space-4);
 }
 
-/* The search box narrows with the content (Actividad docked, a narrow
-   window, zoom) before the path does. */
-@container contenido (max-width: 639px) {
+/* ---- Narrower: Actividad docked, a narrow window, zoom. The search box
+   narrows first, then «Subir» keeps only its icon (and its name, for a
+   screen reader); the path folds into «…» by itself (main.ts). ---- */
+
+@container contenido (max-width: 699px) {
   .toolbar .search {
-    width: 180px;
+    width: 160px;
   }
 }
 
-@container contenido (max-width: 479px) {
+@container contenido (max-width: 599px) {
   .toolbar .search {
-    width: 140px;
+    width: 136px;
+  }
+}
+
+@container contenido (max-width: 579px) {
+  .toolbar-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
 
-  /* Even on a line of its own, the count doesn't fit with its buttons. */
-  .selection-bar #selection-text {
+  .toolbar-btn {
+    padding: 0 var(--ui-space-1-5);
+  }
+
+  /* The title's room: Recargar stays as ⌘R and in the list's menu. */
+  #refresh-btn {
     display: none;
+  }
+}
+
+@container contenido (max-width: 519px) {
+  .toolbar .search {
+    width: 104px;
+  }
+
+  /* Only when there is somewhere to go forward. */
+  #forward-btn:disabled {
+    display: none;
+  }
+
+  .viewbar-text {
+    flex-basis: 100%;
   }
 }

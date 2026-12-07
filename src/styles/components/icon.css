@@ -36,3 +36,9 @@
   height: var(--ui-icon-size-lg);
   stroke-width: 1.6;
 }
+
+/* A slot of index.html filled with its icon (main.ts: hydrateIcons). */
+span[data-icon] {
+  display: inline-flex;
+  flex: none;
+}

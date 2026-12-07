@@ -5,7 +5,10 @@ capas (`@layer`) y con todos los valores en tokens, sin cambio visual. Fase 3A: 
 tienen los valores de `design/prototipo/tokens.css` («Finder de hoy», claro y oscuro), la
 lista es la del prototipo (a sangre, filas de 28 px con cebra, selección en bloque de
 acento, prioridad de columnas con *container queries*) y los controles salen de una escala
-de alturas, sin halos. Los nombres de clase son los de antes (cambiarlos es la fase 1b).
+de alturas, sin halos. Fase 3B: sin barra superior (la de herramientas es la de título en
+macOS), barra de estado con la selección, iconos en todo, la barra lateral como cajón en
+estrecho y la escala de letra en `rem` (`design/fase3/README.md`). Los nombres de clase son
+los de antes (cambiarlos es la fase 1b).
 
 `index.html` carga `src/styles/index.css`, que fija el orden de las capas e importa el
 resto. El CSS de Leaflet también se importa ahí, no desde `main.ts`.
@@ -26,7 +29,7 @@ especificidad**; dentro de una capa mandan, como siempre, la especificidad y el 
 | `tokens` | `tokens/primitives.css`, `tokens/semantic.css`, `tokens/components.css` | Solo propiedades personalizadas en `:root`. |
 | `base` | `base.css` | Elementos sin clase: `body`, botones, el foco global. |
 | `components` | `components/*.css` | Piezas reutilizables: iconos (`icon.css`, con `src/icons.ts`), botones, campos, menú, diálogo, tabla, avisos, visor, la marca… |
-| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral (con su pie), lista de una carpeta (también la de Papelera y Enlaces), el panel Actividad, Ajustes, inicio de sesión, Fotos, Lugares, Mover; y el bloque de movimiento reducido, el último. |
+| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: la ventana (`app-shell.css`), la barra lateral (con su franja de arriba, su pie y el cajón), la barra de herramientas con la ruta y la barra de algunas vistas (`toolbar.css`), la barra de estado (`statusbar.css`), la lista de una carpeta (también la de Papelera y Enlaces), el panel Actividad, Ajustes, inicio de sesión, Fotos, Lugares, Mover; y el bloque de movimiento reducido, el último. |
 | `utilities` | `utilities.css` | `.hidden`, `.spacer`, `.muted`, `.sr-only`: ganan a todo sin `!important`. |
 
 Reglas:
@@ -39,9 +42,13 @@ Reglas:
 - **El orden de `index.css` cuenta.** Dentro de una capa, un archivo importado después gana
   los empates de especificidad. Algunas reglas están donde están por eso (lo dice un
   comentario): los controles del pase de fotos van con `.icon-btn` porque su `:hover` les
-  gana; `h1.brand` le quita a `.brand` el margen derecho; los colores del texto secundario
-  de una fila seleccionada van en `patterns/file-list.css`, por encima de los de las
-  columnas.
+  gana; los colores del texto secundario de una fila seleccionada van en
+  `patterns/file-list.css`, por encima de los de las columnas; el botón del cajón
+  (`.sidebar-toggle`) y el sitio de los semáforos en estrecho van en `toolbar.css`, después
+  de `sidebar.css`.
+- **La plataforma**, en `<html data-platform="mac|windows|linux">` (main.ts,
+  `applyPlatformChrome`): solo macOS deja sitio a los semáforos (en el cajón y en el visor).
+  El ancho del cajón (760 px) está también en `drawerQuery` de main.ts.
 
 ## Tokens
 
@@ -68,13 +75,14 @@ Las escalas (las del prototipo):
 
 | Escala | Pasos |
 | --- | --- |
-| Tipo (`--ui-font-size-*`) | `xs` 11 (solo etiquetas y contadores) · `sm` 12 · `md` 13 (el cuerpo) · `lg` 15 (títulos de panel y diálogo) · `xl` 20 (título de la vista) |
+| Tipo (`--ui-font-size-*`, en `rem` desde 3B) | `xs` 11 (solo etiquetas y contadores) · `sm` 12 · `md` 13 (el cuerpo) · `lg` 15 (títulos de panel y diálogo) · `xl` 20 (título de la vista) |
 | Pesos | `regular` 400 · `medium` 500 · `semibold` 600 · `bold` 700 |
 | Interlineado | `tight` 1,2 · `snug` 1,3 · `normal` 1,4 · `relaxed` 1,5 |
 | Espacio (`--ui-space-*`, el número es el múltiplo de 4 px) | `0-5` 2 · `1` 4 · `1-5` 6 · `2` 8 · `3` 12 · `4` 16 · `5` 20 · `6` 24 · `8` 32 · `16` 64 |
 | Radios | `xs` 3 (miniaturas) · `sm` 5 (filas, lugares, menús) · `md` 6 (controles) · `lg` 8 (menús, avisos, listas) · `xl` 12 (diálogos, tarjetas) · `full` |
 | Duraciones | `fast` 120 · `normal` 200 · `ambient` 1200 ms |
-| Capas | `sticky` 10 · `sticky-over` 11 · `dropzone` 20 · `panel` 100 (Actividad encima) · `menu` 400 · `viewer` 500 · `slideshow` 550 · `modal` 600 · `toast` 700 |
+| Capas | `sticky` 10 · `sticky-over` 11 · `dropzone` 20 · `panel` 100 (Actividad encima) · `drawer-scrim` 150 · `drawer` 160 (el cajón) · `menu` 400 · `viewer` 500 · `slideshow` 550 · `modal` 600 · `toast` 700 |
+| Ventana | barra de herramientas 52 · barra de una vista 44 · barra de estado 36 · barra lateral 208 · cajón 240 · semáforos 78 (dividido por el zoom) · Actividad 320 |
 | Controles | alturas `sm` 24 (fila, panel, aviso) · `md` 28 (barra, campos, diálogos) · `lg` 32 (▶ del reproductor); radio `md` |
 | Lista | fila 28 · sangrado 10 · caja del icono o miniatura 20 (miniatura 20×15) |
 
@@ -141,6 +149,24 @@ Nuevos: `--ui-row-alt-bg`, `--ui-selected-inactive-*`, `--ui-nav-selected-*`,
 `--ui-muted-solid`/`-on-solid`, `--ui-media-outline`, `--ui-control-height-*`,
 `--ui-control-radius`, `--ui-control-padding-x-*`, `--ui-checkbox-size`, `--ui-row-*`,
 `--ui-content-padding-x` y `--ui-font-size-xl`.
+
+### Lo que cambió en la fase 3B
+
+- Fuera `--ui-topbar-height` (y `patterns/topbar.css`), `--ui-sidebar-width-compact` (la
+  barra lateral en iconos por debajo de 760 px: ahora es un cajón con nombres) y los estilos
+  del chip de sesión (`.badge`).
+- Nuevos: `--ui-toolbar-height`, `--ui-viewbar-height`, `--ui-statusbar-height`,
+  `--ui-drawer-width`, `--ui-traffic-lights-width` (main.ts lo divide por el zoom: los
+  semáforos son del sistema), `--ui-elevation-drawer`, `--ui-scrim` (claro y oscuro) y las
+  capas `--ui-layer-drawer-scrim` y `--ui-layer-drawer`. `--ui-activity-header-height` apunta
+  a `--ui-toolbar-height`: la cabecera de Actividad va en la fila de la barra.
+- La escala de letra en `rem` (los mismos píxeles con el tamaño de letra de serie).
+- Iconos: `span[data-icon]` (los huecos de index.html que llena `hydrateIcons`), la columna
+  de iconos de los menús (`.menu-icon`), el icono de los avisos (`.toast-icon`, en lugar
+  del círculo con «i», «✓» o «!»), el de las filas (`.row-icon`, gris; `.is-folder`, en el
+  acento) y el del estado vacío (`.empty-icon .icon`).
+- La fila del cursor del teclado: un anillo por dentro que pintan sus celdas (`box-shadow`
+  inset; sobre el acento, blanco y a 1 px del borde), y `outline` en colores forzados.
 
 ## Dónde va lo nuevo
 

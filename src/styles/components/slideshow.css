@@ -75,12 +75,11 @@
   background: var(--ui-on-media-control-bg);
   min-width: 40px;
   min-height: 40px;
-  font-size: var(--ui-icon-size-md);
 }
 
+/* Muted: its icon says so (volume-x); a little fainter too. */
 .slideshow-controls .icon-btn.off {
   opacity: 0.55;
-  text-decoration: line-through;
 }
 
 .slideshow-controls .icon-btn:focus-visible {

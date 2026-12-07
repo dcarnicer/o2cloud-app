@@ -8,74 +8,43 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
-  <body>
+  <body data-session="checking">
     <div id="app">
-      <header class="topbar">
-        <h1 class="brand">
-          <!-- La marca de Cúmulo (design/icono/marca-c.svg), a una tinta
-               (currentColor: el acento, components/brand-mark.css). Está
-               también en el diálogo de inicio de sesión, cada copia con su
-               propio id de recorte. -->
-          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
-            <clipPath id="marca-barra">
-              <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
-            </clipPath>
-            <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
-            <g clip-path="url(#marca-barra)" fill="currentColor" stroke="none">
-              <circle cx="9.4" cy="12.1" r="1.6" />
-              <path d="M 2 17.4 C 8 17.4 12.4 15.9 22 12.8 L 22 20 L 2 20 Z" />
-            </g>
-          </svg>
-          <span class="brand-name">Cúmulo</span>
-        </h1>
-
-        <button id="session-badge" class="badge" title="Estado de la sesión">
-          <span class="dot"></span>
-          <span id="session-text">Comprobando…</span>
-        </button>
-
-        <div class="spacer"></div>
-
-        <!-- Shows and hides the Actividad panel (#activity). Closed, it
-             still tells how the queue goes: the icon (paused, waiting for
-             a login), how many are left and a dot when something needs you.
-             Its name says it all for a screen reader (renderActivityButton). -->
-        <button
-          id="activity-btn"
-          class="icon-btn activity-btn"
-          type="button"
-          title="Actividad (⌥⌘0)"
-          aria-label="Actividad"
-          aria-controls="activity"
-          aria-expanded="false"
-          aria-keyshortcuts="Alt+Meta+0"
-        >
-          <span id="activity-btn-icon" class="activity-btn-icon" data-icon="arrow-down-up" data-icon-size="md"></span>
-          <span id="activity-count" class="count-badge hidden" aria-hidden="true">0</span>
-          <span id="activity-dot" class="attention-dot hidden" aria-hidden="true"></span>
-        </button>
-        <button id="settings-btn" class="icon-btn" title="Ajustes" aria-label="Ajustes">⚙</button>
-      </header>
-
       <div class="layout">
         <!-- The task-based sidebar (design/diagnostico/critica.md §3), drawn
              by renderPlaces() in main.ts: one Tab stop, the arrow keys go
-             from place to place. Its footer: the transfers and the quota. -->
-        <aside class="sidebar" aria-label="Barra lateral">
+             from place to place. On top, the band under macOS's window
+             buttons (as tall as the toolbar); at the bottom, the footer:
+             the transfers, the space used and Ajustes. In a narrow window
+             (or with zoom) it is a drawer over the content
+             (patterns/sidebar.css, main.ts: openDrawer). -->
+        <aside id="sidebar" class="sidebar" aria-label="Barra lateral">
+          <div class="sidebar-top" data-drag-region></div>
           <nav id="sidebar-nav" class="sidebar-nav" aria-label="Lugares"></nav>
           <div class="sidebar-footer">
             <div id="activity-summary" class="activity-summary"></div>
-            <div id="quota" class="quota hidden">
-              <span id="quota-text"></span>
-              <span
-                id="quota-bar"
-                class="quota-bar hidden"
-                role="meter"
-                aria-label="Espacio usado"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow="0"
-              ><span id="quota-fill"></span></span>
+            <div class="sidebar-account">
+              <div id="quota" class="quota hidden">
+                <span id="quota-text"></span>
+                <span
+                  id="quota-bar"
+                  class="quota-bar hidden"
+                  role="meter"
+                  aria-label="Espacio usado"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                ><span id="quota-fill"></span></span>
+              </div>
+              <button
+                id="settings-btn"
+                class="icon-btn settings-btn"
+                type="button"
+                title="Ajustes (⌘,)"
+                aria-label="Ajustes"
+                aria-keyshortcuts="Meta+Comma"
+                data-icon="settings"
+              ></button>
             </div>
           </div>
         </aside>
@@ -85,23 +54,43 @@
             <div id="drop-text" class="drop-overlay-inner">Suelta para subir a O2 Cloud</div>
           </div>
 
-          <div class="toolbar">
+          <!-- The window's one toolbar (design/prototipo/archivos.html): on
+               macOS it is also its title bar (titleBarStyle Overlay in
+               tauri.conf.json), and it drags the window where nothing
+               else takes the click (data-drag-region, applyPlatformChrome). -->
+          <header class="toolbar" data-drag-region="deep">
             <button
-              id="back-btn"
-              class="icon-btn small"
-              title="Carpeta superior (⌘↑)"
-              aria-label="Carpeta superior"
-            >
-              ‹
-            </button>
+              id="sidebar-toggle"
+              class="icon-btn sidebar-toggle"
+              type="button"
+              title="Barra lateral"
+              aria-label="Barra lateral"
+              aria-controls="sidebar"
+              aria-expanded="false"
+              data-icon="panel-left"
+              data-icon-size="md"
+            ></button>
+            <div class="toolbar-nav">
+              <button id="back-btn" class="icon-btn" type="button" title="Atrás (⌘[)" aria-label="Atrás" aria-keyshortcuts="Meta+BracketLeft" data-icon="chevron-left" data-icon-size="md"></button>
+              <button id="forward-btn" class="icon-btn" type="button" title="Adelante (⌘])" aria-label="Adelante" aria-keyshortcuts="Meta+BracketRight" data-icon="chevron-right" data-icon-size="md"></button>
+            </div>
+            <!-- The folders above as buttons, the view's own name as the
+                 page's heading (renderPathbar). -->
             <nav id="breadcrumbs" class="pathbar" aria-label="Ruta"></nav>
-            <div class="spacer"></div>
-            <button id="refresh-btn" class="icon-btn small" title="Recargar (⌘R)" aria-label="Recargar">
-              ↻
+            <div class="toolbar-spacer"></div>
+            <div id="view-toggle" class="segmented segmented-icons hidden" role="group" aria-label="Vista de lugares">
+              <button type="button" data-view="list" aria-pressed="false" aria-label="Lista" title="Lista" data-icon="list"></button>
+              <button type="button" data-view="map" aria-pressed="true" aria-label="Mapa" title="Mapa" data-icon="map"></button>
+            </div>
+            <button id="upload-btn" class="toolbar-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Subir archivos o carpetas">
+              <span data-icon="upload"></span>
+              <span class="toolbar-btn-label">Subir</span>
+              <span class="toolbar-btn-chevron" data-icon="chevron-down" data-icon-size="xs"></span>
             </button>
+            <button id="refresh-btn" class="icon-btn" type="button" title="Recargar (⌘R)" aria-label="Recargar" aria-keyshortcuts="Meta+R" data-icon="rotate-cw"></button>
             <div class="search-wrap">
               <label id="search-label" class="search" title="Buscar en esta carpeta (⌘F); Intro busca en todo O2 Cloud">
-                <span aria-hidden="true">⌕</span>
+                <span class="search-icon" data-icon="search"></span>
                 <input
                   id="search"
                   type="search"
@@ -120,48 +109,45 @@
                 </button>
               </div>
             </div>
-          </div>
+            <!-- Shows and hides the Actividad panel (#activity). Closed, it
+                 still tells how the queue goes: the icon (paused, waiting for
+                 a login), how many are left and a dot when something needs
+                 you. Its name says it all for a screen reader
+                 (renderActivityButton). -->
+            <button
+              id="activity-btn"
+              class="icon-btn activity-btn"
+              type="button"
+              title="Actividad (⌥⌘0)"
+              aria-label="Actividad"
+              aria-controls="activity"
+              aria-expanded="false"
+              aria-keyshortcuts="Alt+Meta+0"
+            >
+              <span id="activity-btn-icon" class="activity-btn-icon" data-icon="arrow-down-up" data-icon-size="md"></span>
+              <span id="activity-count" class="count-badge hidden" aria-hidden="true">0</span>
+              <span id="activity-dot" class="attention-dot hidden" aria-hidden="true"></span>
+            </button>
+          </header>
 
-          <div class="actionbar">
-            <button id="upload-btn" class="primary-btn" aria-haspopup="menu">＋ Subir ▾</button>
-            <button id="new-folder-btn" class="secondary-btn" title="Nueva carpeta (⇧⌘N)">
-              Nueva carpeta
-            </button>
-            <button id="empty-trash-btn" class="danger-btn hidden" type="button">Vaciar papelera</button>
-            <button id="play-music-btn" class="primary-btn hidden" title="Reproducir la selección o desde la primera (Intro)">
-              ▶ Reproducir
-            </button>
-            <button id="slideshow-btn" class="secondary-btn hidden" title="Pase de fotos con música">
-              ▶ Ver como pase
-            </button>
-            <div id="view-toggle" class="segmented hidden" role="group" aria-label="Vista de lugares">
-              <button type="button" data-view="list" aria-pressed="false">Lista</button>
-              <button type="button" data-view="map" aria-pressed="true">Mapa</button>
-            </div>
+          <!-- What only some views have, under the toolbar: Música's
+               songs/albums/folders and «Reproducir», a group's slideshow,
+               Papelera's rules and «Vaciar papelera» (renderViewbar). -->
+          <div id="viewbar" class="viewbar hidden">
             <div id="music-toggle" class="segmented hidden" role="group" aria-label="Vista de música">
               <button type="button" data-view="songs" aria-pressed="true">Canciones</button>
               <button type="button" data-view="albums" aria-pressed="false">Álbumes</button>
               <button type="button" data-view="folders" aria-pressed="false">Carpetas</button>
             </div>
+            <p id="viewbar-text" class="viewbar-text"></p>
             <div class="spacer"></div>
-            <p id="folder-subtitle" class="subtitle"></p>
-            <div id="selection-bar" class="selection-bar hidden">
-              <span id="selection-text"></span>
-              <button id="selection-download" class="secondary-btn">Descargar</button>
-              <button id="selection-trash" class="danger-btn">Mover a la papelera</button>
-              <button id="selection-restore" class="secondary-btn hidden" type="button">Restaurar</button>
-              <button id="selection-delete" class="danger-btn hidden" type="button">Borrar para siempre</button>
-              <button id="selection-copy-link" class="secondary-btn hidden" type="button">Copiar enlace</button>
-              <button id="selection-unshare" class="danger-btn hidden" type="button">Dejar de compartir</button>
-              <button
-                id="selection-clear"
-                class="icon-btn small"
-                title="Deseleccionar (Esc)"
-                aria-label="Deseleccionar"
-              >
-                ✕
-              </button>
-            </div>
+            <button id="slideshow-btn" class="secondary-btn hidden" type="button" title="Pase de fotos con música">
+              <span data-icon="images"></span>Ver como pase
+            </button>
+            <button id="play-music-btn" class="primary-btn hidden" type="button" title="Reproducir la selección o desde la primera (Intro)">
+              <span data-icon="play"></span>Reproducir
+            </button>
+            <button id="empty-trash-btn" class="danger-btn hidden" type="button">Vaciar papelera</button>
           </div>
 
           <div id="warnings" class="warnings hidden"></div>
@@ -179,7 +165,9 @@
 
           <div id="table-wrap" class="table-wrap" tabindex="-1">
             <div id="refresh-line" class="refresh-line hidden"></div>
-            <table class="file-table">
+            <!-- A grid, as the prototype's: one Tab stop (the cursor's row), the
+                 arrows inside, rows with aria-selected. Named after the view. -->
+            <table class="file-table" role="grid" aria-multiselectable="true" aria-label="Lista">
               <thead>
                 <tr>
                   <th class="col-check">
@@ -204,12 +192,12 @@
               <button id="loading-retry" class="secondary-btn" type="button">Reintentar</button>
             </div>
             <div id="empty-state" class="empty-state hidden">
-              <div id="empty-icon" class="empty-icon">☁</div>
+              <div id="empty-icon" class="empty-icon" data-icon="cloud" data-icon-size="lg"></div>
               <p id="empty-title">Esta carpeta está vacía.</p>
               <p id="empty-hint" class="muted">Arrastra archivos aquí o usa «Subir».</p>
             </div>
             <div id="signed-out-state" class="empty-state signed-out-state hidden">
-              <span class="empty-icon-svg" data-icon="key-round" data-icon-size="lg"></span>
+              <span class="empty-icon" data-icon="key-round" data-icon-size="lg"></span>
               <p class="empty-heading">No has iniciado sesión en O2 Cloud.</p>
               <p class="muted">Inicia sesión para ver tus archivos. Las transferencias pendientes esperan hasta entonces.</p>
               <button id="signed-out-login" class="primary-btn" type="button">Iniciar sesión</button>
@@ -220,12 +208,49 @@
             <button id="load-more" class="secondary-btn">Mostrar más</button>
           </div>
 
+          <!-- The status bar, as Finder's: what the view has; with a
+               selection, how much of it and its actions (the keyboard's way
+               to Mover a…, Copiar a…, Compartir and Renombrar besides the
+               context menu: accesibilidad.md B1). Its text is not a live
+               region: the arrow keys would make it speak at every row
+               (renderStatus). -->
+          <footer id="statusbar" class="statusbar">
+            <p id="status-text" class="statusbar-text"></p>
+            <div id="selection-bar" class="statusbar-actions hidden" role="toolbar" aria-label="Acciones de la selección">
+              <button id="selection-download" class="secondary-btn small" type="button" title="Descargar lo seleccionado">
+                <span data-icon="download"></span>Descargar
+              </button>
+              <button id="selection-move" class="secondary-btn small" type="button" title="Mover lo seleccionado a otra carpeta">
+                <span data-icon="folder-input"></span>Mover a…
+              </button>
+              <button id="selection-trash" class="icon-btn" type="button" title="Mover a la papelera (⌘⌫)" aria-label="Mover a la papelera" aria-keyshortcuts="Meta+Backspace" data-icon="trash-2"></button>
+              <button id="selection-restore" class="secondary-btn small hidden" type="button" title="Restaurar lo seleccionado">
+                <span data-icon="rotate-ccw"></span>Restaurar
+              </button>
+              <button id="selection-delete" class="danger-btn small hidden" type="button">Borrar para siempre</button>
+              <button id="selection-copy-link" class="secondary-btn small hidden" type="button" title="Copiar el enlace">
+                <span data-icon="copy"></span><span id="selection-copy-link-text">Copiar enlace</span>
+              </button>
+              <button id="selection-unshare" class="danger-btn small hidden" type="button">Dejar de compartir</button>
+              <button
+                id="selection-more"
+                class="icon-btn"
+                type="button"
+                title="Más acciones"
+                aria-label="Más acciones: renombrar, copiar a, compartir enlace"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                data-icon="ellipsis"
+              ></button>
+            </div>
+          </footer>
+
           <section id="player" class="player hidden" aria-label="Reproductor de música">
             <audio id="player-audio" preload="metadata"></audio>
             <div class="player-buttons">
-              <button id="player-prev" class="icon-btn" aria-label="Canción anterior" title="Anterior">⏮</button>
-              <button id="player-toggle" class="player-play" aria-label="Pausar" title="Reproducir o pausar">❚❚</button>
-              <button id="player-next" class="icon-btn" aria-label="Canción siguiente" title="Siguiente">⏭</button>
+              <button id="player-prev" class="icon-btn" aria-label="Canción anterior" title="Anterior" data-icon="skip-back"></button>
+              <button id="player-toggle" class="player-play" aria-label="Pausar" title="Reproducir o pausar" data-icon="pause"></button>
+              <button id="player-next" class="icon-btn" aria-label="Canción siguiente" title="Siguiente" data-icon="skip-forward"></button>
             </div>
             <div class="player-info">
               <p id="player-title" class="player-title" aria-live="polite"></p>
@@ -235,7 +260,7 @@
                 <span id="player-duration" class="player-time">0:00</span>
               </div>
             </div>
-            <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar">✕</button>
+            <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar" data-icon="x"></button>
           </section>
         </main>
 
@@ -243,7 +268,7 @@
              beside the content from 1100 px and over it below that
              (patterns/activity.css). Drawn by renderQueue() in main.ts. -->
         <aside id="activity" class="activity hidden" aria-labelledby="activity-title">
-          <div class="activity-header">
+          <div class="activity-header" data-drag-region="deep">
             <h2 id="activity-title" class="activity-title" tabindex="-1">Actividad</h2>
             <!-- Pausar; or, as the panel's one main button, Reanudar or
                  «Iniciar sesión…» (renderActivityHeader). -->
@@ -270,6 +295,9 @@
           <div id="activity-totals" class="activity-totals hidden"></div>
           <div id="activity-body" class="activity-body"></div>
         </aside>
+
+        <!-- Behind the sidebar when it is a drawer: a click on it closes it. -->
+        <div id="drawer-scrim" class="drawer-scrim"></div>
       </div>
     </div>
 
@@ -329,7 +357,7 @@
       <form id="rename-form" class="modal-card">
         <h2 id="rename-title">Renombrar</h2>
         <p id="rename-where" class="muted"></p>
-        <input id="rename-name" class="text-input" type="text" autocomplete="off" spellcheck="false" />
+        <input id="rename-name" class="text-input" type="text" autocomplete="off" spellcheck="false" aria-label="Nombre nuevo" />
         <div id="rename-error" class="login-status error"></div>
         <div class="modal-actions">
           <button id="rename-cancel" type="button" class="secondary-btn">Cancelar</button>
@@ -343,7 +371,7 @@
         <h2 id="move-title">Mover a…</h2>
         <p id="move-what" class="muted"></p>
         <nav id="move-path" class="pathbar move-path" aria-label="Carpeta de destino"></nav>
-        <div id="move-list" class="move-list" role="listbox" aria-label="Carpetas"></div>
+        <div id="move-list" class="move-list" role="group" aria-label="Carpetas"></div>
         <div id="move-error" class="login-status error"></div>
         <div class="modal-actions">
           <button id="move-cancel" type="button" class="secondary-btn">Cancelar</button>
@@ -374,7 +402,7 @@
       <div class="modal-card wide" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="settings-title">
         <div class="modal-head">
           <h2 id="settings-title">Ajustes</h2>
-          <button id="settings-close" class="icon-btn" aria-label="Cerrar">✕</button>
+          <button id="settings-close" class="icon-btn" type="button" aria-label="Cerrar" title="Cerrar (Esc)" data-icon="x"></button>
         </div>
 
         <section class="settings-section">
@@ -534,13 +562,17 @@
             <dt data-shortcut="refresh">⌘R</dt><dd>Recargar la carpeta</dd>
             <dt data-shortcut="search">⌘F</dt><dd>Buscar en la carpeta</dd>
             <dt data-shortcut="up">⌘↑</dt><dd>Carpeta superior</dd>
+            <dt data-shortcut="back">⌘[ ⌘]</dt><dd>Atrás y adelante</dd>
             <dt data-shortcut="open">↩</dt><dd>Abrir la carpeta o la vista previa, o descargar lo seleccionado</dd>
             <dt>Espacio</dt><dd>Vista previa de una foto, un vídeo o un PDF (← → para pasar)</dd>
             <dt data-shortcut="selectAll">⌘A</dt><dd>Seleccionar todo</dd>
             <dt>↑ ↓</dt><dd data-shortcut-help="arrows">Moverse por la lista (con ⇧, ampliar la selección)</dd>
             <dt data-shortcut="trash">⌘⌫</dt><dd>Mover lo seleccionado a la papelera</dd>
             <dt data-shortcut="newFolder">⇧⌘N</dt><dd>Nueva carpeta</dd>
+            <dt data-shortcut="menu">⇧F10</dt><dd>Menú de lo seleccionado (también la tecla de menú, o ⋯ en la barra de abajo)</dd>
             <dt data-shortcut="activity">⌥⌘0</dt><dd>Mostrar u ocultar Actividad</dd>
+            <dt data-shortcut="settings">⌘,</dt><dd>Ajustes</dd>
+            <dt data-shortcut="zoom">⌘+ ⌘− ⌘0</dt><dd>Ampliar, reducir o volver al tamaño normal</dd>
             <dt>F6</dt><dd data-shortcut-help="regions">Pasar a la barra lateral, a la lista o a Actividad (con ⇧, al revés)</dd>
             <dt>Esc</dt><dd>Cerrar menús o Actividad (cuando tapa la lista), o deseleccionar</dd>
           </dl>
@@ -553,7 +585,7 @@
       <div class="modal-card wide photos-card" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="photos-title">
         <div class="modal-head">
           <h2 id="photos-title">Subir desde Fotos</h2>
-          <button id="photos-close" class="icon-btn" aria-label="Cerrar">✕</button>
+          <button id="photos-close" class="icon-btn" type="button" aria-label="Cerrar" title="Cerrar (Esc)" data-icon="x"></button>
         </div>
         <p id="photos-where" class="muted"></p>
 
@@ -567,7 +599,7 @@
         <div id="photos-browser" class="hidden">
           <div class="photos-toolbar">
             <label class="search photos-search">
-              <span aria-hidden="true">⌕</span>
+              <span class="search-icon" data-icon="search"></span>
               <input
                 id="photos-search"
                 type="search"
@@ -627,7 +659,7 @@
             <p class="muted">Puede tardar si hay muchos elementos.</p>
           </div>
           <div id="photos-empty" class="empty-state hidden">
-            <div class="empty-icon">🖼</div>
+            <div class="empty-icon" data-icon="image" data-icon-size="lg"></div>
             <p id="photos-empty-title">No hay elementos que coincidan.</p>
             <p class="muted">Prueba con otro filtro o con «Fotos y vídeos».</p>
           </div>
@@ -680,14 +712,14 @@
         <div class="viewer-head">
           <h2 id="viewer-title" class="viewer-title"></h2>
           <span id="viewer-count" class="viewer-count"></span>
-          <button id="viewer-download" type="button" class="secondary-btn">Descargar</button>
-          <button id="viewer-close" type="button" class="icon-btn viewer-close" aria-label="Cerrar la vista previa">✕</button>
+          <button id="viewer-download" type="button" class="secondary-btn"><span data-icon="download"></span>Descargar</button>
+          <button id="viewer-close" type="button" class="icon-btn viewer-close" aria-label="Cerrar la vista previa" title="Cerrar (Esc)" data-icon="x" data-icon-size="md"></button>
         </div>
         <div id="viewer-stage" class="viewer-stage">
-          <button id="viewer-prev" type="button" class="viewer-nav prev" aria-label="Anterior">‹</button>
+          <button id="viewer-prev" type="button" class="viewer-nav prev" aria-label="Anterior" title="Anterior (←)" data-icon="chevron-left" data-icon-size="lg"></button>
           <img id="viewer-image" class="viewer-image hidden" alt="" />
           <p id="viewer-empty" class="viewer-empty" role="status"></p>
-          <button id="viewer-next" type="button" class="viewer-nav next" aria-label="Siguiente">›</button>
+          <button id="viewer-next" type="button" class="viewer-nav next" aria-label="Siguiente" title="Siguiente (→)" data-icon="chevron-right" data-icon-size="lg"></button>
         </div>
         <p id="viewer-note" class="viewer-note"></p>
       </div>
@@ -702,11 +734,11 @@
         </div>
         <p id="slide-caption" class="slide-caption" aria-live="polite"></p>
         <div class="slideshow-controls">
-          <button id="slide-prev" class="icon-btn" aria-label="Foto anterior" title="Anterior (←)">‹</button>
-          <button id="slide-play" class="icon-btn" aria-label="Pausar" title="Pausar o seguir (espacio)">❚❚</button>
-          <button id="slide-next" class="icon-btn" aria-label="Foto siguiente" title="Siguiente (→)">›</button>
-          <button id="slide-mute" class="icon-btn" aria-label="Silenciar música" aria-pressed="false" title="Música (M)">♪</button>
-          <button id="slide-close" class="icon-btn" aria-label="Cerrar el pase" title="Cerrar (Esc)">✕</button>
+          <button id="slide-prev" class="icon-btn" aria-label="Foto anterior" title="Anterior (←)" data-icon="chevron-left" data-icon-size="md"></button>
+          <button id="slide-play" class="icon-btn" aria-label="Pausar" title="Pausar o seguir (espacio)" data-icon="pause" data-icon-size="md"></button>
+          <button id="slide-next" class="icon-btn" aria-label="Foto siguiente" title="Siguiente (→)" data-icon="chevron-right" data-icon-size="md"></button>
+          <button id="slide-mute" class="icon-btn" aria-label="Silenciar música" aria-pressed="false" title="Música (M)" data-icon="volume-2" data-icon-size="md"></button>
+          <button id="slide-close" class="icon-btn" aria-label="Cerrar el pase" title="Cerrar (Esc)" data-icon="x" data-icon-size="md"></button>
         </div>
       </div>
     </div>

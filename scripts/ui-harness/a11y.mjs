@@ -223,7 +223,7 @@ function makeHelpers(page, cdp, check, result) {
       await page.waitForTimeout(extra);
     },
     async ready() {
-      await page.waitForFunction(() => window.__harness && document.querySelector("#session-text")?.textContent !== "Comprobando…", null, {
+      await page.waitForFunction(() => window.__harness && (document.body.dataset.session ?? "checking") !== "checking", null, {
         timeout: 15000,
       });
       await t.listed();
@@ -252,8 +252,27 @@ function makeHelpers(page, cdp, check, result) {
           Papelera: "#nav-more",
           "Enlaces compartidos": "#nav-more",
         }[label] ?? "#nav-files";
+      await t.showSidebar();
       await page.locator(`${section} .place`).filter({ has: page.locator(".place-label", { hasText: new RegExp(`^${escapeRe(label)}$`) }) }).first().click();
       await t.listed();
+    },
+    /** En una ventana estrecha (o con zoom) la barra lateral es un cajón: lo abre. */
+    async showSidebar() {
+      const toggle = page.locator("#sidebar-toggle");
+      if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.click();
+        await page.waitForTimeout(100);
+      }
+    },
+    /** Ajustes con el ratón: su botón está al pie de la barra lateral (en el cajón, si lo es). */
+    async openSettings() {
+      await t.showSidebar();
+      await page.click("#settings-btn");
+    },
+    /** «Nueva carpeta…» desde el menú de «Subir», con el ratón. */
+    async newFolder() {
+      await page.click("#upload-btn");
+      await page.locator("#menu .menu-item", { hasText: "Nueva carpeta…" }).click();
     },
     row(name) {
       return page.locator("#file-list tr").filter({ has: page.locator(".name-text", { hasText: new RegExp(`^${escapeRe(name)}$`) }) }).first();
@@ -574,6 +593,11 @@ const checks = [
       await t.listed();
       const where = await t.crumb();
       t.expect("intro-con-foco-en-boton", where === chosen, `con el foco en «Recargar», ↓ elige «${chosen}» e Intro ${where === chosen ? "lo abre" : `pulsa «Recargar» y se queda en «${where}»`}`);
+      // Lo abrió: de vuelta a «Viajes» para lo que sigue.
+      if (where === chosen) {
+        await t.press("Meta+ArrowUp", 400);
+        await t.listed();
+      }
       await page.evaluate(() => document.activeElement?.blur());
       // La ruta: Intro en una miga de pan.
       await t.press("ArrowDown");
@@ -740,7 +764,8 @@ const checks = [
       t.info("indicador-item", "cambio al enfocar un elemento del menú", indicator);
       await t.press("End");
       const end = await t.focusedAX();
-      t.expect("fin-inicio", /Fotos|Sincronizar/.test(end?.name ?? ""), `Fin lleva a «${end?.name}»`);
+      const last = await page.evaluate(() => [...document.querySelectorAll("#menu .menu-item:not(:disabled)")].pop()?.textContent ?? "");
+      t.expect("fin-inicio", !!end?.name && last.startsWith(end.name), `Fin lleva a «${end?.name}» (el último elemento es «${last}»)`);
       // Tab recorre los elementos (todos son paradas) y acaba saliendo con el menú abierto.
       let leftOpen = false;
       let tabs = 0;
@@ -781,8 +806,10 @@ const checks = [
       const { page } = t;
       await t.ready();
       await t.closeToasts();
-      // Nueva carpeta desde su botón.
-      await page.focus("#new-folder-btn");
+      // Nueva carpeta desde el menú de «Subir», con el teclado (Intro, Fin, Intro).
+      await page.focus("#upload-btn");
+      await t.press("Enter", 200);
+      await t.press("End", 100);
       await t.press("Enter", 300);
       let focus = await t.focused();
       const input = await t.focusedAX();
@@ -814,7 +841,7 @@ const checks = [
       );
       await t.press("Escape", 300);
       focus = await t.focused();
-      t.expect("nueva-devuelve-foco", focus.selector === "#new-folder-btn", `Esc cierra y el foco vuelve a ${focus.selector}`);
+      t.expect("nueva-devuelve-foco", focus.selector === "#upload-btn", `Esc cierra y el foco vuelve a ${focus.selector}`);
 
       // Renombrar.
       await t.sidebar("Viajes");
@@ -1027,7 +1054,7 @@ const checks = [
         return Math.round((Date.now() - start) / 100) / 10;
       };
       const success = await lifetime(async () => {
-        await page.click("#new-folder-btn");
+        await t.newFolder();
         await page.keyboard.type("Aviso de prueba");
         await page.keyboard.press("Enter");
       }, "success");
@@ -1103,6 +1130,7 @@ const checks = [
       // Con la ventana estrecha (o con zoom) la barra lateral queda en iconos.
       await page.setViewportSize({ width: 740, height: 600 });
       await t.wait(300);
+      await t.showSidebar();
       const placeNames = [];
       const count = await page.locator(".sidebar .place").count();
       for (let i = 0; i < Math.min(count, 6); i++) {
@@ -1263,10 +1291,16 @@ const checks = [
           `${size.w}×${size.h} (${size.why}): ${cut.length} controles cortados o fuera de la ventana (body overflow ${overflow.bodyHidden}: no se puede desplazar para verlos)`,
           cut.map((c) => `${c.selector} «${c.text}» visible ${Math.round(c.fraction * 100)} %`),
         );
+        // Estrecha, la barra lateral es un cajón: se mide abierto.
+        await t.showSidebar();
         const iconOnly = await page.evaluate(() =>
           [...document.querySelectorAll(".sidebar nav button")].filter((b) => !/[\p{L}\p{N}]/u.test(b.innerText)).length,
         );
         const places = await page.locator(".sidebar nav button").count();
+        if (await page.evaluate(() => document.documentElement.classList.contains("drawer-open"))) {
+          await page.keyboard.press("Escape");
+          await t.wait(100);
+        }
         t.expect(`lateral-con-texto-${size.w}`, iconOnly === 0, `${size.w}×${size.h}: ${iconOnly} de ${places} lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)`);
         const cutText = await page.evaluate(() => window.__a11y.truncated(document));
         const lost = cutText.filter((c) => c.shown < 0.5);
@@ -1277,7 +1311,7 @@ const checks = [
           lost.slice(0, 25).map((c) => `${c.selector} «${c.text}» se ve ${Math.round(c.shown * 100)} %`),
         );
         await t.shot(`zoom-${size.w}x${size.h}-carpeta`);
-        await page.click("#settings-btn");
+        await t.openSettings();
         await t.wait(300);
         const modal = await page.evaluate(() => {
           const card = document.querySelector("#settings-modal .modal-card");
@@ -1291,7 +1325,9 @@ const checks = [
         await t.wait(300);
         const pop = await page.evaluate(() => window.__a11y.clipped("#activity"));
         t.expect(`transferencias-${size.w}`, pop.length === 0, `Actividad a ${size.w}×${size.h}: ${pop.length} controles cortados`, pop.map((c) => `${c.selector} «${c.text}»`));
-        await page.click("#activity-btn");
+        // Superpuesto, tapa el final de la barra de herramientas (como en el
+        // prototipo): se cierra con el suyo.
+        await page.click("#activity-close");
       }
       // Espaciado de texto (1.4.12) a 1280×800.
       await page.setViewportSize({ width: 1280, height: 800 });
@@ -1495,7 +1531,8 @@ async function runAxeStates(t, theme, result) {
   await run("menu-peligroso-enfocado", "#menu");
   await page.keyboard.press("Escape");
   // La insignia con la cuenta de transferencias.
-  await run("barra-superior", ".topbar");
+  // La barra de arriba es ahora la de herramientas (en macOS, también la de título).
+  await run("barra-superior", ".toolbar");
   await page.click("#activity-btn");
   await t.wait(300);
   if (theme === "oscuro") await run("transferencias", "#activity");
@@ -1517,10 +1554,10 @@ async function runAxeStates(t, theme, result) {
     await run("aviso-error", "#toast-container");
     await t.closeToasts();
     for (const [key, open, scope] of [
-      ["ajustes", "#settings-btn", "#settings-modal"],
-      ["nueva-carpeta", "#new-folder-btn", "#folder-modal"],
+      ["ajustes", () => t.openSettings(), "#settings-modal"],
+      ["nueva-carpeta", () => t.newFolder(), "#folder-modal"],
     ]) {
-      await page.click(open);
+      await open();
       await t.wait(300);
       await run(key, scope);
       if (key === "ajustes") await t.shot("oscuro-ajustes");

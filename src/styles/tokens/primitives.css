@@ -101,14 +101,15 @@
     Cantarell, Ubuntu, "Noto Sans", sans-serif;
   --ui-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", "DejaVu Sans Mono", monospace;
 
-  /* Escala corta del prototipo (11 · 12 · 13 · 15 · 20; su 26 aún no hace falta).
-     11 solo para etiquetas y contadores; lo que informa, 12 o más
-     (accesibilidad.md §3.7). */
-  --ui-font-size-xs: 11px;
-  --ui-font-size-sm: 12px;
-  --ui-font-size-md: 13px; /* texto de la interfaz */
-  --ui-font-size-lg: 15px; /* títulos de panel y de diálogo */
-  --ui-font-size-xl: 20px; /* título de la vista */
+  /* Escala corta del prototipo (11 · 12 · 13 · 15 · 20; su 26 aún no hace falta),
+     en rem: crece con el tamaño de letra de la vista web y con el zoom
+     (accesibilidad.md §3.7). 11 solo para etiquetas y contadores; lo que
+     informa, 12 o más. */
+  --ui-font-size-xs: 0.6875rem; /* 11 px */
+  --ui-font-size-sm: 0.75rem; /* 12 px */
+  --ui-font-size-md: 0.8125rem; /* 13 px: texto de la interfaz */
+  --ui-font-size-lg: 0.9375rem; /* 15 px: títulos de panel y de diálogo */
+  --ui-font-size-xl: 1.25rem; /* 20 px: título de la vista */
 
   --ui-font-weight-regular: 400;
   --ui-font-weight-medium: 500;
@@ -155,6 +156,8 @@
   --ui-layer-sticky-over: 11; /* línea de recarga, sobre la cabecera */
   --ui-layer-dropzone: 20;
   --ui-layer-panel: 100; /* Actividad sobre el contenido (por debajo de 1100 px) */
+  --ui-layer-drawer-scrim: 150; /* el velo bajo la barra lateral como cajón */
+  --ui-layer-drawer: 160; /* la barra lateral como cajón, sobre Actividad */
   --ui-layer-menu: 400; /* menús y el ámbito del buscador */
   --ui-layer-viewer: 500; /* vista previa */
   --ui-layer-slideshow: 550; /* pase de fotos */

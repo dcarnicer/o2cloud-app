@@ -19,8 +19,7 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  /* Edge to edge: out of the content's padding, the rows inset by 10 px. */
-  margin-inline: calc(-1 * var(--ui-content-padding-x));
+  /* Edge to edge, the rows inset by 10 px. */
   padding: 0 var(--ui-row-inset) var(--ui-space-2);
   container: lista / inline-size;
 }

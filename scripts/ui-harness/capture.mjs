@@ -2,8 +2,8 @@
 // Capturas de la interfaz de Cúmulo con el IPC de Tauri simulado.
 //
 //   node scripts/ui-harness/capture.mjs [--only nombre[,nombre…]] [--width 1100]
-//        [--height 750] [--scale 2] [--out carpeta] [--no-build] [--no-axe]
-//        [--osm-tiles] [--list] [--headed]
+//        [--height 750] [--platform mac|windows|linux] [--scale 2] [--out carpeta]
+//        [--no-build] [--no-axe] [--osm-tiles] [--list] [--headed]
 //
 // Compila el front (`npm run build`), lo sirve con `vite preview` en el
 // puerto 5199, abre el Chrome del sistema en headless con stable.js y
@@ -28,12 +28,48 @@ const REPO = join(HERE, "..", "..");
 const PORT = 5199;
 const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
-const HEIGHTS = { 900: 700, 1100: 720, 1280: 800, 1440: 900 }; // 1100×720: la ventana por defecto
+const HEIGHTS = { 550: 360, 900: 700, 1100: 720, 1280: 800, 1440: 900 }; // 1100×720: la ventana por defecto; 550×360, la misma al 200 %
+
+/**
+ * La plataforma que ve la app (main.ts la saca de navigator.userAgent): en
+ * macOS la barra de herramientas es también la de título, con los semáforos
+ * sobre la franja de arriba de la barra lateral; en Windows y Linux la
+ * ventana conserva su barra de título (que el arnés no dibuja, como no dibuja
+ * la de macOS). Chrome en el Mac ya dice «Macintosh»: para las otras dos se
+ * cambia el agente de usuario del contexto. Los semáforos de macOS se simulan
+ * como en el prototipo (design/prototipo/prototipo.css, capa «simulacion»).
+ */
+const PLATFORMS = {
+  mac: null,
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0",
+  linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+};
+
+/** Los semáforos de la ventana en macOS: donde los pone trafficLightPosition. */
+const TRAFFIC_LIGHTS = `(() => {
+  const draw = () => {
+    if (document.documentElement.dataset.platform !== "mac" || document.getElementById("harness-traffic")) return;
+    const box = document.createElement("div");
+    box.id = "harness-traffic";
+    box.setAttribute("aria-hidden", "true");
+    box.style.cssText = "position:fixed;top:20px;left:20px;z-index:2147483647;display:flex;gap:8px;pointer-events:none";
+    for (const color of ["#ff5f57", "#febc2e", "#28c840"]) {
+      const light = document.createElement("span");
+      light.style.cssText = \`width:12px;height:12px;border-radius:50%;background:\${color};box-shadow:inset 0 0 0 0.5px rgba(0,0,0,0.18)\`;
+      box.appendChild(light);
+    }
+    document.body.appendChild(box);
+  };
+  document.addEventListener("DOMContentLoaded", () => {
+    draw();
+    new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-platform"] });
+  });
+})();`;
 
 // ---------- Argumentos ----------
 
 function parseArgs(argv) {
-  const args = { only: null, width: null, height: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false };
+  const args = { only: null, width: null, height: null, platform: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -44,6 +80,7 @@ function parseArgs(argv) {
     if (arg === "--only") args.only = value().split(",").map((s) => s.trim()).filter(Boolean);
     else if (arg === "--width") args.width = Number(value());
     else if (arg === "--height") args.height = Number(value());
+    else if (arg === "--platform") args.platform = value();
     else if (arg === "--scale") args.scale = Number(value());
     else if (arg === "--no-build") args.build = false;
     else if (arg === "--no-axe") args.axe = false;
@@ -56,7 +93,8 @@ function parseArgs(argv) {
       process.exit(0);
     } else throw new Error(`Argumento desconocido: ${arg}`);
   }
-  if (args.width != null && !(args.width >= 600)) throw new Error("--width debe ser un número ≥ 600");
+  if (args.width != null && !(args.width >= 400)) throw new Error("--width debe ser un número ≥ 400");
+  if (args.platform != null && !PLATFORMS[args.platform]) throw new Error("--platform debe ser mac, windows o linux");
   return args;
 }
 
@@ -134,12 +172,19 @@ const WAV = silentWav(230);
 
 /** Las variantes que se capturan de un escenario: 1280 claro y las que pida. */
 function variantsOf(scenario) {
+  const platform = args.platform ?? "mac";
   if (args.width) {
-    return [{ width: args.width, height: args.height ?? HEIGHTS[args.width] ?? Math.round(args.width * 0.625), dark: false, base: true }];
+    return [{ width: args.width, height: args.height ?? HEIGHTS[args.width] ?? Math.round(args.width * 0.625), dark: false, base: true, platform }];
   }
-  const list = [{ width: 1280, height: 800, dark: false, base: true }];
-  for (const width of scenario.widths ?? []) list.push({ width, height: HEIGHTS[width], dark: false, base: false });
-  if (scenario.dark) list.push({ width: 1280, height: 800, dark: true, base: false });
+  // Un escenario puede tener otro tamaño de ventana (`size`): sus variantes, también.
+  const { width: W, height: H } = scenario.size ?? { width: 1280, height: 800 };
+  const list = [{ width: W, height: H, dark: false, base: true, platform }];
+  for (const width of scenario.widths ?? []) list.push({ width, height: HEIGHTS[width], dark: false, base: false, platform });
+  if (scenario.dark) list.push({ width: W, height: H, dark: true, base: false, platform });
+  // La otra ventana: Windows o Linux (barra de título del sistema, sin semáforos).
+  if (!args.platform) {
+    for (const other of scenario.platforms ?? []) list.push({ width: W, height: H, dark: false, base: false, platform: other });
+  }
   return list;
 }
 
@@ -164,6 +209,7 @@ function fileName(scenario, variant, part) {
     `${scenario.nn}-${scenario.name}` +
     (part ? `-${part}` : "") +
     (variant.width !== 1280 ? `-${variant.width}` : "") +
+    (variant.platform !== "mac" ? `-${variant.platform}` : "") +
     (variant.dark ? "-dark" : "") +
     ".png"
   );
@@ -177,6 +223,7 @@ async function runScenario(browser, scenario, variant, report) {
     timezoneId: "Europe/Madrid",
     colorScheme: variant.dark ? "dark" : "light",
     reducedMotion: "no-preference",
+    ...(PLATFORMS[variant.platform] ? { userAgent: PLATFORMS[variant.platform] } : {}),
   });
   // Solo la página servida y, con --osm-tiles, las teselas del mapa: nada más
   // sale a la red. Sin --osm-tiles, cada tesela es la de relleno de media.mjs,
@@ -205,6 +252,7 @@ async function runScenario(browser, scenario, variant, report) {
   });
   await page.addInitScript({ content: STABLE });
   await page.addInitScript({ content: MOCK });
+  await page.addInitScript({ content: TRAFFIC_LIGHTS });
 
   const shots = [];
   const h = makeHelpers(page, scenario, variant, shots, report);
@@ -255,7 +303,7 @@ function makeHelpers(page, scenario, variant, shots, report) {
 
     /** Arranque terminado: sesión comprobada y la vista cargada. */
     async ready() {
-      await page.waitForFunction(() => window.__harness && document.querySelector("#session-text")?.textContent !== "Comprobando…", null, {
+      await page.waitForFunction(() => window.__harness && (document.body.dataset.session ?? "checking") !== "checking", null, {
         timeout: 15000,
       });
       await h.listed();
@@ -277,9 +325,19 @@ function makeHelpers(page, scenario, variant, shots, report) {
     /** Pulsa un lugar de la barra lateral por su nombre exacto; `section`:
      * files (O2 Cloud y las fijadas), photos, library o more (Enlaces y Papelera). */
     async sidebar(label, section = null) {
+      await h.showSidebar();
       const scope = section ? `#nav-${section}` : ".sidebar";
       await page.locator(`${scope} .place`).filter({ has: page.locator(".place-label", { hasText: new RegExp(`^${escape(label)}$`) }) }).first().click();
       await h.listed();
+    },
+
+    /** En una ventana estrecha la barra lateral es un cajón: lo abre. */
+    async showSidebar() {
+      const toggle = page.locator("#sidebar-toggle");
+      if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.click();
+        await page.waitForTimeout(100);
+      }
     },
 
     /** La fila de la lista con ese nombre. */
@@ -302,8 +360,9 @@ function makeHelpers(page, scenario, variant, shots, report) {
     /** Guarda la captura `NN-nombre[-parte][-ancho][-dark].png`. */
     async shot(part = null, { what = null, keepMouse = false } = {}) {
       const name = fileName(scenario, variant, part);
-      // El ratón, fuera de filas y botones: sin estados :hover por accidente.
-      if (!keepMouse) await page.mouse.move(Math.round(variant.width * 0.45), 20);
+      // El ratón, fuera de filas y botones: sin estados :hover por accidente
+      // (en la franja de arriba de la barra lateral, o en el borde del todo).
+      if (!keepMouse) await page.mouse.move(variant.width >= 760 ? 120 : 2, 30);
       await page.waitForTimeout(120);
       // Animaciones y transiciones, paradas: las finitas, en su final; las
       // infinitas (indicadores de carga, barras indeterminadas), en su inicio.
@@ -383,13 +442,16 @@ function describeFile(scenario, file) {
   let rest = file.slice(`${scenario.nn}-${scenario.name}`.length, -".png".length);
   const dark = rest.endsWith("-dark");
   if (dark) rest = rest.slice(0, -"-dark".length);
+  const platform = rest.match(/-(windows|linux)$/)?.[1] ?? null;
+  if (platform) rest = rest.slice(0, -platform.length - 1);
   const width = rest.match(/-(\d{3,4})$/)?.[1] ?? null;
   if (width) rest = rest.slice(0, -width.length - 1);
   const part = rest.replace(/^-/, "") || null;
   const variant = [];
   if (width) variant.push(`${width}×${HEIGHTS[width] ?? Math.round(width * 0.625)}`);
+  if (platform) variant.push(platform === "windows" ? "Windows (barra de título del sistema)" : "Linux (barra de título del sistema)");
   if (dark) variant.push("modo oscuro");
-  return { part, width, dark, variant: variant.join(", ") };
+  return { part, width, platform, dark, variant: variant.join(", ") };
 }
 
 function writeIndex(runInfo, notes) {
@@ -407,9 +469,12 @@ function writeIndex(runInfo, notes) {
     "Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono",
     "+34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).",
     "",
-    "Salvo que se diga otra cosa, cada captura es a 1280×800 en modo claro. Los nombres siguen",
-    "`NN-nombre[-parte][-ancho][-dark].png`. Advertencia común a todas: las fuentes son las del",
-    "Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico al de la app.",
+    "Salvo que se diga otra cosa, cada captura es a 1280×800 en modo claro y con la ventana de",
+    "macOS (la barra de herramientas es la de título; los semáforos, simulados como en el",
+    "prototipo). Los nombres siguen `NN-nombre[-parte][-ancho][-windows|-linux][-dark].png`;",
+    "las de Windows y Linux no dibujan la barra de título del sistema. Advertencia común a todas:",
+    "las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es",
+    "idéntico al de la app.",
     "",
     "| Archivo | Qué muestra | Cómo se llega | Advertencias |",
     "| --- | --- | --- | --- |",
@@ -419,9 +484,9 @@ function writeIndex(runInfo, notes) {
   for (const scenario of numbered) {
     const partOrder = ["", ...Object.keys(scenario.parts ?? {})];
     const rank = (file) => {
-      const { part, width, dark } = describeFile(scenario, file);
+      const { part, width, platform, dark } = describeFile(scenario, file);
       const p = partOrder.indexOf(part ?? "");
-      return [p < 0 ? partOrder.length : p, dark ? 9 : width ? { 900: 1, 1440: 2 }[width] ?? 3 : 0];
+      return [p < 0 ? partOrder.length : p, dark ? 9 : platform ? 8 : width ? { 550: 1, 900: 2, 1440: 3 }[width] ?? 4 : 0];
     };
     const mine = files
       .filter((f) => f.startsWith(`${scenario.nn}-${scenario.name}`))
@@ -512,13 +577,13 @@ async function main() {
   try {
     for (const scenario of selected) {
       for (const variant of variantsOf(scenario)) {
-        console.log(`${scenario.nn}-${scenario.name} · ${variant.width}×${variant.height}${variant.dark ? " · oscuro" : ""}`);
+        console.log(`${scenario.nn}-${scenario.name} · ${variant.width}×${variant.height}${variant.platform !== "mac" ? ` · ${variant.platform}` : ""}${variant.dark ? " · oscuro" : ""}`);
         const { shots, problems } = await runScenario(browser, scenario, variant, report);
         const expected = (scenario.allow ?? []).map((re) => new RegExp(re));
         const real = problems.filter((p) => !expected.some((re) => re.test(p)));
         for (const problem of real) console.warn(`  ⚠ ${problem}`);
         if (real.some((p) => p.startsWith("fallo") || p.startsWith("comandos sin simular")) || !shots.length) {
-          failures.push(`${scenario.nn}-${scenario.name} (${variant.width}${variant.dark ? ", oscuro" : ""}): ${real.join("; ")}`);
+          failures.push(`${scenario.nn}-${scenario.name} (${variant.width}${variant.platform !== "mac" ? `, ${variant.platform}` : ""}${variant.dark ? ", oscuro" : ""}): ${real.join("; ")}`);
         }
       }
     }

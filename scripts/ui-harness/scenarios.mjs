@@ -207,6 +207,13 @@ async function viewer(h, name) {
   await h.settle(300);
 }
 
+/** «Nueva carpeta…», en el menú de Subir (ya no tiene botón propio). */
+async function newFolder(h) {
+  await h.page.click("#upload-btn");
+  await h.page.locator("#menu .menu-item", { hasText: "Nueva carpeta…" }).click();
+  await h.page.waitForSelector("#folder-modal:not(.hidden)");
+}
+
 async function waitToast(h, type) {
   await h.page.waitForSelector(`.toast.${type}`, { timeout: 10000 });
   await h.wait(450);
@@ -284,6 +291,7 @@ export const scenarios = [
   },
   {
     name: "raiz",
+    platforms: ["windows", "linux"],
     title: "Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos",
     how: "Abrir la app con sesión.",
     caveat:
@@ -333,8 +341,10 @@ export const scenarios = [
   },
   {
     name: "seleccion",
-    title: "Varias filas seleccionadas: barra de selección con Descargar / Mover a la papelera",
+    title: "Varias filas seleccionadas: la barra de estado con la selección y sus acciones (Descargar, Mover a…, papelera, ⋯)",
     how: "«Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra.",
+    widths: [900],
+    platforms: ["windows"],
     async run(h) {
       await h.ready();
       await h.sidebar("Viajes", "files");
@@ -813,10 +823,10 @@ export const scenarios = [
   {
     name: "aviso-exito",
     title: "Aviso de éxito: carpeta creada",
-    how: "Raíz → «Nueva carpeta» → «Presupuestos 2026» → Intro.",
+    how: "Raíz → Subir › Nueva carpeta… → «Presupuestos 2026» → Intro.",
     async run(h) {
       await h.ready();
-      await h.page.click("#new-folder-btn");
+      await newFolder(h);
       await h.page.keyboard.type("Presupuestos 2026", { delay: 15 });
       await h.page.keyboard.press("Enter");
       await waitToast(h, "success");
@@ -839,10 +849,10 @@ export const scenarios = [
   {
     name: "modal-nueva-carpeta",
     title: "Diálogo «Nueva carpeta»",
-    how: "Raíz → «Nueva carpeta» → escribir un nombre.",
+    how: "Raíz → Subir › Nueva carpeta… → escribir un nombre.",
     async run(h) {
       await h.ready();
-      await h.page.click("#new-folder-btn");
+      await newFolder(h);
       await h.page.keyboard.type("Presupuestos 2026", { delay: 15 });
       await h.wait(200);
       await h.shot();
@@ -1275,6 +1285,87 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "ventana-estrecha",
+    title: "La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas",
+    how: "Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón.",
+    caveat:
+      "En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); " +
+      "aquí, sin zoom de verdad, el sitio de 100 %.",
+    size: { width: 550, height: 360 },
+    dark: true,
+    platforms: ["linux"],
+    parts: { cajon: "el cajón abierto con el teclado: el foco en el lugar actual y el resto de la ventana inerte" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.row("IMG_2042.jpg").click();
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      await h.page.focus("#sidebar-toggle");
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForSelector("html.drawer-open");
+      await h.wait(200);
+      await h.shot("cajon");
+      await h.axe("#sidebar", "cajon");
+    },
+  },
+  {
+    name: "menu-fila-teclado",
+    title: "El menú de una fila desde el teclado (Mayús+F10), con el foco en su primera orden",
+    how: "«Viajes» → ↓ con el foco en la lista hasta «IMG_2042.jpg» → Mayús+F10 (o la tecla de menú).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.page.focus("#table-wrap");
+      for (let i = 0; i < 30; i++) {
+        await h.page.keyboard.press("ArrowDown");
+        const name = await h.page.evaluate(() => document.activeElement?.querySelector?.(".name-text")?.textContent);
+        if (name === "IMG_2042.jpg") break;
+      }
+      await h.page.keyboard.press("Shift+F10");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot();
+      await h.axe("#menu", "menu");
+    },
+  },
+  {
+    name: "seleccion-mas",
+    title: "La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a",
+    how: "«Viajes» → clic en un documento → ⋯ en la barra de estado.",
+    widths: [900],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.row("Notas del viaje.docx").scrollIntoViewIfNeeded();
+      await h.row("Notas del viaje.docx").click();
+      await h.page.click("#selection-more");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot();
+      await h.axe("#menu", "menu");
+    },
+  },
+  {
+    name: "camara-teclado",
+    title: "Cámara por años con el teclado: ↓ lleva el foco y el cursor a un año; Intro lo abre",
+    how: "Cámara → ↓ ↓ (el foco en el segundo año) → Intro.",
+    parts: { abierto: "tras Intro: el año abierto" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      await h.page.focus("#table-wrap");
+      await h.page.keyboard.press("ArrowDown");
+      await h.page.keyboard.press("ArrowDown");
+      await h.wait(150);
+      await h.shot();
+      await h.page.keyboard.press("Enter");
+      await h.listed();
+      await h.shot("abierto");
+    },
+  },
 ];
 
 /** Lo que el arnés no puede dibujar, y por qué. */
@@ -1295,16 +1386,21 @@ export const NOT_CAPTURED = [
     why: "Llega por un Channel del updater; no simulado. Sí está el aviso de «versión nueva».",
   },
   {
-    what: "Barra de título y marco de la ventana de macOS",
-    why: "Las capturas son solo el contenido del webview.",
+    what: "Barra de título y marco de la ventana",
+    why:
+      "Las capturas son solo el contenido del webview. En macOS la barra de herramientas es la de título: sus semáforos se " +
+      "simulan como en el prototipo (tres círculos donde los pone trafficLightPosition); que arrastren, el doble clic y la " +
+      "pantalla completa solo se ven en la app (PENDING_TESTS.md §38). En Windows y Linux falta la barra de título del sistema.",
   },
   {
     what: "Barras de desplazamiento",
     why: "Chrome headless las oculta; en macOS suelen ser superpuestas y tampoco se ven hasta desplazar.",
   },
   {
-    what: "Windows y Linux",
-    why: "Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible).",
+    what: "Windows y Linux, salvo las variantes -windows y -linux",
+    why:
+      "Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible). Las variantes con " +
+      "`platforms` cambian el agente de usuario: la ventana sin semáforos, con atajos de Ctrl, pero con las fuentes del Mac.",
   },
   {
     what: "Permiso de Fotos denegado o restringido",

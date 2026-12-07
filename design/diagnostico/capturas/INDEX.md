@@ -5,16 +5,19 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 20:11 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-07 21:16 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
 
-Salvo que se diga otra cosa, cada captura es a 1280×800 en modo claro. Los nombres siguen
-`NN-nombre[-parte][-ancho][-dark].png`. Advertencia común a todas: las fuentes son las del
-Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico al de la app.
+Salvo que se diga otra cosa, cada captura es a 1280×800 en modo claro y con la ventana de
+macOS (la barra de herramientas es la de título; los semáforos, simulados como en el
+prototipo). Los nombres siguen `NN-nombre[-parte][-ancho][-windows|-linux][-dark].png`;
+las de Windows y Linux no dibujan la barra de título del sistema. Advertencia común a todas:
+las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
+idéntico al de la app.
 
-99 capturas.
+114 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -23,6 +26,8 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [03-raiz.png](03-raiz.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
 | [03-raiz-900.png](03-raiz-900.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (900×700) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
 | [03-raiz-1440.png](03-raiz-1440.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (1440×900) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
+| [03-raiz-linux.png](03-raiz-linux.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (Linux (barra de título del sistema)) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
+| [03-raiz-windows.png](03-raiz-windows.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (Windows (barra de título del sistema)) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
 | [03-raiz-dark.png](03-raiz-dark.png) | Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos (modo oscuro) | Abrir la app con sesión. | En la barra lateral, «O2 Cloud» y las carpetas fijadas en los ajustes del arnés (Viajes, Facturas 2025 y Trabajo); la raíz entera está en la tabla. |
 | [04-carpeta.png](04-carpeta.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
 | [04-carpeta-900.png](04-carpeta-900.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas (900×700) | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
@@ -30,7 +35,9 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [04-carpeta-dark.png](04-carpeta-dark.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas (modo oscuro) | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
 | [04-carpeta-final.png](04-carpeta-final.png) | Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas — final de la lista: archivo en partes («trozos»), «incompleto», vídeos | Barra lateral → «Viajes». | Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos). |
 | [05-orden-anadido.png](05-orden-anadido.png) | «Viajes» ordenada por «Añadido» (más recientes primero) | Barra lateral → «Viajes» → cabecera «Añadido». |  |
-| [06-seleccion.png](06-seleccion.png) | Varias filas seleccionadas: barra de selección con Descargar / Mover a la papelera | «Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra. |  |
+| [06-seleccion.png](06-seleccion.png) | Varias filas seleccionadas: la barra de estado con la selección y sus acciones (Descargar, Mover a…, papelera, ⋯) | «Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra. |  |
+| [06-seleccion-900.png](06-seleccion-900.png) | Varias filas seleccionadas: la barra de estado con la selección y sus acciones (Descargar, Mover a…, papelera, ⋯) (900×700) | «Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra. |  |
+| [06-seleccion-windows.png](06-seleccion-windows.png) | Varias filas seleccionadas: la barra de estado con la selección y sus acciones (Descargar, Mover a…, papelera, ⋯) (Windows (barra de título del sistema)) | «Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra. |  |
 | [07-menu-contextual.png](07-menu-contextual.png) | Menú contextual de un archivo | «Viajes» → clic derecho en una foto. |  |
 | [07-menu-contextual-varios.png](07-menu-contextual-varios.png) | Menú contextual de un archivo — menú contextual con varios elementos seleccionados (carpeta incluida) | «Viajes» → clic derecho en una foto. |  |
 | [08-menu-subir.png](08-menu-subir.png) | Menú «＋ Subir ▾» | Raíz → botón «＋ Subir ▾». |  |
@@ -73,9 +80,9 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [34-aviso-info.png](34-aviso-info.png) | Aviso informativo: «Aquí no se puede subir…» | Momentos → soltar un archivo sobre la ventana (evento tauri://drag-drop del arnés). |  |
 | [35-aviso-actualizacion.png](35-aviso-actualizacion.png) | Aviso con botón: hay una versión nueva de la app | Arranque con el updater devolviendo la 0.5.7. |  |
 | [36-aviso-error.png](36-aviso-error.png) | Aviso de error: búsqueda de una sola letra | Escribir «a» en el buscador y pulsar Intro. |  |
-| [37-aviso-exito.png](37-aviso-exito.png) | Aviso de éxito: carpeta creada | Raíz → «Nueva carpeta» → «Presupuestos 2026» → Intro. |  |
+| [37-aviso-exito.png](37-aviso-exito.png) | Aviso de éxito: carpeta creada | Raíz → Subir › Nueva carpeta… → «Presupuestos 2026» → Intro. |  |
 | [38-sesion-caducada.png](38-sesion-caducada.png) | Sesión caducada: aviso de error y diálogo de login | Arranque con sesión, pero el listado falla con «La sesión de O2 ha caducado…»; la sesión ya no está. |  |
-| [39-modal-nueva-carpeta.png](39-modal-nueva-carpeta.png) | Diálogo «Nueva carpeta» | Raíz → «Nueva carpeta» → escribir un nombre. |  |
+| [39-modal-nueva-carpeta.png](39-modal-nueva-carpeta.png) | Diálogo «Nueva carpeta» | Raíz → Subir › Nueva carpeta… → escribir un nombre. |  |
 | [40-modal-renombrar.png](40-modal-renombrar.png) | Diálogo «Renombrar archivo» | «Viajes» → clic derecho en «Notas del viaje.docx» → «Renombrar…». |  |
 | [41-modal-mover.png](41-modal-mover.png) | Diálogo «Mover a…» con el árbol de carpetas | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
 | [41-modal-mover-casa.png](41-modal-mover-casa.png) | Diálogo «Mover a…» con el árbol de carpetas — tras entrar en «Casa» dentro del diálogo (ruta y subcarpeta) | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
@@ -117,13 +124,24 @@ Chrome del Mac (San Francisco, como WKWebView), pero el render no es idéntico a
 | [58-busqueda-ambito-una-letra.png](58-busqueda-ambito-una-letra.png) | Buscador con su ámbito: «Buscar en Papelera» y, al escribir, «Buscar «img» en todo O2 Cloud ↵» — con una sola letra en «Viajes»: la pista de 2 letras en lugar de la opción | Barra lateral → «Papelera» → escribir «img» en el buscador, sin pulsar Intro. |  |
 | [59-transferencias-sesion-caducada.png](59-transferencias-sesion-caducada.png) | Actividad: la sesión caduca con la cola a medias; un solo mensaje, en la cabecera, con «Iniciar sesión…» | Cola con una subida en curso → el backend la pausa por la sesión (queue-changed con paused: "session", la subida otra vez en cola con «Esperando a que inicies sesión en O2»). | El diálogo de login no se abre solo (critica.md E2): lo abre «Iniciar sesión…». El escenario falla si sale. La sesión del arnés sigue «Conectado»: la app no la vuelve a mirar por esto. |
 | [59-transferencias-sesion-caducada-cerrado.png](59-transferencias-sesion-caducada-cerrado.png) | Actividad: la sesión caduca con la cola a medias; un solo mensaje, en la cabecera, con «Iniciar sesión…» — el panel cerrado: la llave y el punto ámbar en el botón, y el pie de la barra lateral | Cola con una subida en curso → el backend la pausa por la sesión (queue-changed con paused: "session", la subida otra vez en cola con «Esperando a que inicies sesión en O2»). | El diálogo de login no se abre solo (critica.md E2): lo abre «Iniciar sesión…». El escenario falla si sale. La sesión del arnés sigue «Conectado»: la app no la vuelve a mirar por esto. |
+| [60-ventana-estrecha-550.png](60-ventana-estrecha-550.png) | La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas (550×360) | Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón. | En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); aquí, sin zoom de verdad, el sitio de 100 %. |
+| [60-ventana-estrecha-550-linux.png](60-ventana-estrecha-550-linux.png) | La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas (550×360, Linux (barra de título del sistema)) | Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón. | En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); aquí, sin zoom de verdad, el sitio de 100 %. |
+| [60-ventana-estrecha-550-dark.png](60-ventana-estrecha-550-dark.png) | La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas (550×360, modo oscuro) | Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón. | En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); aquí, sin zoom de verdad, el sitio de 100 %. |
+| [60-ventana-estrecha-cajon-550.png](60-ventana-estrecha-cajon-550.png) | La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas — el cajón abierto con el teclado: el foco en el lugar actual y el resto de la ventana inerte (550×360) | Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón. | En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); aquí, sin zoom de verdad, el sitio de 100 %. |
+| [60-ventana-estrecha-cajon-550-linux.png](60-ventana-estrecha-cajon-550-linux.png) | La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas — el cajón abierto con el teclado: el foco en el lugar actual y el resto de la ventana inerte (550×360, Linux (barra de título del sistema)) | Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón. | En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); aquí, sin zoom de verdad, el sitio de 100 %. |
+| [60-ventana-estrecha-cajon-550-dark.png](60-ventana-estrecha-cajon-550-dark.png) | La ventana por defecto al 200 % (550×360): la barra lateral es un cajón que se abre desde la barra de herramientas — el cajón abierto con el teclado: el foco en el lugar actual y el resto de la ventana inerte (550×360, modo oscuro) | Ventana de 1100×720 con ⌘+ hasta 200 % (o una ventana estrecha) → «Viajes», con una foto elegida; el botón de la barra lateral abre el cajón. | En macOS los semáforos no crecen con el zoom: la app les guarda menos sitio cuanto más zoom (main.ts, applyPlatformChrome); aquí, sin zoom de verdad, el sitio de 100 %. |
+| [61-menu-fila-teclado.png](61-menu-fila-teclado.png) | El menú de una fila desde el teclado (Mayús+F10), con el foco en su primera orden | «Viajes» → ↓ con el foco en la lista hasta «IMG_2042.jpg» → Mayús+F10 (o la tecla de menú). |  |
+| [62-seleccion-mas.png](62-seleccion-mas.png) | La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a | «Viajes» → clic en un documento → ⋯ en la barra de estado. |  |
+| [62-seleccion-mas-900.png](62-seleccion-mas-900.png) | La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a (900×700) | «Viajes» → clic en un documento → ⋯ en la barra de estado. |  |
+| [63-camara-teclado.png](63-camara-teclado.png) | Cámara por años con el teclado: ↓ lleva el foco y el cursor a un año; Intro lo abre | Cámara → ↓ ↓ (el foco en el segundo año) → Intro. |  |
+| [63-camara-teclado-abierto.png](63-camara-teclado-abierto.png) | Cámara por años con el teclado: ↓ lleva el foco y el cursor a un año; Intro lo abre — tras Intro: el año abierto | Cámara → ↓ ↓ (el foco en el segundo año) → Intro. |  |
 
 ## No capturado
 
 - **Diálogos nativos (plugin-dialog)**: «Mover a la papelera», «Vaciar papelera», «Borrar para siempre», «Olvidar biblioteca», «Limpiar terminadas» con partes, «Cancelar transferencia» / «Quitar de la cola», «Antes de subir» (reparar), «Reparar», el resumen de «Sincronizar carpeta» y los selectores de archivos y carpetas son hojas nativas de macOS, no HTML. El arnés registra la llamada (`__harness.dialogs`) y contesta «Cancelar».
 - **Ventana de login de O2**: La abre el CLI (`o2cloud login`) fuera de la app; el arnés nunca llama al CLI.
 - **Instalación de una actualización (progreso de descarga de la app)**: Llega por un Channel del updater; no simulado. Sí está el aviso de «versión nueva».
-- **Barra de título y marco de la ventana de macOS**: Las capturas son solo el contenido del webview.
+- **Barra de título y marco de la ventana**: Las capturas son solo el contenido del webview. En macOS la barra de herramientas es la de título: sus semáforos se simulan como en el prototipo (tres círculos donde los pone trafficLightPosition); que arrastren, el doble clic y la pantalla completa solo se ven en la app (PENDING_TESTS.md §38). En Windows y Linux falta la barra de título del sistema.
 - **Barras de desplazamiento**: Chrome headless las oculta; en macOS suelen ser superpuestas y tampoco se ven hasta desplazar.
-- **Windows y Linux**: Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible).
+- **Windows y Linux, salvo las variantes -windows y -linux**: Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible). Las variantes con `platforms` cambian el agente de usuario: la ventana sin semáforos, con atajos de Ctrl, pero con las fuentes del Mac.
 - **Permiso de Fotos denegado o restringido**: Solo se captura el estado «sin decidir»; los otros cambian solo el texto del mismo panel.

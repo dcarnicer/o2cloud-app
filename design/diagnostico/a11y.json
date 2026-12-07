@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 20:13",
+  "generated": "2026-12-07 21:18",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
@@ -14,28 +14,28 @@
       "error": null
     },
     "lista-teclado": {
-      "ok": 7,
-      "fallos": 5,
+      "ok": 12,
+      "fallos": 0,
       "error": null
     },
     "filas-virtuales": {
-      "ok": 0,
-      "fallos": 5,
+      "ok": 5,
+      "fallos": 0,
       "error": null
     },
     "menu-contextual-teclado": {
-      "ok": 0,
-      "fallos": 1,
+      "ok": 1,
+      "fallos": 0,
       "error": null
     },
     "menu-subir": {
-      "ok": 4,
-      "fallos": 4,
+      "ok": 8,
+      "fallos": 0,
       "error": null
     },
     "dialogos": {
-      "ok": 4,
-      "fallos": 8,
+      "ok": 7,
+      "fallos": 5,
       "error": null
     },
     "dialogo-login": {
@@ -54,13 +54,13 @@
       "error": null
     },
     "orden-columnas": {
-      "ok": 0,
-      "fallos": 1,
+      "ok": 1,
+      "fallos": 0,
       "error": null
     },
     "nombres": {
-      "ok": 3,
-      "fallos": 3,
+      "ok": 6,
+      "fallos": 0,
       "error": null
     },
     "objetivos": {
@@ -89,8 +89,8 @@
       "error": null
     },
     "zoom": {
-      "ok": 13,
-      "fallos": 1,
+      "ok": 14,
+      "fallos": 0,
       "error": null
     },
     "colores-forzados": {
@@ -119,89 +119,39 @@
         {
           "id": "orden",
           "ok": null,
-          "text": "64 paradas de Tab hasta dar la vuelta",
+          "text": "14 paradas de Tab hasta dar la vuelta",
           "data": [
-            "button «Conectado» (#session-badge)",
-            "button «Actividad: todo al día» (#activity-btn)",
-            "button «Ajustes» (#settings-btn)",
             "button «O2 Cloud» (#nav-files button.place)",
             "button «Todo al día» (#activity-summary button.activity-line)",
-            "button «O2 Cloud» (#breadcrumbs button.crumb)",
+            "button «Ajustes» (#settings-btn)",
+            "button «Subir» (#upload-btn)",
             "button «Recargar» (#refresh-btn)",
             "searchbox «Buscar en O2 Cloud» (#search)",
-            "button «＋ Subir ▾» (#upload-btn)",
-            "button «Nueva carpeta» (#new-folder-btn)",
+            "button «Actividad: todo al día» (#activity-btn)",
             "checkbox «Seleccionar todo» (#select-all)",
             "button «Nombre» (#table-wrap button.sort.asc)",
             "button «Tamaño» (#table-wrap button.sort)",
             "button «Fecha» (#table-wrap button.sort)",
             "button «Añadido» (#table-wrap button.sort)",
-            "checkbox «Seleccionar Administración» (#file-list input)",
-            "button «Añadir Administración a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Casa» (#file-list input)",
-            "button «Añadir Casa a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Coche» (#file-list input)",
-            "button «Añadir Coche a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Copias de seguridad» (#file-list input)",
-            "button «Añadir Copias de seguridad a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Escaneos» (#file-list input)",
-            "button «Añadir Escaneos a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Facturas 2025» (#file-list input)",
-            "button «Quitar Facturas 2025 de la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Fotos antiguas» (#file-list input)",
-            "button «Añadir Fotos antiguas a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Libros» (#file-list input)",
-            "button «Añadir Libros a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Música» (#file-list input)",
-            "button «Añadir Música a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Recetas» (#file-list input)",
-            "button «Añadir Recetas a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Trabajo» (#file-list input)",
-            "button «Quitar Trabajo de la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Viajes» (#file-list input)",
-            "button «Quitar Viajes de la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Léeme.pdf» (#file-list input)",
-            "button «Descargar» (#file-list button.row-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Lista de la compra.txt» (#file-list input)",
-            "button «Descargar» (#file-list button.row-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Plantilla CV.docx» (#file-list input)",
-            "button «Descargar» (#file-list button.row-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Presupuesto reforma.xlsx» (#file-list input)",
-            "button «Descargar» (#file-list button.row-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "row «Cámara , vista de fotos 557 archivos 22,4 GB» (#file-list tr.row.virtual-row)",
             "none «» (body)"
           ]
         },
         {
           "id": "paradas-hasta-la-lista",
           "ok": true,
-          "text": "la primera parada dentro de la lista es la n.º 12 (cabecera) y la primera fila, la n.º 16: antes van la barra superior y la lateral, sin atajo para saltarlas"
+          "text": "la primera parada dentro de la lista es la n.º 9 (cabecera) y la primera fila, la n.º 13: antes van la barra superior y la lateral, sin atajo para saltarlas"
         },
         {
           "id": "foco-visible",
           "ok": true,
-          "text": "0 de 27 paradas medidas no cambian al recibir el foco",
+          "text": "0 de 13 paradas medidas no cambian al recibir el foco",
           "data": []
         },
         {
           "id": "foco-contraste-3",
           "ok": true,
-          "text": "0 de 27 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
+          "text": "0 de 13 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
           "data": []
         },
         {
@@ -215,12 +165,12 @@
           "ok": null,
           "text": "Mayús+Tab desde el final",
           "data": [
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "button «Descargar» (#file-list button.row-action)",
-            "checkbox «Seleccionar Presupuesto reforma.xlsx» (#file-list input)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "button «Descargar» (#file-list button.row-action)",
-            "checkbox «Seleccionar Plantilla CV.docx» (#file-list input)"
+            "row «Cámara , vista de fotos 557 archivos 22,4 GB» (#file-list tr.row.virtual-row)",
+            "button «Añadido» (#table-wrap button.sort)",
+            "button «Fecha» (#table-wrap button.sort)",
+            "button «Tamaño» (#table-wrap button.sort)",
+            "button «Nombre» (#table-wrap button.sort.asc)",
+            "checkbox «Seleccionar todo» (#select-all)"
           ]
         }
       ],
@@ -239,7 +189,7 @@
         {
           "id": "lista-una-parada",
           "ok": false,
-          "text": "recorrer la lista de 64 filas pide 200 pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro"
+          "text": "recorrer la lista de 64 filas pide 5 pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro"
         },
         {
           "id": "muestra",
@@ -250,14 +200,7 @@
             "button «Tamaño» (#table-wrap button.sort) · cambio 292px, ≥3:1 292/122",
             "button «Fecha» (#table-wrap button.sort) · cambio 252px, ≥3:1 252/102",
             "button «Añadido» (#table-wrap button.sort) · cambio 304px, ≥3:1 304/127",
-            "checkbox «Seleccionar Lisboa 2024» (#file-list input) · cambio 160px, ≥3:1 160/56",
-            "button «Añadir Lisboa 2024 a la barra lateral» (#file-list button.row-action.pin-action) · cambio 247px, ≥3:1 161/96",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Pirineo 2025» (#file-list input)",
-            "button «Añadir Pirineo 2025 a la barra lateral» (#file-list button.row-action.pin-action)",
-            "button «Mover a la papelera» (#file-list button.row-action.danger)",
-            "checkbox «Seleccionar Roma 2023» (#file-list input)",
-            "button «Añadir Roma 2023 a la barra lateral» (#file-list button.row-action.pin-action)"
+            "row «Seleccionar Lisboa 2024 Lisboa 2024 , carpeta 46 archivos 1,7 GB Añadir Lisboa 2024 a la barra lateral Mover Lisboa 2024 a la papelera» (#file-list tr.row.folder-row) · cambio 4312px, ≥3:1 4288/2160"
           ]
         },
         {
@@ -266,10 +209,13 @@
           "text": "la fila en el árbol de accesibilidad",
           "data": {
             "role": "row",
-            "name": "",
-            "nameFrom": null,
+            "name": "Seleccionar Lisboa 2024 Lisboa 2024 , carpeta 46 archivos 1,7 GB Añadir Lisboa 2024 a la barra lateral Mover Lisboa 2024 a la papelera",
+            "nameFrom": "contents",
             "ignored": false,
-            "props": {}
+            "props": {
+              "focusable": true,
+              "selected": false
+            }
           }
         }
       ],
@@ -304,18 +250,22 @@
         {
           "id": "foco-sigue-al-cursor",
           "ok": true,
-          "text": "tras ↓ el foco sigue en #table-wrap: la fila elegida no tiene el foco, ni el lector de pantalla la anuncia"
+          "text": "tras ↓ el foco sigue en #file-list tr.row.folder-row: la fila elegida no tiene el foco, ni el lector de pantalla la anuncia"
         },
         {
           "id": "fila-seleccionada-expuesta",
-          "ok": false,
-          "text": "la fila elegida se expone como row «» sin estado seleccionado (solo la casilla, si se llega a ella)",
+          "ok": true,
+          "text": "la fila elegida se expone como row «Seleccionar Lisboa 2024 Lisboa 2024 , ca» sin estado seleccionado (solo la casilla, si se llega a ella)",
           "data": {
             "role": "row",
-            "name": "",
-            "nameFrom": null,
+            "name": "Seleccionar Lisboa 2024 Lisboa 2024 , carpeta 46 archivos 1,7 GB Añadir Lisboa 2024 a la barra lateral Mover Lisboa 2024 a la papelera",
+            "nameFrom": "contents",
             "ignored": false,
-            "props": {}
+            "props": {
+              "focusable": true,
+              "focused": true,
+              "selected": true
+            }
           }
         },
         {
@@ -335,13 +285,13 @@
         },
         {
           "id": "intro-con-foco-en-boton",
-          "ok": false,
-          "text": "con el foco en «Recargar», ↓ elige «Lisboa 2024» e Intro pulsa «Recargar» y se queda en «Viajes»"
+          "ok": true,
+          "text": "con el foco en «Recargar», ↓ elige «Lisboa 2024» e Intro lo abre"
         },
         {
           "id": "foco-tras-ruta",
-          "ok": false,
-          "text": "tras Intro en la ruta («Viajes») el foco queda en body"
+          "ok": true,
+          "text": "tras Intro en la ruta («Viajes») el foco queda en #table-wrap"
         },
         {
           "id": "espacio-vista-previa",
@@ -355,13 +305,13 @@
         },
         {
           "id": "visor-espacio-en-boton",
-          "ok": false,
-          "text": "Espacio con el foco en «Descargar» cierra el visor sin descargar (Intro sí lo pulsa)"
+          "ok": true,
+          "text": "Espacio con el foco en «Descargar» descarga (Intro sí lo pulsa)"
         },
         {
           "id": "visor-devuelve-el-foco",
-          "ok": false,
-          "text": "al cerrar el visor el foco vuelve a body"
+          "ok": true,
+          "text": "al cerrar el visor el foco vuelve a #file-list tr.row.file-row"
         }
       ],
       "shots": [],
@@ -376,28 +326,28 @@
       "items": [
         {
           "id": "abrir-Cámara (por años)",
-          "ok": false,
-          "text": "Cámara (por años): 6 filas; ↓ + Intro no hace nada; controles dentro de las filas: ninguno"
+          "ok": true,
+          "text": "Cámara (por años): 6 filas; ↓ + Intro abre «Todo»; controles dentro de las filas: Todo, grupo557 archivos22,4 GB, 2026, año64 archivos2,8 GB, 2025, año212 archivos8,4 GB, 2024, año180 archivos6,7 GB, 2023, año95 archivos4,2 GB, Sin fecha, año6 archivos272 MB"
         },
         {
           "id": "abrir-Música › Álbumes",
-          "ok": false,
-          "text": "Música › Álbumes: 6 filas; ↓ + Intro no hace nada; controles dentro de las filas: Reproducir Luces de ciudad, Reproducir Mareas, Reproducir Norte, Reproducir Sinfonía en gris, Reproducir Verano 2025, Reproducir Sin álbum"
+          "ok": true,
+          "text": "Música › Álbumes: 6 filas; ↓ + Intro abre «Luces de ciudad · Banda Sintética»; controles dentro de las filas: Luces de ciudad, álbum6 canciones · Banda Sintética53,8 MB, Reproducir Luces de ciudad, Mareas, álbum7 canciones · Los Ejemplos60,9 MB, Reproducir Mareas, Norte, álbum6 canciones · Cuarteto Ficticio50,9 MB, Reproducir Norte, Sinfonía en gris, álbum4 canciones · Orquesta de Prueba42,9 MB, Reproducir Sinfonía en gris, Verano 2025, álbum4 canciones · Varios artistas32,3 MB, Reproducir Verano 2025, Sin álbum, álbum7 canciones36,0 MB, Reproducir Sin álbum"
         },
         {
           "id": "abrir-Música › Carpetas",
-          "ok": false,
-          "text": "Música › Carpetas: 7 filas; ↓ + Intro no hace nada; controles dentro de las filas: Reproducir Luces de ciudad, Reproducir Mareas, Reproducir Música, Reproducir Norte, Reproducir Sinfonía en gris, Reproducir Verano 2025, Reproducir Viajes"
+          "ok": true,
+          "text": "Música › Carpetas: 7 filas; ↓ + Intro abre «Luces de ciudad»; controles dentro de las filas: Luces de ciudad, carpeta de música6 canciones · Música/Banda Sintética53,8 MB, Reproducir Luces de ciudad, Mareas, carpeta de música7 canciones · Música/Los Ejemplos60,9 MB, Reproducir Mareas, Música, carpeta de música3 canciones12,5 MB, Reproducir Música, Norte, carpeta de música6 canciones · Música/Cuarteto Ficticio50,9 MB, Reproducir Norte, Sinfonía en gris, carpeta de música4 canciones · Música/Orquesta de Prueba42,9 MB, Reproducir Sinfonía en gris, Verano 2025, carpeta de música4 canciones · Música/Recopilatorios32,3 MB, Reproducir Verano 2025, Viajes, carpeta de música4 canciones23,5 MB, Reproducir Viajes"
         },
         {
           "id": "abrir-Personas",
-          "ok": false,
-          "text": "Personas: 6 filas; ↓ + Intro no hace nada; controles dentro de las filas: ninguno"
+          "ok": true,
+          "text": "Personas: 6 filas; ↓ + Intro abre «Persona 1»; controles dentro de las filas: Persona 1, persona184 archivos—, Persona 2, persona132 archivos—, Persona 3, persona77 archivos—, Persona 4, persona41 archivos—, Persona 5, persona26 archivos—, Persona 6, persona9 archivos—"
         },
         {
           "id": "abrir-Lugares › Lista",
-          "ok": false,
-          "text": "Lugares › Lista: 15 filas; ↓ + Intro no hace nada; controles dentro de las filas: ninguno"
+          "ok": true,
+          "text": "Lugares › Lista: 15 filas; ↓ + Intro abre «Madrid»; controles dentro de las filas: Madrid, lugar412 archivos—, Barcelona, lugar96 archivos—, Valencia, lugar58 archivos—, Sevilla, lugar33 archivos—, Granada, lugar27 archivos—, Bilbao, lugar41 archivos—, Zaragoza, lugar12 archivos—, Santander, lugar64 archivos—, Málaga, lugar75 archivos—, Salamanca, lugar9 archivos—, Toledo, lugar22 archivos—, Lisboa, lugar96 archivos—, Oporto, lugar38 archivos—, Roma, lugar103 archivos—, París, lugar1240 archivos—"
         }
       ],
       "shots": [],
@@ -413,7 +363,7 @@
         {
           "id": "tecla-Shift+F10",
           "ok": null,
-          "text": "Shift+F10 con el foco en la fila: no abre el menú contextual (en Chrome headless; en macOS/WKWebView no hay tecla de menú)"
+          "text": "Shift+F10 con el foco en la fila: abre el menú contextual (en Chrome headless; en macOS/WKWebView no hay tecla de menú)"
         },
         {
           "id": "tecla-ContextMenu",
@@ -422,8 +372,8 @@
         },
         {
           "id": "acciones-sin-menu",
-          "ok": false,
-          "text": "con una fila seleccionada, controles visibles fuera del menú contextual para Renombrar/Mover a/Copiar a/Compartir: ninguno"
+          "ok": true,
+          "text": "con una fila seleccionada, controles visibles fuera del menú contextual para Renombrar/Mover a/Copiar a/Compartir: Mover a…, Más acciones: renombrar, copiar a, compartir enlace"
         }
       ],
       "shots": [],
@@ -441,7 +391,7 @@
         {
           "id": "disparador-haspopup",
           "ok": true,
-          "text": "el botón «＋ Subir ▾» anuncia que abre un menú (hasPopup=menu)"
+          "text": "el botón «Subir» anuncia que abre un menú (hasPopup=menu)"
         },
         {
           "id": "abre-con-intro",
@@ -450,18 +400,18 @@
         },
         {
           "id": "aria-expanded",
-          "ok": false,
-          "text": "el botón expone expanded=undefined con el menú abierto"
+          "ok": true,
+          "text": "el botón expone expanded=true con el menú abierto"
         },
         {
           "id": "foco-entra-en-el-menu",
-          "ok": false,
-          "text": "al abrirse el foco queda en #upload-btn"
+          "ok": true,
+          "text": "al abrirse el foco queda en #menu button.menu-item"
         },
         {
           "id": "flecha-abajo",
           "ok": true,
-          "text": "↓ lleva el foco a menuitem «Archivos…»"
+          "text": "↓ lleva el foco a menuitem «Carpeta…»"
         },
         {
           "id": "indicador-item",
@@ -469,32 +419,32 @@
           "text": "cambio al enfocar un elemento del menú",
           "data": {
             "changed": 4788,
-            "strong": 4657,
+            "strong": 4600,
             "perimeter": 448,
-            "maxRatio": 16.83,
+            "maxRatio": 16.51,
             "visible": true,
             "contrast3": true
           }
         },
         {
           "id": "fin-inicio",
-          "ok": false,
-          "text": "Fin lleva a «Archivos…»"
+          "ok": true,
+          "text": "Fin lleva a «Nueva carpeta…» (el último elemento es «Nueva carpeta…⇧⌘N»)"
         },
         {
           "id": "tab-cierra",
           "ok": true,
-          "text": "Tab dentro del menú pasa de un elemento a otro (4 paradas) y sale a body con el menú cerrado"
+          "text": "Tab dentro del menú pasa de un elemento a otro (0 paradas) y sale a #refresh-btn con el menú cerrado"
         },
         {
           "id": "esc-devuelve-el-foco",
-          "ok": false,
-          "text": "Esc cierra el menú y el foco queda en body"
+          "ok": true,
+          "text": "Esc cierra el menú y el foco queda en #upload-btn"
         },
         {
           "id": "contextual-raton",
           "ok": null,
-          "text": "tras abrir el menú contextual con el ratón el foco queda en #table-wrap"
+          "text": "tras abrir el menú contextual con el ratón el foco queda en #file-list tr.row.file-row"
         },
         {
           "id": "contextual-items",
@@ -546,13 +496,13 @@
         },
         {
           "id": "nueva-devuelve-foco",
-          "ok": false,
-          "text": "Esc cierra y el foco vuelve a body"
+          "ok": true,
+          "text": "Esc cierra y el foco vuelve a #upload-btn"
         },
         {
           "id": "renombrar-campo-con-nombre",
-          "ok": false,
-          "text": "el campo de Renombrar se llama «»"
+          "ok": true,
+          "text": "el campo de Renombrar se llama «Nombre nuevo»"
         },
         {
           "id": "renombrar-error-anunciado",
@@ -561,13 +511,13 @@
         },
         {
           "id": "renombrar-devuelve-foco",
-          "ok": false,
-          "text": "al cerrar Renombrar (abierto desde el menú) el foco queda en body"
+          "ok": true,
+          "text": "al cerrar Renombrar (abierto desde el menú) el foco queda en #file-list tr.row.file-row"
         },
         {
           "id": "mover-roles",
           "ok": false,
-          "text": "#move-list es listbox pero sus hijos son button «📁 Administración» (un listbox necesita option)"
+          "text": "#move-list es group pero sus hijos son button «Administración» (un listbox necesita option)"
         },
         {
           "id": "mover-foco-tras-entrar",
@@ -759,7 +709,7 @@
         {
           "id": "boton-del-aviso",
           "ok": false,
-          "text": "el botón del aviso de actualización está a 64 pulsaciones de Tab (sin atajo para ir a él)"
+          "text": "el botón del aviso de actualización está a 14 pulsaciones de Tab (sin atajo para ir a él)"
         },
         {
           "id": "aviso-con-boton-no-caduca",
@@ -790,8 +740,8 @@
       "items": [
         {
           "id": "aria-sort",
-          "ok": false,
-          "text": "la columna ordenada («Nombre») tiene aria-sort=null",
+          "ok": true,
+          "text": "la columna ordenada («Nombre») tiene aria-sort=ascending",
           "data": [
             {
               "text": "",
@@ -800,7 +750,7 @@
             },
             {
               "text": "Nombre",
-              "sort": null,
+              "sort": "ascending",
               "sorted": true
             },
             {
@@ -852,23 +802,20 @@
         },
         {
           "id": "sin-emoji-en-nombres",
-          "ok": false,
-          "text": "1 nombres con emoji (el lector lee «destellos», «chincheta»…)",
-          "data": [
-            "button «▶ Reproducir»"
-          ]
+          "ok": true,
+          "text": "0 nombres con emoji (el lector lee «destellos», «chincheta»…)",
+          "data": []
         },
         {
           "id": "acciones-con-contexto",
-          "ok": false,
-          "text": "botones repetidos sin el nombre del archivo: «Descargar» ×62, «Mover a la papelera» ×65, «Reproducir» ×4"
+          "ok": true,
+          "text": "botones repetidos sin el nombre del archivo: "
         },
         {
           "id": "landmarks",
           "ok": null,
           "text": "landmarks",
           "data": [
-            "banner",
             "complementary «Barra lateral»",
             "main",
             "navigation «Lugares»",
@@ -885,21 +832,21 @@
           "ok": null,
           "text": "encabezados",
           "data": [
-            "1 «Cúmulo»",
             "2 «Archivos»",
             "2 «Fotos»",
-            "2 «Biblioteca»"
+            "2 «Biblioteca»",
+            "1 «Viajes»"
           ]
         },
         {
           "id": "encabezado-de-la-carpeta",
-          "ok": false,
+          "ok": true,
           "text": "ningún encabezado dice dónde se está («Viajes» es un botón de la ruta)"
         },
         {
           "id": "titulo",
           "ok": null,
-          "text": "título del documento: «Cúmulo»"
+          "text": "título del documento: «Viajes — Cúmulo»"
         },
         {
           "id": "barra-estrecha-nombres",
@@ -920,19 +867,19 @@
         {
           "id": "objetivos-raiz",
           "ok": true,
-          "text": "raiz: 43 objetivos, 21 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "raiz: 41 objetivos, 21 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
           "id": "objetivos-carpeta-con-seleccion",
           "ok": true,
-          "text": "carpeta-con-seleccion: 58 objetivos, 29 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "carpeta-con-seleccion: 54 objetivos, 28 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
           "id": "objetivos-menu-subir",
           "ok": true,
-          "text": "menu-subir: 5 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "menu-subir: 6 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -950,7 +897,7 @@
         {
           "id": "objetivos-papelera",
           "ok": true,
-          "text": "papelera: 25 objetivos, 20 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "papelera: 25 objetivos, 19 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -972,7 +919,7 @@
           "data": [
             {
               "name": "raiz",
-              "total": 43,
+              "total": 41,
               "undersized": 21,
               "failing": 0,
               "small": [
@@ -986,8 +933,8 @@
             },
             {
               "name": "carpeta-con-seleccion",
-              "total": 58,
-              "undersized": 29,
+              "total": 54,
+              "undersized": 28,
               "failing": 0,
               "small": [
                 "#breadcrumbs button.crumb «O2 Cloud» 68.8×22.2",
@@ -996,12 +943,12 @@
                 "#table-wrap button.sort «Tamaño» 44.2×16.8",
                 "#table-wrap button.sort «Fecha» 34.1×16.8",
                 "#table-wrap button.sort «Añadido» 46.5×16.8",
-                "#file-list input «Seleccionar Lisboa 2024» 14×14 (×23)"
+                "#file-list input «Seleccionar Lisboa 2024» 14×14 (×22)"
               ]
             },
             {
               "name": "menu-subir",
-              "total": 5,
+              "total": 6,
               "undersized": 0,
               "failing": 0,
               "small": []
@@ -1027,7 +974,7 @@
             {
               "name": "papelera",
               "total": 25,
-              "undersized": 20,
+              "undersized": 19,
               "failing": 0,
               "small": [
                 "#select-all «Seleccionar todo lo de la papelera» 14×14",
@@ -1035,7 +982,7 @@
                 "#table-wrap button.sort «Tamaño» 44.2×16.8",
                 "#table-wrap button.sort.desc «Borrado» 61.4×16.8",
                 "#table-wrap button.sort «Se borra» 48.2×16.8",
-                "#file-list input «Seleccionar Borradores» 14×14 (×15)"
+                "#file-list input «Seleccionar IMG_1988.jpg» 14×14 (×14)"
               ]
             },
             {
@@ -1192,7 +1139,7 @@
         {
           "id": "separador de la ruta «›» (texto)",
           "ok": true,
-          "text": "#a1a1a6 sobre #1e1e1e: 6.48:1 (mín. 4.5:1)"
+          "text": "#a1a1a6 sobre #2a2a2b: 5.57:1 (mín. 4.5:1)"
         }
       ],
       "shots": [],
@@ -1359,22 +1306,19 @@
       "items": [
         {
           "id": "zoom-permitido",
-          "ok": false,
-          "text": "tauri.conf.json: zoomHotkeysEnabled=(no está: false); ventana 1100×720, mínimo 900×600. Sin él ⌘+ no amplía y la app no ofrece otro modo de agrandar el texto"
+          "ok": true,
+          "text": "tauri.conf.json: zoomHotkeysEnabled=true; ventana 1100×720, mínimo 900×600. Sin él ⌘+ no amplía y la app no ofrece otro modo de agrandar el texto"
         },
         {
           "id": "tamanos-de-letra",
           "ok": null,
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
-            "15px": 12,
-            "12px": 73,
             "11px": 4,
-            "16px": 11,
-            "13px": 96,
-            "20px": 6,
-            "40px": 2,
-            "24px": 2
+            "13px": 85,
+            "12px": 86,
+            "20px": 1,
+            "15px": 11
           }
         },
         {
@@ -1500,7 +1444,7 @@
           "text": "elemento del menú con foco: 880 píxeles cambian (con outline: 0, el fondo de acento desaparece en colores forzados)",
           "data": {
             "changed": 880,
-            "strong": 864,
+            "strong": 860,
             "perimeter": 448,
             "maxRatio": 11.31,
             "visible": true,

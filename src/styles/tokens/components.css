@@ -5,12 +5,20 @@
  */
 
 :root {
-  /* Medidas de la ventana */
-  --ui-topbar-height: 52px;
+  /* Medidas de la ventana (design/prototipo/tokens.css) */
+  --ui-toolbar-height: 52px; /* la barra unificada: en macOS, también la de título */
+  --ui-viewbar-height: 44px; /* la barra de algunas vistas, debajo (Música, Papelera…) */
+  --ui-statusbar-height: 36px; /* la barra de estado y de la selección */
   --ui-sidebar-width: 208px;
-  --ui-sidebar-width-compact: 64px; /* bloque de 760 px, hoy solo con zoom */
+  --ui-drawer-width: 240px; /* la barra lateral como cajón (ventana estrecha o zoom) */
+  /* Lo que ocupan los botones de la ventana de macOS (semáforos) desde el
+     borde izquierdo: 20 px de margen + 3 × 12 px + 2 × 8 px + aire. Con la
+     barra lateral como cajón, la barra de herramientas empieza después. Son
+     del sistema y no crecen con el zoom: main.ts (applyPlatformChrome) lo
+     divide por el zoom de la vista web. */
+  --ui-traffic-lights-width: 78px;
   --ui-activity-width: 320px; /* panel Actividad (patterns/activity.css) */
-  --ui-activity-header-height: 52px; /* su cabecera: centrada con la barra de la ruta */
+  --ui-activity-header-height: var(--ui-toolbar-height); /* su cabecera, en la misma fila */
   --ui-dialog-width-sm: 440px;
   --ui-dialog-width-md: 620px; /* .modal-card.wide */
 
@@ -39,13 +47,13 @@
   --ui-icon-size-sm: 16px;
   --ui-icon-size-md: 20px;
   --ui-icon-size-lg: 24px;
-  --ui-empty-icon-size: 40px; /* estado vacío de Papelera y Enlaces, sin sesión; y los glifos */
+  --ui-empty-icon-size: 40px; /* el icono de un estado vacío o sin sesión */
 
   /* Barra lateral: los iconos de los lugares, en el acento */
   --ui-sidebar-icon: var(--ui-accent-text);
 
   /* Marca de Cúmulo (design/icono/marca-c.svg): a una tinta, en el acento */
-  --ui-brand-mark-size: 24px; /* barra superior */
+  --ui-brand-mark-size: 24px;
   --ui-brand-mark-size-sm: 20px; /* inicio de sesión; por debajo de 20, solo el contorno */
   --ui-brand-mark-fg: var(--ui-accent-text);
 

@@ -35,6 +35,27 @@
   color: var(--ui-selected-fg);
 }
 
+/* With icons (macOS 26's menus have them): a column of their own, in grey;
+   white with the item, as its text. */
+.menu-icon {
+  display: inline-flex;
+  flex: none;
+  width: var(--ui-icon-size-sm);
+  margin-right: calc(var(--ui-space-2) - var(--ui-space-4));
+  color: var(--ui-text-secondary);
+}
+
+.menu-item:hover:not(:disabled) .menu-icon,
+.menu-item:focus-visible .menu-icon,
+.menu-item.danger .menu-icon {
+  color: inherit;
+}
+
+.menu-label {
+  flex: 1;
+  min-width: 0;
+}
+
 .menu-item.danger {
   color: var(--ui-danger-fg);
 }
@@ -46,6 +67,7 @@
 }
 
 .menu-hint {
+  flex: none;
   margin-left: auto;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);

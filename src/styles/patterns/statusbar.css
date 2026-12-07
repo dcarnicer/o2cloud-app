@@ -1,0 +1,69 @@
+/*
+ * La barra de estado, como la de Finder (design/prototipo/archivos.html): lo
+ * que tiene la vista («3 carpetas · 61 archivos») o, con una selección,
+ * cuánto («4 seleccionados de 64 · 1,21 GB») y sus acciones: Descargar,
+ * Mover a…, la papelera (un botón normal: se deshace) y ⋯ con el resto
+ * (Copiar a…, Compartir enlace…, Renombrar…). En Papelera, Restaurar y
+ * Borrar para siempre; en Enlaces, Copiar enlace y Dejar de compartir. Una
+ * sola fila a cualquier ancho: el texto cede antes que los botones.
+ */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  height: var(--ui-statusbar-height);
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--ui-space-2) 0 var(--ui-content-padding-x);
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-app);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.statusbar-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statusbar-text strong {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.statusbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  flex: none;
+}
+
+/* The bar's buttons, a step smaller than the toolbar's: 24 px. */
+.statusbar :is(.secondary-btn, .danger-btn).small {
+  height: var(--ui-control-height-sm);
+  padding: 0 var(--ui-control-padding-x-sm);
+  gap: var(--ui-space-1);
+  font-size: var(--ui-font-size-sm);
+}
+
+.statusbar .icon-btn {
+  width: var(--ui-control-height-sm);
+  height: var(--ui-control-height-sm);
+}
+
+/* Narrow: the buttons keep their icon; their words go (they stay as their
+   names for a screen reader). */
+@container contenido (max-width: 559px) {
+  .statusbar :is(.secondary-btn, .danger-btn).small:has([data-icon]) {
+    width: var(--ui-control-height-sm);
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+}

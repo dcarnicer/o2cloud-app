@@ -112,6 +112,64 @@
   cursor: default;
 }
 
+/* The keyboard's row (the list's one Tab stop, main.ts: updateSelection):
+   a ring inside its rounded block, drawn by its cells as its background is.
+   On the accent, white (--ui-focus-color of .row.selected). */
+.row:focus {
+  outline: none;
+}
+
+.row:focus-visible > td {
+  box-shadow:
+    inset 0 var(--ui-focus-width) var(--ui-focus-color),
+    inset 0 calc(-1 * var(--ui-focus-width)) var(--ui-focus-color);
+}
+
+.row:focus-visible > td:first-child {
+  box-shadow:
+    inset var(--ui-focus-width) 0 var(--ui-focus-color),
+    inset 0 var(--ui-focus-width) var(--ui-focus-color),
+    inset 0 calc(-1 * var(--ui-focus-width)) var(--ui-focus-color);
+}
+
+.row:focus-visible > td:last-child {
+  box-shadow:
+    inset calc(-1 * var(--ui-focus-width)) 0 var(--ui-focus-color),
+    inset 0 var(--ui-focus-width) var(--ui-focus-color),
+    inset 0 calc(-1 * var(--ui-focus-width)) var(--ui-focus-color);
+}
+
+/* Selected, the white ring goes 1 px in, so the accent frames it (on the
+   window's white, a white ring at the edge wouldn't be seen). */
+.row.selected:focus-visible > td {
+  --ring: calc(var(--ui-focus-width) + 1px);
+  box-shadow:
+    inset 0 1px var(--ui-selected-bg),
+    inset 0 -1px var(--ui-selected-bg),
+    inset 0 var(--ring) var(--ui-focus-color),
+    inset 0 calc(-1 * var(--ring)) var(--ui-focus-color);
+}
+
+.row.selected:focus-visible > td:first-child {
+  box-shadow:
+    inset 1px 0 var(--ui-selected-bg),
+    inset 0 1px var(--ui-selected-bg),
+    inset 0 -1px var(--ui-selected-bg),
+    inset var(--ring) 0 var(--ui-focus-color),
+    inset 0 var(--ring) var(--ui-focus-color),
+    inset 0 calc(-1 * var(--ring)) var(--ui-focus-color);
+}
+
+.row.selected:focus-visible > td:last-child {
+  box-shadow:
+    inset -1px 0 var(--ui-selected-bg),
+    inset 0 1px var(--ui-selected-bg),
+    inset 0 -1px var(--ui-selected-bg),
+    inset calc(-1 * var(--ring)) 0 var(--ui-focus-color),
+    inset 0 var(--ring) var(--ui-focus-color),
+    inset 0 calc(-1 * var(--ring)) var(--ui-focus-color);
+}
+
 .row:nth-child(even) > td {
   background-color: var(--ui-row-alt-bg);
 }
@@ -186,14 +244,31 @@ body:has(.sidebar :focus, .activity :focus, #search:focus) .row.selected input[t
   min-width: 0;
 }
 
+/* The kind's icon (Lucide): grey; a folder's, the accent's, as in Finder.
+   White on a selected row; with the selection waiting in grey, their own. */
 .row-icon {
   display: grid;
   place-items: center;
   flex: none;
   width: var(--ui-row-leading-size);
   height: var(--ui-row-leading-size);
-  font-size: var(--ui-icon-size-sm);
-  line-height: var(--ui-line-height-tight);
+  color: var(--ui-text-secondary);
+}
+
+.row-icon.is-folder {
+  color: var(--ui-accent-text);
+}
+
+.row.selected .row-icon {
+  color: var(--ui-selected-fg);
+}
+
+body:has(.sidebar :focus, .activity :focus, #search:focus) .row.selected .row-icon {
+  color: var(--ui-text-secondary);
+}
+
+body:has(.sidebar :focus, .activity :focus, #search:focus) .row.selected .row-icon.is-folder {
+  color: var(--ui-accent-text);
 }
 
 /* A file's thumbnail, in place of its icon once it loads: the same box. */
@@ -296,5 +371,15 @@ body:has(.sidebar :focus, .activity :focus, #search:focus) .row.selected input[t
   /* Its checkbox, drawn by the system as everywhere else. */
   .row.selected input[type="checkbox"] {
     forced-color-adjust: auto;
+  }
+
+  /* No shadows here: the keyboard's row has an outline. */
+  .row:focus-visible {
+    outline: var(--ui-focus-width) solid Highlight;
+    outline-offset: calc(-1 * var(--ui-focus-width));
+  }
+
+  .row.selected:focus-visible {
+    outline-color: HighlightText;
   }
 }

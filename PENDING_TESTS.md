@@ -1407,6 +1407,67 @@ Después de publicar:
       la página de la release y el README dicen «Cúmulo» y mantienen el
       aviso de no afiliación.
 
+#### Rediseño, fase 3B: la barra de título unificada
+
+La barra superior se va: la de herramientas del contenido es también la barra de título
+en macOS (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition` 20, 24 en
+`tauri.conf.json`), con los semáforos sobre la franja de arriba de la barra lateral y
+`data-tauri-drag-region` donde nada coge el clic. Además: iconos en lugar de emoji y
+glifos, la selección en una barra de estado abajo, la lista y sus menús con el teclado,
+la barra lateral como cajón en estrecho y el zoom de la vista web (`zoomHotkeysEnabled`).
+Qué cambia y por qué: `design/fase3/README.md` (3B). Los permisos nuevos de
+`capabilities/default.json`: `core:window:allow-start-dragging` (arrastrar) y
+`core:webview:allow-set-webview-zoom` (el zoom en macOS y Linux).
+
+- [x] `npm run build`; `cargo test` (193, 10 en vivo ignorados) con la configuración nueva,
+      que `tauri-build` valida con los permisos.
+- [x] Arnés: frente a la línea base de 3A cambian las 99 capturas, todas a propósito, y hay
+      15 nuevas (Windows y Linux, 900 px, la ventana estrecha con el cajón, el menú de una
+      fila con Mayús+F10, el ⋯ de la barra de estado, Cámara con el teclado). Línea base
+      rehecha; una segunda ejecución da 114 de 114 iguales.
+- [x] `a11y.mjs --baseline`: 0 empeoran, 23 mejoran (124 de 136, antes 101), entre ellas
+      los dos bloqueantes y `zoom-permitido`; axe sin violaciones en claro (44 pantallas y
+      diálogos) ni en oscuro (16).
+
+En `tauri dev`, en el Mac (al cambiar `tauri.conf.json` y los permisos, `tauri dev` vuelve
+a compilar y abre la ventana de nuevo):
+
+- [ ] Los semáforos están dentro de la franja de arriba de la barra lateral, a unos 20 px del
+      borde izquierdo y centrados en la fila de la barra de herramientas (a la altura de ‹ ›
+      y del título). Si quedan altos o bajos, cambiar la `y` de `trafficLightPosition` (un
+      punto por unidad; su centro tiene que quedar a 26 px del borde de arriba).
+- [ ] No se ve el título «Cúmulo» ni una barra de título gris encima del contenido.
+- [ ] La ventana se arrastra desde la franja de arriba de la barra lateral, los huecos de la
+      barra de herramientas, el título de la vista y la cabecera de Actividad; con un
+      diálogo abierto, desde su fondo; con el visor abierto, desde su fila de arriba.
+- [ ] Los botones de la barra (‹ › Subir, Recargar, Actividad, el cajón), la ruta, el
+      buscador y Lista/Mapa responden al clic y no arrastran, también en su parte de arriba
+      (el sistema reserva unos 40 px para los semáforos).
+- [ ] Doble clic en un hueco de la barra: la ventana se amplía, y otro doble clic la
+      devuelve. Tauri amplía siempre: no lee «Al hacer doble clic en la barra de título»
+      de Ajustes del Sistema › Escritorio y Dock (anotar si se echa de menos «Minimizar»).
+- [ ] Pantalla completa (botón verde o ⌃⌘F): los semáforos se van y vuelven con la barra
+      de menús; al salir, otra vez en su sitio. La franja vacía de arriba de la barra
+      lateral se queda (esperado).
+- [ ] Ventana estrecha o ⌘+ (hasta que la barra lateral pasa a cajón, por debajo de 760 px
+      de vista): la barra de herramientas empieza justo después de los semáforos (la app
+      les guarda menos sitio cuanto más zoom: `outerWidth / innerWidth`); el botón de la
+      izquierda abre el cajón y Esc, un clic fuera o abrir un lugar lo cierran. ⌘− y ⌘0
+      vuelven (el nivel de zoom no se recuerda al volver a abrir).
+- [ ] ⌥⌘0 abre y cierra Actividad sin cambiar el zoom; ⌘, abre Ajustes; ⌘[ y ⌘] van atrás y
+      adelante; Mayús+F10 en una fila abre su menú con el foco dentro.
+- [ ] El nombre de la foto del visor no queda debajo de los semáforos.
+- [ ] En oscuro, la barra y la franja como en `design/diagnostico/capturas/03-raiz-dark.png`.
+
+En Windows y Linux, con la release:
+
+- [ ] La barra de título del sistema, con «Cúmulo»; debajo, la barra de herramientas, sin
+      semáforos ni hueco a su izquierda; no arrastra la ventana ni la maximiza con doble
+      clic. La barra lateral, sólida.
+- [ ] Ctrl+más, Ctrl+menos y Ctrl+0 amplían y reducen (Windows: el zoom de WebView2;
+      Linux: el de Tauri); Ctrl+, abre Ajustes; Alt+← y Alt+→ van atrás y adelante;
+      Ctrl+Alt+0 abre Actividad sin cambiar el zoom.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

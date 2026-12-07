@@ -13,6 +13,10 @@
   color: var(--ui-text-secondary);
 }
 
+.search-icon {
+  color: var(--ui-text-secondary);
+}
+
 /* The ring goes round the box, not the bare input inside it. */
 .search:focus-within {
   outline: var(--ui-focus-width) solid var(--ui-focus-color);

@@ -102,6 +102,8 @@
   --ui-shadow-control: 0 0.5px 1px var(--ui-black-a10);
   --ui-elevation-menu: 0 0 0 0.5px var(--ui-black-a12), 0 8px 24px var(--ui-black-a16); /* menús, avisos */
   --ui-elevation-overlay: -1px 0 0 var(--ui-black-a6), -12px 0 32px var(--ui-black-a14); /* Actividad sobre el contenido */
+  --ui-elevation-drawer: 1px 0 0 var(--ui-black-a6), 12px 0 32px var(--ui-black-a14); /* la barra lateral como cajón */
+  --ui-scrim: var(--ui-black-a14); /* bajo el cajón: el contenido sigue a la vista */
   --ui-elevation-modal: 0 0 0 0.5px var(--ui-black-a12), 0 20px 60px var(--ui-black-a25);
   --ui-shadow-marker: 0 2px 6px var(--ui-black-a35); /* marcador del mapa */
   --ui-shadow-media: 0 10px 40px var(--ui-black-a50); /* foto del visor */
@@ -175,6 +177,8 @@
     --ui-shadow-control: 0 0.5px 1px var(--ui-black-a40);
     --ui-elevation-menu: 0 0 0 0.5px var(--ui-white-a12), 0 8px 24px var(--ui-black-a50);
     --ui-elevation-overlay: -1px 0 0 var(--ui-black-a60), -12px 0 32px var(--ui-black-a45);
+    --ui-elevation-drawer: 1px 0 0 var(--ui-black-a60), 12px 0 32px var(--ui-black-a45);
+    --ui-scrim: var(--ui-black-a35);
     --ui-elevation-modal: 0 0 0 0.5px var(--ui-white-a12), 0 20px 60px var(--ui-black-a60);
 
     --ui-media-outline: var(--ui-white-a8);

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 20:13",
+  "generated": "2026-12-07 21:18",
   "tool": "axe-core",
   "tags": [
     "wcag2a",
@@ -30,7 +30,7 @@
     },
     "barra-superior": {
       "title": "barra-superior",
-      "scope": ".topbar",
+      "scope": ".toolbar",
       "violations": []
     },
     "transferencias": {

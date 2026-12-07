@@ -39,9 +39,9 @@
 @import "./components/viewer.css" layer(components);
 
 @import "./patterns/app-shell.css" layer(patterns);
-@import "./patterns/topbar.css" layer(patterns);
 @import "./patterns/sidebar.css" layer(patterns);
 @import "./patterns/toolbar.css" layer(patterns);
+@import "./patterns/statusbar.css" layer(patterns);
 @import "./patterns/file-list.css" layer(patterns);
 @import "./patterns/activity.css" layer(patterns);
 @import "./patterns/settings.css" layer(patterns);

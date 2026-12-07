@@ -1,9 +1,10 @@
 /* Avisos de la esquina inferior derecha. */
 
+/* Over the status bar, not on its buttons. */
 .toast-container {
   position: fixed;
   right: var(--ui-space-4);
-  bottom: var(--ui-space-4);
+  bottom: calc(var(--ui-statusbar-height) + var(--ui-space-3));
   z-index: var(--ui-layer-toast);
   display: flex;
   flex-direction: column;
@@ -27,34 +28,26 @@
   overflow-wrap: anywhere;
 }
 
-/* The kind as a small round icon: its colour and its symbol. Blue says
-   something, red went wrong, a grey ✓ is done (colour only for the state). */
-.toast::before {
-  /* Decorative: the message says what it is (and errors are alerts). */
-  content: "i";
-  content: "i" / "";
-  flex: 0 0 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-accent-solid);
-  color: var(--ui-accent-on-solid);
-  font: var(--ui-font-weight-bold) var(--ui-font-size-xs) / var(--ui-line-height-tight) var(--ui-font-sans);
+/* The kind as an icon (Lucide), in its colour: the accent says something,
+   red went wrong, grey is done (colour only for the state). Decorative: the
+   message says what it is, and errors are alerts. */
+.toast-icon {
+  flex: none;
+  margin-top: -1px;
+  color: var(--ui-accent-text);
 }
 
-.toast.success::before {
-  content: "✓";
-  content: "✓" / "";
-  background: var(--ui-muted-solid);
-  color: var(--ui-muted-on-solid);
+.toast.success .toast-icon {
+  color: var(--ui-text-secondary);
 }
 
-.toast.error::before {
-  content: "!";
-  content: "!" / "";
-  background: var(--ui-danger-solid);
-  color: var(--ui-danger-on-solid);
+.toast.error .toast-icon {
+  color: var(--ui-danger-fg);
+}
+
+.toast-body {
+  flex: 1;
+  min-width: 0;
 }
 
 /* One with a button takes clicks (the container lets them through). */

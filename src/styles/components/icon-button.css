@@ -12,8 +12,6 @@
   border-radius: var(--ui-control-radius);
   background: transparent;
   color: var(--ui-text-secondary);
-  /* The glyphs that are still text (⚙ ‹ ↻ ✕), at an icon's size. */
-  font-size: var(--ui-icon-size-sm);
   line-height: var(--ui-line-height-tight);
 }
 

@@ -35,6 +35,19 @@
     var(--ui-shadow-control);
 }
 
+/* With icons (Lugares: Lista and Mapa, in the toolbar): the chosen one's
+   icon in the accent (design/prototipo/README.md, 7). */
+.segmented-icons button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+}
+
+.segmented-icons button[aria-pressed="true"] {
+  color: var(--ui-accent-text);
+}
+
 @media (forced-colors: active) {
   .segmented button[aria-pressed="true"] {
     forced-color-adjust: none;

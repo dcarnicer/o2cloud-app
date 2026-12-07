@@ -23,6 +23,11 @@
   color: var(--ui-text-on-media);
 }
 
+/* macOS: the window's buttons are over its corner (they're the system's). */
+:root[data-platform="mac"] .viewer-head {
+  padding-left: var(--ui-traffic-lights-width);
+}
+
 .viewer-title {
   flex: 1;
   min-width: 0;
@@ -88,10 +93,11 @@
   height: 64px;
   border: none;
   border-radius: var(--ui-radius-lg);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
   background: var(--ui-on-media-control-bg);
   color: var(--ui-text-on-media);
-  font-size: var(--ui-icon-size-lg);
-  line-height: var(--ui-line-height-tight);
 }
 
 .viewer-nav:hover {

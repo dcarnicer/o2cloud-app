@@ -37,6 +37,17 @@
   cursor: pointer;
 }
 
+.move-item .icon {
+  color: var(--ui-accent-text);
+}
+
+.move-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .move-item:last-child {
   border-bottom: 0;
 }

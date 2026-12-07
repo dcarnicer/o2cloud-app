@@ -1,7 +1,12 @@
 /*
  * Barra lateral por tareas: Archivos (O2 Cloud y las carpetas fijadas),
  * Fotos, Biblioteca, y Enlaces compartidos y Papelera en un sitio fijo;
- * debajo, el pie fijo con la actividad y el espacio usado.
+ * debajo, el pie fijo con la actividad, el espacio usado y Ajustes. Arriba,
+ * una franja tan alta como la barra de herramientas: en macOS, la de los
+ * botones de la ventana (semáforos), que la arrastra. Sólida en todas las
+ * plataformas: la translucidez de macOS pide una ventana transparente (ver
+ * design/fase3/README.md). En una ventana estrecha, o con zoom, es un cajón
+ * sobre el contenido que se abre desde la barra de herramientas.
  */
 
 .sidebar {
@@ -14,11 +19,18 @@
   background: var(--ui-surface-sidebar);
 }
 
+/* The band beside the toolbar: room for macOS's window buttons, and on every
+   platform the sections start under the toolbar's line, as in the prototype. */
+.sidebar-top {
+  height: var(--ui-toolbar-height);
+  flex: none;
+}
+
 /* What scrolls when the places don't fit; the footer stays. */
 .sidebar-nav {
   flex: 1;
   min-height: 0;
-  padding: var(--ui-space-2) var(--ui-row-inset);
+  padding: 0 var(--ui-row-inset) var(--ui-space-2);
   overflow-y: auto;
 }
 
@@ -190,15 +202,33 @@
   white-space: nowrap;
 }
 
+/* The space used and, beside it, Ajustes (⌘,). */
+.sidebar-account {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-2) 0 0 var(--ui-space-2);
+}
+
 .quota {
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-1-5);
-  padding: var(--ui-space-2) var(--ui-space-2) 0;
+  flex: 1;
+  min-width: 0;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#quota-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-btn {
+  margin-left: auto;
 }
 
 .quota-bar {
@@ -217,56 +247,41 @@
   background: var(--ui-progress-fill);
 }
 
-/* Today only with zoom: the window doesn't go below 900 px (sistema.md,
-   M-06). Icons only, each place still named for a screen reader. */
-@media (max-width: 760px) {
+/* ---- The drawer: a narrow window or zoom (200 % of the default window is
+   ≈ 550 px). The same sidebar, with its names, over the content from the
+   left; its button is in the toolbar (main.ts: openDrawer, the same width
+   in drawerQuery). Esc, a click outside or opening a place closes it. ---- */
+@media (max-width: 759px) {
   .sidebar {
-    width: var(--ui-sidebar-width-compact);
-    flex-basis: var(--ui-sidebar-width-compact);
-  }
-
-  .sidebar-nav {
-    padding: var(--ui-space-3) var(--ui-space-1-5);
-  }
-
-  .sidebar-footer {
-    padding: var(--ui-space-2) var(--ui-space-1-5);
-  }
-
-  .sidebar-label,
-  .sidebar-hint {
     display: none;
-  }
-
-  .place-label,
-  .place-count,
-  .activity-text,
-  .activity-aside,
-  #quota-text {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    /* Hidden, not cut short: no ellipsis. */
-    text-overflow: clip;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--ui-layer-drawer);
+    width: min(var(--ui-drawer-width), 85vw);
+    border-right: 0;
+    box-shadow: var(--ui-elevation-drawer);
   }
 
-  /* Without their titles, a line keeps the sections apart. */
-  .sidebar-section + .sidebar-section {
-    margin-top: var(--ui-space-2);
-    padding-top: var(--ui-space-2);
-    border-top: 1px solid var(--ui-border-subtle);
+  .drawer-open .sidebar {
+    display: flex;
   }
 
-  .place,
-  .activity-line {
-    position: relative;
-    justify-content: center;
+  .drawer-open .drawer-scrim {
+    display: block;
   }
+
+  /* (Its button in the toolbar, and the room for macOS's window buttons
+     there: patterns/toolbar.css.) */
+}
+
+.drawer-scrim {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: var(--ui-layer-drawer-scrim);
+  background: var(--ui-scrim);
 }
 
 /* Windows high contrast: where you are, in the system's selection colours. */
