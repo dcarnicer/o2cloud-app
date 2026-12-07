@@ -67,6 +67,16 @@ pub const MIN_VERSION: &str = "2.2.0";
 /// app is updated for it.
 pub const SUPPORTED_MAJOR: u64 = 2;
 
+/// Whether Settings installs newer CLIs from GitHub. Not on macOS: there the
+/// CLI keeps the session in the login keychain, which trusts programs by
+/// their signature. The bundled CLI is signed in CI with the app's
+/// certificate under a fixed identifier, so one «Permitir siempre» holds
+/// across app updates; a CLI from GitHub keeps its author's ad-hoc
+/// signature, and macOS would ask for the user's password once for each.
+/// On macOS the CLI is updated with the app (which bundles every new CLI),
+/// and a CLI Settings installed before isn't used.
+pub const MANAGED_UPDATES: bool = !cfg!(target_os = "macos");
+
 /// A command that runs the CLI at `path`. Every run of the CLI starts here:
 /// `run_inner`, `version_of`, `capabilities_of` and the live tests.
 ///
@@ -194,6 +204,7 @@ impl CliManager {
             available,
             supported: available && version_supported(&version),
             minimum_version: MIN_VERSION.into(),
+            managed_updates: MANAGED_UPDATES,
         }
     }
 
@@ -316,7 +327,7 @@ fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
         candidates.push((path, "env".into()));
     }
 
-    if let Some(path) = managed_current_path(app) {
+    if MANAGED_UPDATES && let Some(path) = managed_current_path(app) {
         candidates.push((path, "managed".into()));
     }
 
@@ -1204,6 +1215,13 @@ pub async fn download_and_install(
     version: &str,
     url: &str,
 ) -> Result<CliInfo, String> {
+    if !MANAGED_UPDATES {
+        return Err(
+            "En macOS el CLI se actualiza con la app: va firmado con su certificado para \
+             que el llavero no pida la contraseña con cada versión."
+                .into(),
+        );
+    }
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .build()
@@ -1280,6 +1298,7 @@ pub async fn download_and_install(
         available: true,
         supported: true,
         minimum_version: MIN_VERSION.into(),
+        managed_updates: MANAGED_UPDATES,
     })
 }
 

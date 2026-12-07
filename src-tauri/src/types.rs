@@ -341,6 +341,9 @@ pub struct CliInfo {
     /// False when the CLI is older than the version the app needs.
     pub supported: bool,
     pub minimum_version: String,
+    /// Whether Settings can install a newer CLI from GitHub (not on macOS:
+    /// see `cli::MANAGED_UPDATES`).
+    pub managed_updates: bool,
 }
 
 /// Storage figures as the front reads them (`get_quota`, a session's

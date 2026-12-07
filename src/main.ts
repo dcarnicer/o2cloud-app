@@ -196,6 +196,9 @@ interface CliInfo {
   available: boolean;
   supported: boolean;
   minimum_version: string;
+  /** False on macOS: the CLI is updated with the app, signed with its
+   * certificate, so the keychain doesn't ask for the password each time. */
+  managed_updates: boolean;
 }
 
 interface StorageSpace {
@@ -6213,6 +6216,12 @@ function populateSettings() {
 
   const cliDetails = $("#settings-cli-info");
   cliDetails.replaceChildren();
+  const managedUpdates = state.cli?.managed_updates ?? true;
+  $("#settings-check-update").classList.toggle("hidden", !managedUpdates);
+  if (!managedUpdates) {
+    $("#settings-install-update").classList.add("hidden");
+    $("#cli-update-result").textContent = "";
+  }
   if (state.cli?.available) {
     const lines = [
       `Versión: ${state.cli.version} (mínima ${state.cli.minimum_version})`,
@@ -6220,7 +6229,12 @@ function populateSettings() {
       `Ruta: ${state.cli.path}`,
       state.cli.supported
         ? ""
-        : "El CLI es demasiado antiguo. Pulsa «Buscar actualización» para actualizarlo.",
+        : managedUpdates
+          ? "El CLI es demasiado antiguo. Pulsa «Buscar actualización» para actualizarlo."
+          : "El CLI es demasiado antiguo. Actualiza la app: trae el que necesita.",
+      managedUpdates
+        ? ""
+        : "En macOS el CLI se actualiza con la app, firmado con su certificado, para que el llavero no pida la contraseña con cada versión.",
     ].filter(Boolean);
     for (const line of lines) {
       const div = document.createElement("div");
@@ -6228,8 +6242,9 @@ function populateSettings() {
       cliDetails.appendChild(div);
     }
   } else {
-    cliDetails.textContent =
-      "CLI no instalado. Pulsa «Buscar actualización» para descargar la última versión.";
+    cliDetails.textContent = managedUpdates
+      ? "CLI no instalado. Pulsa «Buscar actualización» para descargar la última versión."
+      : "CLI no encontrado. Reinstala la app: lo trae incluido.";
   }
 
   const libraryDetails = $("#settings-library");
@@ -6484,7 +6499,7 @@ let dismissCliUpdateNotice: (() => void) | null = null;
  * chosen by hand, and one installed from Settings wouldn't replace it.
  */
 async function notifyCliUpdate() {
-  if (state.cli?.source === "env") return;
+  if (state.cli?.source === "env" || state.cli?.managed_updates === false) return;
   let release: CliRelease;
   try {
     release = await invoke<CliRelease>("check_cli_update");

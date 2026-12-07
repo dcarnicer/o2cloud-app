@@ -336,8 +336,10 @@ the fixed identifier `es.dabi.o2cloud.cli` («Sign the bundled o2cloud CLI
 app): one «Permitir siempre» then holds for later CLIs signed alike. Checked
 on a Mac on 7 Dec 2026: 2.2.0 and 2.1.0 signed with one identity and that
 identifier read the same keychain entry without asking, while the official
-2.1.0 asked twice. A CLI updated from Settings keeps the official signature,
-so macOS asks again for it. Local builds (`app.sh`, `tauri dev`) use the
+2.1.0 asked twice. A CLI from GitHub keeps the official signature, so on
+macOS Settings doesn't install CLIs (`cli::MANAGED_UPDATES`): there the CLI
+is updated with the app, which is why each CLI release needs an app
+release. Local builds (`app.sh`, `tauri dev`) use the
 repo's binary, not re-signed.
 
 To change the CLI version:
@@ -351,7 +353,8 @@ To change the CLI version:
    as in [the README](README.md#building-the-bundled-cli).
 2. Set `MIN_VERSION` in `src-tauri/src/cli.rs` to the version being bundled:
    the app always requires the latest CLI, so a CLI updated from Settings or
-   `O2CLOUD_CLI` that is older isn't used, and Settings offers the update.
+   `O2CLOUD_CLI` that is older isn't used, and Settings offers the update
+   (Windows and Linux; on macOS the app release is the update).
    Update `SUPPORTED_MAJOR` when moving to a new major version (Settings only
    offers updates within it).
 3. Update the CLI section in `README.md` and `THIRD_PARTY_NOTICES.md` if

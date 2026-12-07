@@ -1220,8 +1220,10 @@ decidir.
 - [ ] Llavero con la release: la app publicada (CLI firmado en CI con el
       certificado propio) al actualizar desde la 0.5.6 mueve la sesión sin
       volver a entrar y sin preguntar; tras una segunda release con otro CLI,
-      sigue sin preguntar. Un CLI actualizado desde Ajustes (firma oficial)
-      pregunta una vez por versión. «Denegar»: qué ve la app.
+      sigue sin preguntar. «Denegar»: qué ve la app (mensaje en castellano).
+- [ ] Ajustes en macOS: sin «Buscar actualización» del CLI ni aviso de CLI
+      nueva al arrancar; un CLI gestionado de antes no se usa. En Windows y
+      Linux, Ajustes sigue ofreciendo e instalando la 2.x más nueva.
 - [ ] Volver a la 0.5.6 después: pide entrar de nuevo, y la 2.x vuelve a
       mover la sesión al llavero.
 - [ ] Windows: la 2.2.0 incluida, la sesión en el Administrador de

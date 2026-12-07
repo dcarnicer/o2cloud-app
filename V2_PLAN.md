@@ -30,7 +30,9 @@ CLI objetivo: **2.2.0** (2.0.0 y 2.0.1 del 6 dic, 2.1.0 y 2.2.0 del 7 dic).
   el CLI incluido en CI con el certificado de la app y el identificador fijo
   `es.dabi.o2cloud.cli`: así un «Permitir siempre» vale para los siguientes
   (probado con la 2.2.0 y la 2.1.0 firmadas igual). Un CLI actualizado desde
-  Ajustes conserva la firma oficial y pregunta una vez por versión.
+  Ajustes conservaría la firma oficial y preguntaría con cada versión: por
+  eso, en macOS, Ajustes ya no instala CLIs (decidido el 7 dic) y el CLI se
+  actualiza con la app; en Windows y Linux sigue igual.
 
 ## Lo que cambia de 1.9.1 a 2.2.0
 
