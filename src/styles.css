@@ -2944,3 +2944,78 @@ button.home-card:hover {
 .grid-layout .row.selected {
   border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
 }
+
+/* ---------- Transfers strip, under the list ---------- */
+
+.transfers-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+  margin-top: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.transfers-strip-icon {
+  color: var(--accent);
+  animation: strip-spin 1.6s linear infinite;
+}
+
+.transfers-strip.paused .transfers-strip-icon {
+  color: var(--muted);
+  animation: none;
+}
+
+@keyframes strip-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.transfers-strip-text {
+  font-weight: 600;
+}
+
+.transfers-strip-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.transfers-strip-bar {
+  flex: 1 1 120px;
+  max-width: 320px;
+  height: 5px;
+  margin-left: auto;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--panel-2);
+}
+
+.transfers-strip-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.transfers-strip .primary-btn,
+.transfers-strip .secondary-btn {
+  height: 32px;
+  padding: 0 14px;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transfers-strip-icon {
+    animation: none;
+  }
+}

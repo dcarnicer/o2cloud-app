@@ -248,6 +248,16 @@
             <button id="load-more" class="secondary-btn">Mostrar más</button>
           </div>
 
+          <!-- While something is on its way: how far, and its controls. -->
+          <div id="transfers-strip" class="transfers-strip hidden" role="status">
+            <span class="transfers-strip-icon" data-icon="sync" data-size="18"></span>
+            <span id="transfers-strip-text" class="transfers-strip-text"></span>
+            <span id="transfers-strip-detail" class="transfers-strip-detail"></span>
+            <span class="transfers-strip-bar"><span id="transfers-strip-fill"></span></span>
+            <button id="transfers-strip-pause" class="secondary-btn" type="button">Pausar</button>
+            <button id="transfers-strip-open" class="primary-btn" type="button">Ver</button>
+          </div>
+
           <section id="player" class="player hidden" aria-label="Reproductor de música">
             <audio id="player-audio" preload="metadata"></audio>
             <div class="player-buttons">

@@ -3023,6 +3023,43 @@ function renderTransfersButton(filesLeft: number) {
   const done = measured.reduce((sum, item) => sum + Math.min(item.bytes_done, item.bytes_total), 0);
   $("#transfers-progress").classList.toggle("hidden", !total);
   if (total) $("#transfers-progress-fill").style.width = `${Math.round((done / total) * 100)}%`;
+  renderTransfersStrip(active, filesLeft, done, total);
+}
+
+/** The strip under the list: what is on its way, how fast and how long
+ * it has left, with Pausar and Ver (the popover). */
+function renderTransfersStrip(active: TransferProgress[], filesLeft: number, done: number, total: number) {
+  const strip = $("#transfers-strip");
+  const shown = filesLeft > 0 || !!queuePaused;
+  strip.classList.toggle("hidden", !shown);
+  if (!shown) return;
+  const uploads = active.some((item) => item.kind === "upload");
+  const downloads = active.some((item) => item.kind === "download");
+  const verb = queuePaused
+    ? "En pausa"
+    : uploads && !downloads
+      ? "Subiendo"
+      : downloads && !uploads
+        ? "Descargando"
+        : "Transfiriendo";
+  $("#transfers-strip-text").textContent = filesLeft
+    ? `${verb} ${plural(filesLeft, "archivo", "archivos")}`
+    : verb;
+  const rate = queuePaused
+    ? 0
+    : active.reduce((sum, item) => sum + (transferRates.get(item.id)?.rate ?? 0), 0);
+  const parts: string[] = [];
+  if (total) parts.push(`${formatSize(done)} de ${formatSize(total)}`);
+  if (rate > 0) {
+    parts.push(`${formatSize(rate)}/s`);
+    const left = (total - done) / rate;
+    if (left >= 1) parts.push(`quedan ${formatDuration(left)}`);
+  }
+  $("#transfers-strip-detail").textContent = parts.join(" · ");
+  $("#transfers-strip-fill").style.width = total ? `${Math.round((done / total) * 100)}%` : "0%";
+  strip.classList.toggle("paused", !!queuePaused);
+  $("#transfers-strip-pause").textContent =
+    queuePaused === "session" ? "Iniciar sesión" : queuePaused ? "Reanudar" : "Pausar";
 }
 
 /** Finished transfers remembered at most. */
@@ -7350,6 +7387,12 @@ async function bootstrap() {
   $("#transfers-clear").addEventListener("click", () => void clearFinishedTransfers());
   $("#transfers-retry").addEventListener("click", retryAllFailed);
   $("#transfers-pause").addEventListener("click", toggleQueuePause);
+  $("#transfers-strip-pause").addEventListener("click", toggleQueuePause);
+  $("#transfers-strip-open").addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (transfersOpen()) closeTransfers();
+    else openTransfers();
+  });
   $("#settings-btn").addEventListener("click", showSettings);
   $("#session-badge").addEventListener("click", () => {
     if (state.session?.logged_in) showSettings();
