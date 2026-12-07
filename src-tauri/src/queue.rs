@@ -1,7 +1,9 @@
 //! The transfer queue. Every upload and download the app is asked for is a
 //! job, saved to disk and run in the order it was added: uploads one at a
-//! time, downloads one at a time, the two side by side. The queue survives
-//! the app closing and carries on by itself when it opens again.
+//! time, downloads one at a time, the two side by side. A folder O2 won't
+//! move whole is moved in parts by a job too (`move_parts`), in a lane of
+//! its own. The queue survives the app closing and carries on by itself
+//! when it opens again.
 //!
 //! Everything can be paused (the running job goes back to wait at its
 //! place), a job removed (cancelled if it runs: an upload in parts cut
@@ -41,6 +43,13 @@ pub fn shut_down() {
 pub enum Lane {
     Upload,
     Download,
+    /// Folders moved in parts (`JobSpec::MoveFolder`).
+    Move,
+}
+
+impl Lane {
+    /// Every lane, each run by its own `run_lane`.
+    pub const ALL: [Lane; 3] = [Lane::Upload, Lane::Download, Lane::Move];
 }
 
 /// The arguments of a file download (`download_entry`'s).
@@ -102,6 +111,16 @@ pub enum JobSpec {
     Download { args: DownloadArgs },
     /// A folder with everything in it, into the local folder `dest`.
     DownloadFolder { id: u64, name: String, dest: String },
+    /// A folder O2 won't move whole (FOL-1036), moved into `to_id` in parts
+    /// (`move_parts`): its ID, name and path when the move was asked for,
+    /// and the destination's ID (`None`: the root) and path.
+    MoveFolder {
+        id: u64,
+        name: String,
+        path: String,
+        to_id: Option<u64>,
+        to_path: String,
+    },
 }
 
 impl JobSpec {
@@ -109,6 +128,7 @@ impl JobSpec {
         match self {
             JobSpec::UploadPath { .. } | JobSpec::UploadPhoto { .. } => Lane::Upload,
             JobSpec::Download { .. } | JobSpec::DownloadFolder { .. } => Lane::Download,
+            JobSpec::MoveFolder { .. } => Lane::Move,
         }
     }
 }
@@ -158,6 +178,9 @@ pub struct Job {
     /// the user says what to do with them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<serde_json::Value>,
+    /// What a folder move in parts has done so far, to carry on from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_state: Option<crate::move_parts::MoveState>,
 }
 
 impl Job {
@@ -381,6 +404,40 @@ impl QueueView {
         })
     }
 
+    /// Whether an upload still to run, or running, goes into the folder
+    /// `id` (at `path`) or into a folder in it: a folder moved in parts
+    /// waits for it before it is emptied and removed. One waiting for its
+    /// disk doesn't count (it may never come back).
+    pub fn uploads_pending_into(&self, id: u64, path: &str) -> bool {
+        let inside = format!("{}/", path.trim_end_matches('/'));
+        let under = |folder_path: &str| folder_path == path || folder_path.starts_with(&inside);
+        self.jobs.iter().any(|job| {
+            matches!(job.state, JobState::Queued | JobState::Running)
+                && match &job.spec {
+                    JobSpec::UploadPath {
+                        folder_id,
+                        folder_path,
+                        ..
+                    }
+                    | JobSpec::UploadPhoto {
+                        folder_id,
+                        folder_path,
+                        ..
+                    } => *folder_id == Some(id) || under(folder_path),
+                    _ => false,
+                }
+        })
+    }
+
+    /// The move in parts of the folder `id` still to run, or running, if
+    /// there is one: a folder isn't moved twice at once.
+    pub fn pending_move_of(&self, id: u64) -> Option<&Job> {
+        self.jobs.iter().find(|job| {
+            matches!(job.state, JobState::Queued | JobState::Running)
+                && matches!(job.spec, JobSpec::MoveFolder { id: moving, .. } if moving == id)
+        })
+    }
+
     /// Jobs waiting for a path that `exists` now goes back to the queue at
     /// their place. Whether any did.
     pub fn recheck_waiting(&mut self, exists: impl Fn(&Path) -> bool) -> bool {
@@ -506,6 +563,15 @@ impl Queue {
         self.change(app, |view| {
             if let Some(job) = view.job_mut(id) {
                 job.partials = partials;
+            }
+        });
+    }
+
+    /// Keep what a folder move in parts has done (see `move_parts`).
+    pub fn set_move_state(&self, app: &AppHandle, id: &str, state: crate::move_parts::MoveState) {
+        self.change(app, |view| {
+            if let Some(job) = view.job_mut(id) {
+                job.move_state = Some(state);
             }
         });
     }
@@ -681,6 +747,7 @@ mod tests {
             message: String::new(),
             partials: Vec::new(),
             conflicts: Vec::new(),
+            move_state: None,
         }
     }
 
@@ -1022,6 +1089,10 @@ mod tests {
         assert_eq!(args.parts.as_ref().map(Vec::len), Some(2));
         assert_eq!((args.cli_split, args.manifest_id), (Some(true), Some(203)));
         assert_eq!(view.jobs[7].lane(), Lane::Download);
+        // None is a folder moved in parts, and saved again they don't say
+        // so (the queue 1.0 wrote before it had them is the same).
+        assert!(view.jobs.iter().all(|job| job.move_state.is_none()));
+        assert!(!serde_json::to_string(&view).unwrap().contains("move_state"));
 
         // Its conflicts, in the 1.x CLI's words, are still asked about:
         // they read as the app's conflicts now, the cloud's copy in `cloud`
@@ -1060,6 +1131,120 @@ mod tests {
         let mut view = view;
         view.conflicts_answered("u2");
         assert!(view.jobs[1].conflicts.is_empty());
+    }
+
+    fn move_job(id: &str) -> Job {
+        Job {
+            spec: JobSpec::MoveFolder {
+                id: 10,
+                name: "Viaje".into(),
+                path: "/Fotos/Viaje".into(),
+                to_id: Some(20),
+                to_path: "/Destino".into(),
+            },
+            name: "Viaje".into(),
+            ..upload(id, "/x")
+        }
+    }
+
+    #[test]
+    fn a_folder_moved_in_parts_is_a_job_of_its_own_lane() {
+        let mut view = QueueView {
+            jobs: vec![upload("u", "/a"), move_job("m"), download("d")],
+            paused: None,
+        };
+        // Side by side with uploads and downloads.
+        assert_eq!(view.start_next(Lane::Move).unwrap().id, "m");
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "u");
+        assert_eq!(view.start_next(Lane::Download).unwrap().id, "d");
+        assert!(view.start_next(Lane::Move).is_none());
+        // What it did goes to queue.json and comes back after a restart,
+        // waiting at its place to carry on.
+        view.jobs[1].move_state = Some(crate::move_parts::MoveState {
+            made: vec![crate::move_parts::MadeFolder {
+                from: 10,
+                to: 5001,
+                path: "/Destino/Viaje".into(),
+            }],
+            making: Some(12),
+            trashed: vec![13],
+            removed: vec![14],
+            done: 340,
+        });
+        let saved = serde_json::to_string(&view).unwrap();
+        assert!(saved.contains(
+            r#""spec":{"kind":"move_folder","id":10,"name":"Viaje","path":"/Fotos/Viaje","to_id":20,"to_path":"/Destino"}"#
+        ));
+        assert!(saved.contains(
+            r#""move_state":{"made":[{"from":10,"to":5001,"path":"/Destino/Viaje"}],"making":12,"trashed":[13],"removed":[14],"done":340}"#
+        ));
+        let back: QueueView = serde_json::from_str(&saved).unwrap();
+        assert_eq!(back, view);
+        let mut back = back.restored();
+        assert_eq!(back.jobs[1].state, JobState::Queued);
+        assert_eq!(back.jobs[1].move_state, view.jobs[1].move_state);
+        // Failed, «Reintentar» carries on from it too.
+        back.start_next(Lane::Move);
+        back.finish(
+            "m",
+            &Outcome {
+                message: "2 elementos no se han movido".into(),
+                ..Outcome::default()
+            },
+        );
+        assert_eq!(back.jobs[1].state, JobState::Failed);
+        assert_eq!(back.retry(&["m".into()]), 1);
+        let again = back.start_next(Lane::Move).unwrap();
+        assert_eq!(again.move_state.unwrap().done, 340);
+        // Only what it has is written: the state starts empty.
+        let fresh = serde_json::to_string(&move_job("n")).unwrap();
+        assert!(!fresh.contains("move_state"));
+        let state: crate::move_parts::MoveState = serde_json::from_str("{}").unwrap();
+        assert_eq!(state, crate::move_parts::MoveState::default());
+    }
+
+    #[test]
+    fn a_move_in_parts_knows_the_uploads_into_its_folder() {
+        let into = |id: &str, folder_id: Option<u64>, folder_path: &str, state: JobState| {
+            let mut job = upload(id, "/disk/a.jpg");
+            job.state = state;
+            if let JobSpec::UploadPath {
+                folder_id: f,
+                folder_path: p,
+                ..
+            } = &mut job.spec
+            {
+                *f = folder_id;
+                *p = folder_path.into();
+            }
+            job
+        };
+        let pending = |jobs: Vec<Job>| {
+            QueueView { jobs, paused: None }.uploads_pending_into(10, "/Fotos/Viaje")
+        };
+        let one = |folder_id: Option<u64>, folder_path: &str, state: JobState| {
+            pending(vec![into("a", folder_id, folder_path, state)])
+        };
+        assert!(one(Some(10), "/Fotos/Viaje", JobState::Queued));
+        assert!(one(Some(11), "/Fotos/Viaje/2019", JobState::Running));
+        // By its ID, wherever the path said it was.
+        assert!(one(Some(10), "/Otra", JobState::Queued));
+        // Not another folder, nor one done, failed or waiting for its disk.
+        assert!(!one(Some(12), "/Fotos/Viaje 2", JobState::Queued));
+        assert!(!pending(vec![
+            into("a", Some(10), "/Fotos/Viaje", JobState::Done),
+            into("b", Some(10), "/Fotos/Viaje", JobState::Failed),
+            into("c", Some(10), "/Fotos/Viaje", JobState::Waiting),
+        ]));
+        // A folder isn't moved in parts twice at once.
+        let mut view = QueueView {
+            jobs: vec![move_job("m")],
+            paused: None,
+        };
+        assert_eq!(view.pending_move_of(10).unwrap().id, "m");
+        assert!(view.pending_move_of(11).is_none());
+        view.jobs[0].state = JobState::Done;
+        assert!(view.pending_move_of(10).is_none());
     }
 
     #[test]

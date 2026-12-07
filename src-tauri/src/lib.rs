@@ -5,6 +5,7 @@ mod cli_schema;
 mod commands;
 mod download_dir;
 mod library;
+mod move_parts;
 mod photos;
 mod queue;
 mod rename;
@@ -56,7 +57,7 @@ pub fn run() {
             // Zips of folders no job will upload any more go.
             commands::prune_zip_cache(app.handle());
             // The transfer queue carries on where it was, by itself.
-            for lane in [queue::Lane::Upload, queue::Lane::Download] {
+            for lane in queue::Lane::ALL {
                 tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));
             }
             Ok(())

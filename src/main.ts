@@ -4335,7 +4335,9 @@ function jobDetails(job: QueueJob | undefined): string {
         ? `Fotos → ${spec.folder_path || "/"}`
         : spec.kind === "download"
           ? `${job.name} → ${String(spec.args.dest ?? "")}`
-          : `${spec.name} → ${spec.dest}`;
+          : spec.kind === "move_folder"
+            ? `${spec.path} → ${spec.to_path}`
+            : `${spec.name} → ${spec.dest}`;
   return job.size > 0 ? `${where} · ${formatSize(job.size)}` : where;
 }
 
@@ -4365,7 +4367,7 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
   const left = item.bytes_total - item.bytes_done;
   const seconds = rate > 0 && left > 0 ? left / rate : 0;
   const busy = !!job && removingJobs.has(job.id);
-  const what = up ? "la subida" : down ? "la descarga" : "";
+  const what = up ? "la subida" : down ? "la descarga" : item.kind === "move" ? "el movimiento" : "";
   const cancel: ActivityAction | null =
     job && job.state !== "done"
       ? {
@@ -4400,6 +4402,23 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
     };
   }
   const ratio = progressRatio(item);
+  if (item.kind === "move") {
+    // «Moviendo «Viaje» a «Destino» · 340 de 1.160», from the backend: the
+    // count goes to the end of the first line, where the panel always has
+    // room for it. A wait (a retry, uploads into the folder) has its reason
+    // below.
+    const [line, ...more] = item.message.split("\n");
+    const count = item.total > 0 ? `${thousands(item.current)} de ${thousands(item.total)}` : "";
+    const meta = count && line.endsWith(` · ${count}`) ? line.slice(0, -` · ${count}`.length) : line;
+    return {
+      ...base,
+      aside: count,
+      asideSpoken: "Movidos ",
+      bar: ratio === null ? null : { ratio, label: `Movimiento de ${item.name}`, text: `${count} elementos` },
+      meta: meta || "Moviendo…",
+      msg: more.join("\n"),
+    };
+  }
   const bytes = item.bytes_total > 0;
   const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${item.total} archivos`;
   let meta: string;
@@ -4443,7 +4462,7 @@ function queuedItem(item: TransferProgress): ActivityItem {
     tone: "quiet",
     compact: true,
     name: item.name,
-    spoken: up ? "Subida: " : item.kind === "download" ? "Descarga: " : "",
+    spoken: up ? "Subida: " : item.kind === "download" ? "Descarga: " : item.kind === "move" ? "Movimiento: " : "",
     aside: item.bytes_total > 0 ? formatSize(item.bytes_total) : "",
     action: job
       ? {
@@ -4508,7 +4527,7 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
   const failedJob = job?.state === "failed" ? job : undefined;
   const repairable =
     failedJob?.spec.kind === "upload_path" && !failedJob.spec.zip && refusedForContent(item.message);
-  const what = item.kind === "download" ? "la descarga" : "la subida";
+  const what = item.kind === "download" ? "la descarga" : item.kind === "move" ? "el movimiento" : "la subida";
   let action: ActivityAction | null = null;
   if (failedJob && repairable) {
     action = {
@@ -4524,7 +4543,9 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
       title:
         failedJob.spec.kind === "upload_path" && view.files.has(item.id)
           ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
-          : "",
+          : failedJob.spec.kind === "move_folder"
+            ? "Sigue moviendo lo que quede en la carpeta"
+            : "",
       run: () => retryJobs([item.id]),
     };
   }
@@ -4577,6 +4598,7 @@ function doneVerb(item: TransferProgress): string {
   const spec = queueJobs.get(item.id)?.spec;
   if (!spec) return "";
   if (spec.kind === "download_folder") return "Descargada";
+  if (spec.kind === "move_folder") return "Movida";
   return isUploadSpec(spec) ? "Subido" : "Descargado";
 }
 
@@ -4791,8 +4813,13 @@ function renderActivityBody(view: ActivityView) {
   show(queued.note, !open.queued && view.queued.length > 0);
   if (!open.queued && view.queued.length) {
     const ups = view.queued.filter((item) => item.kind === "upload").length;
-    const downs = view.queued.length - ups;
-    const what = [ups ? plural(ups, "subida", "subidas") : "", downs ? plural(downs, "descarga", "descargas") : ""]
+    const moves = view.queued.filter((item) => item.kind === "move").length;
+    const downs = view.queued.length - ups - moves;
+    const what = [
+      ups ? plural(ups, "subida", "subidas") : "",
+      downs ? plural(downs, "descarga", "descargas") : "",
+      moves ? plural(moves, "movimiento", "movimientos") : "",
+    ]
       .filter(Boolean)
       .join(" y ");
     const text = `${what}${queuedBytes > 0 ? ` · ${formatSize(queuedBytes)}` : ""}. La siguiente: `;
@@ -5103,6 +5130,7 @@ function renderActivitySummary(view: ActivityView) {
   } else if (running.length) {
     const ups = running.every((item) => item.kind === "upload");
     const downs = running.every((item) => item.kind === "download");
+    const moves = running.every((item) => item.kind === "move");
     // The longest of what's running (uploads and downloads go at once);
     // the header of Actividad says how long the whole queue takes.
     const seconds = Math.max(
@@ -5114,7 +5142,7 @@ function renderActivitySummary(view: ActivityView) {
     );
     setActivityLine(
       "status",
-      ups ? "arrow-up" : downs ? "arrow-down" : "arrow-down-up",
+      ups ? "arrow-up" : downs ? "arrow-down" : moves ? "folder-input" : "arrow-down-up",
       "",
       `${running.length.toLocaleString("es-ES")} en curso`,
       seconds >= 1 ? formatDuration(seconds) : "",
@@ -5422,7 +5450,17 @@ type JobSpec =
     }
   | { kind: "upload_photo"; asset_id: string; folder_id: number | null; folder_path: string }
   | { kind: "download"; args: Record<string, unknown> }
-  | { kind: "download_folder"; id: number; name: string; dest: string };
+  | { kind: "download_folder"; id: number; name: string; dest: string }
+  /** A folder O2 won't move whole (more than 1.000 items), moved in parts
+   * by the backend (`move_parts.rs`); `to_id` null is the root. */
+  | { kind: "move_folder"; id: number; name: string; path: string; to_id: number | null; to_path: string };
+
+/** A folder a move in parts made for one it moved (new ID and path). */
+interface MadeFolder {
+  from: number;
+  to: number;
+  path: string;
+}
 
 interface QueueJob {
   id: string;
@@ -5436,6 +5474,19 @@ interface QueueJob {
   partials?: { name: string }[];
   /** Files O2 has in another version, until the user says what to do. */
   conflicts?: UploadConflict[];
+  /** What a move in parts has done: the folders it made, for the pins. */
+  move_state?: { made?: MadeFolder[] };
+}
+
+/** How a move in parts ended (`detail` of its `queue-job-finished`). */
+interface FolderMoved {
+  from_id: number;
+  from_path: string;
+  to_id: number | null;
+  to_path: string | null;
+  made: MadeFolder[];
+  moved: number;
+  removed: boolean;
 }
 
 interface QueueState {
@@ -5466,6 +5517,11 @@ function isUploadSpec(spec: JobSpec): spec is Extract<JobSpec, { folder_path: st
   return spec.kind === "upload_path" || spec.kind === "upload_photo";
 }
 
+/** The kind of a job's row: what it does, as Actividad tells them apart. */
+function jobKind(spec: JobSpec): "upload" | "download" | "move" {
+  return isUploadSpec(spec) ? "upload" : spec.kind === "move_folder" ? "move" : "download";
+}
+
 function jobPending(job: QueueJob): boolean {
   return job.state === "queued" || job.state === "running";
 }
@@ -5479,7 +5535,7 @@ function jobOf(rowId: string): QueueJob | undefined {
 function jobRow(job: QueueJob, row?: TransferProgress): TransferProgress {
   const base: TransferProgress = {
     id: job.id,
-    kind: isUploadSpec(job.spec) ? "upload" : "download",
+    kind: jobKind(job.spec),
     name: job.name,
     phase: "queued",
     current: 0,
@@ -5629,8 +5685,13 @@ async function removeJob(id: string) {
   const partials = (job.partials ?? []).map((partial) => partial.name);
   const names = partials.map((name) => `«${name}»`).join(", ");
   const running = job.state === "running";
+  const isMove = job.spec.kind === "move_folder";
   let question = "";
-  if (partials.length && !(partials.length === 1 && partials[0] === job.name)) {
+  if (job.spec.kind === "move_folder" && (running || (job.move_state && job.state !== "done"))) {
+    // Begun: what it moved stays moved; nothing goes back by itself.
+    const into = joinPath(job.spec.to_path, job.spec.name);
+    question = `¿${running ? "Cancelar" : "Quitar"} el movimiento de «${job.name}»? Lo ya movido se queda en «${into}»; lo demás sigue en «${job.spec.path}».`;
+  } else if (partials.length && !(partials.length === 1 && partials[0] === job.name)) {
     question = `¿${running ? "Cancelar" : "Quitar"} «${job.name}»? Lo que ya se ha subido entero se queda en O2; las partes ya subidas de ${names} irán a la papelera de O2.`;
   } else if (partials.length) {
     question = `¿${running ? "Cancelar" : "Quitar"} la subida de «${job.name}»? Las partes que ya ha subido irán a la papelera de O2.`;
@@ -5644,10 +5705,10 @@ async function removeJob(id: string) {
   if (
     question &&
     !(await confirm(question, {
-      title: running ? "Cancelar transferencia" : "Quitar de la cola",
+      title: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar de la cola",
       kind: "warning",
-      okLabel: running ? "Cancelar transferencia" : "Quitar",
-      cancelLabel: running ? "Seguir" : "Dejarla",
+      okLabel: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar",
+      cancelLabel: running ? "Seguir" : isMove ? "Dejarlo" : "Dejarla",
     }))
   ) {
     return;
@@ -5749,7 +5810,7 @@ const askingConflicts = new Set<string>();
 
 function laneBusy(upload: boolean, except: string): boolean {
   return [...queueJobs.values()].some(
-    (job) => job.id !== except && isUploadSpec(job.spec) === upload && jobPending(job),
+    (job) => job.id !== except && jobKind(job.spec) === (upload ? "upload" : "download") && jobPending(job),
   );
 }
 
@@ -5830,6 +5891,10 @@ function jobFinished(event: JobFinished) {
   // Back in the queue, waiting for a login or its disk: not over.
   if (event.session_expired || event.missing) return;
   const spec = event.spec;
+  if (spec.kind === "move_folder") {
+    folderMoved(event, spec);
+    return;
+  }
   if (spec.kind === "upload_path" && spec.sync) {
     // Its detail is a sync's outcome, said on its own.
     toast(`«${spec.path.split(/[\\/]/).filter(Boolean).pop()}»: ${event.message}`, event.ok ? "success" : "error", 10000);
@@ -5864,6 +5929,60 @@ function jobFinished(event: JobFinished) {
   downloadTally.first ||= spec.kind === "download" ? String(spec.args.name ?? "") : spec.name;
   if (!event.ok) downloadTally.error ||= event.message;
   reportTallies(event.id);
+}
+
+/** A folder moved in parts is over: said, its pins pointed to where it went
+ * (its copy has a new ID), and the folders involved shown again. */
+function folderMoved(event: JobFinished, spec: Extract<JobSpec, { kind: "move_folder" }>) {
+  const detail = event.detail as FolderMoved | null;
+  const to = detail?.to_path ?? joinPath(spec.to_path, spec.name);
+  if (event.ok) {
+    toast(`«${spec.name}» movida a ${spec.to_id == null ? "O2 Cloud" : spec.to_path}`, "success");
+  } else {
+    toast(`«${spec.name}» no se ha movido entera: ${event.message.split("\n")[0]}`, "error", 12000, {
+      label: "Ver",
+      run: () => openActivity({ focus: true }),
+    });
+  }
+  if (detail?.removed) remapMovedPins(detail.made, spec.path, to);
+  const crumb = currentCrumb();
+  if (crumb.virtual) return;
+  const here = normalPath(crumb.path);
+  const source = normalPath(spec.path);
+  if (detail?.removed && (here === source || here.startsWith(`${source}/`))) {
+    // In the folder that went (or in one in it): to the same place in its
+    // copy. The copy has a new ID; a folder in it opens by its path.
+    navigate(stackForPath(`${to}${here.slice(source.length)}`, here === source ? detail.to_id : null));
+    return;
+  }
+  // Where it was, where it went, or the root (the sidebar's folders).
+  const involved = [parentPath(spec.path), spec.to_path, spec.path, to].map(normalPath);
+  if (involved.includes(here) || state.stack.length === 1) void refresh({ fresh: true });
+}
+
+/** Pins of a folder moved in parts (`from`), or inside it, point into its
+ * copy (`to`): the folders made for it have new IDs (`made`); the others,
+ * moved whole, keep theirs at a new path. With no paths, only the IDs. */
+function remapMovedPins(made: MadeFolder[], from?: string, to?: string) {
+  const ids = new Map(made.map((folder) => [folder.from, folder]));
+  const inside = (path: string) => from != null && (path === from || path.startsWith(`${from}/`));
+  const pins = pinnedFolders();
+  if (!pins.some((pin) => ids.has(pin.id) || inside(pin.path))) return;
+  const next = pins.map((pin) => {
+    const copy = ids.get(pin.id);
+    if (copy) {
+      missingPins.delete(pin.id);
+      return { id: copy.to, name: pin.name, path: copy.path };
+    }
+    if (inside(pin.path) && from != null && to != null) return { ...pin, path: `${to}${pin.path.slice(from.length)}` };
+    return pin;
+  });
+  void savePins(next);
+}
+
+/** «1.160»: thousands with a dot, as the backend writes them. */
+function thousands(count: number): string {
+  return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
 function reportDownloads(tally: typeof downloadTally) {
@@ -5907,6 +6026,13 @@ async function restoreQueue() {
     applyQueueView(await invoke<QueueState>("queue_view"));
   } catch {
     return;
+  }
+  // A folder moved in parts that ended with the window closed: pins to it
+  // (gone) point to its copy; those inside it find their paths in a listing.
+  for (const job of queueJobs.values()) {
+    if (job.spec.kind === "move_folder" && job.state === "done" && job.move_state?.made?.length) {
+      remapMovedPins(job.move_state.made);
+    }
   }
   if (localStorage.getItem(RESUME_AFTER_UPDATE)) {
     localStorage.removeItem(RESUME_AFTER_UPDATE);
@@ -7961,6 +8087,12 @@ function renameInView(entry: FolderEntry | FileEntry, name: string) {
   renderPlaces();
 }
 
+/** What `move_entries` says: the folders O2 wouldn't move whole, now moved
+ * in parts by a job of the queue. */
+interface MovedEntries {
+  in_parts: { job: string; id: number; name: string }[];
+}
+
 /** «Mover a…» and «Copiar a…»: what goes, the folder being looked at (from
  * the root), and the folders that go (nothing can go into them). */
 let moving: {
@@ -8090,17 +8222,31 @@ async function submitMove() {
   const where = target.id == null ? "O2 Cloud" : target.path;
   const operation = queueOperation("move", `${what} → ${where}`, "Moviendo…", true);
   try {
-    await invoke("move_entries", {
+    const moved = await invoke<MovedEntries | null>("move_entries", {
       files: files.map(({ file }) => fileIds(file)),
       folders: folders.map(({ folder }) => folder.id),
       to: target.id,
     });
-    finishOperation(operation, entries.length === 1 ? "Movido" : "Movidos");
+    // A folder O2 won't move whole goes in parts, as a job of the queue:
+    // its row in Actividad says how it goes, and its pins move once it's over.
+    const inParts = new Set((moved?.in_parts ?? []).map((part) => part.id));
+    const whole = entries.filter((entry) => entry.kind !== "folder" || !inParts.has(entry.folder.id));
+    if (whole.length) {
+      finishOperation(operation, whole.length === 1 ? "Movido" : "Movidos");
+    } else {
+      state.queue.delete(operation);
+      renderQueue();
+    }
     for (const entry of folders) {
+      if (inParts.has(entry.folder.id)) continue;
       const from = folderPin(entry)?.path ?? pinOf(entry.folder.id)?.path ?? null;
       repathPins(entry.folder.id, from, joinPath(target.path, entry.folder.name));
     }
-    toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
+    if (inParts.size) {
+      toast("Moviendo por partes: O2 no mueve más de 1.000 elementos de una vez", "info", 8000);
+    } else {
+      toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
+    }
     // The sidebar lists the root's folders.
     if (folders.length && (target.id == null || state.stack.length === 1)) void refresh({ fresh: true });
   } catch (error) {

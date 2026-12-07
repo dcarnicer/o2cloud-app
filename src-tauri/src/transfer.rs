@@ -117,7 +117,7 @@ const UNANSWERED_RETRY_MIN: Duration = Duration::from_secs(10 * 60);
 /// end: on 2026-12-01 O2 answered 504 at the end of most 4 GB parts and
 /// listed some only after more than 10 minutes, and each try resumes from
 /// the parts it lists.
-const RETRY_DELAYS: [Duration; 6] = [
+pub(crate) const RETRY_DELAYS: [Duration; 6] = [
     Duration::from_secs(60),
     Duration::from_secs(2 * 60),
     Duration::from_secs(4 * 60),
@@ -208,7 +208,7 @@ impl Failed {
 /// an API error and "not found", so only their words tell. Not when O2
 /// refused it (e.g. MED-1020, the 4 GB limit), the session expired or a
 /// local file couldn't be read or written.
-fn worth_retrying(error: &CliError) -> bool {
+pub(crate) fn worth_retrying(error: &CliError) -> bool {
     error.retryable
         || error.status == Some(408)
         || error.message.contains("Download incomplete")
@@ -230,7 +230,7 @@ fn retry_delay(failed: &Failed, retries: usize) -> Option<Duration> {
 
 /// What a transfer's row says while it waits to try again. The row shows
 /// the first line; the error is there on hover.
-fn retry_notice(err: &str, delay: Duration, retry: usize) -> String {
+pub(crate) fn retry_notice(err: &str, delay: Duration, retry: usize) -> String {
     format!(
         "Ha fallado; reintento {retry} de {} en {}…\n{err}",
         RETRY_DELAYS.len(),
@@ -243,7 +243,7 @@ fn retry_notice(err: &str, delay: Duration, retry: usize) -> String {
 /// them by the exact message (`== SESSION_EXPIRED`, `conflict_of`), to
 /// pause the queue for a login or ask the user, however many runs failed
 /// before.
-fn gave_up(err: String, retries: usize) -> String {
+pub(crate) fn gave_up(err: String, retries: usize) -> String {
     if retries == 0 || err == cli::SESSION_EXPIRED || err.starts_with(CONFLICT_PREFIX) {
         err
     } else {

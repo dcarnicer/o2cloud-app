@@ -135,6 +135,7 @@ Lo que un escenario puede configurar (`config`):
 | `libraryCheck` | Lo que devuelve `library_check_paths` (por defecto, un archivo de cada dos ya está en `/Viajes`). |
 | `latency` | Milisegundos de cada respuesta (25 por defecto). |
 | `appCopy` | Lo que devuelve `app_copy_status` en macOS (`{ renamed, old_name, other_copy }`): el aviso de «O2 Cloud ahora se llama Cúmulo» o el de una segunda copia de la app. Por defecto, nada que decir. |
+| `moveItems` | `{ ruta: n }`: los elementos que tiene esa carpeta al moverla. `move_entries` deja la de más de 1.000 a un trabajo `move_folder` de la cola (en curso), como el backend cuando O2 contesta FOL-1036, y la nombra en `in_parts`; las demás se mueven sin más. |
 
 Y lo que deja en `window.__harness` para el guion:
 

@@ -2036,7 +2036,7 @@ fn action_ok<I, S>(envelope: Envelope<I, S>) -> Result<Envelope<I, S>, String> {
 /// The CLI's error as the app reports it (`CliError::message_for_app`),
 /// with O2's code after it when the CLI's words don't carry it: the
 /// explanations in Spanish look for it.
-fn cli_error_text(error: &CliError) -> String {
+pub(crate) fn cli_error_text(error: &CliError) -> String {
     let text = error.message_for_app();
     match error.sapi_code.as_deref() {
         Some(code) if !error.session_ended() && !text.contains(code) => format!("{text} ({code})"),
@@ -4042,6 +4042,19 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
                     ..Outcome::default()
                 })
             }
+            JobSpec::MoveFolder { id, .. } => {
+                ensure_session(app, &cli_path).await?;
+                let result = crate::move_parts::run_job(app, &cli_path, job).await;
+                // The folder is gone from where it was (when it all went),
+                // and what it had shows in its new place after «Recargar».
+                if result.as_ref().is_ok_and(|outcome| outcome.ok) {
+                    state
+                        .listings
+                        .remove_entries(&HashSet::new(), &HashSet::from([*id]));
+                }
+                invalidate_after_upload(&state);
+                result
+            }
         }
     }
     .await;
@@ -4057,6 +4070,7 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
             let kind = match job.lane() {
                 crate::queue::Lane::Upload => "upload",
                 crate::queue::Lane::Download => "download",
+                crate::queue::Lane::Move => "move",
             };
             transfer::emit_failed(app, &job.id, kind, &job.name, &err);
             Outcome {
@@ -4097,6 +4111,7 @@ pub fn queue_add(app: AppHandle, state: State<'_, AppState>, jobs: Vec<NewJob>) 
             message: String::new(),
             partials: Vec::new(),
             conflicts: Vec::new(),
+            move_state: None,
         })
         .collect();
     state.queue.add(&app, jobs);
@@ -4256,7 +4271,7 @@ async fn delete_entries_inner(
     rm_parallel(app, cli_path, manifests, &mut errors).await;
     for id in folders {
         if let Err(err) = rm(app, cli_path, id, true).await {
-            errors.push(err);
+            errors.push(explain_delete_error(&err));
         }
     }
 
@@ -4341,11 +4356,14 @@ async fn mv(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<(), S
 }
 
 /// A CLI error about renaming, moving or sharing, said in Spanish when it
-/// is one of the known ones; the CLI's words stay below.
-fn explain_organize_error(err: &str) -> String {
-    let what = if err.contains("FOL-1036") {
-        "O2 no deja mover ni borrar de una vez una carpeta con tantos elementos (hasta \
-         1.000 entre archivos y subcarpetas): hazlo con sus subcarpetas por separado."
+/// is one of the known ones; the CLI's words stay below. A folder O2 won't
+/// move whole (FOL-1036) is moved in parts (`move_parts`): that error is
+/// only the others' now (a rename, if O2 refuses those too).
+pub(crate) fn explain_organize_error(err: &str) -> String {
+    let what = if err.contains(crate::move_parts::TOO_MANY_ITEMS) {
+        "O2 no hace esto de una vez con una carpeta de más de 1.000 elementos. Si era para \
+         cambiarle el nombre: crea una carpeta con el nombre nuevo y mueve a ella lo que tiene \
+         («Mover a…» lo hace por partes)."
     } else if err.contains("FOL-1035") {
         return explain_folder_limit(err);
     } else if err.contains("into itself") {
@@ -4360,6 +4378,24 @@ fn explain_organize_error(err: &str) -> String {
         return err.to_string();
     };
     format!("{what}\n{err}")
+}
+
+/// A folder O2 won't take to the trash at once (FOL-1036, more than 1,000
+/// items), said in Spanish with what does work: what is left in it first,
+/// in parts (the app sends files one by one), then the folder; the CLI's
+/// words below. `rm -r` trashes subfolders and files before the folder
+/// itself, so some may be in the trash already. For «Mover a la papelera»
+/// and a sync's `--delete`.
+pub(crate) fn explain_delete_error(err: &str) -> String {
+    if err.contains(crate::move_parts::TOO_MANY_ITEMS) {
+        format!(
+            "O2 no deja llevar a la papelera de una vez una carpeta con más de 1.000 elementos. \
+             Ábrela y lleva primero a la papelera lo que quede en ella, por partes (los archivos \
+             van de uno en uno); después, la carpeta ya vacía.\n{err}"
+        )
+    } else {
+        err.to_string()
+    }
 }
 
 /// What a new name can't be, said in Spanish; O2's own limits (length,
@@ -4406,9 +4442,34 @@ pub async fn rename_entry(
         .map_err(|err| explain_organize_error(&err))
 }
 
+/// `mv` a folder: true if it moved (or was there already), false if O2
+/// won't move it whole (FOL-1036, more than 1,000 items: see `move_parts`).
+async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<bool, String> {
+    let args = vec![
+        "mv".to_string(),
+        id.to_string(),
+        to.to_string(),
+        "--json".to_string(),
+    ];
+    let envelope = cli::run_envelope::<Item, serde_json::Value>(app, cli_path, &args).await?;
+    match &envelope.error {
+        Some(error) if crate::move_parts::too_many_items(error) => Ok(false),
+        Some(error) => Err(explain_organize_error(&cli_error_text(error))),
+        None => Ok(true),
+    }
+}
+
+/// What `move_entries` did: the folders O2 wouldn't move whole, now moved
+/// in parts by a job of the queue (none, the usual).
+#[derive(Serialize, Default)]
+pub struct MovedEntries {
+    pub in_parts: Vec<crate::move_parts::InParts>,
+}
+
 /// Move files and folders into the folder `to` (its ID; `None`, the
 /// root). Files go a few at a time; a chunked file's manifest after all
-/// its parts, as `delete_entries` does. Folders go last, one by one.
+/// its parts, as `delete_entries` does. Folders go last, one by one; one O2
+/// won't move whole (FOL-1036) goes to the queue, to be moved in parts.
 #[tauri::command]
 pub async fn move_entries(
     app: AppHandle,
@@ -4416,10 +4477,12 @@ pub async fn move_entries(
     files: Vec<FileToDelete>,
     folders: Vec<u64>,
     to: Option<u64>,
-) -> Result<(), String> {
+) -> Result<MovedEntries, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
+    let to_id = to;
     let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
+    let mut moved = MovedEntries::default();
     let mut errors = Vec::new();
     let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
     let failed = each_parallel(&app, &cli_path, ids, Some(to.clone()), &mut errors).await;
@@ -4432,10 +4495,19 @@ pub async fn move_entries(
         None => Vec::new(),
     };
     each_parallel(&app, &cli_path, manifests, Some(to.clone()), &mut errors).await;
-    let folder_ids: HashSet<u64> = folders.iter().copied().collect();
+    let mut folder_ids: HashSet<u64> = folders.iter().copied().collect();
     for id in folders {
-        if let Err(err) = mv(&app, &cli_path, id, &to).await {
-            errors.push(err);
+        match mv_folder(&app, &cli_path, id, &to).await {
+            Ok(true) => {}
+            // Still where it was until the job has moved all it has.
+            Ok(false) => match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
+                Ok(parts) => {
+                    folder_ids.remove(&id);
+                    moved.in_parts.push(parts);
+                }
+                Err(err) => errors.push(err),
+            },
+            Err(err) => errors.push(err),
         }
     }
     if errors.is_empty() {
@@ -4452,7 +4524,7 @@ pub async fn move_entries(
         state.all_files.write().unwrap().at = None;
     }
     if errors.is_empty() {
-        Ok(())
+        Ok(moved)
     } else {
         Err(errors.join("\n"))
     }
@@ -6398,8 +6470,12 @@ mod tests {
             first("can't move /a/ into itself (/a/b)"),
             "No se puede mover una carpeta dentro de sí misma."
         );
+        // A folder too big to move whole is moved in parts: FOL-1036 is
+        // only the other operations' now.
         assert!(
-            first("API error: Move failed: FOL-1036").starts_with("O2 no deja mover ni borrar")
+            first("API error: Update folder failed (FOL-1036)").starts_with(
+                "O2 no hace esto de una vez con una carpeta de más de 1.000 elementos"
+            )
         );
         assert!(
             first("Create folder failed (FOL-1035)").starts_with("O2 no deja crear más carpetas")
@@ -6407,6 +6483,45 @@ mod tests {
         // The CLI's words stay below; anything else is left as it is.
         assert!(explain_organize_error("x (FOL-1036)").ends_with("\nx (FOL-1036)"));
         assert_eq!(explain_organize_error(SESSION_EXPIRED), SESSION_EXPIRED);
+    }
+
+    #[test]
+    fn explains_a_folder_too_big_to_delete_at_once() {
+        // `rm -r` of a folder over 1,000 items, as `cli_error_text` gives it.
+        let refused = CliError {
+            code: "api_error".into(),
+            message: "API error: Delete folder failed: Folder operation cannot be performed".into(),
+            sapi_code: Some("FOL-1036".into()),
+            ..CliError::default()
+        };
+        let err = explain_delete_error(&cli_error_text(&refused));
+        assert!(
+            err.starts_with(
+                "O2 no deja llevar a la papelera de una vez una carpeta con más de 1.000 elementos. \
+                 Ábrela y lleva primero a la papelera lo que quede en ella, por partes"
+            ),
+            "{err}"
+        );
+        assert!(err.ends_with(
+            "\nAPI error: Delete folder failed: Folder operation cannot be performed (FOL-1036)"
+        ));
+        assert_eq!(explain_delete_error("Not found: 7"), "Not found: 7");
+        // A sync's `--delete` refused the same way says it first.
+        let outcome = crate::sync_dir::SyncOutcome {
+            failed: vec![
+                "a.txt: API error: Upload failed (status 400)".into(),
+                "/Fotos/pics/oldsub: API error: Delete failed: (FOL-1036)".into(),
+            ],
+            ..Default::default()
+        };
+        let said = crate::sync_dir::outcome_message(&outcome);
+        assert!(
+            said.starts_with(
+                "No se pudieron sincronizar 2 elementos\nO2 no deja llevar a la papelera de una vez"
+            ),
+            "{said}"
+        );
+        assert!(said.ends_with("\n/Fotos/pics/oldsub: API error: Delete failed: (FOL-1036)"));
     }
 
     #[test]
@@ -6650,11 +6765,18 @@ mod tests {
         // explanations to find.
         let bare = CliError {
             code: "api_error".into(),
-            message: "API error: Move failed".into(),
+            message: "API error: Update folder failed".into(),
             sapi_code: Some("FOL-1036".into()),
             ..CliError::default()
         };
-        assert!(explain_organize_error(&cli_error_text(&bare)).starts_with("O2 no deja mover"));
+        assert!(explain_organize_error(&cli_error_text(&bare)).starts_with("O2 no hace esto"));
+        // Told apart by its code, as `move_entries` does to move a folder
+        // in parts.
+        assert!(crate::move_parts::too_many_items(&bare));
+        assert!(!crate::move_parts::too_many_items(&CliError {
+            message: "API error: Update folder failed (FOL-1036)".into(),
+            ..CliError::default()
+        }));
         let said = CliError {
             message: "Create folder failed (FOL-1035)".into(),
             sapi_code: Some("FOL-1035".into()),

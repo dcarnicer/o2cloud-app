@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 21:16",
+  "generated": "2026-12-07 23:11",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -614,6 +614,18 @@
     "62-seleccion-mas-menu": {
       "title": "La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a (menu)",
       "scope": "#menu",
+      "violations": [],
+      "incomplete": []
+    },
+    "64-mover-por-partes": {
+      "title": "«Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, con «340 de 1.160» y su barra",
+      "scope": "#activity",
+      "violations": [],
+      "incomplete": []
+    },
+    "64-mover-por-partes-atencion": {
+      "title": "«Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, con «340 de 1.160» y su barra (atencion)",
+      "scope": "#activity",
       "violations": [],
       "incomplete": []
     }

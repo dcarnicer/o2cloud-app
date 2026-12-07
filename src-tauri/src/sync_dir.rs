@@ -527,6 +527,16 @@ pub struct SyncOutcome {
 /// back, or what it did.
 pub fn outcome_message(outcome: &SyncOutcome) -> String {
     if let Some(first) = outcome.failed.first() {
+        // A folder `--delete` couldn't take to the trash at once (FOL-1036)
+        // is said first, with what to do.
+        let first = outcome
+            .failed
+            .iter()
+            .find(|failed| failed.contains(crate::move_parts::TOO_MANY_ITEMS))
+            .map_or_else(
+                || first.clone(),
+                |failed| crate::commands::explain_delete_error(failed),
+            );
         return format!(
             "No se pudieron sincronizar {} elementos\n{first}",
             outcome.failed.len()
