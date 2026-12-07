@@ -14,12 +14,21 @@
   flex: 1 1 auto;
 }
 
+/* The content: its bars inset to where the rows' text starts; the list, the
+   player and the bottom edge go from edge to edge (file-list.css). */
 .content {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   flex: 1;
-  padding: var(--ui-space-3) var(--ui-space-4-5) var(--ui-space-3);
+  padding: var(--ui-space-3) var(--ui-content-padding-x) 0;
   overflow: hidden;
+  background: var(--ui-surface-app);
+  container: contenido / inline-size;
+}
+
+/* What fills the content and scrolls stops short of its bottom edge. */
+.content > .map-wrap {
+  margin-bottom: var(--ui-space-3);
 }

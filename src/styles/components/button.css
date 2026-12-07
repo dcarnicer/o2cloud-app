@@ -1,45 +1,56 @@
-/* Botones de texto: principal, secundario, sin borde, de peligro y de enlace. */
+/*
+ * Botones de texto: principal (uno por vista, cuando hay una acción clara),
+ * con borde, sin borde, de peligro y de enlace. Sin halos ni sombras de color:
+ * la del control es un filo de medio píxel. Altura de la escala de controles.
+ */
 
 .primary-btn,
 .secondary-btn,
-.danger-btn {
-  border-radius: var(--ui-radius-9);
-  padding: var(--ui-space-1-75) var(--ui-space-3);
-  font-weight: var(--ui-font-weight-semibold);
-  font-size: var(--ui-font-size-md);
+.danger-btn,
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-1-5);
+  height: var(--ui-control-height-md);
+  padding: 0 var(--ui-control-padding-x-md);
   border: 1px solid transparent;
+  border-radius: var(--ui-control-radius);
+  font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-regular);
   white-space: nowrap;
   transition:
-    background var(--ui-duration-150) var(--ui-ease-standard),
-    border-color var(--ui-duration-150) var(--ui-ease-standard),
-    transform var(--ui-duration-instant) var(--ui-ease-standard);
+    background-color var(--ui-duration-fast) var(--ui-ease-standard),
+    border-color var(--ui-duration-fast) var(--ui-ease-standard);
 }
 
 .primary-btn {
   background: var(--ui-accent-solid);
   color: var(--ui-accent-on-solid);
-  box-shadow: var(--ui-shadow-primary);
+  font-weight: var(--ui-font-weight-medium);
+  box-shadow: var(--ui-shadow-control);
 }
 
 .primary-btn:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.primary-btn:active:not(:disabled) {
-  transform: translateY(1px);
+  background: var(--ui-accent-solid-hover);
 }
 
 .secondary-btn {
   background: var(--ui-control-bg);
   color: var(--ui-text-primary);
   border-color: var(--ui-border-default);
+  box-shadow: var(--ui-shadow-control);
 }
 
 .secondary-btn:hover:not(:disabled) {
-  border-color: var(--ui-border-strong);
   background: var(--ui-control-bg-hover);
 }
 
+.secondary-btn:active:not(:disabled) {
+  background: var(--ui-control-bg-active);
+}
+
+/* Red: errors and what can't be undone. A tint, its text ≥ 4.5:1. */
 .danger-btn {
   background: var(--ui-danger-bg);
   border-color: var(--ui-danger-border);
@@ -51,16 +62,16 @@
 }
 
 .ghost-btn {
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-9);
   background: transparent;
   color: var(--ui-text-primary);
-  font-weight: var(--ui-font-weight-semibold);
-  white-space: nowrap;
 }
 
 .ghost-btn:hover:not(:disabled) {
   background: var(--ui-hover-bg);
+}
+
+.ghost-btn:active:not(:disabled) {
+  background: var(--ui-pressed-bg);
 }
 
 .link-btn {
@@ -69,7 +80,7 @@
   background: none;
   color: var(--ui-text-link);
   font-size: var(--ui-font-size-sm);
-  font-weight: var(--ui-font-weight-semibold);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .link-btn:hover {

@@ -1,15 +1,17 @@
 /* Indicador de carga (.spinner) y barra de progreso de Actividad (.progress):
    solo con progreso real (sin barras llenas para lo terminado o lo fallido,
-   ni indeterminadas). */
+   ni indeterminadas). La pista no llega a 3:1 frente al panel, a propósito:
+   lo que se mide es el relleno (≥ 3:1 frente a la pista y al fondo) y el
+   progreso también va en texto (design/prototipo/README.md). */
 
 .spinner {
-  width: 26px;
-  height: 26px;
+  width: var(--ui-icon-size-lg);
+  height: var(--ui-icon-size-lg);
   margin-bottom: var(--ui-space-2);
-  border: 3px solid var(--ui-progress-track-strong);
+  border: 2px solid var(--ui-progress-track);
   border-top-color: var(--ui-progress-fill);
-  border-radius: var(--ui-radius-circle);
-  animation: spin var(--ui-duration-800) var(--ui-ease-linear) infinite;
+  border-radius: var(--ui-radius-full);
+  animation: spin var(--ui-duration-ambient) var(--ui-ease-linear) infinite;
 }
 
 @keyframes spin {
@@ -23,7 +25,6 @@
   overflow: hidden;
   border-radius: var(--ui-radius-full);
   background: var(--ui-progress-track);
-  box-shadow: var(--ui-shadow-track);
 }
 
 .progress-fill {
@@ -31,7 +32,7 @@
   width: 0;
   border-radius: inherit;
   background: var(--ui-progress-fill);
-  transition: width var(--ui-duration-250) var(--ui-ease-standard);
+  transition: width var(--ui-duration-normal) var(--ui-ease-standard);
 }
 
 /* The refresh line of the list (patterns/file-list.css) runs with it. */
@@ -41,5 +42,11 @@
   }
   to {
     transform: translateX(290%);
+  }
+}
+
+@media (forced-colors: active) {
+  .progress-fill {
+    background: Highlight;
   }
 }

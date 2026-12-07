@@ -6,21 +6,40 @@
 
 :root {
   /* Medidas de la ventana */
-  --ui-topbar-height: 54px;
-  --ui-sidebar-width: 210px;
-  --ui-sidebar-width-compact: 64px; /* bloque de 760 px, hoy inalcanzable */
+  --ui-topbar-height: 52px;
+  --ui-sidebar-width: 208px;
+  --ui-sidebar-width-compact: 64px; /* bloque de 760 px, hoy solo con zoom */
   --ui-activity-width: 320px; /* panel Actividad (patterns/activity.css) */
-  --ui-activity-header-height: 58px; /* su cabecera: centrada con la barra de la ruta */
+  --ui-activity-header-height: 52px; /* su cabecera: centrada con la barra de la ruta */
   --ui-dialog-width-sm: 440px;
   --ui-dialog-width-md: 620px; /* .modal-card.wide */
-  --ui-dialog-width-lg: 720px; /* .photos-card: hoy lo pisa .wide (620) */
+
+  /* Controles: tres alturas (objetivo ≥ 24 px) y un radio */
+  --ui-control-height-sm: 24px; /* botones de fila, de panel y de aviso */
+  --ui-control-height-md: 28px; /* barra, campos, diálogos */
+  --ui-control-height-lg: 32px; /* botón redondo del reproductor (y la casilla de 16 px más su celda) */
+  --ui-control-radius: var(--ui-radius-md);
+  --ui-control-padding-x-sm: var(--ui-space-2);
+  --ui-control-padding-x-md: var(--ui-space-3);
+  --ui-checkbox-size: 14px;
+
+  /* La lista (patterns/file-list.css), como Finder: filas de 28 px separadas
+     del borde, con la selección en un bloque redondeado; caja fija de 20 px
+     para el icono o la miniatura, así el nombre empieza siempre en la misma x */
+  --ui-row-height: 28px;
+  --ui-row-padding-x: var(--ui-space-2);
+  --ui-row-inset: 10px;
+  --ui-row-leading-size: 20px;
+  --ui-row-thumb-height: 15px; /* miniatura apaisada, como Finder */
+  /* El contenido empieza en la misma x que el texto de las filas */
+  --ui-content-padding-x: calc(var(--ui-row-inset) + var(--ui-row-padding-x));
 
   /* Iconos (components/icon.css), las medidas del prototipo */
   --ui-icon-size-xs: 12px;
   --ui-icon-size-sm: 16px;
   --ui-icon-size-md: 20px;
   --ui-icon-size-lg: 24px;
-  --ui-empty-icon-size: 40px; /* estado vacío de Papelera y Enlaces, sin sesión */
+  --ui-empty-icon-size: 40px; /* estado vacío de Papelera y Enlaces, sin sesión; y los glifos */
 
   /* Barra lateral: los iconos de los lugares, en el acento */
   --ui-sidebar-icon: var(--ui-accent-text);
@@ -30,31 +49,9 @@
   --ui-brand-mark-size-sm: 20px; /* inicio de sesión; por debajo de 20, solo el contorno */
   --ui-brand-mark-fg: var(--ui-accent-text);
 
-  /* Contador del botón de Actividad: blanco fijo sobre el acento, también en
-     oscuro; en gris con la cola en pausa (blanco sobre él, 4,8:1 en los dos) */
-  --ui-counter-bg: var(--ui-accent-solid);
-  --ui-counter-fg: var(--ui-neutral-0);
-  --ui-counter-quiet-bg: var(--ui-neutral-500);
-
-  /* Zona de arrastre */
-  --ui-dropzone-border: var(--ui-accent-solid);
-  --ui-dropzone-pill-bg: var(--ui-accent-solid);
-  --ui-dropzone-pill-fg: var(--ui-neutral-0);
-
-  /* Icono de los avisos: colores fijos en los dos temas */
-  --ui-toast-icon-fg: var(--ui-neutral-0);
-  --ui-toast-icon-info: var(--ui-blue-700);
-  --ui-toast-icon-success: var(--ui-green-700);
-  --ui-toast-icon-error: var(--ui-red-700);
-
-  /* Marcador del mapa de Lugares: igual en los dos temas (blanco sobre él, 6,7:1) */
-  --ui-map-marker-bg: var(--ui-blue-700);
+  /* Marcador del mapa de Lugares: igual en los dos temas (blanco encima, 5,4:1) */
+  --ui-map-marker-bg: var(--ui-blue-600);
   --ui-map-marker-fg: var(--ui-neutral-0);
   --ui-map-marker-border: var(--ui-neutral-0);
   --ui-map-marker-focus: var(--ui-neutral-1000);
-
-  /* Reproductor: el azul 700 fijo, no el acento */
-  --ui-player-play-bg: var(--ui-blue-700);
-  --ui-player-play-fg: var(--ui-neutral-0);
-  --ui-player-accent: var(--ui-blue-700);
 }

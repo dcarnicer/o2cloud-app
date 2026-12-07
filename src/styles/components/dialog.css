@@ -15,9 +15,8 @@
   width: min(var(--ui-dialog-width-sm), 100%);
   max-height: 86vh;
   overflow-y: auto;
-  padding: var(--ui-space-5-5);
-  border: 1px solid var(--ui-border-default);
-  border-radius: var(--ui-radius-16);
+  padding: var(--ui-space-5);
+  border-radius: var(--ui-radius-xl);
   background: var(--ui-surface-raised);
   box-shadow: var(--ui-elevation-modal);
 }
@@ -28,8 +27,8 @@
 
 .modal-card h2 {
   margin: 0 0 var(--ui-space-2);
-  font-size: var(--ui-font-size-18);
-  letter-spacing: var(--ui-tracking-tight);
+  font-size: var(--ui-font-size-lg);
+  font-weight: var(--ui-font-weight-semibold);
 }
 
 .modal-head {
@@ -40,26 +39,22 @@
 }
 
 .modal-card p {
-  margin: 0 0 var(--ui-space-3-5);
+  margin: 0 0 var(--ui-space-3);
 }
 
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--ui-space-2);
-  margin-top: var(--ui-space-4-5);
+  margin-top: var(--ui-space-4);
 }
 
 .modal-actions.left {
   justify-content: flex-start;
 }
 
-/*
- * «Subir desde Fotos»: un diálogo alto. Va en la misma capa que .modal-card
- * porque lleva también .wide, que hoy le gana el ancho (620 px, no 720).
- */
+/* «Subir desde Fotos»: un diálogo alto (el ancho, el de .wide). */
 .photos-card {
-  width: min(var(--ui-dialog-width-lg), 100%);
   height: 86vh;
   display: flex;
   flex-direction: column;

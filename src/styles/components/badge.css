@@ -1,58 +1,56 @@
-/* Chip de sesión (.badge) y etiqueta de una fila (.pill). */
+/*
+ * Chip de sesión (.badge) y estado en línea de una fila (.pill). Color solo
+ * para lo que lo necesita: «Conectado» es gris con un punto; «Sin sesión»,
+ * rojo; «incompleto», ámbar; «trozos», gris.
+ */
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--ui-space-1-75);
-  padding: var(--ui-space-1) var(--ui-space-2-5);
+  gap: var(--ui-space-1-5);
+  height: var(--ui-control-height-sm);
+  padding: 0 var(--ui-space-2);
   border-radius: var(--ui-radius-full);
-  border: 1px solid var(--ui-border-default);
-  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border-subtle);
+  background: transparent;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
-  font-weight: var(--ui-font-weight-550);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .badge .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--ui-radius-circle);
+  width: var(--ui-space-2);
+  height: var(--ui-space-2);
+  border-radius: var(--ui-radius-full);
   background: var(--ui-text-secondary);
-}
-
-.badge.online {
-  color: var(--ui-success-fg);
-  border-color: var(--ui-success-border);
-  background: var(--ui-success-bg);
 }
 
 .badge.online .dot {
   background: var(--ui-success-solid);
-  box-shadow: 0 0 0 var(--ui-halo-width) var(--ui-success-halo);
 }
 
 .badge.offline {
   color: var(--ui-danger-fg);
   border-color: var(--ui-danger-border);
-  background: var(--ui-danger-bg-subtle);
+  background: var(--ui-danger-bg);
 }
 
 .badge.offline .dot {
   background: var(--ui-danger-solid);
 }
 
+/* After a file's name: a word, not a coloured pill; it gives way before the
+   name (flex-shrink) and goes white on a selected row (file-list.css). */
 .pill {
-  flex: 0 0 auto;
-  padding: var(--ui-space-0-5) var(--ui-space-1-75);
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-accent-subtle-bg);
-  color: var(--ui-accent-subtle-fg);
-  font-size: var(--ui-font-size-10);
-  font-weight: var(--ui-font-weight-bold);
-  letter-spacing: var(--ui-tracking-wide);
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
 }
 
 .pill.warning {
-  background: var(--ui-warning-bg-strong);
   color: var(--ui-warning-fg);
 }

@@ -17,9 +17,9 @@
 
 .slideshow-title {
   margin: 0;
-  padding: var(--ui-space-4-5) var(--ui-space-6) var(--ui-space-2-5);
+  padding: var(--ui-space-4) var(--ui-space-6) var(--ui-space-2);
   color: var(--ui-text-on-media);
-  font-size: var(--ui-font-size-16);
+  font-size: var(--ui-font-size-lg);
   font-weight: var(--ui-font-weight-semibold);
   text-align: center;
   /* A long moment name stays on one line. */
@@ -54,7 +54,7 @@
 .slide-caption {
   margin: 0;
   padding: var(--ui-space-2) var(--ui-space-4) 0;
-  color: var(--ui-text-on-media-caption);
+  color: var(--ui-text-on-media-secondary);
   text-align: center;
   font-size: var(--ui-font-size-md);
 }
@@ -63,19 +63,19 @@
   display: flex;
   justify-content: center;
   gap: var(--ui-space-3);
-  padding: var(--ui-space-2-5) 0 var(--ui-space-4-5);
+  padding: var(--ui-space-2) 0 var(--ui-space-4);
 }
 
 /*
  * Va en la misma capa que .icon-btn: con el ratón encima le gana
- * .icon-btn:hover:not(:disabled), más específico (así es hoy).
+ * .icon-btn:hover:not(:disabled), más específico.
  */
 .slideshow-controls .icon-btn {
   color: var(--ui-text-on-media);
   background: var(--ui-on-media-control-bg);
   min-width: 40px;
   min-height: 40px;
-  font-size: var(--ui-font-size-18);
+  font-size: var(--ui-icon-size-md);
 }
 
 .slideshow-controls .icon-btn.off {
@@ -84,8 +84,7 @@
 }
 
 .slideshow-controls .icon-btn:focus-visible {
-  outline: var(--ui-focus-width-thick) solid var(--ui-focus-color-on-media);
-  outline-offset: var(--ui-focus-offset-wide);
+  outline-color: var(--ui-focus-color-on-media);
 }
 
 @media (prefers-reduced-motion: reduce) {

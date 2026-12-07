@@ -4,26 +4,26 @@
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: var(--ui-control-height-md);
+  height: var(--ui-control-height-md);
   flex: 0 0 auto;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-9);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-control-radius);
   background: transparent;
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-17);
-}
-
-.icon-btn.small {
-  width: 30px;
-  height: 30px;
-  font-size: var(--ui-font-size-16);
+  /* The glyphs that are still text (⚙ ‹ ↻ ✕), at an icon's size. */
+  font-size: var(--ui-icon-size-sm);
+  line-height: var(--ui-line-height-tight);
 }
 
 .icon-btn:hover:not(:disabled) {
   background: var(--ui-hover-bg);
-  border-color: var(--ui-border-default);
   color: var(--ui-text-primary);
+}
+
+.icon-btn:active:not(:disabled) {
+  background: var(--ui-pressed-bg);
 }
 
 .activity-btn.active {
@@ -32,8 +32,7 @@
 
 .activity-btn[aria-expanded="true"] {
   background: var(--ui-accent-subtle-bg);
-  border-color: var(--ui-accent-subtle-border-strong);
-  color: var(--ui-accent-subtle-fg);
+  color: var(--ui-accent-text);
 }
 
 .activity-btn-icon {
@@ -42,35 +41,37 @@
 
 .count-badge {
   position: absolute;
-  top: -3px;
-  right: -4px;
+  top: calc(-1 * var(--ui-space-1));
+  right: calc(-1 * var(--ui-space-1));
   display: inline-grid;
   place-items: center;
-  min-width: 17px;
-  height: 17px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 var(--ui-space-1);
   border-radius: var(--ui-radius-full);
-  background: var(--ui-counter-bg);
-  color: var(--ui-counter-fg);
-  font-size: var(--ui-font-size-10);
-  font-weight: var(--ui-font-weight-bold);
-  line-height: var(--ui-line-height-1);
+  background: var(--ui-accent-solid);
+  color: var(--ui-accent-on-solid);
+  font-size: var(--ui-font-size-xs);
+  font-weight: var(--ui-font-weight-semibold);
+  line-height: var(--ui-line-height-tight);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The queue in pause: nothing moves. */
 .count-badge.quiet {
-  background: var(--ui-counter-quiet-bg);
+  background: var(--ui-muted-solid);
+  color: var(--ui-muted-on-solid);
 }
 
 /* Something needs you (red: failed; amber: waiting, asking, the session),
    with a ring of the bar's colour to stand out from the icon. */
 .attention-dot {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 9px;
-  height: 9px;
-  border-radius: var(--ui-radius-circle);
+  right: 1px;
+  bottom: 1px;
+  width: var(--ui-space-2);
+  height: var(--ui-space-2);
+  border-radius: var(--ui-radius-full);
   background: var(--ui-danger-solid);
   box-shadow: 0 0 0 2px var(--ui-surface-toolbar);
 }

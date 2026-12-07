@@ -10,14 +10,14 @@
   flex-direction: column;
   max-height: 46vh;
   overflow-y: auto;
-  border: 1px solid var(--ui-border-default);
-  border-radius: var(--ui-radius-10);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-surface-sunken);
 }
 
 .move-list:empty::after {
   content: attr(data-empty);
-  padding: var(--ui-space-3-5);
+  padding: var(--ui-space-3);
   color: var(--ui-text-secondary, inherit);
   opacity: 0.75;
 }
@@ -27,7 +27,8 @@
   align-items: center;
   gap: var(--ui-space-2);
   width: 100%;
-  padding: var(--ui-space-2) var(--ui-space-3);
+  min-height: var(--ui-row-height);
+  padding: var(--ui-space-1) var(--ui-space-3);
   border: 0;
   border-bottom: 1px solid var(--ui-border-subtle);
   background: transparent;
@@ -41,7 +42,7 @@
 }
 
 .move-item:hover:not(:disabled) {
-  background: var(--ui-list-hover-bg);
+  background: var(--ui-hover-bg);
 }
 
 .move-item:disabled {
@@ -52,5 +53,5 @@
 .share-url-row {
   display: flex;
   gap: var(--ui-space-2);
-  margin-bottom: var(--ui-space-2-5);
+  margin-bottom: var(--ui-space-2);
 }

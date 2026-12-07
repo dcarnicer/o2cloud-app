@@ -5,27 +5,35 @@
   align-items: center;
   gap: var(--ui-space-1-5);
   width: 240px;
-  padding: 0 var(--ui-space-2-5);
-  border: 1px solid var(--ui-border-default);
-  border-radius: var(--ui-radius-9);
-  background: var(--ui-search-bg);
+  height: var(--ui-control-height-md);
+  padding: 0 var(--ui-space-2);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-field-bg);
   color: var(--ui-text-secondary);
 }
 
+/* The ring goes round the box, not the bare input inside it. */
 .search:focus-within {
-  border-color: var(--ui-focus-border);
-  box-shadow: 0 0 0 var(--ui-halo-width) var(--ui-focus-halo);
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
 }
 
 .search input {
   min-width: 0;
   flex: 1;
-  padding: var(--ui-space-1-5) 0;
+  height: 100%;
+  padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-md);
+}
+
+.search input::placeholder {
+  color: var(--ui-text-secondary);
+  opacity: 1;
 }
 
 /* Under the box while typing: what Intro does (search the whole account). */
@@ -42,8 +50,7 @@
   min-width: 100%;
   max-width: 360px;
   padding: var(--ui-space-1);
-  border: 1px solid var(--ui-border-default);
-  border-radius: var(--ui-radius-10);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-surface-raised);
   box-shadow: var(--ui-elevation-menu);
 }
@@ -53,9 +60,10 @@
   align-items: center;
   gap: var(--ui-space-2);
   width: 100%;
-  padding: var(--ui-space-1-5) var(--ui-space-2-5);
+  min-height: var(--ui-control-height-sm);
+  padding: var(--ui-space-0-5) var(--ui-space-2);
   border: 0;
-  border-radius: var(--ui-radius-md);
+  border-radius: var(--ui-radius-sm);
   background: var(--ui-selected-bg);
   color: var(--ui-selected-fg);
   font-size: var(--ui-font-size-md);
@@ -72,7 +80,6 @@
 
 .search-scope-key {
   display: inline-flex;
-  opacity: 0.8;
 }
 
 /* One letter: what's missing, not an action. */
@@ -87,13 +94,7 @@
 }
 
 .photos-search {
-  width: 210px;
-}
-
-@media (max-width: 900px) {
-  .search {
-    width: 180px;
-  }
+  width: 208px;
 }
 
 @media (max-width: 760px) {

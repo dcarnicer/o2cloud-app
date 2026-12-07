@@ -1,203 +1,182 @@
 /*
  * Semánticos: roles. Es lo único que cambia entre claro y oscuro (con
- * prefers-color-scheme, como hasta ahora). Los componentes leen estos tokens
- * o los de componente, nunca los primitivos.
+ * prefers-color-scheme). Los componentes leen estos tokens o los de
+ * componente, nunca los primitivos.
  *
- * Los tintes (hover, selección, fondos y bordes de estado, anillos de foco,
- * sombras de color) se mezclaban con color-mix() en cada regla. Ahora cada uno
- * es un token con nombre y la mezcla está solo aquí, sobre los tokens de este
- * archivo: sigue sola al tema y da exactamente los mismos píxeles. Escritos
- * como valor calculado (probado), cambian una unidad de color en los bordes
- * suavizados, porque el navegador mezcla en coma flotante (y el minificador
- * redondea el alfa de un literal a 8 bits); WebKit, además, podría redondear
- * distinto que Chrome. La fase 3 los sustituye por los valores literales por
- * tema del prototipo. Ningún componente usa color-mix().
- *
- * Varios tokens tienen hoy el mismo valor (border-subtle y border-default,
- * surface-raised y surface-toolbar…): separan usos que el prototipo pinta
- * distinto, para que la fase 3 cambie valores y no nombres.
+ * Fase 3: los valores de design/prototipo/tokens.css. Todos los tintes son
+ * literales por tema (sin color-mix() ni light-dark(), que el WebKit de
+ * macOS 11 no tiene). Cada par de texto y fondo está medido en los dos temas
+ * (tabla de contraste de design/prototipo/README.md): texto ≥ 4,5:1, también
+ * sobre la fila seleccionada y los fondos tintados; bordes de campo, anillo
+ * de foco y rellenos ≥ 3:1. La única excepción, a propósito, es la pista de
+ * las barras de progreso (1,3:1): lo que se mide es el relleno.
  */
 
 :root {
   color-scheme: light dark;
 
   /* ---- Superficies ---- */
-  --ui-surface-app: var(--ui-neutral-75); /* fondo de la ventana */
+  --ui-surface-app: var(--ui-neutral-0); /* el contenido: lista, tarjetas, mapa */
   --ui-surface-toolbar: var(--ui-neutral-0); /* barra superior */
-  --ui-surface-sidebar: var(--ui-neutral-0);
-  --ui-surface-inspector: var(--ui-neutral-0); /* panel Actividad */
-  --ui-surface-raised: var(--ui-neutral-0); /* tabla, menús, diálogos, avisos */
-  --ui-surface-sunken: var(--ui-neutral-50); /* cabecera de tabla, listas, bloques de información */
-  --ui-surface-inverse: var(--ui-neutral-1000); /* pase de fotos (igual en los dos temas) */
+  --ui-surface-sidebar: var(--ui-neutral-90);
+  --ui-surface-inspector: var(--ui-neutral-40); /* panel Actividad */
+  --ui-surface-raised: var(--ui-neutral-0); /* menús, diálogos, avisos, reproductor */
+  --ui-surface-sunken: var(--ui-neutral-50); /* bloques de información y listas dentro de un diálogo */
+  --ui-surface-inverse: var(--ui-neutral-950); /* pase de fotos (igual en los dos temas) */
   --ui-surface-inverse-translucent: var(--ui-ink-a94); /* visor (igual en los dos temas) */
-  --ui-backdrop: var(--ui-neutral-950-a45); /* velo bajo un diálogo */
+  --ui-backdrop: var(--ui-black-a35); /* velo bajo un diálogo */
+  --ui-row-alt-bg: var(--ui-neutral-50); /* cebra de la lista (filas pares) */
 
   /* ---- Texto ---- */
-  --ui-text-primary: var(--ui-neutral-900);
-  --ui-text-secondary: var(--ui-neutral-500);
+  --ui-text-primary: var(--ui-neutral-975); /* ≥ 7:1 */
+  --ui-text-secondary: var(--ui-neutral-500); /* ≥ 4,5:1 en todas las superficies y en la cebra */
   --ui-text-link: var(--ui-blue-600);
   /* Sobre fotos y el visor: iguales en los dos temas */
   --ui-text-on-media: var(--ui-neutral-0);
-  --ui-text-on-media-secondary: var(--ui-white-a78);
-  --ui-text-on-media-tertiary: var(--ui-white-a70);
-  --ui-text-on-media-caption: var(--ui-gray-200);
-  --ui-icon-on-media: var(--ui-white-a85);
+  --ui-text-on-media-secondary: var(--ui-white-a78); /* contadores, notas, pies, cerrar */
 
   /* ---- Bordes ---- */
-  --ui-border-subtle: var(--ui-neutral-200); /* separadores entre regiones y filas */
-  --ui-border-default: var(--ui-neutral-200); /* contorno de controles y contenedores */
+  --ui-border-subtle: var(--ui-neutral-125); /* separadores entre regiones y filas de panel */
+  --ui-border-default: var(--ui-neutral-200); /* contorno de botones, menús y contenedores */
   --ui-border-strong: var(--ui-neutral-300);
-  --ui-border-control: var(--ui-neutral-300); /* borde de los campos */
+  --ui-border-control: var(--ui-neutral-400); /* el único límite de campos, buscador y casillas: ≥ 3:1 */
 
   /* ---- Acento ---- */
-  --ui-accent-solid: var(--ui-blue-600);
-  --ui-accent-on-solid: var(--ui-neutral-0); /* texto sobre accent-solid (botón principal) */
-  --ui-accent-text: var(--ui-blue-600); /* texto y glifos en azul */
-  --ui-accent-subtle-bg: var(--ui-blue-50);
-  --ui-accent-subtle-fg: var(--ui-blue-600); /* texto sobre accent-subtle-bg */
-  --ui-accent-subtle-border: color-mix(in srgb, var(--ui-accent-solid) 28%, var(--ui-border-default)); /* barra de selección */
-  --ui-accent-subtle-border-strong: color-mix(in srgb, var(--ui-accent-solid) 30%, var(--ui-border-default)); /* botón de Actividad abierto */
-  --ui-accent-glow: color-mix(in srgb, var(--ui-accent-solid) 28%, transparent);
-  --ui-accent-glow-strong: color-mix(in srgb, var(--ui-accent-solid) 40%, transparent);
+  --ui-accent-solid: var(--ui-blue-600); /* botón principal, fila seleccionada, contador */
+  --ui-accent-solid-hover: var(--ui-blue-700);
+  --ui-accent-on-solid: var(--ui-neutral-0); /* blanco en los dos temas: ≥ 4,5:1 */
+  --ui-accent-text: var(--ui-blue-600); /* texto, iconos y botones sin borde en azul */
+  --ui-accent-subtle-bg: var(--ui-blue-50); /* insignias informativas, Actividad abierta, zona de arrastre */
+  --ui-accent-subtle-fg: var(--ui-blue-700);
 
   /* ---- Interacción ---- */
-  --ui-hover-bg: var(--ui-neutral-50); /* botón de icono, barra lateral */
-  --ui-hover-bg-raised: var(--ui-neutral-0); /* miga, acción de fila */
-  --ui-row-hover-bg: color-mix(in srgb, var(--ui-accent-solid) 4%, var(--ui-surface-raised));
-  --ui-row-selected-bg: color-mix(in srgb, var(--ui-accent-solid) 13%, var(--ui-surface-raised));
-  --ui-row-selected-bg-hover: color-mix(in srgb, var(--ui-accent-solid) 17%, var(--ui-surface-raised));
-  --ui-list-hover-bg: color-mix(in srgb, var(--ui-accent-solid) 10%, transparent); /* Mover a… */
-  --ui-list-hover-bg-opaque: var(--ui-blue-50); /* filas de Fotos */
-  --ui-selected-bg: var(--ui-blue-600); /* elemento de menú con el ratón o el foco */
-  --ui-selected-fg: var(--ui-neutral-0); /* blanco en los dos temas */
+  --ui-hover-bg: var(--ui-black-a4); /* translúcido: vale sobre cualquier superficie y sobre la cebra */
+  --ui-pressed-bg: var(--ui-black-a9);
+  /* Selección de la lista con el foco en ella (y elemento de menú activo) */
+  --ui-selected-bg: var(--ui-accent-solid);
+  --ui-selected-fg: var(--ui-accent-on-solid); /* también el texto secundario: el gris no pasa sobre el azul */
+  /* Selección con el foco en otra región (barra lateral, buscador, Actividad) */
+  --ui-selected-inactive-bg: var(--ui-neutral-150);
+  --ui-selected-inactive-fg-secondary: var(--ui-neutral-700);
+  /* Lugar actual de la barra lateral, como Finder */
+  --ui-nav-selected-bg: var(--ui-black-a9);
+  --ui-nav-selected-fg-secondary: var(--ui-neutral-700);
 
   /* ---- Controles ---- */
-  --ui-control-bg: var(--ui-neutral-50); /* botón secundario */
-  --ui-control-bg-hover: var(--ui-neutral-0);
-  --ui-control-track: var(--ui-neutral-50); /* pista del segmentado */
-  --ui-control-bg-selected: var(--ui-neutral-0); /* opción elegida del segmentado */
-  --ui-field-bg: var(--ui-neutral-50); /* campos de texto y selects */
-  --ui-search-bg: var(--ui-neutral-0);
+  --ui-control-bg: var(--ui-neutral-0); /* botón con borde, opción elegida del segmentado */
+  --ui-control-bg-hover: var(--ui-neutral-25);
+  --ui-control-bg-active: var(--ui-neutral-100);
+  --ui-control-track: var(--ui-neutral-125); /* fondo del segmentado */
+  --ui-field-bg: var(--ui-neutral-0); /* campos, selects y buscador */
 
-  /* ---- Progreso y transferencias ---- */
-  --ui-progress-track: var(--ui-neutral-50); /* con borde interior (shadow-track) */
-  --ui-progress-track-strong: var(--ui-neutral-200); /* sin borde: anillo del spinner */
-  --ui-progress-fill: var(--ui-blue-600); /* subidas y descargas: la dirección la dicen la flecha y el texto */
+  /* ---- Progreso: el color dice el estado, no la dirección ---- */
+  --ui-progress-track: var(--ui-neutral-150); /* 1,3:1 frente al panel: lo que se mide es el relleno */
+  --ui-progress-fill: var(--ui-accent-solid); /* ≥ 3:1 frente a la pista y al fondo */
 
-  /* ---- Estados ---- */
-  --ui-success-fg: var(--ui-green-600);
-  --ui-success-solid: var(--ui-green-600);
-  --ui-success-bg: color-mix(in srgb, var(--ui-success-solid) 10%, var(--ui-surface-raised));
-  --ui-success-border: color-mix(in srgb, var(--ui-success-solid) 35%, var(--ui-border-default));
-  --ui-success-halo: color-mix(in srgb, var(--ui-success-solid) 18%, transparent);
+  /* ---- Estados: fg es texto (≥ 4,5:1 sobre bg y las superficies); solid + on-solid, rellenos ---- */
+  --ui-success-solid: var(--ui-green-600); /* solo el punto de «Conectado»: terminado es un ✓ gris */
 
-  --ui-warning-fg: var(--ui-amber-600);
-  --ui-warning-fg-strong: color-mix(in srgb, var(--ui-warning-fg) 80%, var(--ui-text-primary)); /* texto de la caja de avisos */
-  --ui-warning-bg: color-mix(in srgb, var(--ui-warning-fg) 9%, var(--ui-surface-raised));
-  --ui-warning-bg-strong: color-mix(in srgb, var(--ui-warning-fg) 15%, var(--ui-surface-raised)); /* .pill.warning */
-  --ui-warning-bg-translucent: color-mix(in srgb, var(--ui-warning-fg) 14%, transparent); /* Fotos */
-  --ui-warning-border: color-mix(in srgb, var(--ui-warning-fg) 40%, var(--ui-border-default));
+  --ui-warning-fg: var(--ui-amber-700); /* esperas: disco, sesión, conflicto por decidir, incompleto */
+  --ui-warning-bg: var(--ui-amber-50);
+  --ui-warning-border: var(--ui-amber-200);
 
-  --ui-danger-fg: var(--ui-red-600);
+  --ui-danger-fg: var(--ui-red-600); /* solo errores e irreversibles */
+  --ui-danger-bg: var(--ui-red-50);
+  --ui-danger-bg-hover: var(--ui-red-100);
+  --ui-danger-border: var(--ui-red-200);
   --ui-danger-solid: var(--ui-red-600);
-  --ui-danger-on-solid: var(--ui-neutral-0); /* blanco en los dos temas */
-  --ui-danger-bg: color-mix(in srgb, var(--ui-danger-solid) 10%, var(--ui-surface-raised));
-  --ui-danger-bg-hover: color-mix(in srgb, var(--ui-danger-solid) 16%, var(--ui-surface-raised));
-  --ui-danger-bg-subtle: color-mix(in srgb, var(--ui-danger-solid) 8%, var(--ui-surface-raised)); /* chip «Sin sesión» */
-  --ui-danger-border: color-mix(in srgb, var(--ui-danger-solid) 35%, var(--ui-border-default));
+  --ui-danger-on-solid: var(--ui-neutral-0);
 
-  /* ---- Foco ---- */
-  --ui-focus-color: color-mix(in srgb, var(--ui-accent-solid) 60%, transparent); /* el contorno global */
-  --ui-focus-color-strong: var(--ui-blue-600); /* segmentado, tarjetas, ▶ del reproductor */
+  /* Relleno gris con texto blanco ≥ 4,5:1 en los dos temas: lo terminado o
+     en pausa (contador de Actividad en pausa, icono del aviso de éxito) */
+  --ui-muted-solid: var(--ui-neutral-500);
+  --ui-muted-on-solid: var(--ui-neutral-0);
+
+  /* ---- Foco: un anillo de 2 px ≥ 3:1 sobre todas las superficies ---- */
+  --ui-focus-color: var(--ui-blue-600);
   --ui-focus-color-on-media: var(--ui-neutral-0); /* visor y pase */
   --ui-focus-width: 2px;
-  --ui-focus-width-thick: 3px;
-  --ui-focus-offset: 1px;
-  --ui-focus-offset-wide: 2px;
-  /* Anillo de box-shadow (campos con foco y punto de «Conectado») */
-  --ui-halo-width: 3px;
-  --ui-focus-halo: color-mix(in srgb, var(--ui-accent-solid) 14%, transparent); /* buscador */
-  --ui-focus-halo-strong: color-mix(in srgb, var(--ui-accent-solid) 16%, transparent); /* .text-input */
-  --ui-focus-border: color-mix(in srgb, var(--ui-accent-solid) 55%, var(--ui-border-default)); /* buscador */
-  --ui-focus-border-strong: var(--ui-blue-600); /* .text-input */
+  --ui-focus-offset: 2px;
 
-  /* ---- Elevación ---- */
-  --ui-elevation-raised: 0 10px 30px var(--ui-neutral-900-a8); /* tabla */
-  --ui-elevation-toast: 0 10px 30px var(--ui-neutral-900-a8);
-  --ui-elevation-menu: 0 18px 50px var(--ui-neutral-900-a18);
-  --ui-elevation-overlay: 0 18px 50px var(--ui-neutral-900-a18); /* Actividad sobre el contenido */
-  --ui-elevation-modal: 0 24px 70px var(--ui-black-a28); /* igual en los dos temas */
-  --ui-elevation-player: 0 0 0 1px var(--ui-border-default), 0 6px 20px var(--ui-black-a18);
-  --ui-shadow-control: 0 1px 3px var(--ui-black-a18), 0 0 0 1px var(--ui-border-default);
-  --ui-shadow-track: inset 0 0 0 1px var(--ui-border-default); /* borde interior de pistas */
-  --ui-shadow-primary: 0 4px 14px var(--ui-accent-glow);
-  --ui-shadow-dropzone: 0 10px 30px var(--ui-accent-glow-strong);
-  --ui-shadow-marker: 0 2px 6px var(--ui-black-a35);
-  --ui-shadow-media: 0 10px 40px var(--ui-black-a50);
+  /* ---- Elevación: casi ninguna; solo lo que flota ---- */
+  --ui-shadow-control: 0 0.5px 1px var(--ui-black-a10);
+  --ui-elevation-menu: 0 0 0 0.5px var(--ui-black-a12), 0 8px 24px var(--ui-black-a16); /* menús, avisos */
+  --ui-elevation-overlay: -1px 0 0 var(--ui-black-a6), -12px 0 32px var(--ui-black-a14); /* Actividad sobre el contenido */
+  --ui-elevation-modal: 0 0 0 0.5px var(--ui-black-a12), 0 20px 60px var(--ui-black-a25);
+  --ui-shadow-marker: 0 2px 6px var(--ui-black-a35); /* marcador del mapa */
+  --ui-shadow-media: 0 10px 40px var(--ui-black-a50); /* foto del visor */
 
-  /* ---- Medios (iguales en los dos temas) ---- */
+  /* ---- Medios ---- */
   --ui-media-placeholder: var(--ui-neutral-800); /* tarjeta sin portada: oscura para el título blanco */
+  --ui-media-outline: var(--ui-black-a10); /* filo de una miniatura clara */
   --ui-media-scrim: linear-gradient(transparent, var(--ui-black-a78));
   --ui-on-media-control-bg: var(--ui-white-a12);
   --ui-on-media-control-bg-hover: var(--ui-white-a22);
-  --ui-dropzone-bg: color-mix(in srgb, var(--ui-accent-solid) 10%, var(--ui-surface-app));
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ui-surface-app: var(--ui-navy-900);
-    --ui-surface-toolbar: var(--ui-navy-850);
-    --ui-surface-sidebar: var(--ui-navy-850);
-    --ui-surface-inspector: var(--ui-navy-850);
-    --ui-surface-raised: var(--ui-navy-850);
-    --ui-surface-sunken: var(--ui-navy-875);
+    --ui-surface-app: var(--ui-neutral-900);
+    --ui-surface-toolbar: var(--ui-neutral-825);
+    --ui-surface-sidebar: var(--ui-neutral-800);
+    --ui-surface-inspector: var(--ui-neutral-875);
+    --ui-surface-raised: var(--ui-neutral-800);
+    --ui-surface-sunken: var(--ui-neutral-950);
+    --ui-backdrop: var(--ui-black-a55);
+    --ui-row-alt-bg: var(--ui-neutral-850);
 
-    --ui-text-primary: var(--ui-navy-100);
-    --ui-text-secondary: var(--ui-neutral-400);
+    --ui-text-primary: var(--ui-neutral-100);
+    --ui-text-secondary: var(--ui-neutral-350);
     --ui-text-link: var(--ui-blue-400);
 
-    --ui-border-subtle: var(--ui-navy-750);
-    --ui-border-default: var(--ui-navy-750);
-    --ui-border-strong: var(--ui-navy-700);
-    --ui-border-control: var(--ui-navy-700);
+    --ui-border-subtle: var(--ui-neutral-750);
+    --ui-border-default: var(--ui-neutral-650);
+    --ui-border-strong: var(--ui-neutral-500);
+    --ui-border-control: var(--ui-neutral-450);
 
-    --ui-accent-solid: var(--ui-blue-400);
-    /* Blanco sobre este azul más claro es 3,2:1; el texto oscuro, 5,9:1. */
-    --ui-accent-on-solid: var(--ui-navy-950);
+    /* Relleno 500 (blanco encima 4,7:1; frente a una fila normal 3,6:1) y
+       texto 400 (≥ 5,5:1 sobre las superficies) */
+    --ui-accent-solid: var(--ui-blue-500);
+    --ui-accent-solid-hover: var(--ui-blue-550);
     --ui-accent-text: var(--ui-blue-400);
     --ui-accent-subtle-bg: var(--ui-blue-950);
-    --ui-accent-subtle-fg: var(--ui-blue-400);
+    --ui-accent-subtle-fg: var(--ui-blue-300);
 
-    --ui-hover-bg: var(--ui-navy-875);
-    --ui-hover-bg-raised: var(--ui-navy-850);
-    --ui-list-hover-bg-opaque: var(--ui-blue-950);
-    --ui-selected-bg: var(--ui-blue-400);
+    --ui-hover-bg: var(--ui-white-a6);
+    --ui-pressed-bg: var(--ui-white-a10);
+    --ui-selected-inactive-bg: var(--ui-neutral-700);
+    --ui-selected-inactive-fg-secondary: var(--ui-neutral-150);
+    --ui-nav-selected-bg: var(--ui-white-a10);
+    --ui-nav-selected-fg-secondary: var(--ui-neutral-150);
 
-    --ui-control-bg: var(--ui-navy-875);
-    --ui-control-bg-hover: var(--ui-navy-850);
-    --ui-control-track: var(--ui-navy-875);
-    --ui-control-bg-selected: var(--ui-navy-850);
-    --ui-field-bg: var(--ui-navy-875);
-    --ui-search-bg: var(--ui-navy-850);
+    --ui-control-bg: var(--ui-neutral-650);
+    --ui-control-bg-hover: var(--ui-neutral-600);
+    --ui-control-bg-active: var(--ui-neutral-500);
+    --ui-control-track: var(--ui-neutral-900);
+    --ui-field-bg: var(--ui-neutral-900);
 
-    --ui-progress-track: var(--ui-navy-875);
-    --ui-progress-track-strong: var(--ui-navy-750);
+    --ui-progress-track: var(--ui-neutral-700);
     --ui-progress-fill: var(--ui-blue-400);
 
-    --ui-success-fg: var(--ui-green-400);
     --ui-success-solid: var(--ui-green-400);
 
     --ui-warning-fg: var(--ui-amber-400);
+    --ui-warning-bg: var(--ui-amber-950);
+    --ui-warning-border: var(--ui-amber-900);
 
     --ui-danger-fg: var(--ui-red-400);
-    --ui-danger-solid: var(--ui-red-400);
+    --ui-danger-bg: var(--ui-red-950);
+    --ui-danger-bg-hover: var(--ui-red-925);
+    --ui-danger-border: var(--ui-red-900);
+    --ui-danger-solid: var(--ui-red-650);
 
-    --ui-focus-color-strong: var(--ui-blue-400);
-    --ui-focus-border-strong: var(--ui-blue-400);
+    --ui-focus-color: var(--ui-blue-400);
 
-    --ui-elevation-raised: 0 16px 40px var(--ui-black-a35);
-    --ui-elevation-toast: 0 16px 40px var(--ui-black-a35);
-    --ui-elevation-menu: 0 22px 60px var(--ui-black-a55);
-    --ui-elevation-overlay: 0 22px 60px var(--ui-black-a55);
+    --ui-shadow-control: 0 0.5px 1px var(--ui-black-a40);
+    --ui-elevation-menu: 0 0 0 0.5px var(--ui-white-a12), 0 8px 24px var(--ui-black-a50);
+    --ui-elevation-overlay: -1px 0 0 var(--ui-black-a60), -12px 0 32px var(--ui-black-a45);
+    --ui-elevation-modal: 0 0 0 0.5px var(--ui-white-a12), 0 20px 60px var(--ui-black-a60);
+
+    --ui-media-outline: var(--ui-white-a8);
   }
 }

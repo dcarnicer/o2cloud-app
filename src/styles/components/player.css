@@ -1,14 +1,14 @@
-/* Reproductor de música. */
+/* Reproductor de música: una barra a lo ancho del contenido, al pie, sin
+   sombra; el botón redondo en el acento. */
 
 .player {
   display: flex;
   align-items: center;
   gap: var(--ui-space-4);
-  margin-top: var(--ui-space-2-5);
-  padding: var(--ui-space-2-5) var(--ui-space-4);
-  border-radius: var(--ui-radius-14);
-  background: var(--ui-surface-raised);
-  box-shadow: var(--ui-elevation-player);
+  margin-inline: calc(-1 * var(--ui-content-padding-x));
+  padding: var(--ui-space-2) var(--ui-content-padding-x);
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-toolbar);
 }
 
 .player-buttons {
@@ -20,17 +20,16 @@
 .player-play {
   appearance: none;
   border: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--ui-radius-circle);
-  background: var(--ui-player-play-bg);
-  color: var(--ui-player-play-fg);
-  font-size: var(--ui-font-size-lg);
+  width: var(--ui-control-height-lg);
+  height: var(--ui-control-height-lg);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-accent-solid);
+  color: var(--ui-accent-on-solid);
+  font-size: var(--ui-icon-size-sm);
 }
 
-.player-play:focus-visible {
-  outline: var(--ui-focus-width-thick) solid var(--ui-focus-color-strong);
-  outline-offset: var(--ui-focus-offset-wide);
+.player-play:hover {
+  background: var(--ui-accent-solid-hover);
 }
 
 .player-info {
@@ -38,7 +37,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-1);
+  gap: var(--ui-space-0-5);
 }
 
 .player-title {
@@ -59,12 +58,12 @@
 .player-progress {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-2-5);
+  gap: var(--ui-space-2);
 }
 
 .player-progress input {
   flex: 1;
-  accent-color: var(--ui-player-accent);
+  accent-color: var(--ui-accent-solid);
 }
 
 .player-time {

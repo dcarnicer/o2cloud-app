@@ -1,23 +1,29 @@
-/* Lo que se ve al arrastrar archivos sobre la ventana. */
+/* Lo que se ve al arrastrar archivos sobre la ventana: tapa todo el
+   contenido (la lista llega hasta el borde) con un marco discontinuo. */
 
 .drop-overlay {
   position: absolute;
-  inset: var(--ui-space-2-5);
+  inset: 0;
   z-index: var(--ui-layer-dropzone);
   display: grid;
   place-items: center;
-  border: 2px dashed var(--ui-dropzone-border);
-  border-radius: var(--ui-radius-16);
-  background: var(--ui-dropzone-bg);
-  backdrop-filter: blur(3px);
+  background: var(--ui-accent-subtle-bg);
   pointer-events: none;
 }
 
+.drop-overlay::before {
+  content: "";
+  position: absolute;
+  inset: var(--ui-space-2);
+  border: 2px dashed var(--ui-accent-solid);
+  border-radius: var(--ui-radius-xl);
+}
+
 .drop-overlay-inner {
-  padding: var(--ui-space-4) var(--ui-space-6);
+  position: relative;
+  padding: var(--ui-space-3) var(--ui-space-5);
   border-radius: var(--ui-radius-full);
-  background: var(--ui-dropzone-pill-bg);
-  color: var(--ui-dropzone-pill-fg);
-  font-weight: var(--ui-font-weight-bold);
-  box-shadow: var(--ui-shadow-dropzone);
+  background: var(--ui-accent-solid);
+  color: var(--ui-accent-on-solid);
+  font-weight: var(--ui-font-weight-semibold);
 }

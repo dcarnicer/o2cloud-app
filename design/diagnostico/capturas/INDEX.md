@@ -1,10 +1,11 @@
 # Capturas de diagnóstico de la interfaz
 
-Línea base de cada pantalla y estado de la app antes del rediseño, hecha con el arnés
-`scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado + datos sintéticos). Para
-regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).
+Línea base de cada pantalla y estado de la app (con la que `compare.mjs` compara cada
+cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado
++ datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
+`scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 19:19 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-07 20:11 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).

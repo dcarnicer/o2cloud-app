@@ -1409,22 +1409,32 @@ async function runNonText(t, dark) {
     out.push(pair("borde del buscador frente a la barra", border(".search"), bgOf(".content")));
     out.push(pair("borde de los campos de texto (.text-input) frente al diálogo", A.parse(getComputedStyle($(".text-input")).borderTopColor), A.parse(getComputedStyle($(".modal-card")).backgroundColor)));
     out.push(pair("borde de un campo de Ajustes (#upload-limit)", A.parse(getComputedStyle($("#upload-limit")).borderTopColor), A.parse(getComputedStyle($(".modal-card")).backgroundColor)));
+    // El fondo de una fila lo pintan sus celdas (desde la fase 3 del rediseño:
+    // una fila de tabla no se puede redondear): se mide en la del nombre.
+    const cellOf = (tr) => tr.querySelector(".col-name") ?? tr;
     const selected = $("#file-list tr.selected");
     const normal = $("#file-list tr:not(.selected)");
-    out.push(pair("fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)", A.background(selected).color, A.background(normal).color));
-    // El anillo de foco global: el color de la regla «:focus-visible», resuelto aquí.
-    // Las reglas, también las de dentro de @layer y @media.
+    const selectedBg = A.background(cellOf(selected)).color;
+    out.push(pair("fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)", selectedBg, A.background(cellOf(normal)).color));
+    // El anillo de foco global: el color de la regla «:focus-visible», resuelto
+    // donde se pinta (el color puede cambiar por zonas: dentro de una fila
+    // seleccionada es el del texto sobre el acento). Las reglas, también las de
+    // dentro de @layer y @media.
     const flat = (list) => [...list].flatMap((r) => [r, ...(r.cssRules ? flat(r.cssRules) : [])]);
     const rule = [...document.styleSheets].flatMap((sheet) => flat(sheet.cssRules)).find((r) => r.selectorText === ":focus-visible");
-    const probe = document.createElement("span");
-    probe.style.outline = rule?.style.outline || "2px solid currentColor";
-    $(".content").appendChild(probe);
-    const ring = A.parse(getComputedStyle(probe).outlineColor);
-    probe.remove();
-    const ringOn = (bg) => (ring ? A.over(ring, bg) : null);
+    const ringIn = (host) => {
+      const probe = document.createElement("span");
+      probe.style.outline = rule?.style.outline || "2px solid currentColor";
+      host.appendChild(probe);
+      const color = A.parse(getComputedStyle(probe).outlineColor);
+      probe.remove();
+      return color;
+    };
+    const ring = ringIn($(".content"));
+    const ringOn = (bg, color = ring) => (color ? A.over(color, bg) : null);
     out.push(pair("anillo de foco global sobre la barra (--bg)", ringOn(bgOf(".content")), bgOf(".content")));
     out.push(pair("anillo de foco global sobre un panel (--panel)", ringOn(bgOf(".table-wrap")), bgOf(".table-wrap")));
-    out.push(pair("anillo de foco global sobre una fila seleccionada", ringOn(A.background(selected).color), A.background(selected).color));
+    out.push(pair("anillo de foco global sobre una fila seleccionada", ringOn(selectedBg, ringIn(cellOf(selected))), selectedBg));
     // Segmentado: la opción pulsada frente a la otra.
     const seg = $("#music-toggle");
     seg.classList.remove("hidden");

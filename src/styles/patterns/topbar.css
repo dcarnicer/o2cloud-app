@@ -3,9 +3,9 @@
 .topbar {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-2-5);
+  gap: var(--ui-space-2);
   height: var(--ui-topbar-height);
-  padding: 0 var(--ui-space-3-5) 0 var(--ui-space-4);
+  padding: 0 var(--ui-space-3) 0 var(--ui-space-4);
   background: var(--ui-surface-toolbar);
   border-bottom: 1px solid var(--ui-border-subtle);
   flex: 0 0 auto;
@@ -19,13 +19,12 @@
 }
 
 .brand-name {
-  font-weight: var(--ui-font-weight-650);
-  font-size: var(--ui-font-size-16);
-  letter-spacing: var(--ui-tracking-tight);
+  font-weight: var(--ui-font-weight-semibold);
+  font-size: var(--ui-font-size-lg);
 }
 
 /* The brand became the page's heading: keep its look. (También le quita a
-   .brand el margin-right: es más específico, y así es hoy.) */
+   .brand el margin-right: es más específico.) */
 h1.brand {
   margin: 0;
   font-size: inherit;

@@ -1,10 +1,11 @@
 # CSS de la app
 
-Fase 1 del rediseño (`design/diagnostico/sistema.md` §4): el CSS de siempre, partido en
-archivos, en capas (`@layer`) y con todos los valores en tokens. **No cambia nada de lo que
-se ve**: las 83 capturas del arnés salen iguales píxel a píxel. Los nombres de clase son
-los de antes (cambiarlos es la fase 1b); la fase 3 dará a los tokens los valores de
-`design/prototipo/tokens.css`.
+Fase 1 del rediseño (`design/diagnostico/sistema.md` §4): el CSS partido en archivos, en
+capas (`@layer`) y con todos los valores en tokens, sin cambio visual. Fase 3A: los tokens
+tienen los valores de `design/prototipo/tokens.css` («Finder de hoy», claro y oscuro), la
+lista es la del prototipo (a sangre, filas de 28 px con cebra, selección en bloque de
+acento, prioridad de columnas con *container queries*) y los controles salen de una escala
+de alturas, sin halos. Los nombres de clase son los de antes (cambiarlos es la fase 1b).
 
 `index.html` carga `src/styles/index.css`, que fija el orden de las capas e importa el
 resto. El CSS de Leaflet también se importa ahí, no desde `main.ts`.
@@ -37,87 +38,109 @@ Reglas:
   celdas de la tabla, y el marcador del mapa por encima de Leaflet.
 - **El orden de `index.css` cuenta.** Dentro de una capa, un archivo importado después gana
   los empates de especificidad. Algunas reglas están donde están por eso (lo dice un
-  comentario): `.photos-card` va con los diálogos porque lleva también `.wide`, que hoy le
-  gana el ancho; los controles del pase de fotos van con `.icon-btn` porque su `:hover` les
-  gana; `h1.brand` le quita a `.brand` el margen derecho.
+  comentario): los controles del pase de fotos van con `.icon-btn` porque su `:hover` les
+  gana; `h1.brand` le quita a `.brand` el margen derecho; los colores del texto secundario
+  de una fila seleccionada van en `patterns/file-list.css`, por encima de los de las
+  columnas.
 
 ## Tokens
 
 Prefijo `--ui-` en todos (neutro: no depende del nombre de la app). Tres niveles, como en
 sistema.md §4.2 y en `design/prototipo/tokens.css`:
 
-1. **Primitivos** (`tokens/primitives.css`): valores sin significado ni tema. Paletas
-   (`--ui-neutral-*`, `--ui-navy-*` del tema oscuro, `--ui-blue-*`, `--ui-red-*`…),
-   transparencias (`--ui-black-a35`, `--ui-white-a12`…), familias, tamaños, pesos,
-   interlineados, espaciado de letra, espacio, radios, duraciones, curvas y capas
-   (`z-index`). **Los componentes no los leen.**
-2. **Semánticos** (`tokens/semantic.css`): roles (`--ui-surface-raised`,
-   `--ui-text-secondary`, `--ui-border-control`, `--ui-accent-solid`,
+1. **Primitivos** (`tokens/primitives.css`): valores sin significado ni tema. Grises
+   neutros (`--ui-neutral-0…1000`: el oscuro es gris, ≈ #1e1e1e, no azul marino), el azul
+   O2 (`--ui-blue-*`), rojo, ámbar y verde, transparencias (`--ui-black-a9`,
+   `--ui-white-a12`…), familias, la escala de tipo, pesos, interlineados, espacio, radios,
+   duraciones, curvas y capas (`z-index`). **Los componentes no los leen.**
+2. **Semánticos** (`tokens/semantic.css`): roles (`--ui-surface-app`,
+   `--ui-text-secondary`, `--ui-border-control`, `--ui-accent-solid`, `--ui-selected-bg`,
    `--ui-danger-bg`, `--ui-focus-color`, `--ui-elevation-menu`…). Es lo único que cambia
-   entre claro y oscuro: el bloque oscuro va en `@media (prefers-color-scheme: dark)`, como
-   antes. Los tintes (hover, selección, fondos y bordes de estado, anillos de foco,
-   sombras de color) se mezclaban con `color-mix()` en cada regla; ahora cada uno es un
-   token con nombre (`--ui-row-selected-bg`, `--ui-danger-border`, `--ui-focus-halo`…) y la
-   mezcla está solo en este archivo, sobre los demás tokens, así que sigue sola al tema.
-   Se probó a escribir el valor ya calculado: cambia una unidad de color en los bordes
-   suavizados (el navegador mezcla en coma flotante y el minificador redondea el alfa a
-   8 bits) y en WebKit podría redondear distinto. La fase 3 los cambiará por los valores
-   literales por tema del prototipo. Ningún componente usa `color-mix()`.
+   entre claro y oscuro (`@media (prefers-color-scheme: dark)`). Todos los tintes son
+   literales por tema, sin `color-mix()` ni `light-dark()` (el WebKit de macOS 11 no los
+   tiene), y cada par de texto y fondo está medido en los dos temas: la tabla de contraste
+   de `design/prototipo/README.md`.
 3. **De componente** (`tokens/components.css`): medidas y colores de una sola pieza
-   (`--ui-topbar-height`, `--ui-dialog-width-md`, `--ui-map-marker-bg`…), que apuntan a
-   primitivos o semánticos.
+   (`--ui-row-height`, `--ui-control-height-md`, `--ui-dialog-width-md`,
+   `--ui-map-marker-bg`…), que apuntan a primitivos o semánticos.
 
-Nombres de las escalas:
+Las escalas (las del prototipo):
 
-- Donde el valor de hoy coincide con la escala del prototipo, el nombre es el del
-  prototipo: `--ui-font-size-xs/sm/md/lg` = 11/12/13/15 px, `--ui-space-3` = 12 px (el
-  número es el múltiplo de 4 px; `--ui-space-2-5` = 10 px), `--ui-radius-sm/md/lg/xl/full`
-  = 5/6/8/12/999 px, `--ui-duration-instant/normal/ambient` = 50/200/1200 ms.
-- Los valores que hoy existen y no están en esa escala llevan el valor en el nombre:
-  `--ui-font-size-14`, `--ui-font-weight-650`, `--ui-line-height-1-45`, `--ui-radius-9`,
-  `--ui-duration-150`, y en espacio los pasos fuera del prototipo (`--ui-space-2-25` = 9 px).
-  Son los que la fase 3 tiene que llevar a un paso de la escala, uso por uso; cuando no
-  quede ninguno, el token se borra.
-- Hay semánticos con el mismo valor hoy y nombres distintos (`--ui-border-subtle` y
-  `--ui-border-default`; `--ui-surface-toolbar`, `-sidebar` y `-raised`;
-  `--ui-elevation-raised` y `-toast`): separan usos que el prototipo pinta distinto, para
-  que la fase 3 cambie valores sin tocar los componentes.
+| Escala | Pasos |
+| --- | --- |
+| Tipo (`--ui-font-size-*`) | `xs` 11 (solo etiquetas y contadores) · `sm` 12 · `md` 13 (el cuerpo) · `lg` 15 (títulos de panel y diálogo) · `xl` 20 (título de la vista) |
+| Pesos | `regular` 400 · `medium` 500 · `semibold` 600 · `bold` 700 |
+| Interlineado | `tight` 1,2 · `snug` 1,3 · `normal` 1,4 · `relaxed` 1,5 |
+| Espacio (`--ui-space-*`, el número es el múltiplo de 4 px) | `0-5` 2 · `1` 4 · `1-5` 6 · `2` 8 · `3` 12 · `4` 16 · `5` 20 · `6` 24 · `8` 32 · `16` 64 |
+| Radios | `xs` 3 (miniaturas) · `sm` 5 (filas, lugares, menús) · `md` 6 (controles) · `lg` 8 (menús, avisos, listas) · `xl` 12 (diálogos, tarjetas) · `full` |
+| Duraciones | `fast` 120 · `normal` 200 · `ambient` 1200 ms |
+| Capas | `sticky` 10 · `sticky-over` 11 · `dropzone` 20 · `panel` 100 (Actividad encima) · `menu` 400 · `viewer` 500 · `slideshow` 550 · `modal` 600 · `toast` 700 |
+| Controles | alturas `sm` 24 (fila, panel, aviso) · `md` 28 (barra, campos, diálogos) · `lg` 32 (▶ del reproductor); radio `md` |
+| Lista | fila 28 · sangrado 10 · caja del icono o miniatura 20 (miniatura 20×15) |
 
-## Candidatos a fusionar en la fase 3
+Algunos roles que conviene conocer:
 
-Valores que hoy son distintos (y se ven distintos, aunque sea poco) y que la escala del
-prototipo junta. No se han fusionado para no mover píxeles:
+- **Selección**: `--ui-selected-bg`/`-fg` (acento con blanco, también el texto
+  secundario) con la lista enfocada; `--ui-selected-inactive-bg`/`-fg-secondary` (gris) con
+  el foco en la barra lateral, el buscador o Actividad. Dentro de una fila seleccionada
+  `--ui-focus-color` pasa a ser el blanco (el anillo de su casilla y sus acciones).
+- **Lugar actual** de la barra lateral: `--ui-nav-selected-bg` (gris translúcido, como
+  Finder).
+- **Estados**: azul = en curso o seleccionado (acento); ámbar = esperando
+  (`--ui-warning-*`); rojo = error e irreversible (`--ui-danger-*`); gris = terminado o en
+  pausa (`--ui-muted-solid`). El verde solo queda en el punto de «Conectado».
+- **Excepción a propósito**: la pista de las barras de progreso no llega a 3:1 frente al
+  panel (1,3:1); lo que se mide es el relleno. Tampoco el fondo de la opción elegida del
+  segmentado frente a la otra (1,3:1, decisión 7 del prototipo); la distinguen el peso, el
+  color del texto y su filo.
 
-- **Azules**: el acento (`--ui-blue-600` / `-400` en oscuro, también el de la marca) y el
-  `--ui-blue-700` fijo del reproductor (`--ui-player-*`), el icono de los avisos
-  (`--ui-toast-icon-info`) y el marcador del mapa (`--ui-map-marker-bg`).
-- **Texto sobre el acento**: `--ui-accent-on-solid` (oscuro en tema oscuro) frente al blanco
-  fijo de `--ui-counter-fg`, `--ui-dropzone-pill-fg` y `--ui-selected-fg` (3,16:1 en
-  oscuro).
-- **Selección y hover**: `--ui-row-hover-bg`, `--ui-row-selected-bg(-hover)`,
-  `--ui-selected-bg` (menú), `--ui-hover-bg`, `--ui-hover-bg-raised`, `--ui-list-hover-bg`,
-  `--ui-list-hover-bg-opaque`.
-- **Tintes casi iguales**: `--ui-accent-subtle-border` (28 %) y `-strong` (30 %);
-  `--ui-danger-bg` (10 %) y `-subtle` (8 %); `--ui-warning-bg-strong` (15 %, opaco) y
-  `--ui-warning-bg-translucent` (14 %, con alfa), que pintan lo mismo (`.pill.warning` y
-  `.photos-badge.elsewhere`).
-- **Foco**: `--ui-focus-color` (acento al 60 %) y `--ui-focus-color-strong`; grosores 2 y 3 px
-  y separaciones 1 y 2 px; los anillos de `box-shadow` de los campos (`--ui-focus-halo`,
-  `-strong`, `--ui-focus-border`, `-strong`) frente al contorno del prototipo.
-- **Blancos sobre medios**: `--ui-text-on-media-secondary` (78 %), `-tertiary` (70 %),
-  `-caption` (#ddd) y `--ui-icon-on-media` (85 %).
-- **Campos**: `--ui-search-bg` y `--ui-field-bg`; el borde del buscador es
-  `--ui-border-default` y el de los demás campos `--ui-border-control`.
-- **Iconos de los avisos** (`--ui-toast-icon-*`, fijos) frente a los `*-solid` de cada estado.
-- **Escalas**: tamaños 9, 10 y 10,5 → `xs`; 14 → `md` o `lg`; 16, 17 y 18 → `lg` o un
-  `xl`; 30 y 42 son glifos (pasarán a tamaños de icono). Pesos 550 y 650. Interlineados
-  1, 1,45 y 1,55. Radios 7, 9, 10, 11, 14 y 16, y `circle` frente a `full`. Duraciones
-  100/150, 250 y 800. Espacios de 1, 3, 5, 7, 9, 10, 14, 18, 22, 28, 60 y 72 px.
-- **Capas**: Actividad, cuando se superpone al contenido (por debajo de 1100 px), está en
-  30 (`--ui-layer-panel`): por debajo del visor (55), del pase (60), del menú, los
-  diálogos y los avisos. El visor sigue por debajo del menú (sistema.md F-16).
-- **Anchos de diálogo**: `--ui-dialog-width-lg` (720) no se ve hoy: `.photos-card` lleva
-  también `.wide`, que le gana (620).
+### Lo que se fusionó o se borró en la fase 3A
+
+Los candidatos que la fase 1 dejó apuntados, uno por uno:
+
+- **Azules**: un solo acento (`--ui-accent-solid` #0A64E0 en claro; en oscuro #1A6FE8 para
+  rellenos y `--ui-accent-text` #4C9AFF para texto e iconos). El `--ui-blue-700` del
+  reproductor, el icono de los avisos y el marcador ya no existe: el reproductor y los
+  avisos usan el acento; el marcador, `--ui-blue-600` fijo en los dos temas.
+- **Texto sobre el acento**: `--ui-accent-on-solid`, blanco en los dos temas (4,7:1 en
+  oscuro). Fuera `--ui-counter-fg`, `--ui-counter-bg`, `--ui-dropzone-pill-fg`,
+  `--ui-dropzone-pill-bg`, `--ui-dropzone-border`, `--ui-player-*` y `--ui-toast-icon-*`.
+- **Selección y hover**: de siete tokens a `--ui-hover-bg` (translúcido, vale sobre la
+  cebra), `--ui-pressed-bg` y los de selección de arriba. Fuera `--ui-row-hover-bg`,
+  `--ui-row-selected-bg(-hover)`, `--ui-hover-bg-raised`, `--ui-list-hover-bg(-opaque)`.
+- **Tintes**: `--ui-accent-subtle-border(-strong)`, `--ui-accent-glow(-strong)`,
+  `--ui-danger-bg-subtle`, `--ui-warning-bg-strong`, `--ui-warning-bg-translucent`,
+  `--ui-warning-fg-strong` y `--ui-success-fg/-bg/-border/-halo` se juntan en el `-bg` y el
+  `-fg` de cada estado.
+- **Foco**: un anillo, `--ui-focus-color` de 2 px (`--ui-focus-width`) a 2 px
+  (`--ui-focus-offset`), o por dentro (`calc(-1 * width)`) donde un contenedor lo
+  recortaría. Fuera `--ui-focus-color-strong`, `--ui-focus-width-thick`,
+  `--ui-focus-offset-wide`, `--ui-halo-width`, `--ui-focus-halo(-strong)`,
+  `--ui-focus-border(-strong)`.
+- **Blancos sobre medios**: `--ui-text-on-media` y `--ui-text-on-media-secondary`; fuera
+  `-tertiary`, `-caption` y `--ui-icon-on-media`.
+- **Campos**: `--ui-field-bg` y `--ui-border-control` para todos (buscador, campos,
+  selects, fechas); fuera `--ui-search-bg`. Casillas y selects, iguales en toda la app
+  (`base.css`).
+- **Superficies y sombras**: la tabla ya no es una tarjeta (fuera `--ui-elevation-raised`);
+  los avisos usan `--ui-elevation-menu` (fuera `-toast`); fuera `--ui-elevation-player`,
+  `--ui-shadow-track`, `--ui-shadow-primary`, `--ui-shadow-dropzone`,
+  `--ui-control-bg-selected`, `--ui-progress-track-strong` y `--ui-dropzone-bg`.
+- **Escalas**: cada uso fuera de escala pasó a un paso (9, 10 y 10,5 px → `xs`; 14 → `md`;
+  16–18 → `lg`, o un tamaño de icono si es un glifo; 30 y 42 → tamaños de icono; 550 y 650
+  → `medium` y `semibold`; 1, 1,45 y 1,55 → `tight`, `normal` y `relaxed`; radios 7–16 y
+  `circle` → la escala; 100/150, 250 y 800 ms → `fast`, `normal` y `ambient`; espacios de
+  1, 3, 5, 7, 9, 10, 14, 18, 22, 28, 60 y 72 px → el paso más cercano). Los tokens con el
+  valor en el nombre ya no existen.
+- **Capas**: con hueco entre ellas; el visor y el pase, por encima del menú y por debajo de
+  los diálogos y los avisos; Actividad encima del contenido, por debajo de todo eso.
+- **Anchos de diálogo**: fuera `--ui-dialog-width-lg` (no se veía: `.wide` le ganaba).
+
+Nuevos: `--ui-row-alt-bg`, `--ui-selected-inactive-*`, `--ui-nav-selected-*`,
+`--ui-accent-solid-hover`, `--ui-pressed-bg`, `--ui-control-bg-active`,
+`--ui-muted-solid`/`-on-solid`, `--ui-media-outline`, `--ui-control-height-*`,
+`--ui-control-radius`, `--ui-control-padding-x-*`, `--ui-checkbox-size`, `--ui-row-*`,
+`--ui-content-padding-x` y `--ui-font-size-xl`.
 
 ## Dónde va lo nuevo
 
@@ -128,11 +151,11 @@ prototipo junta. No se han fusionado para no mover píxeles:
 - **Un valor**: siempre un token. Un color nuevo es un primitivo y un semántico con su
   valor en claro **y** en oscuro; nada de `color-mix()` ni de colores, tamaños, radios,
   sombras, `z-index` o duraciones literales en `components/` y `patterns/`.
-- Lo que sigue literal a propósito: medidas propias de una pieza (34 px del botón de
-  icono, anchos de columna, `86vh` del diálogo…), grosores de borde, desplazamientos
-  negativos que colocan algo (el contador del botón de Actividad, la línea de recarga), opacidades,
-  `transform` de las animaciones y desenfoques. Pasarán a tokens de componente cuando la
-  fase 3 rehaga cada pieza.
+- Lo que sigue literal a propósito: medidas propias de una pieza (anchos de columna, los
+  40 px de los botones del pase, los 44×64 de las flechas del visor, `86vh` del diálogo…),
+  grosores de borde, opacidades, `transform` de las animaciones, desenfoques y los
+  umbrales de las *container queries* (`@container` no admite `var()`; los cálculos van en
+  un comentario junto a cada uno).
 
 ## Comprobar un cambio
 

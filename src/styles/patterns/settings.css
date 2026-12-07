@@ -10,22 +10,22 @@
 }
 
 .settings-section h3 {
-  margin: 0 0 var(--ui-space-2-5);
+  margin: 0 0 var(--ui-space-2);
   font-size: var(--ui-font-size-md);
-  font-weight: var(--ui-font-weight-bold);
+  font-weight: var(--ui-font-weight-semibold);
 }
 
 .cli-details,
 .update-result {
   margin: var(--ui-space-2) 0;
-  padding: var(--ui-space-2-25) var(--ui-space-2-5);
-  border: 1px solid var(--ui-border-default);
-  border-radius: var(--ui-radius-lg);
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
   background: var(--ui-surface-sunken);
   color: var(--ui-text-secondary);
   font-family: var(--ui-font-mono);
-  font-size: var(--ui-font-size-10-5);
-  line-height: var(--ui-line-height-1-55);
+  font-size: var(--ui-font-size-xs);
+  line-height: var(--ui-line-height-relaxed);
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;

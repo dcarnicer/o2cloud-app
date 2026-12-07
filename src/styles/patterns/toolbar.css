@@ -5,61 +5,80 @@
   display: flex;
   align-items: center;
   gap: var(--ui-space-1-5);
-  min-height: 34px;
+  min-height: var(--ui-control-height-md);
   flex: 0 0 auto;
 }
 
 .pathbar {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-px);
+  gap: var(--ui-space-0-5);
   min-width: 0;
   overflow: hidden;
 }
 
 .crumb {
+  /* The folders above give way before the one you are in. */
+  flex: 0 100 auto;
+  min-width: 2em;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: var(--ui-space-1) var(--ui-space-1-5);
+  padding: var(--ui-space-0-5) var(--ui-space-1-5);
   border: 0;
-  border-radius: var(--ui-radius-md);
+  border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-14);
-  font-weight: var(--ui-font-weight-550);
+  font-size: var(--ui-font-size-md);
 }
 
 .crumb:hover {
-  background: var(--ui-hover-bg-raised);
+  background: var(--ui-hover-bg);
   color: var(--ui-text-primary);
 }
 
+/* Inside the button: .pathbar clips what goes past it. */
+.crumb:focus-visible {
+  outline-offset: calc(-1 * var(--ui-focus-width));
+}
+
+/* Where you are (also in «Mover a…»). */
 .crumb.current {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: none;
   color: var(--ui-text-primary);
-  font-size: var(--ui-font-size-17);
-  font-weight: var(--ui-font-weight-bold);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+/* In the window's bar it is the view's title, as large as in Finder. */
+.toolbar .crumb.current {
+  font-size: var(--ui-font-size-xl);
   letter-spacing: var(--ui-tracking-tight);
+  line-height: var(--ui-line-height-tight);
 }
 
 .crumb-sep {
   flex: 0 0 auto;
-  color: var(--ui-border-strong);
-  font-size: var(--ui-font-size-lg);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-md);
 }
 
-/* Upload, new folder, counts or selection */
+/* Upload, new folder, counts or selection. It wraps when the window is
+   narrow and there is a selection, rather than cut it. */
 .actionbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-2);
-  min-height: 38px;
-  margin: var(--ui-space-2) 0 var(--ui-space-2-5);
+  min-height: var(--ui-control-height-md);
+  margin: var(--ui-space-2) 0;
   flex: 0 0 auto;
 }
 
 .subtitle {
+  min-width: 0;
   margin: 0;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
@@ -68,43 +87,53 @@
   text-overflow: ellipsis;
 }
 
+/* The selection's count and its actions: no box, no tint; the count says
+   what they act on. */
 .selection-bar {
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
-  padding: var(--ui-space-0-75) var(--ui-space-1) var(--ui-space-0-75) var(--ui-space-3);
-  border: 1px solid var(--ui-accent-subtle-border);
-  border-radius: var(--ui-radius-11);
-  background: var(--ui-accent-subtle-bg);
+  margin-left: auto;
+  color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
-  font-weight: var(--ui-font-weight-semibold);
-  color: var(--ui-accent-subtle-fg);
   white-space: nowrap;
 }
 
-.selection-bar .secondary-btn,
-.selection-bar .danger-btn {
-  padding: var(--ui-space-1-25) var(--ui-space-2-5);
-  font-size: var(--ui-font-size-sm);
+#selection-text {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-medium);
 }
 
 .warnings {
-  margin-bottom: var(--ui-space-2-5);
-  padding: var(--ui-space-2-5) var(--ui-space-3);
+  margin-bottom: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
   border: 1px solid var(--ui-warning-border);
-  border-radius: var(--ui-radius-10);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-warning-bg);
-  color: var(--ui-warning-fg-strong);
+  color: var(--ui-warning-fg);
   font-size: var(--ui-font-size-sm);
   flex: 0 0 auto;
 }
 
 .warnings ul {
-  margin: var(--ui-space-1-25) 0 0;
-  padding-left: var(--ui-space-4-5);
+  margin: var(--ui-space-1) 0 0;
+  padding-left: var(--ui-space-4);
 }
 
-@media (max-width: 760px) {
+/* The search box narrows with the content (Actividad docked, a narrow
+   window, zoom) before the path does. */
+@container contenido (max-width: 639px) {
+  .toolbar .search {
+    width: 180px;
+  }
+}
+
+@container contenido (max-width: 479px) {
+  .toolbar .search {
+    width: 140px;
+  }
+
+  /* Even on a line of its own, the count doesn't fit with its buttons. */
   .selection-bar #selection-text {
     display: none;
   }

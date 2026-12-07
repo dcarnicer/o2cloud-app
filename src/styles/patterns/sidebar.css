@@ -18,47 +18,48 @@
 .sidebar-nav {
   flex: 1;
   min-height: 0;
-  padding: var(--ui-space-4) var(--ui-space-2-5) var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-row-inset);
   overflow-y: auto;
 }
 
+/* Section titles as in Finder: small, grey, no capitals. */
 .sidebar-label {
-  margin: 0 var(--ui-space-2) var(--ui-space-1-5);
+  margin: 0;
+  padding: var(--ui-space-1-5) var(--ui-space-2) var(--ui-space-1);
   line-height: var(--ui-line-height-normal);
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-10);
-  font-weight: var(--ui-font-weight-bold);
-  letter-spacing: var(--ui-tracking-caps-wide);
-  text-transform: uppercase;
+  font-size: var(--ui-font-size-xs);
+  font-weight: var(--ui-font-weight-semibold);
 }
 
 .places {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-px);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 /* Each section apart from the one above; Enlaces and Papelera, untitled,
-   a little closer. */
+   a little further. */
 .sidebar-section + .sidebar-section {
-  margin-top: var(--ui-space-4-5);
+  margin-top: var(--ui-space-2);
 }
 
 .sidebar-section + .sidebar-section-fixed {
-  margin-top: var(--ui-space-3);
+  margin-top: var(--ui-space-4);
 }
 
+/* A place: a 28 px row, as the list's; where you are, in grey and semibold. */
 .place {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-2-25);
+  gap: var(--ui-space-2);
   width: 100%;
-  padding: var(--ui-space-1-5) var(--ui-space-2);
+  height: var(--ui-row-height);
+  padding: 0 var(--ui-space-2);
   border: 0;
-  border-radius: var(--ui-radius-lg);
+  border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-md);
@@ -74,18 +75,12 @@
 }
 
 .place.active {
-  background: var(--ui-accent-subtle-bg);
-  color: var(--ui-accent-subtle-fg);
+  background: var(--ui-nav-selected-bg);
   font-weight: var(--ui-font-weight-semibold);
-}
-
-.place.active .icon {
-  color: inherit;
 }
 
 /* Inside the button: the sidebar's scrolling doesn't cut it. */
 .place:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
   outline-offset: calc(-1 * var(--ui-focus-width));
 }
 
@@ -106,7 +101,7 @@
 }
 
 .place.active .place-count {
-  color: inherit;
+  color: var(--ui-nav-selected-fg-secondary);
 }
 
 /* A pinned folder that is no longer where it was. */
@@ -132,7 +127,7 @@
   flex-direction: column;
   flex: none;
   gap: var(--ui-space-0-5);
-  padding: var(--ui-space-2) var(--ui-space-2-5) var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-row-inset) var(--ui-space-3);
   border-top: 1px solid var(--ui-border-subtle);
 }
 
@@ -145,12 +140,12 @@
 .activity-line {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-2-25);
+  gap: var(--ui-space-2);
   width: 100%;
-  min-height: 28px;
+  min-height: var(--ui-row-height);
   padding: var(--ui-space-1) var(--ui-space-2);
   border: 0;
-  border-radius: var(--ui-radius-lg);
+  border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-text-primary);
   font-size: var(--ui-font-size-sm);
@@ -162,7 +157,6 @@
 }
 
 .activity-line:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
   outline-offset: calc(-1 * var(--ui-focus-width));
 }
 
@@ -213,7 +207,6 @@
   overflow: hidden;
   border-radius: var(--ui-radius-full);
   background: var(--ui-progress-track);
-  box-shadow: var(--ui-shadow-track);
 }
 
 #quota-fill {
@@ -264,8 +257,8 @@
 
   /* Without their titles, a line keeps the sections apart. */
   .sidebar-section + .sidebar-section {
-    margin-top: var(--ui-space-2-5);
-    padding-top: var(--ui-space-2-5);
+    margin-top: var(--ui-space-2);
+    padding-top: var(--ui-space-2);
     border-top: 1px solid var(--ui-border-subtle);
   }
 

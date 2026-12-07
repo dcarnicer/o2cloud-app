@@ -397,9 +397,10 @@ function writeIndex(runInfo, notes) {
   const lines = [
     "# Capturas de diagnóstico de la interfaz",
     "",
-    "Línea base de cada pantalla y estado de la app antes del rediseño, hecha con el arnés",
-    "`scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado + datos sintéticos). Para",
-    "regenerarlas: `node scripts/ui-harness/capture.mjs` (ver `scripts/ui-harness/README.md`).",
+    "Línea base de cada pantalla y estado de la app (con la que `compare.mjs` compara cada",
+    "cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tauri simulado",
+    "+ datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver",
+    "`scripts/ui-harness/README.md`).",
     "",
     `Última ejecución: ${runInfo.date} · Chrome ${runInfo.chrome} · escala ${args.scale}× · app ${fixture.appVersion}.`,
     `Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa ${args.osmTiles ? "de OpenStreetMap (--osm-tiles: no comparables)" : "de relleno del arnés"}.`,

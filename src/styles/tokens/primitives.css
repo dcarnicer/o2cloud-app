@@ -2,182 +2,162 @@
  * Primitivos: valores sin significado ni tema. Los componentes no los leen;
  * leen los semánticos (semantic.css) o los de componente (components.css).
  *
- * Fase 1 del rediseño: los valores son los de hoy, sin cambio visual. Las
- * escalas usan los nombres de la escala de design/prototipo/tokens.css cuando
- * el valor de hoy coincide con el del prototipo (font-size-md = 13px,
- * space-3 = 12px, radius-lg = 8px…). Los valores que hoy existen y no están
- * en esa escala llevan el número en el nombre (--ui-font-size-14,
- * --ui-radius-9, --ui-duration-150…): en la fase 3 cada uso pasa al paso de
- * la escala que toque y el token desaparece. Ver src/styles/README.md.
+ * Fase 3 del rediseño: los valores de design/prototipo/tokens.css («Finder de
+ * hoy»): grises neutros (el oscuro es gris, ≈ #1e1e1e, no azul marino), el azul
+ * O2 y escalas cortas de tipo, espacio, radios, duraciones y capas. Lo que
+ * estaba fuera de escala ya está en un paso de ella. Ver src/styles/README.md.
  */
 
 :root {
   /* ---- Color ---- */
 
-  /* Grises: Slate de Tailwind; neutral-75 es el fondo propio de la ventana */
+  /* Grises neutros, con el ligerísimo tono frío de los del sistema */
   --ui-neutral-0: #ffffff;
-  --ui-neutral-50: #f8fafc;
-  --ui-neutral-75: #f4f7fb;
-  --ui-neutral-200: #e2e8f0;
-  --ui-neutral-300: #cbd5e1;
-  --ui-neutral-400: #94a3b8;
-  --ui-neutral-500: #64748b;
-  --ui-neutral-800: #1e293b;
-  --ui-neutral-900: #0f172a;
+  --ui-neutral-25: #fafafa;
+  --ui-neutral-40: #f7f7f8; /* panel Actividad en claro */
+  --ui-neutral-50: #f5f5f7;
+  --ui-neutral-90: #ececef; /* barra lateral en claro */
+  --ui-neutral-100: #ebebed;
+  --ui-neutral-125: #e5e5e7;
+  --ui-neutral-150: #dcdce0;
+  --ui-neutral-200: #d1d1d6;
+  --ui-neutral-300: #bcbcc1;
+  --ui-neutral-350: #a1a1a6;
+  --ui-neutral-400: #8a8a8f;
+  --ui-neutral-450: #7c7c82;
+  --ui-neutral-500: #636368;
+  --ui-neutral-600: #4f4f54;
+  --ui-neutral-650: #48484a;
+  --ui-neutral-700: #3a3a3c;
+  --ui-neutral-750: #323234;
+  --ui-neutral-800: #2c2c2e;
+  --ui-neutral-825: #2a2a2b;
+  --ui-neutral-850: #262627;
+  --ui-neutral-875: #232324;
+  --ui-neutral-900: #1e1e1e;
+  --ui-neutral-950: #161616;
+  --ui-neutral-975: #1d1d1f;
   --ui-neutral-1000: #000000;
-  --ui-gray-200: #dddddd;
 
-  /* Azules marino del tema oscuro (propios, no son de Slate) */
-  --ui-navy-100: #e5edf8;
-  --ui-navy-700: #33415c;
-  --ui-navy-750: #1f2b44;
-  --ui-navy-850: #111a2e;
-  --ui-navy-875: #0f1728;
-  --ui-navy-900: #0b1220;
-  --ui-navy-950: #0b1020;
+  /* Azul O2, entre el azul de selección de macOS y el de la marca: 600 es el
+     acento en claro; en oscuro, 500 para rellenos y 400 para texto e iconos */
+  --ui-blue-50: #eef4fe;
+  --ui-blue-300: #8cbcff;
+  --ui-blue-400: #4c9aff;
+  --ui-blue-500: #1a6fe8;
+  --ui-blue-550: #1563d4;
+  --ui-blue-600: #0a64e0;
+  --ui-blue-700: #0957c4;
+  --ui-blue-950: #13284a;
 
-  /* Azules: el acento (600 en claro, 400 en oscuro; también la marca) y el 700
-     fijo del reproductor, los avisos y el mapa */
-  --ui-blue-50: #e8efff;
-  --ui-blue-400: #5b8cff;
-  --ui-blue-600: #0057ff;
-  --ui-blue-700: #1d4ed8;
-  --ui-blue-950: #16264a;
+  --ui-red-50: #fdeeed;
+  --ui-red-100: #fbdedc;
+  --ui-red-200: #f4b8b4;
+  --ui-red-400: #ff6b61;
+  --ui-red-600: #c8201e;
+  --ui-red-650: #d42b22;
+  --ui-red-900: #6e2a25;
+  --ui-red-925: #4a1d1a;
+  --ui-red-950: #3a1715;
 
-  /* Estados (Red, Green, Amber y Violet de Tailwind) */
-  --ui-red-400: #f87171;
-  --ui-red-600: #dc2626;
-  --ui-red-700: #b91c1c;
-  --ui-green-400: #4ade80;
-  --ui-green-600: #16a34a;
-  --ui-green-700: #15803d;
-  --ui-amber-400: #fbbf24;
-  --ui-amber-600: #d97706;
+  --ui-amber-50: #fff4e0;
+  --ui-amber-200: #f2cf8f;
+  --ui-amber-400: #f0a53a;
+  --ui-amber-700: #a15c00;
+  --ui-amber-900: #6b4a12;
+  --ui-amber-950: #33260f;
 
-  /* Transparencias (sombras, velos y texto sobre medios) */
-  --ui-black-a18: rgb(0 0 0 / 0.18);
-  --ui-black-a28: rgba(0, 0, 0, 0.28);
+  --ui-green-400: #5fd17a;
+  --ui-green-600: #1e7b34;
+
+  /* Transparencias: hover, pulsado, velos, sombras y texto sobre medios */
+  --ui-black-a4: rgba(0, 0, 0, 0.04);
+  --ui-black-a6: rgba(0, 0, 0, 0.06);
+  --ui-black-a9: rgba(0, 0, 0, 0.09);
+  --ui-black-a10: rgba(0, 0, 0, 0.1);
+  --ui-black-a12: rgba(0, 0, 0, 0.12);
+  --ui-black-a14: rgba(0, 0, 0, 0.14);
+  --ui-black-a16: rgba(0, 0, 0, 0.16);
+  --ui-black-a25: rgba(0, 0, 0, 0.25);
   --ui-black-a35: rgba(0, 0, 0, 0.35);
+  --ui-black-a40: rgba(0, 0, 0, 0.4);
+  --ui-black-a45: rgba(0, 0, 0, 0.45);
   --ui-black-a50: rgba(0, 0, 0, 0.5);
   --ui-black-a55: rgba(0, 0, 0, 0.55);
-  --ui-black-a78: rgb(0 0 0 / 0.78);
+  --ui-black-a60: rgba(0, 0, 0, 0.6);
+  --ui-black-a78: rgba(0, 0, 0, 0.78);
+  --ui-white-a6: rgba(255, 255, 255, 0.06);
+  --ui-white-a8: rgba(255, 255, 255, 0.08);
+  --ui-white-a10: rgba(255, 255, 255, 0.1);
   --ui-white-a12: rgba(255, 255, 255, 0.12);
   --ui-white-a22: rgba(255, 255, 255, 0.22);
-  --ui-white-a70: rgba(255, 255, 255, 0.7);
   --ui-white-a78: rgba(255, 255, 255, 0.78);
-  --ui-white-a85: rgba(255, 255, 255, 0.85);
-  --ui-neutral-900-a8: rgba(15, 23, 42, 0.08);
-  --ui-neutral-900-a18: rgba(15, 23, 42, 0.18);
-  --ui-neutral-950-a45: rgba(2, 6, 23, 0.45);
-  --ui-ink-a94: rgba(10, 12, 16, 0.94);
+  --ui-ink-a94: rgba(22, 22, 22, 0.94);
 
   /* ---- Tipografía ---- */
 
   --ui-font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial,
-    sans-serif;
-  --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  /* La tercera pila, escrita aparte en el icono de los avisos y el marcador */
-  --ui-font-system: system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    Cantarell, Ubuntu, "Noto Sans", sans-serif;
+  --ui-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", "DejaVu Sans Mono", monospace;
 
-  /* Tamaños: xs, sm, md y lg son los del prototipo (11 · 12 · 13 · 15) */
+  /* Escala corta del prototipo (11 · 12 · 13 · 15 · 20; su 26 aún no hace falta).
+     11 solo para etiquetas y contadores; lo que informa, 12 o más
+     (accesibilidad.md §3.7). */
   --ui-font-size-xs: 11px;
   --ui-font-size-sm: 12px;
-  --ui-font-size-md: 13px;
-  --ui-font-size-lg: 15px;
-  /* Fuera de la escala */
-  --ui-font-size-9: 9px;
-  --ui-font-size-10: 10px;
-  --ui-font-size-10-5: 10.5px;
-  --ui-font-size-14: 14px;
-  --ui-font-size-16: 16px;
-  --ui-font-size-17: 17px;
-  --ui-font-size-18: 18px;
-  --ui-font-size-30: 30px;
-  --ui-font-size-42: 42px;
+  --ui-font-size-md: 13px; /* texto de la interfaz */
+  --ui-font-size-lg: 15px; /* títulos de panel y de diálogo */
+  --ui-font-size-xl: 20px; /* título de la vista */
 
   --ui-font-weight-regular: 400;
   --ui-font-weight-medium: 500;
   --ui-font-weight-semibold: 600;
   --ui-font-weight-bold: 700;
-  /* Fuera de la escala (550 y 650 solo existen en fuentes variables) */
-  --ui-font-weight-550: 550;
-  --ui-font-weight-650: 650;
 
+  --ui-line-height-tight: 1.2;
   --ui-line-height-snug: 1.3;
   --ui-line-height-normal: 1.4;
-  /* Fuera de la escala */
-  --ui-line-height-1: 1;
-  --ui-line-height-1-45: 1.45;
-  --ui-line-height-1-55: 1.55;
+  --ui-line-height-relaxed: 1.5;
 
-  /* Espaciado de letra (ninguno coincide con el prototipo) */
-  --ui-tracking-tight: -0.2px; /* títulos */
-  --ui-tracking-snug: -0.02em; /* número del marcador del mapa */
-  --ui-tracking-wide: 0.02em; /* etiquetas (.pill) */
-  --ui-tracking-caps: 0.05em; /* cabecera de la tabla, en mayúsculas */
-  --ui-tracking-caps-wide: 0.09em; /* etiquetas de sección de la barra lateral */
+  --ui-tracking-tight: -0.012em; /* títulos de 20 px o más */
 
-  /* ---- Espacio (relleno, margen, separación) ----
-     El número es el múltiplo de 4 px: space-3 = 12px, space-2-5 = 10px.
-     En el prototipo: 0-5, 1, 1-5, 2, 3, 4, 5 y 6. Los demás, fuera de la escala. */
-  --ui-space-px: 1px;
+  /* ---- Espacio: base 4, con medios pasos de 2 y 6 ---- */
   --ui-space-0-5: 2px;
-  --ui-space-0-75: 3px;
   --ui-space-1: 4px;
-  --ui-space-1-25: 5px;
   --ui-space-1-5: 6px;
-  --ui-space-1-75: 7px;
   --ui-space-2: 8px;
-  --ui-space-2-25: 9px;
-  --ui-space-2-5: 10px;
   --ui-space-3: 12px;
-  --ui-space-3-5: 14px;
   --ui-space-4: 16px;
-  --ui-space-4-5: 18px;
   --ui-space-5: 20px;
-  --ui-space-5-5: 22px;
   --ui-space-6: 24px;
-  --ui-space-7: 28px;
-  --ui-space-15: 60px;
-  --ui-space-18: 72px;
+  --ui-space-8: 32px;
+  --ui-space-16: 64px;
 
-  /* ---- Radios: sm, md, lg, xl y full son los nombres del prototipo ---- */
-  --ui-radius-sm: 5px;
-  --ui-radius-md: 6px;
-  --ui-radius-lg: 8px;
-  --ui-radius-xl: 12px;
+  /* ---- Radios ---- */
+  --ui-radius-xs: 3px; /* miniaturas de la lista */
+  --ui-radius-sm: 5px; /* filas, lugares de la barra lateral */
+  --ui-radius-md: 6px; /* botones y campos */
+  --ui-radius-lg: 8px; /* menús, avisos, listas dentro de un diálogo */
+  --ui-radius-xl: 12px; /* diálogos, tarjetas, el mapa */
   --ui-radius-full: 999px;
-  --ui-radius-circle: 50%;
-  /* Fuera de la escala */
-  --ui-radius-7: 7px;
-  --ui-radius-9: 9px;
-  --ui-radius-10: 10px;
-  --ui-radius-11: 11px;
-  --ui-radius-14: 14px;
-  --ui-radius-16: 16px;
 
-  /* ---- Movimiento: instant, normal y ambient son los del prototipo ---- */
-  --ui-duration-instant: 50ms;
+  /* ---- Movimiento ---- */
+  --ui-duration-fast: 120ms;
   --ui-duration-normal: 200ms;
   --ui-duration-ambient: 1200ms;
-  /* Fuera de la escala */
-  --ui-duration-100: 100ms;
-  --ui-duration-150: 150ms;
-  --ui-duration-250: 250ms;
-  --ui-duration-800: 800ms;
-  --ui-ease-standard: ease;
-  --ui-ease-in-out: ease-in-out;
+  --ui-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ui-ease-linear: linear;
 
-  /* ---- Capas (z-index): los de hoy, con sus empates ---- */
-  --ui-layer-sticky: 2; /* cabecera fija de la tabla */
-  --ui-layer-sticky-over: 3; /* línea de recarga, sobre la cabecera */
+  /* ---- Capas (z-index), con hueco entre ellas. Los de Leaflet (400–1000)
+     quedan aislados dentro del mapa (patterns/places.css). ---- */
+  --ui-layer-sticky: 10; /* cabecera fija de la tabla */
+  --ui-layer-sticky-over: 11; /* línea de recarga, sobre la cabecera */
   --ui-layer-dropzone: 20;
-  --ui-layer-panel: 30; /* Actividad sobre el contenido (por debajo de 1100 px) */
-  --ui-layer-viewer: 55;
-  --ui-layer-slideshow: 60;
-  --ui-layer-menu: 80;
-  --ui-layer-modal: 100;
-  --ui-layer-toast: 200;
+  --ui-layer-panel: 100; /* Actividad sobre el contenido (por debajo de 1100 px) */
+  --ui-layer-menu: 400; /* menús y el ámbito del buscador */
+  --ui-layer-viewer: 500; /* vista previa */
+  --ui-layer-slideshow: 550; /* pase de fotos */
+  --ui-layer-modal: 600;
+  --ui-layer-toast: 700;
 }

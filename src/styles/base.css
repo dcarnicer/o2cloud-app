@@ -1,11 +1,11 @@
-/* Elementos sin clase: el cuerpo, la selección de texto, botones y el foco. */
+/* Elementos sin clase: el cuerpo, botones, casillas, selects y el foco. */
 
 body {
   background: var(--ui-surface-app);
   color: var(--ui-text-primary);
   font-family: var(--ui-font-sans);
-  font-size: var(--ui-font-size-14);
-  line-height: var(--ui-line-height-1-45);
+  font-size: var(--ui-font-size-md);
+  line-height: var(--ui-line-height-normal);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   /* A desktop app: text is selected on purpose, in inputs. */
@@ -27,6 +27,28 @@ button:disabled {
   opacity: 0.5;
 }
 
+/* The same checkbox everywhere: the list, Ajustes, Fotos, the conflicts. */
+input[type="checkbox"] {
+  width: var(--ui-checkbox-size);
+  height: var(--ui-checkbox-size);
+  margin: 0;
+  flex: none;
+  accent-color: var(--ui-accent-solid);
+  vertical-align: middle;
+}
+
+/* The same box as the text fields (components/field.css). */
+select {
+  height: var(--ui-control-height-md);
+  padding: 0 var(--ui-space-2);
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-field-bg);
+  color: var(--ui-text-primary);
+  font: inherit;
+}
+
+/* One ring for everything: 2 px of the accent, ≥ 3:1 on every surface. */
 :focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus-color);
   outline-offset: var(--ui-focus-offset);

@@ -1,7 +1,10 @@
 /*
- * La tabla de archivos: cabecera, orden, filas, celda del nombre y acciones.
- * Las columnas concretas de la lista (anchos, alineación) están en
- * patterns/file-list.css, una capa por encima.
+ * La tabla de archivos, como la lista de Finder: cabecera fija y ligera, sin
+ * mayúsculas; filas de 28 px con cebra, separadas del borde y redondeadas; la
+ * selección es un bloque de acento con el texto en blanco (en gris si el foco
+ * está en otra región). El fondo de cada fila lo pintan sus celdas: una fila
+ * de tabla no se puede redondear. Las columnas (anchos, cuáles se ven según el
+ * sitio) están en patterns/file-list.css, una capa por encima.
  */
 
 .file-table {
@@ -11,83 +14,157 @@
   table-layout: fixed;
 }
 
+/* ---- Header ---- */
+
 .file-table thead th {
   position: sticky;
   top: 0;
   z-index: var(--ui-layer-sticky);
-  padding: 0 var(--ui-space-3);
-  height: 34px;
-  background: var(--ui-surface-sunken);
+  height: var(--ui-row-height);
+  padding: 0 var(--ui-space-1-5);
+  background: var(--ui-surface-app);
   border-bottom: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-xs);
-  font-weight: var(--ui-font-weight-650);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-regular);
   text-align: left;
-  text-transform: uppercase;
-  letter-spacing: var(--ui-tracking-caps);
+  white-space: nowrap;
+}
+
+/* The line under the header runs from edge to edge, past the rows' inset. */
+.file-table thead th:first-child::after,
+.file-table thead th:last-child::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  width: var(--ui-row-inset);
+  height: 1px;
+  background: var(--ui-border-subtle);
+}
+
+.file-table thead th:first-child::after {
+  right: 100%;
+}
+
+.file-table thead th:last-child::after {
+  left: 100%;
 }
 
 .sort {
   display: inline-flex;
   align-items: center;
   gap: var(--ui-space-1);
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
 }
 
 .sort:hover {
   color: var(--ui-text-primary);
 }
 
-.sort.asc::after,
-.sort.desc::after {
-  color: var(--ui-accent-text);
-  font-size: var(--ui-font-size-9);
-}
-
-.sort.asc::after {
-  content: "▲";
-}
-
-.sort.desc::after {
-  content: "▼";
-}
-
 .sort.asc,
 .sort.desc {
   color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
 }
+
+/* The sorted column's chevron (Lucide chevron-up, 10 px), drawn as a mask in
+   the text colour. */
+.sort.asc::after,
+.sort.desc::after {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.sort.desc::after {
+  transform: rotate(180deg);
+}
+
+/* ---- Rows ---- */
 
 .file-table tbody td {
-  padding: var(--ui-space-1-75) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border-subtle);
+  height: var(--ui-row-height);
+  padding: 0 var(--ui-space-1-5);
+  background-color: var(--ui-surface-app);
   vertical-align: middle;
-  font-size: var(--ui-font-size-md);
 }
 
-.file-table tbody tr:last-child td {
-  border-bottom: 0;
+.file-table tbody td:first-child {
+  border-radius: var(--ui-radius-sm) 0 0 var(--ui-radius-sm);
+}
+
+.file-table tbody td:last-child {
+  border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
 }
 
 .row {
   cursor: default;
 }
 
-.row:hover {
-  background: var(--ui-row-hover-bg);
+.row:nth-child(even) > td {
+  background-color: var(--ui-row-alt-bg);
 }
 
+/* Translucent, over the zebra or not. */
+.row:hover > td {
+  background-image: linear-gradient(var(--ui-hover-bg), var(--ui-hover-bg));
+}
+
+/* Selected: a block of the accent, all of its text in white. */
+.row.selected > td {
+  background-color: var(--ui-selected-bg);
+  background-image: none;
+  color: var(--ui-selected-fg);
+}
+
+/* The focus ring of what is inside it (its checkbox, its actions): white on
+   the accent, ≥ 3:1. */
 .row.selected {
-  background: var(--ui-row-selected-bg);
+  --ui-focus-color: var(--ui-selected-fg);
 }
 
-.row.selected:hover {
-  background: var(--ui-row-selected-bg-hover);
+/* A run of selected rows is one block: no corners inside it. */
+.row.selected:has(+ .row.selected) > td:first-child {
+  border-bottom-left-radius: 0;
+}
+
+.row.selected:has(+ .row.selected) > td:last-child {
+  border-bottom-right-radius: 0;
+}
+
+.row.selected + .row.selected > td:first-child {
+  border-top-left-radius: 0;
+}
+
+.row.selected + .row.selected > td:last-child {
+  border-top-right-radius: 0;
+}
+
+/* With the focus in another region (the sidebar, the search box, Actividad),
+   the selection waits in grey, as in Finder. */
+body:has(.sidebar :focus, .activity :focus, #search:focus) .row.selected > td {
+  background-color: var(--ui-selected-inactive-bg);
+  color: var(--ui-text-primary);
+}
+
+/* The checkbox stands out on the accent: white, with the tick in the accent. */
+.row.selected input[type="checkbox"] {
+  accent-color: var(--ui-selected-fg);
+}
+
+body:has(.sidebar :focus, .activity :focus, #search:focus) .row.selected input[type="checkbox"] {
+  accent-color: var(--ui-accent-solid);
 }
 
 .row.virtual-row {
@@ -99,36 +176,39 @@
   pointer-events: none;
 }
 
+/* ---- The name: icon or thumbnail in a fixed 20 px box, then the name; what
+   goes after it (the count, the place, «trozos») gives way first. ---- */
+
 .name-wrap {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-2-25);
+  gap: var(--ui-space-2);
   min-width: 0;
 }
 
 .row-icon {
-  flex: 0 0 auto;
-  width: 22px;
-  text-align: center;
-  font-size: var(--ui-font-size-16);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--ui-row-leading-size);
+  height: var(--ui-row-leading-size);
+  font-size: var(--ui-icon-size-sm);
+  line-height: var(--ui-line-height-tight);
 }
 
-/* A file's thumbnail, in place of its icon once it loads. */
-.row-icon.has-thumb {
-  width: 28px;
-  height: 28px;
-}
-
+/* A file's thumbnail, in place of its icon once it loads: the same box. */
 .row-thumb {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: var(--ui-row-leading-size);
+  height: var(--ui-row-thumb-height);
   object-fit: cover;
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-xs);
   background: var(--ui-surface-sunken);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
 }
 
 .name-text {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -136,48 +216,85 @@
 }
 
 .name-meta {
-  flex: 0 0 auto;
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-xs);
+  font-size: var(--ui-font-size-sm);
   font-variant-numeric: tabular-nums;
 }
 
+/* ---- Row actions: over the right end of the row, only with the pointer on
+   it or the keyboard in it; no column of their own (patterns/file-list.css),
+   so the name keeps the width. Opaque, in the row's own colour. ---- */
+
 .row-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: var(--ui-space-0-5);
+  padding: 0 var(--ui-space-1) 0 var(--ui-space-6);
+  border-radius: inherit;
+  background: inherit;
+  /* What they cover fades out under their first 16 px. */
+  -webkit-mask-image: linear-gradient(to right, transparent, black var(--ui-space-4));
+  mask-image: linear-gradient(to right, transparent, black var(--ui-space-4));
   opacity: 0;
+  pointer-events: none;
 }
 
 .row:hover .row-actions,
-.row.selected .row-actions,
 .row-actions:focus-within {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .row-action {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 26px;
+  width: var(--ui-control-height-sm);
+  height: var(--ui-control-height-sm);
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-7);
+  border: 0;
+  border-radius: var(--ui-control-radius);
   background: transparent;
   color: var(--ui-text-secondary);
 }
 
 .row-action svg {
-  width: 16px;
-  height: 16px;
+  width: var(--ui-icon-size-sm);
+  height: var(--ui-icon-size-sm);
 }
 
 .row-action:hover {
-  border-color: var(--ui-border-default);
-  background: var(--ui-hover-bg-raised);
-  color: var(--ui-accent-text);
+  background: var(--ui-hover-bg);
+  color: var(--ui-text-primary);
 }
 
 .row-action.danger:hover {
   color: var(--ui-danger-fg);
+}
+
+.row.selected .row-action,
+.row.selected .row-action:hover {
+  color: inherit;
+}
+
+@media (forced-colors: active) {
+  .row.selected,
+  .row.selected > td {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  /* Its checkbox, drawn by the system as everywhere else. */
+  .row.selected input[type="checkbox"] {
+    forced-color-adjust: auto;
+  }
 }

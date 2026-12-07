@@ -1,25 +1,25 @@
-/* A two-way switch: one track, the chosen option raised on it. */
+/* Segmentado: una pista y la opción elegida en relieve sobre ella, como el
+   de macOS (24 px de botón, 28 en total, la altura de los demás controles). */
 
 .segmented {
   display: inline-flex;
   gap: var(--ui-space-0-5);
-  padding: var(--ui-space-0-75);
-  border-radius: var(--ui-radius-10);
+  padding: var(--ui-space-0-5);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-control-track);
-  box-shadow: var(--ui-shadow-track);
 }
 
 .segmented button {
   appearance: none;
-  border: 0;
+  height: var(--ui-control-height-sm);
   margin: 0;
-  padding: var(--ui-space-1-25) var(--ui-space-3-5);
-  border-radius: var(--ui-radius-7);
+  padding: 0 var(--ui-control-padding-x-sm);
+  border: 0;
+  border-radius: var(--ui-radius-md);
   background: transparent;
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-md);
-  font-weight: var(--ui-font-weight-medium);
-  line-height: var(--ui-line-height-snug);
+  font-weight: var(--ui-font-weight-regular);
 }
 
 .segmented button:hover {
@@ -27,13 +27,18 @@
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--ui-control-bg-selected);
+  background: var(--ui-control-bg);
   color: var(--ui-text-primary);
-  font-weight: var(--ui-font-weight-semibold);
-  box-shadow: var(--ui-shadow-control);
+  font-weight: var(--ui-font-weight-medium);
+  box-shadow:
+    0 0 0 0.5px var(--ui-border-strong),
+    var(--ui-shadow-control);
 }
 
-.segmented button:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
-  outline-offset: var(--ui-focus-offset);
+@media (forced-colors: active) {
+  .segmented button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }

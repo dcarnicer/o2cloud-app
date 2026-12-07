@@ -312,7 +312,7 @@ Qué comprueba:
 | `orden-columnas` | `aria-sort` en la cabecera ordenada. |
 | `nombres` | Controles sin nombre, nombres con emoji, botones repetidos, landmarks, encabezados y los nombres de la barra lateral cuando se estrecha. |
 | `objetivos` | WCAG 2.5.8 (24×24 o separados) en raíz, selección, menú, Actividad, Ajustes, Papelera, Fotos y reproductor. |
-| `contraste-no-texto`, `contraste-no-texto-oscuro` | 1.4.11: bordes de campos y buscador, fila seleccionada, anillo de foco, segmentado, pistas de progreso, separador de la ruta. |
+| `contraste-no-texto`, `contraste-no-texto-oscuro` | 1.4.11: bordes de campos y buscador, fila seleccionada, anillo de foco, segmentado, pistas de progreso, separador de la ruta. El fondo de una fila se mide en su celda del nombre (desde la fase 3A lo pintan las celdas, para poder redondear la selección) y el anillo, con el color que toma donde se pinta (dentro de una fila seleccionada, el blanco). |
 | `axe-estados`, `axe-oscuro` | axe en estados que `capture.mjs` no cubre (menú con foco, insignia, arrastrar) y todas las pantallas principales en oscuro. |
 | `zoom` | `zoomHotkeysEnabled` en `tauri.conf.json`, y la interfaz a 640×400, 550×360 y 450×300 (200 % de 1280×800, de la ventana por defecto y de la mínima): controles cortados, textos recortados, barra lateral solo con iconos; espaciado de texto de 1.4.12. |
 | `colores-forzados` | Con `forced-colors: active` (contraste alto de Windows): foco de los elementos de menú, fila seleccionada, lugar activo y segmentado. |

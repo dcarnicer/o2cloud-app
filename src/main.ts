@@ -2381,10 +2381,15 @@ function renderLabelViews() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === musicView));
   }
-  const playable = inMusic()
-    ? !!state.listing?.files.length
-    : !!state.listing?.files.some(isAudio);
+  const music = inMusic();
+  const playable = music ? !!state.listing?.files.length : !!state.listing?.files.some(isAudio);
   $("#play-music-btn").classList.toggle("hidden", !playable);
+  // One main button per view: «Reproducir» in Música, «Subir» anywhere else
+  // (a folder with a song in it plays it with a normal button).
+  $("#play-music-btn").classList.toggle("primary-btn", music);
+  $("#play-music-btn").classList.toggle("secondary-btn", !music);
+  $("#upload-btn").classList.toggle("primary-btn", !(music && playable));
+  $("#upload-btn").classList.toggle("secondary-btn", music && playable);
   // Nothing goes into a moment or place (O2 makes them), and none of these
   // views is a folder to create one in. Música and Documentos take uploads:
   // they go to O2 Cloud's root, and O2 files them there by their kind.

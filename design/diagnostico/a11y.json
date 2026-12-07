@@ -1,11 +1,11 @@
 {
-  "generated": "2026-12-07 19:27",
+  "generated": "2026-12-07 20:13",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
     "tab-raiz": {
-      "ok": 2,
-      "fallos": 2,
+      "ok": 4,
+      "fallos": 0,
       "error": null
     },
     "tab-lista": {
@@ -64,38 +64,38 @@
       "error": null
     },
     "objetivos": {
-      "ok": 7,
-      "fallos": 1,
+      "ok": 8,
+      "fallos": 0,
       "error": null
     },
     "contraste-no-texto": {
-      "ok": 1,
-      "fallos": 10,
+      "ok": 9,
+      "fallos": 2,
       "error": null
     },
     "contraste-no-texto-oscuro": {
-      "ok": 1,
-      "fallos": 10,
+      "ok": 9,
+      "fallos": 2,
       "error": null
     },
     "axe-estados": {
-      "ok": 3,
-      "fallos": 1,
+      "ok": 4,
+      "fallos": 0,
       "error": null
     },
     "axe-oscuro": {
-      "ok": 13,
-      "fallos": 3,
+      "ok": 16,
+      "fallos": 0,
       "error": null
     },
     "zoom": {
-      "ok": 12,
-      "fallos": 2,
+      "ok": 13,
+      "fallos": 1,
       "error": null
     },
     "colores-forzados": {
-      "ok": 1,
-      "fallos": 2,
+      "ok": 3,
+      "fallos": 0,
       "error": null
     },
     "movimiento-reducido": {
@@ -132,10 +132,10 @@
             "button «＋ Subir ▾» (#upload-btn)",
             "button «Nueva carpeta» (#new-folder-btn)",
             "checkbox «Seleccionar todo» (#select-all)",
-            "button «NOMBRE ▲» (#table-wrap button.sort.asc)",
-            "button «TAMAÑO» (#table-wrap button.sort)",
-            "button «FECHA» (#table-wrap button.sort)",
-            "button «AÑADIDO» (#table-wrap button.sort)",
+            "button «Nombre» (#table-wrap button.sort.asc)",
+            "button «Tamaño» (#table-wrap button.sort)",
+            "button «Fecha» (#table-wrap button.sort)",
+            "button «Añadido» (#table-wrap button.sort)",
             "checkbox «Seleccionar Administración» (#file-list input)",
             "button «Añadir Administración a la barra lateral» (#file-list button.row-action.pin-action)",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
@@ -194,42 +194,15 @@
         },
         {
           "id": "foco-visible",
-          "ok": false,
-          "text": "1 de 27 paradas medidas no cambian al recibir el foco",
-          "data": [
-            "button «O2 Cloud» (#breadcrumbs button.crumb)"
-          ]
+          "ok": true,
+          "text": "0 de 27 paradas medidas no cambian al recibir el foco",
+          "data": []
         },
         {
           "id": "foco-contraste-3",
-          "ok": false,
-          "text": "24 de 27 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
-          "data": [
-            "button «Conectado» (#session-badge): 0/254 px ≥3:1, máx. 2.75:1",
-            "button «Actividad: todo al día» (#activity-btn): 0/136 px ≥3:1, máx. 2.75:1",
-            "button «Ajustes» (#settings-btn): 0/136 px ≥3:1, máx. 2.75:1",
-            "button «Recargar» (#refresh-btn): 0/120 px ≥3:1, máx. 2.65:1",
-            "searchbox «Buscar en O2 Cloud» (#search): 0/469 px ≥3:1, máx. 2.3:1",
-            "button «＋ Subir ▾» (#upload-btn): 0/239 px ≥3:1, máx. 2.57:1",
-            "button «Nueva carpeta» (#new-folder-btn): 0/305 px ≥3:1, máx. 2.66:1",
-            "checkbox «Seleccionar todo» (#select-all): 0/60 px ≥3:1, máx. 2.69:1",
-            "button «NOMBRE ▲» (#table-wrap button.sort.asc): 0/160 px ≥3:1, máx. 2.69:1",
-            "button «TAMAÑO» (#table-wrap button.sort): 0/138 px ≥3:1, máx. 2.69:1",
-            "button «FECHA» (#table-wrap button.sort): 0/114 px ≥3:1, máx. 2.69:1",
-            "button «AÑADIDO» (#table-wrap button.sort): 0/146 px ≥3:1, máx. 2.69:1",
-            "checkbox «Seleccionar Administración» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
-            "button «Añadir Administración a la barra lateral» (#file-list button.row-action.pin-action): 28/102 px ≥3:1, máx. 4.76:1",
-            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/102 px ≥3:1, máx. 4.76:1",
-            "checkbox «Seleccionar Casa» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
-            "button «Añadir Casa a la barra lateral» (#file-list button.row-action.pin-action): 28/102 px ≥3:1, máx. 4.76:1",
-            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/102 px ≥3:1, máx. 4.76:1",
-            "checkbox «Seleccionar Coche» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
-            "button «Añadir Coche a la barra lateral» (#file-list button.row-action.pin-action): 28/102 px ≥3:1, máx. 4.76:1",
-            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/102 px ≥3:1, máx. 4.76:1",
-            "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1",
-            "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1",
-            "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1"
-          ]
+          "ok": true,
+          "text": "0 de 27 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
+          "data": []
         },
         {
           "id": "foco-en-elementos-visibles",
@@ -273,12 +246,12 @@
           "ok": null,
           "text": "primeras paradas dentro de la lista",
           "data": [
-            "button «NOMBRE ▲» (#table-wrap button.sort.asc) · cambio 348px, ≥3:1 0/160",
-            "button «TAMAÑO» (#table-wrap button.sort) · cambio 304px, ≥3:1 0/138",
-            "button «FECHA» (#table-wrap button.sort) · cambio 256px, ≥3:1 0/114",
-            "button «AÑADIDO» (#table-wrap button.sort) · cambio 320px, ≥3:1 0/146",
-            "checkbox «Seleccionar Lisboa 2024» (#file-list input) · cambio 152px, ≥3:1 0/60",
-            "button «Añadir Lisboa 2024 a la barra lateral» (#file-list button.row-action.pin-action) · cambio 331px, ≥3:1 28/102",
+            "button «Nombre» (#table-wrap button.sort.asc) · cambio 360px, ≥3:1 360/156",
+            "button «Tamaño» (#table-wrap button.sort) · cambio 292px, ≥3:1 292/122",
+            "button «Fecha» (#table-wrap button.sort) · cambio 252px, ≥3:1 252/102",
+            "button «Añadido» (#table-wrap button.sort) · cambio 304px, ≥3:1 304/127",
+            "checkbox «Seleccionar Lisboa 2024» (#file-list input) · cambio 160px, ≥3:1 160/56",
+            "button «Añadir Lisboa 2024 a la barra lateral» (#file-list button.row-action.pin-action) · cambio 247px, ≥3:1 161/96",
             "button «Mover a la papelera» (#file-list button.row-action.danger)",
             "checkbox «Seleccionar Pirineo 2025» (#file-list input)",
             "button «Añadir Pirineo 2025 a la barra lateral» (#file-list button.row-action.pin-action)",
@@ -495,10 +468,10 @@
           "ok": null,
           "text": "cambio al enfocar un elemento del menú",
           "data": {
-            "changed": 6118,
-            "strong": 5992,
-            "perimeter": 458,
-            "maxRatio": 17.85,
+            "changed": 4788,
+            "strong": 4657,
+            "perimeter": 448,
+            "maxRatio": 16.83,
             "visible": true,
             "contrast3": true
           }
@@ -855,7 +828,7 @@
         {
           "id": "boton-orden",
           "ok": null,
-          "text": "el botón de la columna ordenada se anuncia como button «NOMBRE ▲»"
+          "text": "el botón de la columna ordenada se anuncia como button «Nombre»"
         }
       ],
       "shots": [],
@@ -913,9 +886,9 @@
           "text": "encabezados",
           "data": [
             "1 «Cúmulo»",
-            "2 «ARCHIVOS»",
-            "2 «FOTOS»",
-            "2 «BIBLIOTECA»"
+            "2 «Archivos»",
+            "2 «Fotos»",
+            "2 «Biblioteca»"
           ]
         },
         {
@@ -947,17 +920,14 @@
         {
           "id": "objetivos-raiz",
           "ok": true,
-          "text": "raiz: 41 objetivos, 19 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "raiz: 43 objetivos, 21 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
           "id": "objetivos-carpeta-con-seleccion",
-          "ok": false,
-          "text": "carpeta-con-seleccion: 52 objetivos, 20 de menos de 24 px, 2 sin el espacio de la excepción",
-          "data": [
-            "#select-all «Seleccionar todo» 15×15 · choca con #file-list input",
-            "#file-list input «Seleccionar Fotos móvil.zip» 15×15 · choca con #select-all"
-          ]
+          "ok": true,
+          "text": "carpeta-con-seleccion: 58 objetivos, 29 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
         },
         {
           "id": "objetivos-menu-subir",
@@ -974,7 +944,7 @@
         {
           "id": "objetivos-ajustes",
           "ok": true,
-          "text": "ajustes: 8 objetivos, 1 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "ajustes: 8 objetivos, 3 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -986,7 +956,7 @@
         {
           "id": "objetivos-fotos",
           "ok": true,
-          "text": "fotos: 20 objetivos, 6 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "fotos: 23 objetivos, 5 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -1002,30 +972,31 @@
           "data": [
             {
               "name": "raiz",
-              "total": 41,
-              "undersized": 19,
+              "total": 43,
+              "undersized": 21,
               "failing": 0,
               "small": [
-                "#select-all «Seleccionar todo» 15×15",
-                "#table-wrap button.sort.asc «Nombre» 64.3×15.9",
-                "#table-wrap button.sort «Tamaño» 52.9×15.9",
-                "#table-wrap button.sort «Fecha» 41×15.9",
-                "#table-wrap button.sort «Añadido» 57×15.9",
-                "#file-list input «Seleccionar Administración» 15×15 (×14)"
+                "#select-all «Seleccionar todo» 14×14",
+                "#table-wrap button.sort.asc «Nombre» 61×16.8",
+                "#table-wrap button.sort «Tamaño» 44.2×16.8",
+                "#table-wrap button.sort «Fecha» 34.1×16.8",
+                "#table-wrap button.sort «Añadido» 46.5×16.8",
+                "#file-list input «Seleccionar Administración» 14×14 (×16)"
               ]
             },
             {
               "name": "carpeta-con-seleccion",
-              "total": 52,
-              "undersized": 20,
-              "failing": 2,
+              "total": 58,
+              "undersized": 29,
+              "failing": 0,
               "small": [
-                "#select-all «Seleccionar todo» 15×15 · choca con #file-list input",
-                "#table-wrap button.sort.asc «Nombre» 64.3×15.9",
-                "#table-wrap button.sort «Tamaño» 52.9×15.9",
-                "#table-wrap button.sort «Fecha» 41×15.9",
-                "#table-wrap button.sort «Añadido» 57×15.9",
-                "#file-list input «Seleccionar Fotos móvil.zip» 15×15 (×15) · choca con #select-all"
+                "#breadcrumbs button.crumb «O2 Cloud» 68.8×22.2",
+                "#select-all «Seleccionar todo» 14×14",
+                "#table-wrap button.sort.asc «Nombre» 61×16.8",
+                "#table-wrap button.sort «Tamaño» 44.2×16.8",
+                "#table-wrap button.sort «Fecha» 34.1×16.8",
+                "#table-wrap button.sort «Añadido» 46.5×16.8",
+                "#file-list input «Seleccionar Lisboa 2024» 14×14 (×23)"
               ]
             },
             {
@@ -1045,10 +1016,12 @@
             {
               "name": "ajustes",
               "total": 8,
-              "undersized": 1,
+              "undersized": 3,
               "failing": 0,
               "small": [
-                "#slideshow-music «Forget Me Not (piano, nostálgica)\n              Bl» 216×19"
+                "#group-camera «» 580×18.2",
+                "#skip-empty-folders «» 580×18.2",
+                "#hash-non-media «» 580×18.2"
               ]
             },
             {
@@ -1057,26 +1030,25 @@
               "undersized": 20,
               "failing": 0,
               "small": [
-                "#select-all «Seleccionar todo lo de la papelera» 15×15",
-                "#table-wrap button.sort «Nombre» 52.5×15.9",
-                "#table-wrap button.sort «Tamaño» 52.9×15.9",
-                "#table-wrap button.sort.desc «Borrado» 72.1×15.9",
-                "#table-wrap button.sort «Se borra» 61.2×15.9",
-                "#file-list input «Seleccionar Borradores» 15×15 (×15)"
+                "#select-all «Seleccionar todo lo de la papelera» 14×14",
+                "#table-wrap button.sort «Nombre» 45.1×16.8",
+                "#table-wrap button.sort «Tamaño» 44.2×16.8",
+                "#table-wrap button.sort.desc «Borrado» 61.4×16.8",
+                "#table-wrap button.sort «Se borra» 48.2×16.8",
+                "#file-list input «Seleccionar Borradores» 14×14 (×15)"
               ]
             },
             {
               "name": "fotos",
-              "total": 20,
-              "undersized": 6,
+              "total": 23,
+              "undersized": 5,
               "failing": 0,
               "small": [
-                "#photos-only-large «» 129.5×22",
-                "#photos-hide-existing «» 154.4×22",
-                "#photos-favorites «» 106.3×22",
-                "#photos-date-filter «» 82.8×22",
-                "#photos-select-pending «Seleccionar pendientes» 128.2×15.9",
-                "#photos-select-all «Todo» 26.8×15.9"
+                "#photos-only-large «» 120.5×16.8",
+                "#photos-hide-existing «» 145.4×16.8",
+                "#photos-favorites «» 97.3×16.8",
+                "#photos-date-filter «» 73.8×16.8",
+                "#photos-select-all «Todo» 28.5×16.8"
               ]
             },
             {
@@ -1085,7 +1057,7 @@
               "undersized": 1,
               "failing": 0,
               "small": [
-                "#player-seek «Posición en la canción» 739.5×16"
+                "#player-seek «Posición en la canción» 803.5×16"
               ]
             }
           ]
@@ -1103,58 +1075,58 @@
       "items": [
         {
           "id": "borde del buscador frente a la barra",
-          "ok": false,
-          "text": "#e2e8f0 sobre #f4f7fb: 1.15:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#8a8a8f sobre #ffffff: 3.44:1 (mín. 3:1)"
         },
         {
           "id": "borde de los campos de texto (.text-input) frente al diálogo",
-          "ok": false,
-          "text": "#cbd5e1 sobre #ffffff: 1.48:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#8a8a8f sobre #ffffff: 3.44:1 (mín. 3:1)"
         },
         {
           "id": "borde de un campo de Ajustes (#upload-limit)",
-          "ok": false,
-          "text": "#cbd5e1 sobre #ffffff: 1.48:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#8a8a8f sobre #ffffff: 3.44:1 (mín. 3:1)"
         },
         {
           "id": "fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)",
-          "ok": false,
-          "text": "#d4e2ff sobre #ffffff: 1.3:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#0a64e0 sobre #ffffff: 5.37:1 (mín. 3:1)"
         },
         {
           "id": "anillo de foco global sobre la barra (--bg)",
-          "ok": false,
-          "text": "#6297fd sobre #f4f7fb: 2.65:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#0a64e0 sobre #ffffff: 5.37:1 (mín. 3:1)"
         },
         {
           "id": "anillo de foco global sobre un panel (--panel)",
-          "ok": false,
-          "text": "#669aff sobre #ffffff: 2.75:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#0a64e0 sobre #ffffff: 5.37:1 (mín. 3:1)"
         },
         {
           "id": "anillo de foco global sobre una fila seleccionada",
-          "ok": false,
-          "text": "#558fff sobre #d4e2ff: 2.4:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#ffffff sobre #0a64e0: 5.37:1 (mín. 3:1)"
         },
         {
           "id": "control segmentado: fondo de la opción elegida frente a la otra",
           "ok": false,
-          "text": "#ffffff sobre #f8fafc: 1.05:1 (mín. 3:1)"
+          "text": "#ffffff sobre #e5e5e7: 1.26:1 (mín. 3:1)"
         },
         {
           "id": "pista de una barra de progreso frente al panel",
           "ok": false,
-          "text": "#f8fafc sobre #ffffff: 1.05:1 (mín. 3:1)"
+          "text": "#dcdce0 sobre #f7f7f8: 1.28:1 (mín. 3:1)"
         },
         {
           "id": "relleno de la cuota frente a su pista",
           "ok": true,
-          "text": "#0057ff sobre #f8fafc: 5.27:1 (mín. 3:1)"
+          "text": "#0a64e0 sobre #dcdce0: 3.93:1 (mín. 3:1)"
         },
         {
           "id": "separador de la ruta «›» (texto)",
-          "ok": false,
-          "text": "#cbd5e1 sobre #f4f7fb: 1.38:1 (mín. 4.5:1)"
+          "ok": true,
+          "text": "#636368 sobre #ffffff: 5.97:1 (mín. 4.5:1)"
         }
       ],
       "shots": [],
@@ -1169,58 +1141,58 @@
       "items": [
         {
           "id": "borde del buscador frente a la barra",
-          "ok": false,
-          "text": "#1f2b44 sobre #0b1220: 1.33:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#7c7c82 sobre #1e1e1e: 4.02:1 (mín. 3:1)"
         },
         {
           "id": "borde de los campos de texto (.text-input) frente al diálogo",
-          "ok": false,
-          "text": "#33415c sobre #111a2e: 1.69:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#7c7c82 sobre #2c2c2e: 3.36:1 (mín. 3:1)"
         },
         {
           "id": "borde de un campo de Ajustes (#upload-limit)",
-          "ok": false,
-          "text": "#33415c sobre #111a2e: 1.69:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#7c7c82 sobre #2c2c2e: 3.36:1 (mín. 3:1)"
         },
         {
           "id": "fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)",
-          "ok": false,
-          "text": "#1e2d52 sobre #111a2e: 1.28:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#1a6fe8 sobre #1e1e1e: 3.56:1 (mín. 3:1)"
         },
         {
           "id": "anillo de foco global sobre la barra (--bg)",
-          "ok": false,
-          "text": "#3b5ba6 sobre #0b1220: 2.89:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#4c9aff sobre #1e1e1e: 5.85:1 (mín. 3:1)"
         },
         {
           "id": "anillo de foco global sobre un panel (--panel)",
-          "ok": false,
-          "text": "#3d5eab sobre #111a2e: 2.81:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#4c9aff sobre #1e1e1e: 5.85:1 (mín. 3:1)"
         },
         {
           "id": "anillo de foco global sobre una fila seleccionada",
-          "ok": false,
-          "text": "#4266ba sobre #1e2d52: 2.47:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#ffffff sobre #1a6fe8: 4.68:1 (mín. 3:1)"
         },
         {
           "id": "control segmentado: fondo de la opción elegida frente a la otra",
           "ok": false,
-          "text": "#111a2e sobre #0f1728: 1.03:1 (mín. 3:1)"
+          "text": "#48484a sobre #1e1e1e: 1.83:1 (mín. 3:1)"
         },
         {
           "id": "pista de una barra de progreso frente al panel",
           "ok": false,
-          "text": "#0f1728 sobre #111a2e: 1.03:1 (mín. 3:1)"
+          "text": "#3a3a3c sobre #232324: 1.38:1 (mín. 3:1)"
         },
         {
           "id": "relleno de la cuota frente a su pista",
           "ok": true,
-          "text": "#5b8cff sobre #0f1728: 5.66:1 (mín. 3:1)"
+          "text": "#4c9aff sobre #3a3a3c: 3.98:1 (mín. 3:1)"
         },
         {
           "id": "separador de la ruta «›» (texto)",
-          "ok": false,
-          "text": "#33415c sobre #0b1220: 1.83:1 (mín. 4.5:1)"
+          "ok": true,
+          "text": "#a1a1a6 sobre #1e1e1e: 6.48:1 (mín. 4.5:1)"
         }
       ],
       "shots": [],
@@ -1247,11 +1219,9 @@
         },
         {
           "id": "axe-barra-superior",
-          "ok": false,
-          "text": "barra-superior: 1 reglas, 1 elementos",
-          "data": [
-            "color-contrast: #session-text #16a34a/#e8f6ed 2.95:1"
-          ]
+          "ok": true,
+          "text": "barra-superior: 0 reglas, 0 elementos",
+          "data": []
         },
         {
           "id": "axe-arrastrar",
@@ -1288,19 +1258,15 @@
         },
         {
           "id": "axe-menu-enfocado",
-          "ok": false,
-          "text": "menu-enfocado: 1 reglas, 1 elementos",
-          "data": [
-            "color-contrast: .menu-item[role=\"menuitem\"]:nth-child(1) > span:nth-child(1) #ffffff/#5b8cff 3.16:1"
-          ]
+          "ok": true,
+          "text": "menu-enfocado: 0 reglas, 0 elementos",
+          "data": []
         },
         {
           "id": "axe-menu-peligroso-enfocado",
-          "ok": false,
-          "text": "menu-peligroso-enfocado: 1 reglas, 1 elementos",
-          "data": [
-            "color-contrast: .menu-item.danger[role=\"menuitem\"] > span:nth-child(1) #ffffff/#f87171 2.76:1"
-          ]
+          "ok": true,
+          "text": "menu-peligroso-enfocado: 0 reglas, 0 elementos",
+          "data": []
         },
         {
           "id": "axe-barra-superior",
@@ -1316,11 +1282,9 @@
         },
         {
           "id": "axe-arrastrar",
-          "ok": false,
-          "text": "arrastrar: 1 reglas, 1 elementos",
-          "data": [
-            "color-contrast: #drop-text #ffffff/#5b8cff 3.16:1"
-          ]
+          "ok": true,
+          "text": "arrastrar: 0 reglas, 0 elementos",
+          "data": []
         },
         {
           "id": "axe-aviso-error",
@@ -1403,18 +1367,14 @@
           "ok": null,
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
-            "16px": 5,
-            "12px": 61,
-            "10px": 4,
-            "17px": 8,
-            "13px": 71,
-            "14px": 16,
-            "11px": 18,
-            "42px": 2,
-            "15px": 2,
-            "18px": 14,
-            "13.3333px": 3,
-            "30px": 2
+            "15px": 12,
+            "12px": 73,
+            "11px": 4,
+            "16px": 11,
+            "13px": 96,
+            "20px": 6,
+            "40px": 2,
+            "24px": 2
           }
         },
         {
@@ -1465,7 +1425,7 @@
         {
           "id": "textos-truncados-550",
           "ok": true,
-          "text": "550×360: 1 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "text": "550×360: 0 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
           "data": []
         },
         {
@@ -1492,13 +1452,9 @@
         },
         {
           "id": "textos-truncados-450",
-          "ok": false,
-          "text": "450×300: 5 textos recortados con «…», 3 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
-          "data": [
-            "#folder-subtitle «3 carpetas · 61 archivos» se ve 4 %",
-            "#file-list span.name-text «Lisboa 2024» se ve 7 %",
-            "#file-list span.name-text «Pirineo 2025» se ve 6 %"
-          ]
+          "ok": true,
+          "text": "450×300: 1 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "data": []
         },
         {
           "id": "ajustes-450",
@@ -1540,21 +1496,21 @@
       "items": [
         {
           "id": "menu-foco-visible",
-          "ok": false,
-          "text": "elemento del menú con foco: 33 píxeles cambian (con outline: 0, el fondo de acento desaparece en colores forzados)",
+          "ok": true,
+          "text": "elemento del menú con foco: 880 píxeles cambian (con outline: 0, el fondo de acento desaparece en colores forzados)",
           "data": {
-            "changed": 33,
-            "strong": 0,
-            "perimeter": 458,
-            "maxRatio": 1.91,
-            "visible": false,
-            "contrast3": false
+            "changed": 880,
+            "strong": 864,
+            "perimeter": 448,
+            "maxRatio": 11.31,
+            "visible": true,
+            "contrast3": true
           }
         },
         {
           "id": "fila-seleccionada-distinta",
-          "ok": false,
-          "text": "fondo de la fila seleccionada #ffffff frente a #ffffff (si son iguales, solo la casilla marca la selección)"
+          "ok": true,
+          "text": "fondo de la fila seleccionada #37336d frente a #ffffff (si son iguales, solo la casilla marca la selección)"
         },
         {
           "id": "lugar-activo-distinto",
@@ -1564,7 +1520,7 @@
         {
           "id": "segmentado",
           "ok": null,
-          "text": "opción elegida rgb(255, 255, 255)|none|none|600 frente a rgba(255, 255, 255, 0)|none|none|500 (fondo|borde|contorno|peso)"
+          "text": "opción elegida rgba(5, 0, 73, 0.8)|none|none|500 frente a rgba(255, 255, 255, 0)|none|none|400 (fondo|borde|contorno|peso)"
         }
       ],
       "shots": [

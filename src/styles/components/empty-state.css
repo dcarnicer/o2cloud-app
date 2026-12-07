@@ -4,7 +4,7 @@
   display: grid;
   place-items: center;
   gap: var(--ui-space-1);
-  padding: var(--ui-space-15) var(--ui-space-5);
+  padding: var(--ui-space-16) var(--ui-space-5);
   color: var(--ui-text-secondary);
   text-align: center;
 }
@@ -13,8 +13,10 @@
   margin-top: var(--ui-space-3);
 }
 
+/* The glyph (☁, 🖼), at the size of the empty state's icon. */
 .empty-icon {
-  font-size: var(--ui-font-size-42);
+  font-size: var(--ui-empty-icon-size);
+  line-height: var(--ui-line-height-tight);
   opacity: 0.5;
 }
 

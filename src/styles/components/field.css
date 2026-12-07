@@ -1,18 +1,20 @@
-/* Campos de texto, mensajes de estado de un diálogo y campos de Ajustes. */
+/* Campos de texto, mensajes de estado de un diálogo y campos de Ajustes:
+   la misma caja que el buscador y los selects (base.css). */
 
 .text-input {
   width: 100%;
-  padding: var(--ui-space-2) var(--ui-space-2-5);
+  height: var(--ui-control-height-md);
+  padding: 0 var(--ui-space-2);
   border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-lg);
+  border-radius: var(--ui-control-radius);
   background: var(--ui-field-bg);
   color: var(--ui-text-primary);
-  outline: 0;
 }
 
-.text-input:focus {
-  border-color: var(--ui-focus-border-strong);
-  box-shadow: 0 0 0 var(--ui-halo-width) var(--ui-focus-halo-strong);
+.text-input::placeholder,
+.field input::placeholder {
+  color: var(--ui-text-secondary);
+  opacity: 1;
 }
 
 .login-status {
@@ -36,24 +38,19 @@
   font-size: var(--ui-font-size-md);
 }
 
-.field input {
+.field input:not([type="checkbox"]) {
   width: 120px;
-  padding: var(--ui-space-1-5) var(--ui-space-2);
+  height: var(--ui-control-height-md);
+  padding: 0 var(--ui-space-2);
   border: 1px solid var(--ui-border-control);
-  border-radius: var(--ui-radius-7);
+  border-radius: var(--ui-control-radius);
   background: var(--ui-field-bg);
   color: var(--ui-text-primary);
   font-variant-numeric: tabular-nums;
 }
 
-.checkbox-field input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--ui-accent-solid);
-}
-
 .help {
   margin: 0 0 var(--ui-space-2);
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-size-xs);
+  font-size: var(--ui-font-size-sm);
 }

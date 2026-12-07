@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 19:27",
+  "generated": "2026-12-07 20:13",
   "tool": "axe-core",
   "tags": [
     "wcag2a",
@@ -21,54 +21,12 @@
     "menu-enfocado": {
       "title": "menu-enfocado",
       "scope": "#menu",
-      "violations": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "count": 1,
-          "nodes": [
-            {
-              "target": ".menu-item[role=\"menuitem\"]:nth-child(1) > span:nth-child(1)",
-              "html": "<span>Descargar…</span>",
-              "contrast": {
-                "fg": "#ffffff",
-                "bg": "#5b8cff",
-                "ratio": 3.16,
-                "expected": "4.5:1",
-                "size": "9.8pt (13px)",
-                "weight": "normal"
-              }
-            }
-          ]
-        }
-      ]
+      "violations": []
     },
     "menu-peligroso-enfocado": {
       "title": "menu-peligroso-enfocado",
       "scope": "#menu",
-      "violations": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "count": 1,
-          "nodes": [
-            {
-              "target": ".menu-item.danger[role=\"menuitem\"] > span:nth-child(1)",
-              "html": "<span>Mover a la papelera</span>",
-              "contrast": {
-                "fg": "#ffffff",
-                "bg": "#f87171",
-                "ratio": 2.76,
-                "expected": "4.5:1",
-                "size": "9.8pt (13px)",
-                "weight": "normal"
-              }
-            }
-          ]
-        }
-      ]
+      "violations": []
     },
     "barra-superior": {
       "title": "barra-superior",
@@ -83,28 +41,7 @@
     "arrastrar": {
       "title": "arrastrar",
       "scope": "#drop-overlay",
-      "violations": [
-        {
-          "id": "color-contrast",
-          "impact": "serious",
-          "help": "Elements must meet minimum color contrast ratio thresholds",
-          "count": 1,
-          "nodes": [
-            {
-              "target": "#drop-text",
-              "html": "<div id=\"drop-text\" class=\"drop-overlay-inner\">Suelta para subir a Viajes</div>",
-              "contrast": {
-                "fg": "#ffffff",
-                "bg": "#5b8cff",
-                "ratio": 3.16,
-                "expected": "4.5:1",
-                "size": "10.5pt (14px)",
-                "weight": "bold"
-              }
-            }
-          ]
-        }
-      ]
+      "violations": []
     },
     "aviso-error": {
       "title": "aviso-error",

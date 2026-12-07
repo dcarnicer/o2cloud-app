@@ -1,7 +1,17 @@
 /*
- * La lista de una carpeta: su contenedor, la línea de recarga y las columnas.
- * Las columnas van en esta capa, por encima de la tabla (components/
- * data-table.css): así ganan a las celdas sin !important.
+ * La lista de una carpeta (también la de Papelera, Enlaces, Cámara, Música,
+ * Documentos y la búsqueda): a sangre, sin tarjeta ni sombra, de borde a
+ * borde del contenido; la línea de recarga y las columnas. Las columnas van en
+ * esta capa, por encima de la tabla (components/data-table.css): así ganan a
+ * las celdas sin !important.
+ *
+ * Prioridad de columnas (critica.md L1/L2): la lista es un contenedor
+ * («lista») y el nombre no baja de 240 px. Al estrecharse (ventana, Actividad
+ * acoplada) se va primero «Añadido» y después «Fecha»; antes que el nombre
+ * encogen lo que va tras él (el recuento, la ruta, «trozos»), y las acciones
+ * de fila no tienen columna: aparecen encima del final de la fila. Anchos:
+ * a 1100 px con Actividad acoplada, Nombre · Tamaño · Fecha; sin ella, y a
+ * 1280 con ella, también Añadido; a 900, Nombre · Tamaño · Fecha.
  */
 
 .table-wrap {
@@ -9,10 +19,10 @@
   min-height: 0;
   flex: 1;
   overflow: auto;
-  border: 1px solid var(--ui-border-default);
-  border-radius: var(--ui-radius-xl);
-  background: var(--ui-surface-raised);
-  box-shadow: var(--ui-elevation-raised);
+  /* Edge to edge: out of the content's padding, the rows inset by 10 px. */
+  margin-inline: calc(-1 * var(--ui-content-padding-x));
+  padding: 0 var(--ui-row-inset) var(--ui-space-2);
+  container: lista / inline-size;
 }
 
 /* Shown while a listing of the folder on screen is being refreshed. */
@@ -21,7 +31,7 @@
   top: 0;
   z-index: var(--ui-layer-sticky-over);
   height: 2px;
-  margin-bottom: -2px;
+  margin: 0 calc(-1 * var(--ui-row-inset)) -2px;
   overflow: hidden;
 }
 
@@ -31,20 +41,19 @@
   width: 30%;
   height: 100%;
   background: var(--ui-progress-fill);
-  animation: progress-indeterminate var(--ui-duration-ambient) var(--ui-ease-in-out) infinite;
+  animation: progress-indeterminate var(--ui-duration-ambient) var(--ui-ease-standard) infinite;
 }
+
+/* ---- Columns. Widths include the cells' padding (6 px each side). ---- */
 
 .col-check {
-  width: 38px;
-  padding-right: 0;
+  width: calc(var(--ui-row-padding-x) + var(--ui-checkbox-size) + var(--ui-space-1-5));
 }
 
-.col-check input {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: var(--ui-accent-solid);
-  vertical-align: middle;
+.file-table th.col-check,
+.file-table td.col-check {
+  padding-right: var(--ui-space-1-5);
+  padding-left: var(--ui-row-padding-x);
 }
 
 .col-name {
@@ -52,9 +61,8 @@
 }
 
 .col-size {
-  width: 104px;
+  width: 88px;
   text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .col-size .sort {
@@ -63,20 +71,70 @@
 
 .col-date,
 .col-added {
-  width: 150px;
-  font-variant-numeric: tabular-nums;
+  width: 148px;
 }
 
 .col-path {
-  width: 38%;
+  width: 32%;
+}
+
+.col-size,
+.col-date,
+.col-added,
+.col-path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.file-table tbody :is(.col-size, .col-date, .col-added, .col-path) {
   color: var(--ui-text-secondary);
 }
 
+/* The rows' right padding, and where their actions sit (over the row's end;
+   the header's cell stays sticky). */
 .col-actions {
-  width: 76px;
+  width: var(--ui-row-padding-x);
+}
+
+.file-table td.col-actions {
+  position: relative;
+}
+
+.file-table th.col-actions,
+.file-table td.col-actions {
+  padding: 0;
+}
+
+/* The last column before it ends where the toolbar does. */
+.file-table :is(th, td):nth-last-child(2) {
+  padding-right: 0;
+}
+
+/* A thin line between the headers of the data columns, as in Finder. */
+.file-table thead th:is(.col-size, .col-date, .col-added, .col-path)::before {
+  content: "";
+  position: absolute;
+  top: var(--ui-space-1-5);
+  bottom: var(--ui-space-1-5);
+  left: 0;
+  width: 1px;
+  background: var(--ui-border-subtle);
+}
+
+/* On the accent, every text of a selected row is white (the grey doesn't
+   pass on it); grey selection, the darker grey. */
+.file-table tbody .row.selected :is(.col-size, .col-date, .col-added, .col-path, .name-meta, .pill) {
+  color: var(--ui-selected-fg);
+}
+
+body:has(.sidebar :focus, .activity :focus, #search:focus)
+  .file-table
+  tbody
+  .row.selected
+  :is(.col-size, .col-date, .col-added, .col-path, .name-meta, .pill) {
+  color: var(--ui-selected-inactive-fg-secondary);
 }
 
 /* Without a session, its empty state instead of the table's headers. */
@@ -94,26 +152,48 @@
 
 .table-wrap.focus-ring:focus,
 .content.focus-ring:focus {
-  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
   outline-offset: calc(-1 * var(--ui-focus-width));
-}
-
-.col-date,
-.col-added,
-.col-size {
-  color: var(--ui-text-secondary);
 }
 
 .load-more-wrap {
   display: flex;
   justify-content: center;
-  padding: var(--ui-space-2) 0 0;
+  padding: var(--ui-space-2) 0 var(--ui-space-3);
   flex: 0 0 auto;
 }
 
-@media (max-width: 760px) {
+/* ---- Column priority ----
+   Measured inside the rows' inset (the list's width less 20 px). Fixed
+   columns: checkbox 28 + size 88 + date 148 + added 148 + the actions' 8.
+   Under 720 px «Añadido» goes (the name keeps ≥ 300 px); under 520, «Fecha»
+   too (≥ 248 px); then the name and size share what is left. In Papelera the
+   dates are «Borrado» and «Se borra»: «Borrado» goes first, so each row keeps
+   when O2 deletes it for good. In Enlaces the path narrows, then goes. */
+@container lista (max-width: 879px) {
+  .col-path {
+    width: 26%;
+  }
+}
+
+@container lista (max-width: 719px) {
+  .file-table:not(:has(.trash-row)) .col-added,
+  .file-table:has(.trash-row) .col-date {
+    display: none;
+  }
+}
+
+@container lista (max-width: 519px) {
   .col-date,
-  .col-added {
+  .col-added,
+  .col-path {
+    display: none;
+  }
+}
+
+/* What goes after the name, out before the name is cut short. */
+@container lista (max-width: 399px) {
+  .name-meta {
     display: none;
   }
 }

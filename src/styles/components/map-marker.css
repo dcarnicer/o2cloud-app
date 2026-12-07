@@ -10,7 +10,7 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--ui-radius-full);
-  /* The same in both themes: white on it is 6.7:1. */
+  /* The same in both themes: white on it is 5.4:1. */
   background: var(--ui-map-marker-bg);
   color: var(--ui-map-marker-fg);
   border: 2px solid var(--ui-map-marker-border);
@@ -18,12 +18,11 @@
 }
 
 .place-marker span {
-  font: var(--ui-font-weight-bold) var(--ui-font-size-xs) / var(--ui-line-height-1) var(--ui-font-system);
-  letter-spacing: var(--ui-tracking-snug);
+  font: var(--ui-font-weight-bold) var(--ui-font-size-xs) / var(--ui-line-height-tight) var(--ui-font-sans);
   white-space: nowrap;
 }
 
 .place-marker:focus-visible {
-  outline: var(--ui-focus-width-thick) solid var(--ui-map-marker-focus);
-  outline-offset: var(--ui-focus-offset-wide);
+  outline: var(--ui-focus-width) solid var(--ui-map-marker-focus);
+  outline-offset: var(--ui-focus-offset);
 }

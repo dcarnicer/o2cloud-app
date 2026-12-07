@@ -18,7 +18,7 @@
 .viewer-head {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-2-5);
+  gap: var(--ui-space-2);
   padding: var(--ui-space-3) var(--ui-space-4);
   color: var(--ui-text-on-media);
 }
@@ -27,7 +27,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: var(--ui-font-size-14);
+  font-size: var(--ui-font-size-md);
   font-weight: var(--ui-font-weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -35,18 +35,17 @@
 }
 
 .viewer-count {
-  color: var(--ui-text-on-media-tertiary);
+  color: var(--ui-text-on-media-secondary);
   font-size: var(--ui-font-size-sm);
   white-space: nowrap;
 }
 
 .viewer .viewer-close {
-  color: var(--ui-icon-on-media);
+  color: var(--ui-text-on-media-secondary);
 }
 
 .viewer .viewer-close:hover:not(:disabled) {
   background: var(--ui-on-media-control-bg);
-  border-color: transparent;
   color: var(--ui-text-on-media);
 }
 
@@ -57,7 +56,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 var(--ui-space-18) var(--ui-space-3);
+  padding: 0 var(--ui-space-16) var(--ui-space-3);
 }
 
 .viewer-image {
@@ -78,7 +77,7 @@
 
 .viewer-note {
   min-height: 18px;
-  padding: 0 var(--ui-space-4) var(--ui-space-3-5);
+  padding: 0 var(--ui-space-4) var(--ui-space-3);
 }
 
 .viewer-nav {
@@ -88,11 +87,11 @@
   width: 44px;
   height: 64px;
   border: none;
-  border-radius: var(--ui-radius-10);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-on-media-control-bg);
   color: var(--ui-text-on-media);
-  font-size: var(--ui-font-size-30);
-  line-height: var(--ui-line-height-1);
+  font-size: var(--ui-icon-size-lg);
+  line-height: var(--ui-line-height-tight);
 }
 
 .viewer-nav:hover {
@@ -100,15 +99,15 @@
 }
 
 .viewer-nav.prev {
-  left: var(--ui-space-3-5);
+  left: var(--ui-space-3);
 }
 
 .viewer-nav.next {
-  right: var(--ui-space-3-5);
+  right: var(--ui-space-3);
 }
 
 .viewer-nav:focus-visible,
-.viewer .viewer-close:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus-color-on-media);
-  outline-offset: var(--ui-focus-offset-wide);
+.viewer .viewer-close:focus-visible,
+.viewer .secondary-btn:focus-visible {
+  outline-color: var(--ui-focus-color-on-media);
 }
