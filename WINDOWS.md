@@ -13,10 +13,15 @@ que dependen del sistema operativo.
 - Tauri 2.12.5 y WebView2 Runtime.
 - CLI `o2cloud 0.8.0` de [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli) (`o2cloud-x86_64-pc-windows-msvc.zip`).
 
-> Nota posterior: la versión mínima es 1.9.1 y las releases incluyen 1.9.1.
-> Las pruebas de este documento se hicieron con 0.8.0; la actualización y las
+> Nota posterior: la app exige e incluye la **2.2.0** (esquema 2 del JSON);
+> la 1.x ya no sirve. Desde la 2.0 el CLI guarda los secretos de la sesión en
+> el Administrador de credenciales de Windows y el resto en
+> `%APPDATA%\o2cli\auth.json`; la primera ejecución de una 2.x mueve
+> allí sola una sesión de la 1.x, y después una app 0.5.x ya no puede leerla y
+> pide volver a entrar. `O2CLOUD_KEYCHAIN=0` lo deja todo en `auth.json`. Las
+> pruebas de este documento se hicieron con 0.8.0; la actualización y las
 > pasadas de humo con 0.12.0 y 1.2.1 están en `PENDING_TESTS.md`; las de
-> 1.3.1 a 1.9.1 están pendientes.
+> 1.3.1 a 2.2.0 están pendientes.
 
 Las pruebas se hicieron con una cuenta real de O2 España, además de con un CLI
 simulado. Se probaron compilación, tests, arranque, instaladores, descarga del
@@ -255,7 +260,8 @@ del CLI de `o2cloud-cli` durante una transferencia.
 - El progreso de subida en Windows es aproximado (bytes leídos por el proceso
   del CLI, no el offset exacto del archivo).
 - Los instaladores no están firmados; SmartScreen puede avisar.
-- La app no incluye un binario de Windows: la primera vez hay que descargarlo
-  desde Ajustes o definir `O2CLOUD_CLI`.
+- Las compilaciones locales no incluyen el binario de Windows: la primera vez
+  hay que descargarlo desde Ajustes o definir `O2CLOUD_CLI`. Los instaladores
+  de las releases sí lo incluyen (la 2.2.0).
 - Las descargas pueden guardarse con un nombre ligeramente distinto si el nombre
   original usa caracteres que Windows prohíbe.

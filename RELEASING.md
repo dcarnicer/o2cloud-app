@@ -208,10 +208,16 @@ git log --oneline v0.1.0..v0.2.0
 Smoke-test the installers when possible:
 
 - macOS: mount the `.dmg`, open the app, accept the Gatekeeper prompt, check
-  that Settings shows the bundled CLI 1.9.1.
+  that Settings shows the bundled CLI 2.2.0.
 - Windows: install the `.msi` or `-setup.exe`, accept the SmartScreen prompt,
   check the same.
 - Linux: run the `.AppImage` or install the `.deb`, check the same.
+- If the release changes the CLI: on a Mac logged in with the previous
+  release, update from the app and check that the session carries on, and
+  whether macOS asks to let `o2cloud` use its `o2cloud-cli` keychain item
+  (a new CLI binary is a new signature; see
+  [Changing the bundled CLI](#changing-the-bundled-cli)). Say so in the notes
+  if it does.
 - Re-run the opt-in `live_cli` with the bundled CLI: overwrite a file uploaded
   seconds earlier and confirm it waits for O2 instead of leaving two copies.
 - Check `latest.json`: its version is the tag's, and every platform points to
@@ -301,20 +307,40 @@ release. Bump the version.
 
 ## Changing the bundled CLI
 
-The workflow pins `o2cloud` 1.9.1 in three places:
+The workflow pins `o2cloud` 2.2.0 (JSON schema 2) in three places, all
+official release assets checked by SHA-256:
 
-- macOS download URLs and SHA-256 hashes, combined with `lipo` into one
+- macOS: the Apple Silicon and Intel archives, combined with `lipo` into one
   universal `bin/macos/o2cloud` (no Intel-only component in the universal app);
-- Windows download URL and SHA-256 hash;
-- Linux source tag and commit (`038fabb`), built on Ubuntu 22.04.
+- Windows: the `x86_64-pc-windows-msvc` zip;
+- Linux: the `x86_64-unknown-linux-gnu` archive. The step fails if its firm
+  glibc needs (not counting weak references) go past Ubuntu 22.04's
+  GLIBC_2.35; 2.2.0 needs GLIBC_2.34. Never the `-musl` builds: they have no
+  keychain and no login window.
+
+The repo also tracks the universal macOS CLI at `src-tauri/bin/macos/o2cloud`
+for local builds; CI rebuilds it the same way.
 
 The CI-only configs `src-tauri/tauri.macos.release.conf.json`,
 `tauri.windows.release.conf.json` and `tauri.linux.release.conf.json` select the
 CLI that goes into each installer. Keep them in sync when the layout changes.
 
+The bundled CLI is a resource, not re-signed: each macOS slice keeps the
+signature it is published with (ad hoc on Apple Silicon, none on Intel), and
+the app's signature only seals its bytes. The CLI keeps the session's
+secrets in the system's keychain, and macOS ties access to a keychain item to
+the signature of the program reading it, so a new CLI may make macOS ask once
+whether `o2cloud` can use the `o2cloud-cli` item.
+
 To change the CLI version:
 
-1. Update the URLs, hashes and commit in `.github/workflows/release.yml`.
+1. Download the new release's assets and `SHA256SUMS` into an empty
+   directory, check them (`shasum -a 256 --ignore-missing -c SHA256SUMS`) and
+   their build attestation
+   (`gh attestation verify <file> -R danielperez9430/o2cloud-cli`: built by
+   the CLI's release workflow from the tag). Update the version and hashes in
+   `.github/workflows/release.yml`, and rebuild `src-tauri/bin/macos/o2cloud`
+   as in [the README](README.md#building-the-bundled-cli).
 2. Set `MIN_VERSION` in `src-tauri/src/cli.rs` to the version being bundled:
    the app always requires the latest CLI, so a CLI updated from Settings or
    `O2CLOUD_CLI` that is older isn't used, and Settings offers the update.
@@ -323,7 +349,10 @@ To change the CLI version:
 3. Update the CLI section in `README.md` and `THIRD_PARTY_NOTICES.md` if
    licenses or notices changed.
 4. Run the smoke test and a full release build on all three platforms.
-5. Document the new Linux GLIBC requirement, if any.
+5. If the Linux step refuses the new CLI's glibc needs, build it from source
+   at its tag on the Ubuntu 22.04 runner instead (as 0.5.x did; see
+   [`LINUX.md`](LINUX.md)), or decide to drop Ubuntu 22.04. Document the
+   Linux GLIBC requirement either way.
 
 Commit it on `main` before the app's version bump, and release the app
 with it.

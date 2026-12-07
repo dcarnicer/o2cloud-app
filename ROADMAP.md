@@ -19,7 +19,13 @@ sigue en 1.9.x para los arreglos y rechaza 2.x a propósito
 
 En la rama:
 
-- solo esquema 2, sin compatibilidad con 1.x;
+- solo esquema 2, sin compatibilidad con 1.x: la app exige e incluye la
+  **2.2.0** en las tres plataformas (en Linux, ahora el binario oficial, que
+  funciona desde Ubuntu 22.04);
+- la sesión pasa al llavero del sistema (Llavero de macOS, Administrador de
+  credenciales de Windows, Secret Service en Linux) en la primera ejecución;
+  una 0.5.x ya no la lee, y volver a ella obliga a entrar de nuevo.
+  `O2CLOUD_KEYCHAIN=0` la deja en `auth.json`;
 - primero el backend, por dominios: listados, papelera, enlaces, acciones y
   transferencias; después el front;
 - mejoras de uso que abre la 2.x: «Recientes», filtros de `find`, `du`,

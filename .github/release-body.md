@@ -4,20 +4,28 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **No Intel-only component on macOS.** 0.5.5 bundled the CLI twice,
-  for Apple Silicon and Intel. macOS 27 warned that the Intel copy would
-  not work in macOS 28. Both official binaries are now combined into one
-  universal `o2cloud`, so the app has no Intel-only executable.
-- **«Añadido» column** (0.5.5). The file list shows when each file was
-  added to the account (the web's "added date"), next to its own date,
-  and sorts by it. A rename or move doesn't change it; a copy is added
-  when it is made. A file uploaded in parts uses its first part's date.
-  Cached listings from older versions still read; they fill in on the
-  next refresh.
-- **CLI 1.9.1.** Bundled and required. 1.9.0 adds the `added` date to
-  `ls` and `find --json` and has `upload-dir --update` list what it
-  changed (the app already shows its own dry run and counts). 1.9.1
-  fixes the Windows stack and a run that waited for the session lock.
+- **CLI 2.2.0.** Bundled and required; CLI 1.x is no longer supported.
+  The app reads the CLI's new JSON (schema 2). Nothing changes on screen,
+  but retries and O2's refusals are now told by O2's own status and error
+  codes rather than by the text of a message.
+- **The session moves to the system's keychain.** The first time this
+  version runs, the CLI moves the session's secrets from its `auth.json` into the
+  macOS Keychain, the Windows Credential Manager or the Secret Service on
+  Linux (GNOME Keyring, KWallet); no new login is needed. After that,
+  **0.5.x can't read the session**: going back to it means logging in
+  again. On macOS, a new CLI may ask once to let `o2cloud` use its
+  keychain item. To keep the session in `auth.json` instead (a NAS, a
+  server, jobs with no desktop), set `O2CLOUD_KEYCHAIN=0`.
+- **Stopping transfers cleanly.** Pausing, removing a job or quitting
+  asks the CLI to stop (it ends its output as cancelled) and only kills
+  it after 3 seconds.
+- **«Sincronizar carpeta…» respects the upload speed limit**, which it
+  had been left without.
+- **Fixes.** A session that expired, or a conflict that showed up, after
+  a retry marked the job as failed instead of waiting for the login or
+  asking; the Papelera failed to list when O2 didn't say its size.
+- **Linux:** the bundled CLI is now the official build, which runs on
+  Ubuntu 22.04 and later.
 
 ## Downloads
 
@@ -26,9 +34,9 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.9.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.0 CLI is
 included with every installer, so the app works without a separate CLI install.
-The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
+The app still accepts a newer 2.x CLI from Settings or `O2CLOUD_CLI`.
 
 Verify the downloads against the attached `SHA256SUMS.txt`:
 

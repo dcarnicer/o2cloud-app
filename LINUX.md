@@ -14,10 +14,10 @@ abre y funciona fuera de macOS/Windows.
 - WebKitGTK 4.1 y GTK 3.
 - CLI `o2cloud 0.8.0` de [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli)
   compilado desde el código fuente (ver más abajo). Las pruebas de este
-  documento se hicieron con 0.8.0; la versión mínima actual es 1.2.0 y la
-  incluida en las releases es 1.9.1. El asset oficial pide GLIBC 2.39
-  (Ubuntu 24.04 o más nuevo); la app compila 1.9.1 desde fuente en Ubuntu
-  22.04 para mantener el soporte de 22.04+.
+  documento se hicieron con 0.8.0. Ahora la app exige e incluye la **2.2.0**
+  (esquema 2 del JSON); la 1.x ya no sirve. Las releases llevan el binario
+  oficial `x86_64-unknown-linux-gnu`, que pide GLIBC 2.34 y funciona desde
+  Ubuntu 22.04 (ver [CLI de Linux](#cli-de-linux)).
 
 ## Resultado
 
@@ -95,24 +95,44 @@ al crear la ventana.
 
 ## CLI de Linux
 
-El asset publicado para Linux en `o2cloud-cli` v0.8.0–v0.12.0
-(`o2cloud-x86_64-unknown-linux-gnu.tar.gz`) **no arrancaba en Ubuntu 24.04**:
-pedía `GLIBC_2.43` y Ubuntu 24.04 trae `2.39`. Desde la 0.13 se compila en
-Ubuntu 24.04 y pide `GLIBC_2.39`; en sistemas más antiguos, compílalo:
+Las releases incluyen el binario oficial de la 2.2.0
+(`o2cloud-x86_64-unknown-linux-gnu.tar.gz`), comprobado con el SHA-256 de su
+`SHA256SUMS`. Se compila en Ubuntu 24.04, pero lo que exige de glibc acaba en
+`GLIBC_2.34`: sus dos referencias a `GLIBC_2.39` (`pidfd_spawnp` y
+`pidfd_getpid`, de la biblioteca estándar de Rust) son débiles, y el cargador
+las salta si faltan. Así que arranca en Ubuntu 22.04 (2.35) y posteriores. El
+flujo de release lo comprueba antes de incluirlo:
+
+```bash
+objdump -p o2cloud | awk '$4 ~ /^GLIBC_/ && $2 != "0x02" {print $4}' | sort -uV | tail -1
+# GLIBC_2.34   (0x02 marca una referencia débil)
+```
+
+Las notas anteriores decían que desde la 0.13 pedía `GLIBC_2.39`; en la 1.9.1
+y la 2.2.0 esa cifra sale solo de esas referencias débiles. Hasta la 0.5.x la
+app compilaba el CLI desde el código fuente en Ubuntu 22.04 por eso.
+
+Los binarios `-musl` (x86_64 y aarch64) son estáticos y no piden glibc, pero
+no tienen ventana de login ni llavero: son para un NAS o un servidor, no para
+la app. La app no se publica para Linux ARM64.
+
+El asset de v0.8.0–v0.12.0 **sí** pedía de verdad `GLIBC_2.43` y no arrancaba
+en Ubuntu 24.04 (2.39):
 
 ```
 o2cloud: /lib/x86_64-linux-gnu/libm.so.6: version `GLIBC_2.43' not found
 ```
 
-Es un problema del empaquetado del release, no de la app. La solución es
-compilar el CLI desde el código fuente:
+Para compilar el CLI desde el código fuente (en un sistema más antiguo, o
+para no depender del binario publicado):
 
 ```bash
-git clone --depth 1 --branch v1.9.1 \
+git clone --depth 1 --branch v2.2.0 \
   https://github.com/danielperez9430/o2cloud-cli.git ~/o2cloud-cli
 cd ~/o2cloud-cli
+git rev-parse HEAD   # 634f0cc83065ff05b1bbe8a779fab745f9c907ab
 source "$HOME/.cargo/env"
-cargo build --release
+cargo build --release --locked
 
 mkdir -p ~/o2cloud-app-linux/src-tauri/bin/linux-x86_64
 cp target/release/o2cloud \
@@ -125,6 +145,25 @@ chmod +x ~/o2cloud-app-linux/src-tauri/bin/linux-x86_64/o2cloud
 Con el binario en `bin/linux-x86_64/o2cloud`, el bundle de Linux lo incluye y la
 app lo encuentra sin definir `O2CLOUD_CLI`.
 
+La compilación necesita los mismos paquetes que la app (WebKitGTK 4.1 y GTK 3,
+por la ventana de login). El llavero de la 2.x no añade ninguno: en Linux usa
+el Secret Service por D-Bus con `zbus`, escrito en Rust, sin `libdbus-1-dev`
+ni OpenSSL.
+
+## Sesión y llavero
+
+Desde la 2.0 el CLI guarda los secretos de la sesión en el Secret Service del
+escritorio (GNOME Keyring, KWallet) y el resto en `~/.config/o2cli/auth.json`.
+La primera ejecución de una 2.x mueve allí sola una sesión de la 1.x; después,
+una app 0.5.x (CLI 1.x) ya no puede leerla y pide volver a entrar.
+
+- Sin Secret Service (un servidor, WSL sin un llavero en marcha), el CLI lo
+  guarda todo en `auth.json`, como antes.
+- `O2CLOUD_KEYCHAIN=0` hace lo mismo aunque haya llavero, y devuelve a
+  `auth.json` una sesión que ya estaba en él. Sirve para un NAS, para tareas
+  sin escritorio (cron por SSH) y para copiar una sesión a otra máquina.
+- `o2cloud status` dice dónde está (`stored` en `--json`).
+
 ## Login bajo WSLg
 
 La ventana de login del CLI **no funciona en WSLg**:
@@ -134,7 +173,10 @@ La ventana de login del CLI **no funciona en WSLg**:
   `GDK has not been initialized`.
 
 La app Tauri sí funciona; el problema está en la ventana del CLI. Para probar la
-cuenta en WSL se puede usar una sesión ya iniciada en otro equipo:
+cuenta en WSL se puede usar una sesión ya iniciada en otro equipo. Con la 2.x,
+el `auth.json` de Windows no lleva los secretos (están en el Administrador de
+credenciales): antes hay que devolverlos al archivo allí, en PowerShell, con
+`$env:O2CLOUD_KEYCHAIN = "0"; o2cloud status`.
 
 ```bash
 mkdir -p ~/.config/o2cli
@@ -164,5 +206,6 @@ un Linux nativo, `o2cloud login` debería abrir su ventana con normalidad.
 - Completar el login del CLI en Linux.
 - Probar subida, descarga, borrado y troceado en Linux.
 - Generar bundles `.deb`/AppImage y revisar iconos/recursos.
-- Probar el asset oficial 1.9.1 en Ubuntu 24.04 (GLIBC 2.39) y el build desde
-  fuente en Ubuntu 22.04.
+- Probar el binario oficial 2.2.0 que llevan las releases en Ubuntu 22.04 y
+  24.04: login, la sesión en el Secret Service (GNOME Keyring, KWallet) y sin
+  él (todo en `auth.json`).

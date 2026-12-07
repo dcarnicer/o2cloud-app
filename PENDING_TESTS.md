@@ -1164,6 +1164,65 @@ junto al arm64; la app y el resto de componentes ya eran universales.
       Ajustes › General › Información › Apps para Intel.
 - [ ] Probar el CLI universal en un Mac Intel.
 
+### 38. CLI 2.2.0 y la sesión en el llavero — rama `cli-v2-ux` (7 dic 2026)
+
+La app lee el esquema 2 del CLI y exige e incluye la 2.2.0; la 1.x ya no
+sirve. La 2.x guarda los secretos de la sesión en el llavero del sistema
+(Llavero de macOS, Administrador de credenciales de Windows, Secret Service
+en Linux) y el resto en `auth.json`; su primera ejecución mueve sola la
+sesión de la 1.x, y desde entonces una 0.5.x ya no la lee. La release deja
+al CLI usar el llavero (la app ya no fuerza `O2CLOUD_KEYCHAIN=0`, que queda
+para un NAS, un servidor o tareas sin escritorio). Versión de la app por
+decidir.
+
+- [x] 156 salidas reales de la 2.2.0 contra el O2 simulado del CLI (92 de
+      lecturas y acciones, 64 de transferencias), ninguna escrita a mano: un
+      test las lee todas con `cli_schema` y las transferencias pasan por los
+      mismos lectores que usa la app.
+- [x] `cargo test` (179, 10 en vivo ignorados) y `npm run build` con la
+      2.2.0. Una cola y una caché de listados de la 0.5.6 se siguen leyendo.
+- [x] `src-tauri/bin/macos/o2cloud`: universal 2.2.0 hecho con `lipo` de los
+      dos binarios oficiales, comprobados con el `SHA256SUMS` de la release y
+      con `gh attestation verify` (hechos por el release.yml del CLI en
+      `v2.2.0`, `634f0cc`). Cada rebanada es idéntica a la oficial;
+      `--version` da `o2cloud 2.2.0` en las dos y `capabilities --json` el
+      esquema 2 con `keychain`.
+- [x] `release.yml`: hashes de la 2.2.0 en macOS y Windows. En Linux, el
+      binario oficial `x86_64-unknown-linux-gnu` en vez de compilar el CLI:
+      lo que exige de glibc llega a `GLIBC_2.34` (sus dos referencias a 2.39
+      son débiles), así que arranca en Ubuntu 22.04, y el paso lo comprueba.
+      Los 183 símbolos de GTK, WebKit y GLib que pide son los mismos que los
+      de la 1.9.1, que ya arrancaba en el runner de 22.04.
+- [x] Firma: el CLI incluido va como recurso y no se vuelve a firmar con el
+      certificado de la app (la firma de la app solo sella sus bytes). La
+      rebanada arm64 lleva la firma ad hoc del enlazador (`cdhash
+      1ca0860e…`, sin TeamIdentifier) y la x86_64 ninguna: para el Llavero,
+      cada binario del CLI es un programa distinto.
+- [ ] Tests en vivo (`live_*`) con la 2.2.0 contra la cuenta real.
+- [ ] Llavero en macOS: al actualizar desde la 0.5.6, la sesión pasa sola de
+      `auth.json` al llavero, sin volver a entrar. ¿Pide macOS permiso
+      cuando cambia el CLI? Del incluido al de Ajustes con la misma 2.2.0
+      (en Apple Silicon debería ser el mismo cdhash), una versión nueva desde
+      Ajustes y una app nueva con otro CLI incluido; «Permitir siempre» y
+      «Denegar».
+- [ ] Volver a la 0.5.6 después: pide entrar de nuevo, y la 2.x vuelve a
+      mover la sesión al llavero.
+- [ ] Windows: la 2.2.0 incluida, la sesión en el Administrador de
+      credenciales, una subida y una descarga.
+- [ ] Linux: el binario oficial en Ubuntu 22.04 y 24.04 (`.deb` y AppImage),
+      con Secret Service y sin él (todo en `auth.json`).
+- [ ] Mac Intel: el CLI universal (rebanada x86_64 sin firma) y el llavero.
+- [ ] Actualizar desde la 0.5.6 con una cola pendiente: sigue sola, sin
+      volver a entrar.
+- [ ] `download-dir` de una carpeta enorme en un disco lento (hasta 3 min sin
+      eventos al empezar): que no se corte por falta de actividad.
+- [ ] «Enlaces compartidos» cuando falla el listado de enlaces a archivos de
+      O2 (`shares` depende ahora también de él).
+- [ ] Una sesión de tipo app «caducada» que el CLI renovaría solo (ya pasaba
+      en la 0.5.6), ahora con la renovación en el llavero.
+- [ ] `O2CLOUD_KEYCHAIN=0` en el entorno de la app: la sesión vuelve a
+      `auth.json` y se queda allí.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

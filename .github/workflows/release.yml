@@ -161,10 +161,13 @@ jobs:
             patchelf \
             wget
 
+      # The CLI's hashes are the ones in its release's SHA256SUMS, and each
+      # archive passed `gh attestation verify -R danielperez9430/o2cloud-cli`
+      # (built by its release workflow from the tag) when it was pinned.
       - name: Bundle the o2cloud CLI (macOS)
         if: matrix.platform == 'macos-latest'
         env:
-          CLI_VERSION: 1.9.1
+          CLI_VERSION: 2.2.0
         run: |
           set -euo pipefail
           base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
@@ -176,9 +179,9 @@ jobs:
           curl -fsSL "$base/o2cloud-x86_64-apple-darwin.tar.gz" \
             -o "$RUNNER_TEMP/o2cloud-x86_64.tar.gz"
 
-          echo "9ce450a1459509637fc992047d206d8b7cba395bcb8f1b92b25596de1f19266c  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
+          echo "aa88a6f267a12c5f543e9220c2f2872e4c1dd533743732083a4a58e1303a9f47  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
             | shasum -a 256 -c -
-          echo "a17b1fa545da1896cb9ea64e3307b79c45f5f170127f869bcf63817b3157c1cd  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
+          echo "4dd5bd2b2dad2d7c8dfe541825057775d447de2332e8d45fea040a0dcc9ab04c  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
             | shasum -a 256 -c -
 
           tar -xzf "$RUNNER_TEMP/o2cloud-aarch64.tar.gz" -C "$work/aarch64"
@@ -196,8 +199,8 @@ jobs:
         if: matrix.platform == 'windows-latest'
         shell: pwsh
         env:
-          CLI_VERSION: 1.9.1
-          CLI_SHA256: 5e4ff013c792ee4c37cedcc1642833c1b193ecbc4c10bc2a2b428caa065f13c6
+          CLI_VERSION: 2.2.0
+          CLI_SHA256: ecf53d6d61896df70d3b8741d6fc99607a608692e8b37c8a90170e542c929ded
         run: |
           $ErrorActionPreference = "Stop"
           $zip = Join-Path $env:RUNNER_TEMP "o2cloud-windows.zip"
@@ -219,24 +222,38 @@ jobs:
             throw "the downloaded o2cloud CLI does not run"
           }
 
-      - name: Build the o2cloud CLI (Linux)
+      # The official glibc build, not the -musl ones (built without the
+      # keychain and the login window). It is built on Ubuntu 24.04, but its
+      # firm glibc needs stop at GLIBC_2.34: its GLIBC_2.39 references are
+      # weak (flag 0x02), which the loader skips when missing. So it runs on
+      # Ubuntu 22.04 (2.35); the check below keeps it so, and --version
+      # loads it here, on 22.04, with every library bound at start.
+      - name: Bundle the o2cloud CLI (Linux)
         if: matrix.platform == 'ubuntu-22.04'
         env:
-          CLI_COMMIT: 038fabb7a0c7b6dd4557dc24748aac58f512de16
+          CLI_VERSION: 2.2.0
+          CLI_SHA256: 9fc95fe848c25c83f9a5d284b0988bc41cd9cbadb5097e52a5f8fd2b0fd6e155
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v1.9.1 \
-            https://github.com/danielperez9430/o2cloud-cli.git \
-            "$RUNNER_TEMP/o2cloud-cli"
-          test "$(git -C "$RUNNER_TEMP/o2cloud-cli" rev-parse HEAD)" = "$CLI_COMMIT"
+          base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
+          work="$RUNNER_TEMP/o2cloud-cli"
+          mkdir -p "$work"
 
-          (
-            cd "$RUNNER_TEMP/o2cloud-cli"
-            cargo build --release --locked
-          )
+          curl -fsSL "$base/o2cloud-x86_64-unknown-linux-gnu.tar.gz" \
+            -o "$RUNNER_TEMP/o2cloud-linux.tar.gz"
+          echo "$CLI_SHA256  $RUNNER_TEMP/o2cloud-linux.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/o2cloud-linux.tar.gz" -C "$work"
 
-          install -Dm755 "$RUNNER_TEMP/o2cloud-cli/target/release/o2cloud" \
-            src-tauri/bin/linux-x86_64/o2cloud
+          need="$(objdump -p "$work/o2cloud" \
+            | awk '$4 ~ /^GLIBC_/ && $2 != "0x02" {print $4}' | sort -uV | tail -1)"
+          echo "The CLI needs $need"
+          if [ -z "$need" ] \
+            || [ "$(printf '%s\n' "$need" GLIBC_2.35 | sort -V | tail -1)" != GLIBC_2.35 ]; then
+            echo "::error::the o2cloud CLI needs $need, more than Ubuntu 22.04's GLIBC_2.35"
+            exit 1
+          fi
+
+          install -Dm755 "$work/o2cloud" src-tauri/bin/linux-x86_64/o2cloud
           src-tauri/bin/linux-x86_64/o2cloud --version
 
       # The app is signed with the project's own self-signed certificate,
