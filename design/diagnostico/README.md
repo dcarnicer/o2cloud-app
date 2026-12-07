@@ -75,6 +75,13 @@ antes en la interfaz actual.
 
 ## Decisiones
 
-Pendientes para el dueño, de una en una: modelo de navegación, dirección visual, carpetas raíz
-en la barra lateral (solo fijadas o todas plegables), Actividad (panel o ventana), mínimo de
-macOS (10.15 hoy; el CSS moderno pide macOS 11 con Safari 16.2), set de iconos.
+Tomadas por el dueño el 7 dic 2026:
+
+- **Navegación por tareas** (Archivos · Fotos · Biblioteca · Enlaces · Papelera, todo como
+  vistas) con el panel derecho **Actividad** y el pie de actividad y cuota.
+- **Dirección «Finder de hoy»**, con la cuadrícula de fotos y la disciplina de estados.
+- **Carpetas raíz: solo las fijadas** en la barra lateral; «O2 Cloud» abre la raíz con todas.
+  Al migrar se fijan unas cuantas.
+- **macOS 11 como mínimo** (antes 10.15): CSS moderno sin PostCSS.
+
+Pendiente: el set de iconos SVG (Lucide o Phosphor, por licencia; no SF Symbols).
