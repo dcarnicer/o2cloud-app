@@ -604,7 +604,7 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         // A job paused and resumed at once: its last run's CLI, asked to
         // stop, must be gone before it starts again, or both would send the
         // same file.
-        crate::cli::stopped_runs_ended(crate::cli::STOP_GRACE).await;
+        crate::cli::stopped_runs_ended().await;
         let task = {
             let app = app.clone();
             let job = job.clone();

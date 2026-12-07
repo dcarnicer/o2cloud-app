@@ -176,6 +176,16 @@ eventos.
   `--bwlimit 0` cuando no hay límite (ahora `upload-dir` también respeta el
   límite de subida). Pausar, quitar y cerrar la app mandan SIGTERM (fin
   `cancelled`, 130) y matan a los 3 s. La cola de la 0.5.6 se sigue leyendo.
+- **Revisión independiente** (dos revisores, transferencias y el resto): sin
+  regresiones graves. Seis fallos pequeños corregidos con su test: sesión
+  caducada o conflicto tras un reintento (ya pasaba en la 0.5.6), papelera con
+  `trash_size` nulo (ídem), Ajustes buscando la 2.x más nueva en vez de la
+  «Latest» de GitHub, una CLI arrancada al cerrar la app, la espera a una CLI
+  parada y «Enviado; O2 lo está procesando…». Quedan para las pruebas reales:
+  `download-dir` de carpetas enormes en discos lentos (3 min sin eventos al
+  empezar), `shares` depende ahora también del listado de enlaces a archivos
+  (arreglo en el CLI) y una sesión de tipo app «caducada» que el CLI renovaría
+  solo (ya pasaba en la 0.5.6).
 - **Hasta la fase 7** la app de esta rama no arranca con el CLI incluido
   (sigue siendo la 1.9.1): para probarla hace falta `O2CLOUD_CLI` apuntando a
   una 2.2.0.

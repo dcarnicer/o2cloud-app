@@ -3606,7 +3606,7 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
         // Let the stopped CLI exit first: asked to stop, it ends within
         // `STOP_GRACE` (killed if not).
         tokio::time::sleep(Duration::from_secs(1)).await;
-        cli::stopped_runs_ended(cli::STOP_GRACE).await;
+        cli::stopped_runs_ended().await;
     }
     for partial in job.partials.clone() {
         if state.queue.view().partial_in_use(&partial, job) {
@@ -4171,7 +4171,7 @@ pub async fn queue_remove(
     if let crate::queue::JobSpec::Download { args } = &job.spec {
         let partial = transfer::partial_path(Path::new(&args.dest));
         tokio::time::sleep(Duration::from_secs(1)).await;
-        cli::stopped_runs_ended(cli::STOP_GRACE).await;
+        cli::stopped_runs_ended().await;
         // And the CLI's mark of a download to resume, next to it.
         let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
         let _ = tokio::fs::remove_file(partial).await;
@@ -4827,7 +4827,8 @@ pub struct TrashListing {
 /// The `summary` of `trash --json` (schema 2).
 #[derive(Deserialize, Default)]
 struct TrashSummary {
-    #[serde(default)]
+    /// `null` when O2's space couldn't be read: 0 then.
+    #[serde(default, deserialize_with = "crate::types::null_as_default")]
     trash_size: u64,
     #[serde(default)]
     trash_expiry_minutes: Option<u64>,
@@ -6137,6 +6138,19 @@ mod tests {
         assert_eq!(folders_to_create(&root, top_parent, &nfd(top_name), &refs, &existing), 1);
         assert_eq!(folder_room_problem(live, 0, 1), None);
         assert!(folder_room_problem(live, 0, MAX_FOLDERS - live + 1).is_some());
+    }
+
+    #[test]
+    fn lists_the_trash_when_its_size_is_unknown() {
+        // The CLI writes `trash_size: null` when O2's space call fails; the
+        // listing is still there, with a size of 0.
+        let text = cli2_fixture("trash-list.json")
+            .replace(r#""trash_size":2650000"#, r#""trash_size":null"#);
+        assert!(text.contains(r#""trash_size":null"#));
+        let listing = trash_listing(crate::cli_schema::parse_envelope(&text).unwrap());
+        assert_eq!(listing.items.len(), 3);
+        assert_eq!(listing.trash_size, 0);
+        assert_eq!(listing.trash_expiry_minutes, Some(43_200));
     }
 
     #[test]

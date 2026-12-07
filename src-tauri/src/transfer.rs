@@ -238,8 +238,13 @@ fn retry_notice(err: &str, delay: Duration, retry: usize) -> String {
     )
 }
 
+/// The error of a transfer that won't be tried again, saying how many runs
+/// failed. Not for an expired session or a conflict: their callers tell
+/// them by the exact message (`== SESSION_EXPIRED`, `conflict_of`), to
+/// pause the queue for a login or ask the user, however many runs failed
+/// before.
 fn gave_up(err: String, retries: usize) -> String {
-    if retries == 0 {
+    if retries == 0 || err == cli::SESSION_EXPIRED || err.starts_with(CONFLICT_PREFIX) {
         err
     } else {
         format!("Ha fallado {} veces: {err}", retries + 1)
@@ -248,8 +253,9 @@ fn gave_up(err: String, retries: usize) -> String {
 
 /// Upload `path` with the CLI and return its new ID, trying again when it
 /// fails for a reason that may pass. `sent` is called with how much of the
-/// file the CLI has sent so far, each time that changes, and with 0 and a
-/// notice while waiting to try again.
+/// file the CLI has sent so far, each time that changes (its size once all
+/// of it is on its way: see `all_sent`), and with 0 and a notice while
+/// waiting to try again.
 async fn cli_upload(
     app: &AppHandle,
     cli_path: &Path,
@@ -309,7 +315,7 @@ async fn cli_upload_full(
                     ..Default::default()
                 });
             }
-            upload_attempt(app, cli_path, path, folder_id, on_conflict, &mut sent).await
+            upload_attempt(app, cli_path, path, folder_id, on_conflict, 0, &mut sent).await
         }
         .await;
         let failed = match result {
@@ -327,13 +333,19 @@ async fn cli_upload_full(
 
 /// Upload a file with the CLI's native split. The CLI skips the parts
 /// already in the folder (`--on-conflict skip`), so retrying is safe.
-/// Returns the full `parts` list, including skipped parts.
+/// Returns the full `parts` list, including skipped parts. `skipped` is
+/// what the parts already there hold (`parts_already_there`), which the
+/// CLI's progress doesn't count: with it, `sent` is told the whole size
+/// once the rest has been sent (see `all_sent`). A retry may find more
+/// parts there (sent by the run before): its last wait then shows as
+/// sending.
 async fn cli_upload_split(
     app: &AppHandle,
     cli_path: &Path,
     path: &Path,
     folder_id: Option<u64>,
     on_conflict: OnConflict,
+    skipped: u64,
     mut sent: impl FnMut(u64, Option<&str>),
 ) -> Result<UploadOutput, String> {
     // Resuming keeps the parts already there; the user's choice to
@@ -344,7 +356,8 @@ async fn cli_upload_split(
     };
     let mut retries = 0;
     loop {
-        let result = upload_attempt(app, cli_path, path, folder_id, policy, &mut sent).await;
+        let result =
+            upload_attempt(app, cli_path, path, folder_id, policy, skipped, &mut sent).await;
         let failed = match result {
             Ok(output) => return Ok(output),
             Err(failed) => failed,
@@ -392,28 +405,33 @@ struct UploadWatch {
     limit: Duration,
     /// How long the CLI said it would look for a part O2 didn't answer for.
     unanswered: Option<Duration>,
+    /// Bytes of the file the run neither sends nor counts: the parts of a
+    /// split upload already in the folder, which the CLI skips.
+    skipped: u64,
 }
 
 impl UploadWatch {
-    fn new() -> Self {
+    fn new(skipped: u64) -> Self {
         Self {
             last: 0,
             events: 0,
             watchdog: Watchdog::new(),
             limit: WAITING_LIMIT,
             unanswered: None,
+            skipped,
         }
     }
 
     /// A look at the run: `sent` is told how far it has got when that
-    /// changes, or what it waits for; it breaks once nothing has moved for
-    /// too long.
+    /// changes (the whole size once all of it is on its way: see
+    /// `all_sent`), or what it waits for; it breaks once nothing has moved
+    /// for too long.
     fn look(
         &mut self,
         watched: &cli::Watched,
         sent: &mut impl FnMut(u64, Option<&str>),
     ) -> ControlFlow<String> {
-        let bytes = watched.bytes();
+        let (bytes, step, size) = (watched.bytes(), watched.step(), watched.size());
         match watched.take_waiting() {
             // O2 is still checking a copy it got moments ago (`MED-1017`),
             // up to 2 min per step, with events all along: an overwrite
@@ -456,7 +474,11 @@ impl UploadWatch {
             // part was found.
             self.limit = WAITING_LIMIT;
             self.unanswered = None;
-            sent(bytes, None);
+            if all_sent(bytes, step, size, self.skipped) {
+                sent(size, None);
+            } else {
+                sent(bytes, None);
+            }
         }
         // Any other event (a retry, a wait, the file done): it's alive.
         let events = watched.events();
@@ -468,22 +490,54 @@ impl UploadWatch {
     }
 }
 
+/// Whether the CLI has sent all it will of a file, from its `progress`:
+/// `bytes` so far, the `step` of the latest event (`cli::Watched`) and the
+/// file's `size`, of which `skipped` bytes (parts already in the folder)
+/// are neither sent nor counted. The CLI has no event for that (it knows,
+/// but only a `waiting` for an unanswered piece says so): it tells its
+/// progress at most every 250 ms (its `PROGRESS_EVERY`) and not at the
+/// end, so the last event can stop short of the end by what it sent after
+/// it, in less than 250 ms: less than a step at the pace of the step
+/// before, which took 250 ms or more. Within a step of the end, then, the
+/// rest is on its way or about to be (a step early at most: 250 ms of
+/// sending, and one of the CLI's chunks); O2 may still take minutes to
+/// answer for it. A file sent in less than 250 ms has no progress at all,
+/// and a pace that picks up at the very end goes beyond a step: those show
+/// as sending until O2 answers.
+fn all_sent(bytes: u64, step: u64, size: u64, skipped: u64) -> bool {
+    let to_send = size.saturating_sub(skipped);
+    bytes > 0 && to_send > 0 && bytes.saturating_add(step) >= to_send
+}
+
+/// How much of a file uploaded in `pieces` (`cli_split_layout`) its parts
+/// already in the folder hold: those `--on-conflict skip` doesn't send
+/// again.
+fn parts_already_there(existing: &ExistingFiles, pieces: &[(String, u64, u64)]) -> u64 {
+    pieces
+        .iter()
+        .filter(|(part, _, len)| already_uploaded(existing, part, *len))
+        .map(|(_, _, len)| len)
+        .sum()
+}
+
 /// One run of `o2cloud upload --json-lines`, stopped if it stalls (see
 /// `UploadWatch`). The CLI reports how much it has sent (`progress`
 /// events), what it waits for (`waiting`, `retry`) and what became of the
 /// file (its `item`); a file of another size already in the folder is a
 /// conflict (see `conflict_of`) unless `on_conflict` says otherwise.
+/// `skipped`: what of the file the CLI won't send (see `UploadWatch`).
 async fn upload_attempt(
     app: &AppHandle,
     cli_path: &Path,
     path: &Path,
     folder_id: Option<u64>,
     on_conflict: OnConflict,
+    skipped: u64,
     sent: &mut impl FnMut(u64, Option<&str>),
 ) -> Result<UploadOutput, Failed> {
     let args = upload_args(path, folder_id, on_conflict);
     let watched = Arc::new(cli::Watched::default());
-    let mut watch = UploadWatch::new();
+    let mut watch = UploadWatch::new(skipped);
     let ran = cli::run_events(app, cli_path, &args, watched.clone(), |_pid| {
         watch.look(&watched, sent)
     })
@@ -1681,12 +1735,19 @@ async fn upload_cli_split(
             message: format!("Subiendo {name} (el CLI lo trocea)…"),
         },
     );
+    // Resuming skips the parts already there (the CLI's progress doesn't
+    // count them); overwriting sends them all again.
+    let skipped = match on_conflict {
+        OnConflict::Overwrite => 0,
+        _ => parts_already_there(existing, &pieces),
+    };
     let output = cli_upload_split(
         app,
         cli_path,
         path,
         folder_id,
         on_conflict,
+        skipped,
         |sent, notice| {
             emit(
                 app,
@@ -3254,8 +3315,18 @@ mod tests {
     /// after each as `upload_attempt` does, `minutes` apart: what the row
     /// was told, and whether the watch ever broke.
     fn watch_run(text: &str, minutes: u64) -> (Vec<(u64, Option<String>)>, Option<String>) {
+        watch_run_skipping(text, minutes, 0)
+    }
+
+    /// `watch_run` of a split upload whose parts already there hold
+    /// `skipped` bytes.
+    fn watch_run_skipping(
+        text: &str,
+        minutes: u64,
+        skipped: u64,
+    ) -> (Vec<(u64, Option<String>)>, Option<String>) {
         let watched = cli::Watched::default();
-        let mut watch = UploadWatch::new();
+        let mut watch = UploadWatch::new(skipped);
         let mut shown = Vec::new();
         let mut sent = |bytes: u64, notice: Option<&str>| {
             shown.push((bytes, notice.map(str::to_string)));
@@ -3297,8 +3368,78 @@ mod tests {
             .map(|(bytes, _)| *bytes)
             .collect();
         assert_eq!(sent.len(), sending.len());
-        assert!(sent.windows(2).all(|w| w[0] < w[1]), "{sent:?}");
+        // Up as it goes; within a step of the end, the whole size (see
+        // `all_sent`), told again by the last progress.
+        assert!(
+            sent.windows(2)
+                .all(|w| w[0] < w[1] || w == [600_000, 600_000]),
+            "{sent:?}"
+        );
         assert!(*sent.last().unwrap() <= 600_000);
+    }
+
+    /// What the row was told of the bytes sent (no notices).
+    fn told_sent(shown: &[(u64, Option<String>)]) -> Vec<u64> {
+        shown
+            .iter()
+            .filter(|(_, notice)| notice.is_none())
+            .map(|(bytes, _)| *bytes)
+            .collect()
+    }
+
+    #[test]
+    fn tells_all_was_sent_though_the_last_progress_stops_short() {
+        // CLI 2.2.0 tells its progress at most every 250 ms and not at the
+        // end: this 600 KB upload's last says 589,824 bytes.
+        let text = fixture("upload-one-progress.jsonl");
+        let progress: Vec<u64> = text
+            .lines()
+            .filter_map(cli::progress_bytes_for_tests)
+            .collect();
+        assert_eq!(progress, [131_072, 262_144, 393_216, 524_288, 589_824]);
+        // Within a step of the end (131,072 then 65,536 here), the row is
+        // told the whole size, so it says O2 is processing it; not before.
+        let sent = told_sent(&watch_run(&text, 0).0);
+        assert_eq!(sent, [131_072, 262_144, 393_216, 600_000, 600_000]);
+        assert!(!all_sent(393_216, 131_072, 600_000, 0));
+        assert!(all_sent(589_824, 65_536, 600_000, 0));
+        // No progress yet, or nothing to send: not sent.
+        assert!(!all_sent(0, 0, 600_000, 0));
+        assert!(!all_sent(100, 100, 1_000, 1_000));
+        // A piece sent again after a busy answer goes back (step 0): only
+        // all of it is all sent.
+        assert!(!all_sent(599_999, 0, 600_000, 0));
+        assert!(all_sent(600_000, 0, 600_000, 0));
+    }
+
+    #[test]
+    fn a_resumed_split_is_all_sent_without_the_parts_already_there() {
+        // `upload-parts-resume.jsonl`: big.bin, 2,500 bytes in parts of
+        // 1,000, with its first part in the folder: parts 2 and 3 go up.
+        let (_, pieces) = cli_split_layout_with("big.bin", 2_500, 1_000).unwrap();
+        let existing = existing_files(&[file(201, "big.bin.001", 1_000)]);
+        let skipped = parts_already_there(&existing, &pieces);
+        assert_eq!(skipped, 1_000);
+        assert_eq!(parts_already_there(&ExistingFiles::new(), &pieces), 0);
+        // Its progress (none in the fixture: the CLI's mock O2 answers in
+        // less than 250 ms) counts only what is sent, so it stops short of
+        // 1,500, never near the size: as a slower link would tell it.
+        let text = fixture("upload-parts-resume.jsonl");
+        let (start, rest) = text.split_once('\n').unwrap();
+        let progress: Vec<String> = (1..=14)
+            .map(|step| {
+                format!(
+                    r#"{{"event":"progress","local":"/fixture/local/big.bin","bytes":{},"size":2500}}"#,
+                    step * 100
+                )
+            })
+            .collect();
+        let run = [start, &progress.join("\n"), rest].join("\n");
+        let sent = told_sent(&watch_run_skipping(&run, 0, skipped).0);
+        assert_eq!(sent.last(), Some(&2_500));
+        assert_eq!(sent.iter().filter(|&&bytes| bytes == 2_500).count(), 1);
+        // Counting the part there as still to send, it never would be.
+        assert!(told_sent(&watch_run(&run, 0).0).iter().all(|&b| b < 2_500));
     }
 
     #[test]
@@ -3315,7 +3456,7 @@ mod tests {
         }));
         // Nothing at all for longer than the limit: stopped, to try again.
         let watched = cli::Watched::default();
-        let mut watch = UploadWatch::new();
+        let mut watch = UploadWatch::new(0);
         watched.read(r#"{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":5}"#);
         assert_eq!(
             watch.look(&watched, &mut |_, _| {}),
@@ -4133,6 +4274,21 @@ mod tests {
         assert_eq!(retry_delay(&unanswered, 6), None);
         assert_eq!(gave_up(err.into(), 0), err);
         assert_eq!(gave_up(err.into(), 3), format!("Ha fallado 4 veces: {err}"));
+    }
+
+    #[test]
+    fn a_retried_transfer_keeps_an_expired_session_or_a_conflict_as_is() {
+        // A retry that ends with the session expired: the queue pauses for
+        // a login only on the exact message.
+        let expired = upload("upload-session-expired.jsonl", 4).unwrap_err();
+        assert_eq!(retry_delay(&expired, 2), None);
+        assert_eq!(gave_up(expired.message, 2), cli::SESSION_EXPIRED);
+        // One that ends with a conflict: asked about only if still one.
+        let conflict = upload("upload-conflict.jsonl", 5).unwrap_err();
+        assert_eq!(retry_delay(&conflict, 1), None);
+        let given_up = gave_up(conflict.message.clone(), 1);
+        assert_eq!(given_up, conflict.message);
+        assert!(conflict_of(&given_up).is_some());
     }
 
     #[test]

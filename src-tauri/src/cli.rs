@@ -12,8 +12,13 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use crate::cli_schema::{self, Capabilities, Envelope, Event, WaitingEvent};
 use crate::types::{CliInfo, CliRelease};
 
+/// The CLI's releases, newest first: one page is plenty to find the newest
+/// of the major version the app supports (see `newest_supported_release`).
+/// Not `/releases/latest`: the CLI keeps a 1.x branch, and a fix released
+/// there after a 2.x becomes GitHub's «latest», which Settings would never
+/// offer.
 const RELEASES_API: &str =
-    "https://api.github.com/repos/danielperez9430/o2cloud-cli/releases/latest";
+    "https://api.github.com/repos/danielperez9430/o2cloud-cli/releases?per_page=30";
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
@@ -479,6 +484,12 @@ pub struct Watched {
     /// CLI has moved. It can go back: a piece sent again after a busy
     /// answer is counted again from its start.
     bytes: AtomicU64,
+    /// How far the latest `progress` went past the one before (0 when it
+    /// went back): what the CLI moved between two of them, at least 250 ms
+    /// apart (see `transfer::all_sent`).
+    step: AtomicU64,
+    /// The `size` of the latest `progress`: the whole file's.
+    size: AtomicU64,
     /// Events other than `progress` read so far: each says the CLI is
     /// alive and doing something (a retry, a wait, the file done).
     events: AtomicU64,
@@ -489,6 +500,14 @@ pub struct Watched {
 impl Watched {
     pub fn bytes(&self) -> u64 {
         self.bytes.load(Ordering::Relaxed)
+    }
+
+    pub fn step(&self) -> u64 {
+        self.step.load(Ordering::Relaxed)
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size.load(Ordering::Relaxed)
     }
 
     pub fn events(&self) -> u64 {
@@ -510,7 +529,10 @@ impl Watched {
             return true;
         };
         if let Event::Progress(progress) = &event {
-            self.bytes.store(progress.bytes, Ordering::Relaxed);
+            let before = self.bytes.swap(progress.bytes, Ordering::Relaxed);
+            self.step
+                .store(progress.bytes.saturating_sub(before), Ordering::Relaxed);
+            self.size.store(progress.size, Ordering::Relaxed);
             return false;
         }
         self.events.fetch_add(1, Ordering::Relaxed);
@@ -685,16 +707,19 @@ pub const STOP_GRACE: Duration = Duration::from_secs(3);
 static CHILDREN: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 /// Of those, the ones asked to stop because their run was dropped (a queue
-/// job paused or removed), until they end (see `stopped_runs_ended`).
-static STOPPING: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+/// job paused or removed), with when, until they are reaped (see
+/// `stopped_runs_ended`).
+static STOPPING: std::sync::Mutex<Vec<(u32, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// How long after its kill (`STOP_GRACE` after it was asked to stop) a CLI
+/// may take to be reaped, as `stopped_runs_ended` waits for it: a killed
+/// process ends at once, unless the system is very busy.
+const REAP_MARGIN: Duration = Duration::from_secs(2);
 
 /// Set by `stop_children`: the app is quitting, and no CLI run starts any
 /// more (one started then would outlive the app).
 static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn note_child(pid: u32) {
-    CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
-}
 
 /// The process `pid` was reaped.
 fn forget_child(pid: u32) {
@@ -705,7 +730,7 @@ fn forget_child(pid: u32) {
     STOPPING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|p| *p != pid);
+        .retain(|(p, _)| *p != pid);
 }
 
 #[cfg(unix)]
@@ -727,15 +752,24 @@ struct Running {
 }
 
 impl Running {
-    fn new(child: tokio::process::Child) -> Self {
-        let pid = child.id();
-        if let Some(pid) = pid {
-            note_child(pid);
+    /// Start `cmd`, unless the app is quitting, and note its process in
+    /// `CHILDREN`: all while holding that list. `stop_children` sets
+    /// `QUITTING` before it takes the list to see what to stop, so a CLI
+    /// either starts in time to be on it or doesn't start at all.
+    fn spawn(cmd: &mut tokio::process::Command, path: &Path) -> Result<Self, String> {
+        let mut children = CHILDREN.lock().unwrap_or_else(|e| e.into_inner());
+        if QUITTING.load(Ordering::SeqCst) {
+            return Err("La app se está cerrando.".into());
         }
-        Self {
+        let child = cmd
+            .spawn()
+            .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?;
+        let pid = child.id();
+        children.extend(pid);
+        Ok(Self {
             child: Some(child),
             pid,
-        }
+        })
     }
 
     fn child(&mut self) -> &mut tokio::process::Child {
@@ -783,7 +817,10 @@ impl Drop for Running {
         #[cfg(unix)]
         if let (Some(pid), Ok(runtime)) = (self.pid, tokio::runtime::Handle::try_current()) {
             signal(pid, libc::SIGTERM);
-            STOPPING.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+            STOPPING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((pid, std::time::Instant::now()));
             runtime.spawn(async move {
                 if tokio::time::timeout(STOP_GRACE, child.wait())
                     .await
@@ -804,17 +841,20 @@ impl Drop for Running {
     }
 }
 
-/// Wait, for up to `max`, until the CLI processes asked to stop when their
-/// runs were dropped have ended: before what a stopped job sent is cleaned
+/// Wait until the CLI processes asked to stop when their runs were dropped
+/// have ended and been reaped: before what a stopped job sent is cleaned
 /// up, or a paused job starts again (two runs at once would send the same
-/// file twice).
-pub async fn stopped_runs_ended(max: Duration) {
-    let deadline = tokio::time::Instant::now() + max;
-    while !STOPPING
+/// file twice). One deaf to SIGTERM is killed `STOP_GRACE` after it was
+/// asked to stop, so the wait for each lasts until `REAP_MARGIN` after
+/// that, never ending between its kill and its end; one still there then
+/// (stuck in the system) is waited for no longer.
+pub async fn stopped_runs_ended() {
+    let limit = STOP_GRACE + REAP_MARGIN;
+    while STOPPING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .is_empty()
-        && tokio::time::Instant::now() < deadline
+        .iter()
+        .any(|(_, asked)| asked.elapsed() < limit)
     {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -924,10 +964,8 @@ async fn run_inner(
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
 
-    let mut running = Running::new(
-        cmd.spawn()
-            .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?,
-    );
+    // Not if the app has begun quitting meanwhile (see `Running::spawn`).
+    let mut running = Running::spawn(&mut cmd, path)?;
     let stdout = running.child().stdout.take().ok_or("sin stdout")?;
     let stderr = running.child().stderr.take().ok_or("sin stderr")?;
 
@@ -1096,6 +1134,26 @@ fn update_offered(current: &str, latest: &str) -> bool {
     }
 }
 
+/// Of the releases GitHub lists, the one Settings offers: the newest by
+/// version that is published (not a draft nor a prerelease, nor a
+/// pre-release version) and that the app supports (`version_supported`:
+/// its major version, from `MIN_VERSION` on). None if there is none.
+fn newest_supported_release(releases: &[serde_json::Value]) -> Option<&serde_json::Value> {
+    releases
+        .iter()
+        .filter(|release| {
+            !release["draft"].as_bool().unwrap_or(false)
+                && !release["prerelease"].as_bool().unwrap_or(false)
+        })
+        .filter_map(|release| {
+            let tag = clean_version(release["tag_name"].as_str()?);
+            let version = semver::Version::parse(&tag).ok()?;
+            (version.pre.is_empty() && version_supported(&tag)).then_some((version, release))
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, release)| release)
+}
+
 pub async fn check_update(current: &str) -> Result<CliRelease, String> {
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
@@ -1109,7 +1167,12 @@ pub async fn check_update(current: &str) -> Result<CliRelease, String> {
     if !resp.status().is_success() {
         return Err(format!("GitHub respondió HTTP {}", resp.status()));
     }
-    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let releases: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let json = releases
+        .as_array()
+        .and_then(|releases| newest_supported_release(releases))
+        .cloned()
+        .unwrap_or_default();
     let tag = json["tag_name"].as_str().unwrap_or_default();
     let latest = clean_version(tag);
     let asset_name = asset_name_for_platform();
@@ -1421,6 +1484,40 @@ mod tests {
         );
     }
 
+    /// The tests that start a shell in the CLI's place, one at a time: they
+    /// share `CHILDREN` and `STOPPING`, and time how long stopping takes.
+    #[cfg(unix)]
+    static SHELLS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// As the CLI does: SIGTERM ends it (exit 130).
+    #[cfg(unix)]
+    const ENDS: &str = "trap 'exit 130' TERM; while :; do sleep 0.1; done";
+
+    /// Deaf to SIGTERM: only a kill ends it.
+    #[cfg(unix)]
+    const DEAF: &str = "trap '' TERM; while :; do sleep 0.1; done";
+
+    /// A shell running `script` in the CLI's place, started as a run's CLI
+    /// is.
+    #[cfg(unix)]
+    async fn shell(script: &str) -> Running {
+        let running = Running::spawn(
+            tokio::process::Command::new("/bin/sh")
+                .args(["-c", script])
+                .kill_on_drop(true),
+            Path::new("/bin/sh"),
+        )
+        .unwrap();
+        // Time for the shell to set its trap.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        running
+    }
+
+    #[cfg(unix)]
+    fn noted(pid: u32) -> bool {
+        CHILDREN.lock().unwrap().contains(&pid)
+    }
+
     /// A run dropped before its process ended (a queue job paused or
     /// removed) asks it to stop with SIGTERM, and kills it if it doesn't
     /// end within `STOP_GRACE`; its PID is forgotten once it's reaped. A
@@ -1428,42 +1525,87 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_stopped_run_ends_its_process() {
-        let spawn = async |script: &str| {
-            let running = Running::new(
-                tokio::process::Command::new("/bin/sh")
-                    .args(["-c", script])
-                    .kill_on_drop(true)
-                    .spawn()
-                    .unwrap(),
-            );
-            // Time for the shell to set its trap.
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            running
-        };
-        let noted = |pid: u32| CHILDREN.lock().unwrap().contains(&pid);
-        // As the CLI does: SIGTERM ends it (exit 130).
-        const ENDS: &str = "trap 'exit 130' TERM; while :; do sleep 0.1; done";
-        let running = spawn(ENDS).await;
+        let _one_at_a_time = SHELLS.lock().await;
+        let running = shell(ENDS).await;
         let pid = running.pid.unwrap();
         assert!(noted(pid));
         let started = std::time::Instant::now();
         drop(running);
-        stopped_runs_ended(STOP_GRACE * 2).await;
+        stopped_runs_ended().await;
         assert!(!noted(pid));
         assert!(started.elapsed() < STOP_GRACE, "{:?}", started.elapsed());
         // The watchdog's stop, the same way.
-        let mut running = spawn(ENDS).await;
+        let mut running = shell(ENDS).await;
         let pid = running.pid.unwrap();
         running.stop().await;
         assert!(running.child.is_none() && !noted(pid));
         // Deaf to SIGTERM: killed once the grace is over.
-        let running = spawn("trap '' TERM; while :; do sleep 0.1; done").await;
+        let running = shell(DEAF).await;
         let pid = running.pid.unwrap();
         let started = std::time::Instant::now();
         drop(running);
-        stopped_runs_ended(STOP_GRACE * 2).await;
+        stopped_runs_ended().await;
         assert!(!noted(pid));
         assert!(started.elapsed() >= STOP_GRACE, "{:?}", started.elapsed());
+    }
+
+    /// Waiting for the stopped runs doesn't end before a CLI deaf to
+    /// SIGTERM is killed (`STOP_GRACE` after it was asked to stop) and
+    /// reaped: not even one asked to stop while the wait was on, whose
+    /// kill comes after the grace of the wait's start.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waiting_for_stopped_runs_outlasts_their_kill() {
+        let _one_at_a_time = SHELLS.lock().await;
+        let first = shell(DEAF).await;
+        let second = shell(DEAF).await;
+        let pids = [first.pid.unwrap(), second.pid.unwrap()];
+        let started = std::time::Instant::now();
+        drop(first);
+        let later = Duration::from_millis(500);
+        tokio::join!(stopped_runs_ended(), async move {
+            tokio::time::sleep(later).await;
+            drop(second);
+        });
+        assert!(
+            !noted(pids[0]) && !noted(pids[1]),
+            "a stopped CLI still runs"
+        );
+        assert!(
+            started.elapsed() >= STOP_GRACE + later,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    /// Quitting sets `QUITTING`, then takes `CHILDREN` to see what to stop
+    /// (`stop_children`): no CLI starts while the list is held, or it would
+    /// be on neither side and outlive the app. A run waits, starts once the
+    /// list is free and is on it from the start.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn no_cli_starts_while_the_running_ones_are_looked_at() {
+        let _one_at_a_time = SHELLS.lock().await;
+        let marker = std::env::temp_dir().join(format!("o2-cli-started-{}", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+        let mut cmd = tokio::process::Command::new("/bin/sh");
+        cmd.args(["-c", &format!(r#"touch "$0"; {ENDS}"#)])
+            .arg(&marker)
+            .kill_on_drop(true);
+        // As `stop_children` holds it.
+        let looking = CHILDREN.lock().unwrap();
+        let starting =
+            tokio::task::spawn_blocking(move || Running::spawn(&mut cmd, Path::new("/bin/sh")));
+        std::thread::sleep(Duration::from_millis(500));
+        let started_meanwhile = marker.exists();
+        drop(looking);
+        let mut running = starting.await.unwrap().unwrap();
+        let pid = running.pid.unwrap();
+        let on_the_list = noted(pid);
+        running.stop().await;
+        let _ = std::fs::remove_file(&marker);
+        assert!(!started_meanwhile, "a CLI started while the list was held");
+        assert!(on_the_list);
     }
 
     #[test]
@@ -1510,6 +1652,46 @@ mod tests {
         assert!(!update_offered("2.3.0", "3.0.0"));
         assert!(!update_offered("1.9.1", "1.9.2"));
         assert!(update_offered("unknown", "2.2.0"));
+    }
+
+    #[test]
+    fn offers_the_newest_2_x_whatever_github_calls_latest() {
+        // As `/releases` lists them, newest first: a 1.x fix published after
+        // the 2.x (GitHub's «latest» then), a beta, a 3.0, a draft.
+        let release = |tag: &str, draft: bool, prerelease: bool| {
+            serde_json::json!({
+                "tag_name": tag,
+                "draft": draft,
+                "prerelease": prerelease,
+                "assets": [{"name": "o2cloud-universal-apple-darwin.tar.gz",
+                            "browser_download_url": format!("https://example.invalid/{tag}")}],
+                "body": format!("notes {tag}"),
+            })
+        };
+        let releases = [
+            release("v1.9.2", false, false),
+            release("v2.4.0", true, false),
+            release("v3.0.0", false, false),
+            release("v2.3.0-beta.1", false, true),
+            release("v2.3.0-rc.1", false, false),
+            release("v2.2.1", false, false),
+            release("v2.2.0", false, false),
+            release("v2.1.0", false, false),
+            release("v1.9.1", false, false),
+        ];
+        let chosen = newest_supported_release(&releases).expect("a 2.x");
+        assert_eq!(chosen["tag_name"], "v2.2.1");
+        assert_eq!(chosen["body"], "notes v2.2.1");
+        // Listed in another order, the same one.
+        let mut shuffled = releases.clone();
+        shuffled.reverse();
+        assert_eq!(
+            newest_supported_release(&shuffled).unwrap()["tag_name"],
+            "v2.2.1"
+        );
+        // None of the supported major version (or none at all): none.
+        assert!(newest_supported_release(&releases[..5]).is_none());
+        assert!(newest_supported_release(&[]).is_none());
     }
 
     #[test]
