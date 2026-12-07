@@ -158,3 +158,60 @@ pendientes e imágenes cargadas), `sidebar(nombre, sección)`, `row(nombre)`,
 `note(texto)`, `wait(ms)`, `page` (la de Playwright) y `base` (true solo en la
 variante 1280 en claro). Antes de cada captura el ratón se aparta a la barra
 superior, para no dejar estados `:hover` por accidente.
+
+## Comprobaciones de accesibilidad (`a11y.mjs`)
+
+Recorre la interfaz con el teclado y la mide, con el mismo mock y los mismos datos
+que las capturas. Cada comprobación anota afirmaciones de lo que debería cumplirse
+(«ok» / «FALLO») y datos medidos («·»): sirven de lista de requisitos para el
+rediseño, que debería pasarlas. El diagnóstico que las usa está en
+`design/diagnostico/accesibilidad.md`.
+
+```sh
+node scripts/ui-harness/a11y.mjs              # compila y pasa todas
+node scripts/ui-harness/a11y.mjs --no-build --only menu,dialogos
+node scripts/ui-harness/a11y.mjs --list       # las comprobaciones
+```
+
+| Opción | Qué hace |
+| --- | --- |
+| `--only nombre[,nombre…]` | Solo esas comprobaciones (por nombre o parte del nombre); el resto de `a11y.json` se conserva. |
+| `--no-build` | Usa el `dist/` que haya. |
+| `--port 5198` | Puerto del `vite preview` propio (5198 por defecto, para no chocar con `capture.mjs`). |
+| `--strict` | Sale con código 1 si alguna afirmación falla (para usarlo como prueba del rediseño). |
+| `--headed` | Chrome con ventana. |
+
+Salida:
+
+- `design/diagnostico/a11y.json`: por comprobación, sus afirmaciones (`ok`: true/false, o null si es un dato) con el texto y los datos (paradas de Tab, nombres accesibles, medidas).
+- `design/diagnostico/axe-oscuro.json`: axe-core (`wcag2a`, `wcag2aa`, `wcag21aa`) en modo oscuro, por pantalla y estado.
+- `design/diagnostico/accesibilidad/*.png`: capturas de apoyo (zoom, foco, menús en oscuro) y `ERROR-*.png` si una comprobación falla al ejecutarse.
+
+Qué comprueba:
+
+| Comprobación | Qué mira |
+| --- | --- |
+| `tab-raiz` | Orden de Tab en la raíz, paradas hasta la lista y el indicador de foco de cada parada, medido en píxeles (con foco frente a sin foco: cuántos píxeles cambian con contraste ≥ 3:1 frente al perímetro). Deja recortes del foco (`foco-*.png`). |
+| `tab-lista` | Cuántos Tab cuesta atravesar la lista de «Viajes» (se espera una sola parada con flechas dentro). |
+| `lista-teclado` | Barra lateral con Intro, ↓/↑, Intro, ⌘↑, Espacio (vista previa), el visor (Tab, Espacio en un botón, Esc) y dónde queda el foco tras cada paso. |
+| `filas-virtuales` | Si Cámara, Álbumes, Carpetas de música, Personas y Lugares (lista) se abren con el teclado. |
+| `menu-contextual-teclado` | Shift+F10 / tecla de menú y si Renombrar, Mover, Copiar y Compartir tienen otro camino sin ratón. |
+| `menu-subir` | `aria-haspopup`/`aria-expanded`, foco al abrir, ↓, Fin, Tab y Esc (y adónde vuelve el foco). |
+| `dialogos`, `dialogo-login` | Foco al abrir y al cerrar, Tab atrapado, nombres de los campos, errores anunciados (región viva o `aria-describedby`), roles del árbol de «Mover a…». |
+| `transferencias` | Nombre del botón ⇅ con la cuenta, `aria-expanded`, Tab hasta el panel, `role=progressbar`, botones repetidos sin contexto, regiones vivas, Esc. |
+| `avisos` | Región viva, `role=alert` en errores, Tab hasta el botón de un aviso y cuánto duran en pantalla. |
+| `orden-columnas` | `aria-sort` en la cabecera ordenada. |
+| `nombres` | Controles sin nombre, nombres con emoji, botones repetidos, landmarks, encabezados y los nombres de la barra lateral cuando se estrecha. |
+| `objetivos` | WCAG 2.5.8 (24×24 o separados) en raíz, selección, menú, transferencias, Ajustes, Papelera, Fotos y reproductor. |
+| `contraste-no-texto`, `contraste-no-texto-oscuro` | 1.4.11: bordes de campos y buscador, fila seleccionada, anillo de foco, segmentado, pistas de progreso, separador de la ruta. |
+| `axe-estados`, `axe-oscuro` | axe en estados que `capture.mjs` no cubre (menú con foco, insignia, arrastrar) y todas las pantallas principales en oscuro. |
+| `zoom` | `zoomHotkeysEnabled` en `tauri.conf.json`, y la interfaz a 640×400, 550×360 y 450×300 (200 % de 1280×800, de la ventana por defecto y de la mínima): controles cortados, textos recortados, barra lateral solo con iconos; espaciado de texto de 1.4.12. |
+| `colores-forzados` | Con `forced-colors: active` (contraste alto de Windows): foco de los elementos de menú, fila seleccionada, lugar activo y segmentado. |
+| `movimiento-reducido` | Con `prefers-reduced-motion: reduce`, animaciones que siguen (infinitas o no). |
+
+Las utilidades que se inyectan en la página (contraste, fondo efectivo, área visible,
+objetivos y su tamaño, textos recortados) están en `a11y-page.js`. Los nombres y
+estados salen del árbol de accesibilidad de Chrome (CDP), no de los atributos: lo que
+recibiría un lector de pantalla en Chrome; VoiceOver con WKWebView puede diferir.
+Las comprobaciones localizan elementos por los `id` de hoy: si el rediseño los
+cambia, hay que actualizar los selectores, no las afirmaciones.

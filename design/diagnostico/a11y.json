@@ -1,0 +1,1590 @@
+{
+  "generated": "2026-12-07 14:51",
+  "chrome": "158.0.8127.38",
+  "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
+  "summary": {
+    "tab-raiz": {
+      "ok": 1,
+      "fallos": 3,
+      "error": null
+    },
+    "tab-lista": {
+      "ok": 0,
+      "fallos": 1,
+      "error": null
+    },
+    "lista-teclado": {
+      "ok": 5,
+      "fallos": 7,
+      "error": null
+    },
+    "filas-virtuales": {
+      "ok": 0,
+      "fallos": 5,
+      "error": null
+    },
+    "menu-contextual-teclado": {
+      "ok": 0,
+      "fallos": 1,
+      "error": null
+    },
+    "menu-subir": {
+      "ok": 4,
+      "fallos": 4,
+      "error": null
+    },
+    "dialogos": {
+      "ok": 4,
+      "fallos": 8,
+      "error": null
+    },
+    "dialogo-login": {
+      "ok": 1,
+      "fallos": 0,
+      "error": null
+    },
+    "transferencias": {
+      "ok": 1,
+      "fallos": 5,
+      "error": null
+    },
+    "avisos": {
+      "ok": 3,
+      "fallos": 2,
+      "error": null
+    },
+    "orden-columnas": {
+      "ok": 0,
+      "fallos": 1,
+      "error": null
+    },
+    "nombres": {
+      "ok": 1,
+      "fallos": 5,
+      "error": null
+    },
+    "objetivos": {
+      "ok": 7,
+      "fallos": 1,
+      "error": null
+    },
+    "contraste-no-texto": {
+      "ok": 1,
+      "fallos": 10,
+      "error": null
+    },
+    "contraste-no-texto-oscuro": {
+      "ok": 1,
+      "fallos": 10,
+      "error": null
+    },
+    "axe-estados": {
+      "ok": 3,
+      "fallos": 1,
+      "error": null
+    },
+    "axe-oscuro": {
+      "ok": 13,
+      "fallos": 3,
+      "error": null
+    },
+    "zoom": {
+      "ok": 8,
+      "fallos": 6,
+      "error": null
+    },
+    "movimiento-reducido": {
+      "ok": 1,
+      "fallos": 0,
+      "error": null
+    },
+    "colores-forzados": {
+      "ok": 0,
+      "fallos": 3,
+      "error": null
+    }
+  },
+  "checks": {
+    "tab-raiz": {
+      "title": "Orden de tabulación e indicador de foco en la raíz",
+      "wcag": [
+        "2.1.1",
+        "2.4.3",
+        "2.4.7",
+        "1.4.11",
+        "2.4.1"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "orden",
+          "ok": null,
+          "text": "71 paradas de Tab hasta dar la vuelta",
+          "data": [
+            "button «Conectado» (#session-badge)",
+            "button «Transferencias» (#transfers-btn)",
+            "button «Ajustes» (#settings-btn)",
+            "button «☁ O2 Cloud» (#places button.place)",
+            "button «📷 Cámara» (#places button.place)",
+            "button «📁 Viajes» (#places button.place)",
+            "button «📁 Facturas 2025» (#places button.place)",
+            "button «📁 Trabajo» (#places button.place)",
+            "button «📁 Música» (#places button.place)",
+            "button «📁 Recetas» (#places button.place)",
+            "button «📁 Casa» (#places button.place)",
+            "button «📁 Coche» (#places button.place)",
+            "button «📁 Fotos antiguas» (#places button.place)",
+            "button «📁 Copias de seguridad» (#places button.place)",
+            "button «📁 Escaneos» (#places button.place)",
+            "button «📁 Administración» (#places button.place)",
+            "button «📁 Libros» (#places button.place)",
+            "button «✨ Momentos» (#memories button.place)",
+            "button «📍 Lugares» (#memories button.place)",
+            "button «👤 Personas» (#memories button.place)",
+            "button «🎵 Música» (#library button.place)",
+            "button «📄 Documentos» (#library button.place)",
+            "button «🔗 Enlaces compartidos» (#library button.place)",
+            "button «🗑 Papelera» (#library button.place)",
+            "button «O2 Cloud» (#breadcrumbs button.crumb)",
+            "button «Recargar» (#refresh-btn)",
+            "searchbox «Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta» (#search)",
+            "button «＋ Subir ▾» (#upload-btn)",
+            "button «Nueva carpeta» (#new-folder-btn)",
+            "checkbox «Seleccionar todo» (#select-all)",
+            "button «NOMBRE ▲» (#table-wrap button.sort.asc)",
+            "button «TAMAÑO» (#table-wrap button.sort)",
+            "button «FECHA» (#table-wrap button.sort)",
+            "button «AÑADIDO» (#table-wrap button.sort)",
+            "checkbox «Seleccionar Administración» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Casa» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Coche» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Copias de seguridad» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Escaneos» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Facturas 2025» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Fotos antiguas» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Libros» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Música» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Recetas» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Trabajo» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Viajes» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Léeme.pdf» (#file-list input)",
+            "button «Descargar» (#file-list button.row-action)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Lista de la compra.txt» (#file-list input)",
+            "button «Descargar» (#file-list button.row-action)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Plantilla CV.docx» (#file-list input)",
+            "button «Descargar» (#file-list button.row-action)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Presupuesto reforma.xlsx» (#file-list input)",
+            "button «Descargar» (#file-list button.row-action)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "none «» (body)"
+          ]
+        },
+        {
+          "id": "paradas-hasta-la-lista",
+          "ok": false,
+          "text": "la primera parada dentro de la lista es la n.º 31 (cabecera) y la primera fila, la n.º 35: antes van la barra superior y la lateral, sin atajo para saltarlas"
+        },
+        {
+          "id": "foco-visible",
+          "ok": false,
+          "text": "1 de 25 paradas medidas no cambian al recibir el foco",
+          "data": [
+            "button «O2 Cloud» (#breadcrumbs button.crumb)"
+          ]
+        },
+        {
+          "id": "foco-contraste-3",
+          "ok": false,
+          "text": "24 de 25 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
+          "data": [
+            "button «Conectado» (#session-badge): 0/254 px ≥3:1, máx. 2.75:1",
+            "button «Transferencias» (#transfers-btn): 0/136 px ≥3:1, máx. 2.75:1",
+            "button «Ajustes» (#settings-btn): 0/136 px ≥3:1, máx. 2.75:1",
+            "button «☁ O2 Cloud» (#places button.place): 0/440 px ≥3:1, máx. 2.75:1",
+            "button «📷 Cámara» (#places button.place): 0/440 px ≥3:1, máx. 2.75:1",
+            "button «📁 Viajes» (#places button.place): 0/440 px ≥3:1, máx. 2.75:1",
+            "button «Recargar» (#refresh-btn): 0/120 px ≥3:1, máx. 2.65:1",
+            "searchbox «Buscar en esta carpeta (⌘F); Intro busca en toda la cuenta» (#search): 0/469 px ≥3:1, máx. 2.3:1",
+            "button «＋ Subir ▾» (#upload-btn): 0/239 px ≥3:1, máx. 2.57:1",
+            "button «Nueva carpeta» (#new-folder-btn): 0/305 px ≥3:1, máx. 2.66:1",
+            "checkbox «Seleccionar todo» (#select-all): 0/60 px ≥3:1, máx. 2.69:1",
+            "button «NOMBRE ▲» (#table-wrap button.sort.asc): 0/160 px ≥3:1, máx. 2.69:1",
+            "button «TAMAÑO» (#table-wrap button.sort): 0/138 px ≥3:1, máx. 2.69:1",
+            "button «FECHA» (#table-wrap button.sort): 0/114 px ≥3:1, máx. 2.69:1",
+            "button «AÑADIDO» (#table-wrap button.sort): 0/146 px ≥3:1, máx. 2.69:1",
+            "checkbox «Seleccionar Administración» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
+            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/108 px ≥3:1, máx. 4.76:1",
+            "checkbox «Seleccionar Casa» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
+            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/108 px ≥3:1, máx. 4.76:1",
+            "checkbox «Seleccionar Coche» (#file-list input): 0/60 px ≥3:1, máx. 2.75:1",
+            "button «Mover a la papelera» (#file-list button.row-action.danger): 38/108 px ≥3:1, máx. 4.76:1",
+            "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1",
+            "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1",
+            "button «Descargar» (#file-list button.row-action): 17/102 px ≥3:1, máx. 4.76:1"
+          ]
+        },
+        {
+          "id": "foco-en-elementos-visibles",
+          "ok": true,
+          "text": "0 paradas en elementos invisibles o tapados",
+          "data": []
+        },
+        {
+          "id": "mayus-tab",
+          "ok": null,
+          "text": "Mayús+Tab desde el final",
+          "data": [
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "button «Descargar» (#file-list button.row-action)",
+            "checkbox «Seleccionar Presupuesto reforma.xlsx» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "button «Descargar» (#file-list button.row-action)",
+            "checkbox «Seleccionar Plantilla CV.docx» (#file-list input)"
+          ]
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "tab-lista": {
+      "title": "Paradas de Tab dentro de la lista de archivos («Viajes»)",
+      "wcag": [
+        "2.1.1",
+        "2.4.3",
+        "2.4.7"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "lista-una-parada",
+          "ok": false,
+          "text": "recorrer la lista de 64 filas pide 197 pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro"
+        },
+        {
+          "id": "muestra",
+          "ok": null,
+          "text": "primeras paradas dentro de la lista",
+          "data": [
+            "button «NOMBRE ▲» (#table-wrap button.sort.asc) · cambio 348px, ≥3:1 0/160",
+            "button «TAMAÑO» (#table-wrap button.sort) · cambio 304px, ≥3:1 0/138",
+            "button «FECHA» (#table-wrap button.sort) · cambio 256px, ≥3:1 0/114",
+            "button «AÑADIDO» (#table-wrap button.sort) · cambio 320px, ≥3:1 0/146",
+            "checkbox «Seleccionar Lisboa 2024» (#file-list input) · cambio 152px, ≥3:1 0/60",
+            "button «Mover a la papelera» (#file-list button.row-action.danger) · cambio 347px, ≥3:1 38/108",
+            "checkbox «Seleccionar Pirineo 2025» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Roma 2023» (#file-list input)",
+            "button «Mover a la papelera» (#file-list button.row-action.danger)",
+            "checkbox «Seleccionar Atardecer Belém.mov» (#file-list input)",
+            "button «Descargar» (#file-list button.row-action)"
+          ]
+        },
+        {
+          "id": "fila",
+          "ok": null,
+          "text": "la fila en el árbol de accesibilidad",
+          "data": {
+            "role": "row",
+            "name": "",
+            "nameFrom": null,
+            "ignored": false,
+            "props": {}
+          }
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "lista-teclado": {
+      "title": "La lista con el teclado: flechas, Intro, Espacio, ⌘↑ y el foco",
+      "wcag": [
+        "2.1.1",
+        "2.4.3",
+        "2.4.7",
+        "4.1.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "abrir-lugar-con-intro",
+          "ok": true,
+          "text": "Intro en la barra lateral abre «Viajes»"
+        },
+        {
+          "id": "foco-tras-navegar",
+          "ok": false,
+          "text": "tras abrir «Viajes» desde la barra lateral el foco queda en body (la barra se vuelve a dibujar y el botón enfocado desaparece)"
+        },
+        {
+          "id": "flecha-selecciona",
+          "ok": true,
+          "text": "↓ (con el foco en body) selecciona [\"Lisboa 2024\"]"
+        },
+        {
+          "id": "foco-sigue-al-cursor",
+          "ok": false,
+          "text": "tras ↓ el foco sigue en body: la fila elegida no tiene el foco, ni el lector de pantalla la anuncia"
+        },
+        {
+          "id": "fila-seleccionada-expuesta",
+          "ok": false,
+          "text": "la fila elegida se expone como row «» sin estado seleccionado (solo la casilla, si se llega a ella)",
+          "data": {
+            "role": "row",
+            "name": "",
+            "nameFrom": null,
+            "ignored": false,
+            "props": {}
+          }
+        },
+        {
+          "id": "intro-abre-la-fila",
+          "ok": true,
+          "text": "Intro con la fila «Lisboa 2024» elegida: la ruta pasa de «Viajes» a «Lisboa 2024» (funciona porque el foco se había perdido en body)"
+        },
+        {
+          "id": "intro-sin-foco",
+          "ok": null,
+          "text": "sin foco en ningún control, ↓ + Intro abre «Lisboa 2024» (fila «Lisboa 2024»)"
+        },
+        {
+          "id": "cmd-arriba",
+          "ok": true,
+          "text": "⌘↑ vuelve a «Viajes»"
+        },
+        {
+          "id": "intro-con-foco-en-boton",
+          "ok": false,
+          "text": "con el foco en «Recargar», ↓ elige «Lisboa 2024» e Intro pulsa «Recargar» y se queda en «Viajes»"
+        },
+        {
+          "id": "foco-tras-ruta",
+          "ok": false,
+          "text": "tras Intro en la ruta («Viajes») el foco queda en body"
+        },
+        {
+          "id": "espacio-vista-previa",
+          "ok": true,
+          "text": "↓ hasta «IMG_2045.jpg» y Espacio abre la vista previa: true"
+        },
+        {
+          "id": "visor-foco-inicial",
+          "ok": null,
+          "text": "el foco entra en #viewer-close"
+        },
+        {
+          "id": "visor-espacio-en-boton",
+          "ok": false,
+          "text": "Espacio con el foco en «Descargar» cierra el visor sin descargar (Intro sí lo pulsa)"
+        },
+        {
+          "id": "visor-devuelve-el-foco",
+          "ok": false,
+          "text": "al cerrar el visor el foco vuelve a body"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "filas-virtuales": {
+      "title": "Filas que solo se abren con doble clic: Cámara, álbumes, carpetas de música, Personas, Lugares (lista)",
+      "wcag": [
+        "2.1.1"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "abrir-Cámara (por años)",
+          "ok": false,
+          "text": "Cámara (por años): 6 filas; ↓ + Intro no hace nada; controles dentro de las filas: ninguno"
+        },
+        {
+          "id": "abrir-Música › Álbumes",
+          "ok": false,
+          "text": "Música › Álbumes: 6 filas; ↓ + Intro no hace nada; controles dentro de las filas: Reproducir Luces de ciudad, Reproducir Mareas, Reproducir Norte, Reproducir Sinfonía en gris, Reproducir Verano 2025, Reproducir Sin álbum"
+        },
+        {
+          "id": "abrir-Música › Carpetas",
+          "ok": false,
+          "text": "Música › Carpetas: 7 filas; ↓ + Intro no hace nada; controles dentro de las filas: Reproducir Luces de ciudad, Reproducir Mareas, Reproducir Música, Reproducir Norte, Reproducir Sinfonía en gris, Reproducir Verano 2025, Reproducir Viajes"
+        },
+        {
+          "id": "abrir-Personas",
+          "ok": false,
+          "text": "Personas: 6 filas; ↓ + Intro no hace nada; controles dentro de las filas: ninguno"
+        },
+        {
+          "id": "abrir-Lugares › Lista",
+          "ok": false,
+          "text": "Lugares › Lista: 15 filas; ↓ + Intro no hace nada; controles dentro de las filas: ninguno"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "menu-contextual-teclado": {
+      "title": "Renombrar, mover, copiar y compartir sin ratón",
+      "wcag": [
+        "2.1.1"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "tecla-Shift+F10",
+          "ok": null,
+          "text": "Shift+F10 con el foco en la fila: no abre el menú contextual (en Chrome headless; en macOS/WKWebView no hay tecla de menú)"
+        },
+        {
+          "id": "tecla-ContextMenu",
+          "ok": null,
+          "text": "ContextMenu con el foco en la fila: abre el menú contextual (en Chrome headless; en macOS/WKWebView no hay tecla de menú)"
+        },
+        {
+          "id": "acciones-sin-menu",
+          "ok": false,
+          "text": "con una fila seleccionada, controles visibles fuera del menú contextual para Renombrar/Mover a/Copiar a/Compartir: ninguno"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "menu-subir": {
+      "title": "Menú «Subir» con el teclado: apertura, flechas, Tab, Esc y foco",
+      "wcag": [
+        "2.1.1",
+        "2.4.3",
+        "4.1.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "disparador-haspopup",
+          "ok": true,
+          "text": "el botón «＋ Subir ▾» anuncia que abre un menú (hasPopup=menu)"
+        },
+        {
+          "id": "abre-con-intro",
+          "ok": true,
+          "text": "Intro abre el menú: true"
+        },
+        {
+          "id": "aria-expanded",
+          "ok": false,
+          "text": "el botón expone expanded=undefined con el menú abierto"
+        },
+        {
+          "id": "foco-entra-en-el-menu",
+          "ok": false,
+          "text": "al abrirse el foco queda en #upload-btn"
+        },
+        {
+          "id": "flecha-abajo",
+          "ok": true,
+          "text": "↓ lleva el foco a menuitem «Archivos…»"
+        },
+        {
+          "id": "indicador-item",
+          "ok": null,
+          "text": "cambio al enfocar un elemento del menú",
+          "data": {
+            "changed": 6118,
+            "strong": 5992,
+            "perimeter": 458,
+            "maxRatio": 17.85,
+            "visible": true,
+            "contrast3": true
+          }
+        },
+        {
+          "id": "fin-inicio",
+          "ok": false,
+          "text": "Fin lleva a «Archivos…»"
+        },
+        {
+          "id": "tab-cierra",
+          "ok": true,
+          "text": "Tab dentro del menú pasa de un elemento a otro (4 paradas) y sale a body con el menú cerrado"
+        },
+        {
+          "id": "esc-devuelve-el-foco",
+          "ok": false,
+          "text": "Esc cierra el menú y el foco queda en body"
+        },
+        {
+          "id": "contextual-raton",
+          "ok": null,
+          "text": "tras abrir el menú contextual con el ratón el foco queda en body"
+        },
+        {
+          "id": "contextual-items",
+          "ok": null,
+          "text": "elementos del menú contextual",
+          "data": [
+            "menuitem «Descargar…↩»",
+            "menuitem «Renombrar…»",
+            "menuitem «Compartir enlace…»",
+            "menuitem «Mover a…»",
+            "menuitem «Copiar a…»",
+            "menuitem «Mover a la papelera⌘⌫»"
+          ]
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "dialogos": {
+      "title": "Diálogos: foco al abrir y cerrar, nombres de los campos y errores anunciados",
+      "wcag": [
+        "2.4.3",
+        "3.3.1",
+        "3.3.2",
+        "4.1.2",
+        "4.1.3"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "nueva-foco-en-campo",
+          "ok": true,
+          "text": "el foco entra en #folder-name"
+        },
+        {
+          "id": "nueva-campo-con-etiqueta",
+          "ok": false,
+          "text": "el campo se llama «Nombre de la carpeta» (de placeholder): solo el texto de ejemplo, que desaparece al escribir"
+        },
+        {
+          "id": "nueva-tab-atrapado",
+          "ok": true,
+          "text": "Tab no sale del diálogo"
+        },
+        {
+          "id": "nueva-error-anunciado",
+          "ok": false,
+          "text": "con el nombre vacío sale «Escribe un nombre.»: región viva false, aria-describedby false, aria-invalid null"
+        },
+        {
+          "id": "nueva-devuelve-foco",
+          "ok": false,
+          "text": "Esc cierra y el foco vuelve a body"
+        },
+        {
+          "id": "renombrar-campo-con-nombre",
+          "ok": false,
+          "text": "el campo de Renombrar se llama «»"
+        },
+        {
+          "id": "renombrar-error-anunciado",
+          "ok": false,
+          "text": "error «El nombre no puede llevar «/».»: región viva false"
+        },
+        {
+          "id": "renombrar-devuelve-foco",
+          "ok": false,
+          "text": "al cerrar Renombrar (abierto desde el menú) el foco queda en body"
+        },
+        {
+          "id": "mover-roles",
+          "ok": false,
+          "text": "#move-list es listbox pero sus hijos son button «📁 Administración» (un listbox necesita option)"
+        },
+        {
+          "id": "mover-foco-tras-entrar",
+          "ok": false,
+          "text": "tras entrar en «Casa» con Intro el foco queda en body"
+        },
+        {
+          "id": "ajustes-foco-inicial",
+          "ok": null,
+          "text": "el foco entra en #upload-limit"
+        },
+        {
+          "id": "ajustes-campos-con-nombre",
+          "ok": true,
+          "text": "0 campos de Ajustes sin nombre",
+          "data": [
+            "group-camera: checkbox «Agrupar fotos y vídeos en «Cámara»»",
+            "skip-empty-folders: checkbox «No crear carpetas vacías al subir»",
+            "hash-non-media: checkbox «Hashear otros archivos antes de subir»",
+            "slideshow-music: combobox «Música del pase de fotos»",
+            "upload-limit: textbox «Límite de subida (MB/s)»",
+            "download-limit: textbox «Límite de descarga (MB/s)»"
+          ]
+        },
+        {
+          "id": "ajustes-devuelve-foco",
+          "ok": true,
+          "text": "Esc cierra Ajustes y el foco vuelve a #settings-btn"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "dialogo-login": {
+      "title": "Diálogo de login al arrancar sin sesión",
+      "wcag": [
+        "2.4.3",
+        "4.1.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "login-foco",
+          "ok": true,
+          "text": "el foco entra en #login-btn"
+        },
+        {
+          "id": "login-dialogo",
+          "ok": null,
+          "text": "dialog «Conecta con O2 Cloud» modal=true"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "transferencias": {
+      "title": "Panel de transferencias: llegar con el teclado, progreso y avisos",
+      "wcag": [
+        "2.1.1",
+        "2.4.3",
+        "4.1.2",
+        "4.1.3",
+        "2.4.6"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "boton-nombre-con-cuenta",
+          "ok": false,
+          "text": "el botón ⇅ muestra «8» pero se llama «Transferencias»"
+        },
+        {
+          "id": "aria-expanded",
+          "ok": true,
+          "text": "expanded=true con el panel abierto"
+        },
+        {
+          "id": "foco-al-abrir",
+          "ok": null,
+          "text": "al abrir, el foco queda en #transfers-btn"
+        },
+        {
+          "id": "llegar-al-panel",
+          "ok": false,
+          "text": "hacen falta 69 pulsaciones de Tab para llegar al primer botón del panel (está al final del documento)"
+        },
+        {
+          "id": "barras-progressbar",
+          "ok": false,
+          "text": "11 barras de progreso, 0 con role=progressbar"
+        },
+        {
+          "id": "botones-con-contexto",
+          "ok": false,
+          "text": "botones con el mismo nombre sin decir de qué archivo: «Cancelar» ×2, «Quitar» ×6, «Reintentar» ×2"
+        },
+        {
+          "id": "regiones-vivas",
+          "ok": null,
+          "text": "regiones vivas en la página",
+          "data": [
+            "#player-title (polite)",
+            "#viewer-empty (status)",
+            "#slide-caption (polite)",
+            "#toast-container (polite)"
+          ]
+        },
+        {
+          "id": "panel",
+          "ok": null,
+          "text": "dialog «Transferencias»"
+        },
+        {
+          "id": "esc-devuelve-foco",
+          "ok": false,
+          "text": "Esc cierra el panel y el foco queda en body"
+        }
+      ],
+      "shots": [
+        "transferencias.png"
+      ],
+      "error": null
+    },
+    "avisos": {
+      "title": "Avisos (toasts): región viva, tiempo en pantalla y botón alcanzable",
+      "wcag": [
+        "4.1.3",
+        "2.2.1",
+        "2.1.1"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "contenedor-vivo",
+          "ok": true,
+          "text": "contenedor role=status aria-live=polite"
+        },
+        {
+          "id": "boton-del-aviso",
+          "ok": false,
+          "text": "el botón del aviso de actualización está a 71 pulsaciones de Tab (sin atajo para ir a él)"
+        },
+        {
+          "id": "aviso-con-boton-no-caduca",
+          "ok": true,
+          "text": "el aviso con botón sigue a los 6 s"
+        },
+        {
+          "id": "error-alert",
+          "ok": true,
+          "text": "el aviso de error tiene role=alert"
+        },
+        {
+          "id": "tiempo-suficiente",
+          "ok": false,
+          "text": "un aviso de éxito dura 5.3 s y uno de error 5.3 s, sin pausa al pasar el ratón ni al enfocarlo"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "orden-columnas": {
+      "title": "Columnas ordenables: estado expuesto (aria-sort)",
+      "wcag": [
+        "1.3.1",
+        "4.1.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "aria-sort",
+          "ok": false,
+          "text": "la columna ordenada («Nombre») tiene aria-sort=null",
+          "data": [
+            {
+              "text": "",
+              "sort": null,
+              "sorted": false
+            },
+            {
+              "text": "Nombre",
+              "sort": null,
+              "sorted": true
+            },
+            {
+              "text": "Tamaño",
+              "sort": null,
+              "sorted": false
+            },
+            {
+              "text": "Fecha",
+              "sort": null,
+              "sorted": false
+            },
+            {
+              "text": "Añadido",
+              "sort": null,
+              "sorted": false
+            },
+            {
+              "text": "Acciones",
+              "sort": null,
+              "sorted": false
+            }
+          ]
+        },
+        {
+          "id": "boton-orden",
+          "ok": null,
+          "text": "el botón de la columna ordenada se anuncia como button «NOMBRE ▲»"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "nombres": {
+      "title": "Nombres accesibles, landmarks y encabezados",
+      "wcag": [
+        "1.1.1",
+        "1.3.1",
+        "2.4.6",
+        "4.1.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "sin-nombre",
+          "ok": true,
+          "text": "0 controles sin nombre",
+          "data": []
+        },
+        {
+          "id": "sin-emoji-en-nombres",
+          "ok": false,
+          "text": "22 nombres con emoji (el lector lee «destellos», «chincheta»…)",
+          "data": [
+            "button «▶ Reproducir»",
+            "button «☁ O2 Cloud»",
+            "button «📷 Cámara»",
+            "button «📁 Viajes»",
+            "button «📁 Facturas 2025»",
+            "button «📁 Trabajo»",
+            "button «📁 Música»",
+            "button «📁 Recetas»",
+            "button «📁 Casa»",
+            "button «📁 Coche»",
+            "button «📁 Fotos antiguas»",
+            "button «📁 Copias de seguridad»",
+            "button «📁 Escaneos»",
+            "button «📁 Administración»",
+            "button «📁 Libros»",
+            "button «✨ Momentos»",
+            "button «📍 Lugares»",
+            "button «👤 Personas»",
+            "button «🎵 Música»",
+            "button «📄 Documentos»"
+          ]
+        },
+        {
+          "id": "acciones-con-contexto",
+          "ok": false,
+          "text": "botones repetidos sin el nombre del archivo: «Descargar» ×62, «Mover a la papelera» ×65, «Reproducir» ×4"
+        },
+        {
+          "id": "landmarks",
+          "ok": null,
+          "text": "landmarks",
+          "data": [
+            "banner",
+            "main",
+            "complementary",
+            "navigation «UBICACIONES»",
+            "navigation «RECUERDOS»",
+            "navigation «BIBLIOTECA»",
+            "navigation «Ruta»"
+          ]
+        },
+        {
+          "id": "aside-fuera-de-main",
+          "ok": false,
+          "text": "la barra lateral (complementary) está dentro de <main>"
+        },
+        {
+          "id": "encabezados",
+          "ok": null,
+          "text": "encabezados",
+          "data": [
+            "1 «O2 Cloud»",
+            "2 «UBICACIONES»",
+            "2 «RECUERDOS»",
+            "2 «BIBLIOTECA»"
+          ]
+        },
+        {
+          "id": "encabezado-de-la-carpeta",
+          "ok": false,
+          "text": "ningún encabezado dice dónde se está («Viajes» es un botón de la ruta)"
+        },
+        {
+          "id": "titulo",
+          "ok": null,
+          "text": "título del documento: «O2 Cloud»"
+        },
+        {
+          "id": "barra-estrecha-nombres",
+          "ok": false,
+          "text": "a 740 px los lugares se llaman «☁», «📷», «📁», «📁», «📁», «📁»"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "objetivos": {
+      "title": "Tamaño de los objetivos (WCAG 2.2 · 2.5.8: 24×24 o separados)",
+      "wcag": [
+        "2.5.8"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "objetivos-raiz",
+          "ok": true,
+          "text": "raiz: 47 objetivos, 19 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "objetivos-carpeta-con-seleccion",
+          "ok": false,
+          "text": "carpeta-con-seleccion: 58 objetivos, 20 de menos de 24 px, 2 sin el espacio de la excepción",
+          "data": [
+            "#select-all «Seleccionar todo» 15×15 · choca con #file-list input",
+            "#file-list input «Seleccionar Fotos móvil.zip» 15×15 · choca con #select-all"
+          ]
+        },
+        {
+          "id": "objetivos-menu-subir",
+          "ok": true,
+          "text": "menu-subir: 5 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "objetivos-transferencias",
+          "ok": true,
+          "text": "transferencias: 14 objetivos, 11 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "objetivos-ajustes",
+          "ok": true,
+          "text": "ajustes: 8 objetivos, 1 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "objetivos-papelera",
+          "ok": true,
+          "text": "papelera: 13 objetivos, 1 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "objetivos-fotos",
+          "ok": true,
+          "text": "fotos: 20 objetivos, 6 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "objetivos-reproductor",
+          "ok": true,
+          "text": "reproductor: 5 objetivos, 1 de menos de 24 px, 0 sin el espacio de la excepción",
+          "data": []
+        },
+        {
+          "id": "resumen",
+          "ok": null,
+          "text": "objetivos por pantalla",
+          "data": [
+            {
+              "name": "raiz",
+              "total": 47,
+              "undersized": 19,
+              "failing": 0,
+              "small": [
+                "#select-all «Seleccionar todo» 15×15",
+                "#table-wrap button.sort.asc «Nombre» 64.3×15.9",
+                "#table-wrap button.sort «Tamaño» 52.9×15.9",
+                "#table-wrap button.sort «Fecha» 41×15.9",
+                "#table-wrap button.sort «Añadido» 57×15.9",
+                "#file-list input «Seleccionar Administración» 15×15 (×14)"
+              ]
+            },
+            {
+              "name": "carpeta-con-seleccion",
+              "total": 58,
+              "undersized": 20,
+              "failing": 2,
+              "small": [
+                "#select-all «Seleccionar todo» 15×15 · choca con #file-list input",
+                "#table-wrap button.sort.asc «Nombre» 64.3×15.9",
+                "#table-wrap button.sort «Tamaño» 52.9×15.9",
+                "#table-wrap button.sort «Fecha» 41×15.9",
+                "#table-wrap button.sort «Añadido» 57×15.9",
+                "#file-list input «Seleccionar Fotos móvil.zip» 15×15 (×15) · choca con #select-all"
+              ]
+            },
+            {
+              "name": "menu-subir",
+              "total": 5,
+              "undersized": 0,
+              "failing": 0,
+              "small": []
+            },
+            {
+              "name": "transferencias",
+              "total": 14,
+              "undersized": 11,
+              "failing": 0,
+              "small": [
+                "#transfers-pause «Pausar» 40.5×17.4",
+                "#queue-list button.link-btn.queue-cancel «Cancelar» 48.6×15.9 (×2)",
+                "#queue-list button.link-btn.queue-cancel «Quitar» 34×15.9 (×5)",
+                "#queue-list button.link-btn.queue-retry «Reintentar» 57×15.9 (×2)",
+                "#queue-list button.link-btn.queue-repair «Reparar…» 52.2×15.9"
+              ]
+            },
+            {
+              "name": "ajustes",
+              "total": 8,
+              "undersized": 1,
+              "failing": 0,
+              "small": [
+                "#slideshow-music «Forget Me Not (piano, nostálgica)\n              Bl» 216×19"
+              ]
+            },
+            {
+              "name": "papelera",
+              "total": 13,
+              "undersized": 1,
+              "failing": 0,
+              "small": [
+                "#trash-all «» 58×20.3"
+              ]
+            },
+            {
+              "name": "fotos",
+              "total": 20,
+              "undersized": 6,
+              "failing": 0,
+              "small": [
+                "#photos-only-large «» 129.5×22",
+                "#photos-hide-existing «» 154.4×22",
+                "#photos-favorites «» 106.3×22",
+                "#photos-date-filter «» 82.8×22",
+                "#photos-select-pending «Seleccionar pendientes» 128.2×15.9",
+                "#photos-select-all «Todo» 26.8×15.9"
+              ]
+            },
+            {
+              "name": "reproductor",
+              "total": 5,
+              "undersized": 1,
+              "failing": 0,
+              "small": [
+                "#player-seek «Posición en la canción» 739.5×16"
+              ]
+            }
+          ]
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "contraste-no-texto": {
+      "title": "Contraste de bordes, estados e indicadores (1.4.11) en claro",
+      "wcag": [
+        "1.4.11"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "borde del buscador frente a la barra",
+          "ok": false,
+          "text": "#e2e8f0 sobre #f4f7fb: 1.15:1 (mín. 3:1)"
+        },
+        {
+          "id": "borde de los campos de texto (.text-input) frente al diálogo",
+          "ok": false,
+          "text": "#cbd5e1 sobre #ffffff: 1.48:1 (mín. 3:1)"
+        },
+        {
+          "id": "borde de un campo de Ajustes (#upload-limit)",
+          "ok": false,
+          "text": "#cbd5e1 sobre #ffffff: 1.48:1 (mín. 3:1)"
+        },
+        {
+          "id": "fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)",
+          "ok": false,
+          "text": "#d4e2ff sobre #ffffff: 1.3:1 (mín. 3:1)"
+        },
+        {
+          "id": "anillo de foco global sobre la barra (--bg)",
+          "ok": false,
+          "text": "#6297fd sobre #f4f7fb: 2.65:1 (mín. 3:1)"
+        },
+        {
+          "id": "anillo de foco global sobre un panel (--panel)",
+          "ok": false,
+          "text": "#669aff sobre #ffffff: 2.75:1 (mín. 3:1)"
+        },
+        {
+          "id": "anillo de foco global sobre una fila seleccionada",
+          "ok": false,
+          "text": "#558fff sobre #d4e2ff: 2.4:1 (mín. 3:1)"
+        },
+        {
+          "id": "control segmentado: fondo de la opción elegida frente a la otra",
+          "ok": false,
+          "text": "#ffffff sobre #f8fafc: 1.05:1 (mín. 3:1)"
+        },
+        {
+          "id": "pista de una barra de progreso frente al panel",
+          "ok": false,
+          "text": "#f8fafc sobre #ffffff: 1.05:1 (mín. 3:1)"
+        },
+        {
+          "id": "relleno de la cuota frente a su pista",
+          "ok": true,
+          "text": "#0057ff sobre #f8fafc: 5.27:1 (mín. 3:1)"
+        },
+        {
+          "id": "separador de la ruta «›» (texto)",
+          "ok": false,
+          "text": "#cbd5e1 sobre #f4f7fb: 1.38:1 (mín. 4.5:1)"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "contraste-no-texto-oscuro": {
+      "title": "Contraste de bordes, estados e indicadores (1.4.11) en oscuro",
+      "wcag": [
+        "1.4.11"
+      ],
+      "theme": "oscuro",
+      "items": [
+        {
+          "id": "borde del buscador frente a la barra",
+          "ok": false,
+          "text": "#1f2b44 sobre #0b1220: 1.33:1 (mín. 3:1)"
+        },
+        {
+          "id": "borde de los campos de texto (.text-input) frente al diálogo",
+          "ok": false,
+          "text": "#33415c sobre #111a2e: 1.69:1 (mín. 3:1)"
+        },
+        {
+          "id": "borde de un campo de Ajustes (#upload-limit)",
+          "ok": false,
+          "text": "#33415c sobre #111a2e: 1.69:1 (mín. 3:1)"
+        },
+        {
+          "id": "fondo de fila seleccionada frente a una normal (el estado también lo da la casilla)",
+          "ok": false,
+          "text": "#1e2d52 sobre #111a2e: 1.28:1 (mín. 3:1)"
+        },
+        {
+          "id": "anillo de foco global sobre la barra (--bg)",
+          "ok": false,
+          "text": "#3b5ba6 sobre #0b1220: 2.89:1 (mín. 3:1)"
+        },
+        {
+          "id": "anillo de foco global sobre un panel (--panel)",
+          "ok": false,
+          "text": "#3d5eab sobre #111a2e: 2.81:1 (mín. 3:1)"
+        },
+        {
+          "id": "anillo de foco global sobre una fila seleccionada",
+          "ok": false,
+          "text": "#4266ba sobre #1e2d52: 2.47:1 (mín. 3:1)"
+        },
+        {
+          "id": "control segmentado: fondo de la opción elegida frente a la otra",
+          "ok": false,
+          "text": "#111a2e sobre #0f1728: 1.03:1 (mín. 3:1)"
+        },
+        {
+          "id": "pista de una barra de progreso frente al panel",
+          "ok": false,
+          "text": "#0f1728 sobre #111a2e: 1.03:1 (mín. 3:1)"
+        },
+        {
+          "id": "relleno de la cuota frente a su pista",
+          "ok": true,
+          "text": "#5b8cff sobre #0f1728: 5.66:1 (mín. 3:1)"
+        },
+        {
+          "id": "separador de la ruta «›» (texto)",
+          "ok": false,
+          "text": "#33415c sobre #0b1220: 1.83:1 (mín. 4.5:1)"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "axe-estados": {
+      "title": "axe en estados que axe.json no cubre (claro): menú con foco, insignia de transferencias, arrastrar",
+      "wcag": [
+        "1.4.3"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "axe-menu-enfocado",
+          "ok": true,
+          "text": "menu-enfocado: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-menu-peligroso-enfocado",
+          "ok": true,
+          "text": "menu-peligroso-enfocado: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-barra-superior",
+          "ok": false,
+          "text": "barra-superior: 1 reglas, 1 elementos",
+          "data": [
+            "color-contrast: #session-text #16a34a/#e8f6ed 2.95:1"
+          ]
+        },
+        {
+          "id": "axe-arrastrar",
+          "ok": true,
+          "text": "arrastrar: 0 reglas, 0 elementos",
+          "data": []
+        }
+      ],
+      "shots": [
+        "claro-menu-enfocado.png"
+      ],
+      "error": null
+    },
+    "axe-oscuro": {
+      "title": "axe-core (wcag2a/2aa/21aa) en modo oscuro",
+      "wcag": [
+        "1.4.3",
+        "1.4.11",
+        "4.1.2"
+      ],
+      "theme": "oscuro",
+      "items": [
+        {
+          "id": "axe-raiz",
+          "ok": true,
+          "text": "raiz: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-carpeta-seleccion",
+          "ok": true,
+          "text": "carpeta-seleccion: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-menu-enfocado",
+          "ok": false,
+          "text": "menu-enfocado: 1 reglas, 1 elementos",
+          "data": [
+            "color-contrast: .menu-item[role=\"menuitem\"]:nth-child(1) > span:nth-child(1) #ffffff/#5b8cff 3.16:1"
+          ]
+        },
+        {
+          "id": "axe-menu-peligroso-enfocado",
+          "ok": false,
+          "text": "menu-peligroso-enfocado: 1 reglas, 1 elementos",
+          "data": [
+            "color-contrast: .menu-item.danger[role=\"menuitem\"] > span:nth-child(1) #ffffff/#f87171 2.76:1"
+          ]
+        },
+        {
+          "id": "axe-barra-superior",
+          "ok": true,
+          "text": "barra-superior: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-transferencias",
+          "ok": true,
+          "text": "transferencias: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-arrastrar",
+          "ok": false,
+          "text": "arrastrar: 1 reglas, 1 elementos",
+          "data": [
+            "color-contrast: #drop-text #ffffff/#5b8cff 3.16:1"
+          ]
+        },
+        {
+          "id": "axe-aviso-error",
+          "ok": true,
+          "text": "aviso-error: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-ajustes",
+          "ok": true,
+          "text": "ajustes: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-nueva-carpeta",
+          "ok": true,
+          "text": "nueva-carpeta: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-papelera",
+          "ok": true,
+          "text": "papelera: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-enlaces",
+          "ok": true,
+          "text": "enlaces: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-compartir",
+          "ok": true,
+          "text": "compartir: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-fotos",
+          "ok": true,
+          "text": "fotos: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-reproductor",
+          "ok": true,
+          "text": "reproductor: 0 reglas, 0 elementos",
+          "data": []
+        },
+        {
+          "id": "axe-momentos",
+          "ok": true,
+          "text": "momentos: 0 reglas, 0 elementos",
+          "data": []
+        }
+      ],
+      "shots": [
+        "oscuro-raiz.png",
+        "oscuro-seleccion.png",
+        "oscuro-menu-enfocado.png",
+        "oscuro-ajustes.png"
+      ],
+      "error": null
+    },
+    "zoom": {
+      "title": "Zoom al 200 % y ventanas estrechas (1.4.4, 1.4.10)",
+      "wcag": [
+        "1.4.4",
+        "1.4.10"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "zoom-permitido",
+          "ok": false,
+          "text": "tauri.conf.json: zoomHotkeysEnabled=(no está: false); ventana 1100×720, mínimo 900×600. Sin él ⌘+ no amplía y la app no ofrece otro modo de agrandar el texto"
+        },
+        {
+          "id": "tamanos-de-letra",
+          "ok": null,
+          "text": "tamaños de letra en uso (px: elementos)",
+          "data": {
+            "12px": 45,
+            "16px": 5,
+            "17px": 10,
+            "10px": 4,
+            "13px": 81,
+            "14px": 15,
+            "11px": 17,
+            "42px": 2,
+            "15px": 1,
+            "18px": 16,
+            "13.3333px": 3,
+            "30px": 2
+          }
+        },
+        {
+          "id": "textos-truncados-1280",
+          "ok": null,
+          "text": "a 1280×800: 0 textos recortados con «…»",
+          "data": []
+        },
+        {
+          "id": "reflow-640",
+          "ok": true,
+          "text": "640×400 (1280×800 al 200 %): 0 controles cortados o fuera de la ventana (body overflow hidden: no se puede desplazar para verlos)",
+          "data": []
+        },
+        {
+          "id": "lateral-con-texto-640",
+          "ok": false,
+          "text": "640×400: 21 de 21 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+        },
+        {
+          "id": "textos-truncados-640",
+          "ok": true,
+          "text": "640×400: 0 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "data": []
+        },
+        {
+          "id": "ajustes-640",
+          "ok": null,
+          "text": "Ajustes a 640×400: tarjeta 592×344, se desplaza true"
+        },
+        {
+          "id": "transferencias-640",
+          "ok": true,
+          "text": "panel de transferencias a 640×400: 0 controles cortados",
+          "data": []
+        },
+        {
+          "id": "reflow-550",
+          "ok": true,
+          "text": "550×360 (la ventana por defecto (1100×720) al 200 %): 0 controles cortados o fuera de la ventana (body overflow hidden: no se puede desplazar para verlos)",
+          "data": []
+        },
+        {
+          "id": "lateral-con-texto-550",
+          "ok": false,
+          "text": "550×360: 21 de 21 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+        },
+        {
+          "id": "textos-truncados-550",
+          "ok": true,
+          "text": "550×360: 1 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "data": []
+        },
+        {
+          "id": "ajustes-550",
+          "ok": null,
+          "text": "Ajustes a 550×360: tarjeta 502×310, se desplaza true"
+        },
+        {
+          "id": "transferencias-550",
+          "ok": true,
+          "text": "panel de transferencias a 550×360: 0 controles cortados",
+          "data": []
+        },
+        {
+          "id": "reflow-450",
+          "ok": true,
+          "text": "450×300 (la ventana mínima (900×600) al 200 %): 0 controles cortados o fuera de la ventana (body overflow hidden: no se puede desplazar para verlos)",
+          "data": []
+        },
+        {
+          "id": "lateral-con-texto-450",
+          "ok": false,
+          "text": "450×300: 21 de 21 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+        },
+        {
+          "id": "textos-truncados-450",
+          "ok": false,
+          "text": "450×300: 5 textos recortados con «…», 3 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "data": [
+            "#folder-subtitle «3 carpetas · 61 archivos» se ve 4 %",
+            "#file-list span.name-text «Lisboa 2024» se ve 7 %",
+            "#file-list span.name-text «Pirineo 2025» se ve 6 %"
+          ]
+        },
+        {
+          "id": "ajustes-450",
+          "ok": null,
+          "text": "Ajustes a 450×300: tarjeta 402×258, se desplaza true"
+        },
+        {
+          "id": "transferencias-450",
+          "ok": false,
+          "text": "panel de transferencias a 450×300: 1 controles cortados",
+          "data": [
+            "#queue-list button.queue-more «Y 3 más en cola · Ver todas»"
+          ]
+        },
+        {
+          "id": "espaciado-texto",
+          "ok": true,
+          "text": "con el espaciado de 1.4.12: 0 controles cortados",
+          "data": []
+        }
+      ],
+      "shots": [
+        "zoom-640x400-carpeta.png",
+        "zoom-640x400-ajustes.png",
+        "zoom-550x360-carpeta.png",
+        "zoom-550x360-ajustes.png",
+        "zoom-450x300-carpeta.png",
+        "zoom-450x300-ajustes.png",
+        "espaciado-texto.png"
+      ],
+      "error": null
+    },
+    "movimiento-reducido": {
+      "title": "prefers-reduced-motion: animaciones que siguen",
+      "wcag": [
+        "2.3.3 (AAA)",
+        "2.2.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "sin-animaciones-infinitas",
+          "ok": true,
+          "text": "0 animaciones infinitas con reduce",
+          "data": []
+        },
+        {
+          "id": "animaciones",
+          "ok": null,
+          "text": "animaciones vivas justo tras abrir el panel",
+          "data": []
+        },
+        {
+          "id": "reglas-reduce",
+          "ok": null,
+          "text": "reglas @media (prefers-reduced-motion: reduce)",
+          "data": [
+            "@media (prefers-reduced-motion: reduce) { .progress-fill.indeterminate, .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .popover, .menu, .toast { animation: auto ease 0s 1 normal none running none; } }",
+            "@media (prefers-reduced-motion: reduce) { .slide { transition: none; } }"
+          ]
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "colores-forzados": {
+      "title": "Colores forzados (contraste alto de Windows): foco en menús, selección y estados",
+      "wcag": [
+        "1.4.11",
+        "2.4.7",
+        "1.4.1"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "menu-foco-visible",
+          "ok": false,
+          "text": "elemento del menú con foco: 33 píxeles cambian (con outline: 0, el fondo de acento desaparece en colores forzados)",
+          "data": {
+            "changed": 33,
+            "strong": 0,
+            "perimeter": 458,
+            "maxRatio": 1.91,
+            "visible": false,
+            "contrast3": false
+          }
+        },
+        {
+          "id": "fila-seleccionada-distinta",
+          "ok": false,
+          "text": "fondo de la fila seleccionada #ffffff frente a #ffffff (si son iguales, solo la casilla marca la selección)"
+        },
+        {
+          "id": "lugar-activo-distinto",
+          "ok": false,
+          "text": "lugar activo de la barra lateral «#ffffff none none 600» frente a otro «#ffffff none none 400» (fondo, borde, contorno, peso)"
+        },
+        {
+          "id": "segmentado",
+          "ok": null,
+          "text": "opción elegida rgb(255, 255, 255)|none|none|600 frente a rgba(255, 255, 255, 0)|none|none|500 (fondo|borde|contorno|peso)"
+        }
+      ],
+      "shots": [
+        "forzados-menu.png",
+        "forzados-seleccion.png"
+      ],
+      "error": null
+    }
+  }
+}
