@@ -4,20 +4,28 @@ built with Tauri 2 and backed by
 
 ## Changes
 
-- **No Intel-only component on macOS.** 0.5.5 bundled the CLI twice,
-  for Apple Silicon and Intel. macOS 27 warned that the Intel copy would
-  not work in macOS 28. Both official binaries are now combined into one
-  universal `o2cloud`, so the app has no Intel-only executable.
-- **«Añadido» column** (0.5.5). The file list shows when each file was
-  added to the account (the web's "added date"), next to its own date,
-  and sorts by it. A rename or move doesn't change it; a copy is added
-  when it is made. A file uploaded in parts uses its first part's date.
-  Cached listings from older versions still read; they fill in on the
-  next refresh.
-- **CLI 1.9.1.** Bundled and required. 1.9.0 adds the `added` date to
-  `ls` and `find --json` and has `upload-dir --update` list what it
-  changed (the app already shows its own dry run and counts). 1.9.1
-  fixes the Windows stack and a run that waited for the session lock.
+**1.0.0** moves the app to the o2cloud CLI 2.x and redesigns it.
+
+- **A new design**, in a light and a dark theme (Automático, Claro or
+  Oscuro, in Ajustes). It has:
+  - one top bar, with Inicio and Recientes;
+  - a grid or a list for files;
+  - a selection bar with every action;
+  - Cámara as a timeline, by year, month or day.
+- **People in O2 itself.** People are named, merged («Es la misma
+  persona que…») and corrected («Es otra persona…», «No es esta
+  persona», «Usar como foto principal») as on O2's website. Each person
+  shows their face.
+- **Places map.** Nearby places are grouped. Each place shows its cover
+  photo, and a card opens its photos or a slideshow.
+- **Videos play in the viewer.** They stream from O2: nothing is saved.
+- **Enlaces compartidos** lists links to files too, with their pictures.
+  Several can be copied or removed at once.
+- **Papelera** shows what it is doing, keeps what failed and says why, and
+  shows the days left before O2 deletes each item.
+- **Faster.** Fewer CLI calls per action, people and media kept for a
+  moment, and files moved to the trash in batches.
+- **CLI 2.2.0.** Bundled and required.
 
 ## Downloads
 
@@ -26,7 +34,7 @@ built with Tauri 2 and backed by
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 1.9.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer CLI from Settings or `O2CLOUD_CLI`.
 
