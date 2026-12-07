@@ -3420,3 +3420,25 @@ select:focus-visible {
   padding: 2px 10px 9px;
   font-size: 11px;
 }
+
+/* A person's tile: the pencil to name it, over the picture, on hover. */
+.grid-layout .file-table tbody .person-row .col-actions {
+  display: block !important;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  width: auto;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.grid-layout .file-table tbody .person-row:hover .col-actions,
+.grid-layout .file-table tbody .person-row .col-actions:focus-within {
+  opacity: 1;
+}
+.grid-layout .person-row .row-action {
+  background: rgb(11 18 32 / 0.78);
+  border-color: var(--border-strong);
+  color: var(--text);
+  backdrop-filter: blur(6px);
+}

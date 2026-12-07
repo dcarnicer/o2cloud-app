@@ -1306,7 +1306,7 @@ function cell(className: string): HTMLTableCellElement {
 
 function renderRow(entry: Entry): HTMLTableRowElement {
   const tr = document.createElement("tr");
-  tr.className = `row ${entry.kind}-row`;
+  tr.className = `row ${entry.kind}-row${isPerson(entry) ? " person-row" : ""}`;
   tr.dataset.key = entry.key;
   tr.classList.toggle("selected", state.selected.has(entry.key));
   tr.classList.toggle("trashing", state.trashing.has(entry.key));
@@ -6151,8 +6151,8 @@ function openPersonName(entry: VirtualEntry) {
   $("#rename-where").textContent =
     "Solo en este ordenador: O2 no deja guardar nombres. Vacío, vuelve el de O2.";
   const input = $("#rename-name") as HTMLInputElement;
-  // A person O2 didn't name: nothing to keep.
-  input.value = entry.name === "Sin nombre" ? "" : entry.name;
+  // A person O2 didn't name goes by its ID: nothing to keep.
+  input.value = /^\d+$/.test(entry.name) ? "" : entry.name;
   $("#rename-error").textContent = "";
   $("#rename-ok").textContent = "Guardar";
   $("#rename-modal").classList.remove("hidden");

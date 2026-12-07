@@ -1731,10 +1731,7 @@ fn label_listing(kind: &str, mut labels: Vec<CliLabel>) -> LogicalListing {
     let virtual_folders = labels
         .into_iter()
         .map(|label| {
-            // A face O2 didn't name: no number, which says nothing.
-            let name = label.name.unwrap_or_else(|| {
-                if kind == "people" { "Sin nombre".to_string() } else { label.id.to_string() }
-            });
+            let name = label.name.unwrap_or_else(|| label.id.to_string());
             VirtualFolder {
                 key: format!("label:{}", label.id),
                 name,
@@ -5331,9 +5328,6 @@ mod tests {
             shown.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
             ["Baiona"]
         );
-        let people: Vec<CliLabel> =
-            serde_json::from_str(r#"[{"ids":[12],"name":null,"count":3}]"#).unwrap();
-        assert_eq!(label_listing("people", people).virtual_folders[0].name, "Sin nombre");
         // No people yet: says why.
         let empty = label_listing("people", Vec::new());
         assert!(empty.warnings[0].contains("reconocimiento facial"));
