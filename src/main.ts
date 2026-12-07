@@ -367,7 +367,8 @@ const ROOT: Crumb = { id: null, name: "O2 Cloud", path: "/" };
  * what the phone app syncs, so Cámara has all that comes from a photo sync
  * (the user's rule, 2026-12-02). */
 const PHOTOS_TARGET = ROOT;
-const CAMERA: Crumb = { id: null, name: "Cámara", path: "/", virtual: "camera" };
+/** Cámara: every photo and video, newest first, in sections by period. */
+const CAMERA: Crumb = { id: null, name: "Cámara", path: "/", virtual: "camera/all" };
 /** What O2 groups photos into by itself (the CLI's `labels`). */
 const MOMENTS: Crumb = { id: null, name: "Momentos", path: "/", virtual: "labels:moments" };
 const PLACES: Crumb = { id: null, name: "Lugares", path: "/", virtual: "labels:places" };
@@ -417,6 +418,8 @@ const state = {
   sort: loadSort(),
   /** Recientes' own order (newest first), apart from the folders'. */
   recentSort: { key: "added", dir: -1 } as { key: SortKey; dir: 1 | -1 },
+  /** Cámara's own order: by when they were taken, newest first. */
+  timelineSort: { key: "date", dir: -1 } as { key: SortKey; dir: 1 | -1 },
   filter: "",
   selected: new Set<string>(),
   /** Where a Shift range starts, and the row the arrow keys move from. */
@@ -953,6 +956,11 @@ function openFolderPath(path: string) {
 }
 
 function openVirtualFolder(folder: VirtualFolder) {
+  // Cámara opens on all its photos, in sections by period.
+  if (folder.key === "camera") {
+    navigate([...state.stack, CAMERA]);
+    return;
+  }
   navigate([
     ...state.stack,
     { id: null, name: folderTitle(folder), path: currentCrumb().path, virtual: folder.key },
@@ -987,12 +995,16 @@ function dateOf(entry: Entry, key: "date" | "added" = "date"): number | null {
     : null;
 }
 
-/** By the chosen column; unknown dates last; then by name. */
-/** The view's order: Recientes keeps its own, newest first to start. */
+/** The view's order: Recientes and Cámara keep their own, newest first
+ * to start; the folders share one. */
 function currentSort(): { key: SortKey; dir: 1 | -1 } {
-  return currentCrumb().virtual === "recent" ? state.recentSort : state.sort;
+  const view = currentCrumb().virtual ?? "";
+  if (view === "recent") return state.recentSort;
+  if (isTimeline(view)) return state.timelineSort;
+  return state.sort;
 }
 
+/** By the chosen column; unknown dates last; then by name. */
 function compareEntries(a: Entry, b: Entry): number {
   const { key, dir } = currentSort();
   if (key === "size") {
@@ -1396,6 +1408,7 @@ function renderListing() {
   $("#home").classList.toggle("hidden", !home);
   document.querySelector(".content")?.classList.toggle("at-home", home);
   if (home) {
+    renderYearScrubber(null);
     $("#load-more-wrap").classList.add("hidden");
     $("#empty-state").classList.add("hidden");
     $("#loading-state").classList.add("hidden");
@@ -1416,11 +1429,15 @@ function renderListing() {
 
   const entries = visibleEntries();
   const shown = entries.slice(0, state.visibleLimit);
-  for (const entry of shown) {
+  const sections = timelineSections(entries);
+  for (const [index, entry] of shown.entries()) {
+    const section = sections?.starts.get(index);
+    if (section) tbody.appendChild(sectionRow(section));
     const tr = renderRow(entry);
     rowByKey.set(entry.key, tr);
     tbody.appendChild(tr);
   }
+  renderYearScrubber(sections);
 
   const empty = !!listing && !entries.length && !state.loading;
   $("#empty-state").classList.toggle("hidden", !empty);
@@ -1786,6 +1803,11 @@ function renderLabelViews() {
   const onlyVideos = files.length > 0 && files.every((f) => VIDEO_NAME.test(f.name));
   $("#slideshow-btn").classList.toggle("hidden", !view.startsWith("label:") || onlyVideos);
   $("#music-toggle").classList.toggle("hidden", view !== "media:music");
+  // Años, Meses, Días: Cámara's sections, when in date order.
+  $("#photos-group").classList.toggle("hidden", !isTimeline(view) || currentSort().key !== "date");
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#photos-group button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.group === photosGroup));
+  }
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === musicView));
   }
@@ -1925,6 +1947,128 @@ function setPlacesView(view: "list" | "map") {
   placesView = view;
   saveChoice(PLACES_VIEW_STORAGE, view);
   renderLabelViews();
+}
+
+// ---------- Cámara: a timeline ----------
+
+const PHOTOS_GROUP_STORAGE = "o2cloud.photosGroup";
+type PhotosGroup = "years" | "months" | "days";
+let photosGroup: PhotosGroup = loadChoice(
+  PHOTOS_GROUP_STORAGE,
+  ["years", "months", "days"] as const,
+  "months",
+);
+
+/** Cámara's views: all of it, or a year (`camera/2024`). */
+function isTimeline(view: string): boolean {
+  return view.startsWith("camera/");
+}
+
+interface TimelineSection {
+  title: string;
+  count: number;
+  year: string;
+}
+
+/** Where each period starts in `entries` (by its index), when Cámara is
+ * in date order; null elsewhere. */
+function timelineSections(entries: Entry[]): { starts: Map<number, TimelineSection>; years: Map<string, number> } | null {
+  if (!isTimeline(currentCrumb().virtual ?? "") || currentSort().key !== "date") return null;
+  const starts = new Map<number, TimelineSection>();
+  const years = new Map<string, number>();
+  let current: TimelineSection | null = null;
+  let currentKey: string | null = null;
+  for (const [index, entry] of entries.entries()) {
+    const time = dateOf(entry);
+    const [key, title, year] = periodOf(time);
+    if (key !== currentKey) {
+      current = { title, count: 0, year };
+      currentKey = key;
+      starts.set(index, current);
+      if (!years.has(year)) years.set(year, index);
+    }
+    current!.count++;
+  }
+  return { starts, years };
+}
+
+/** A date's period as Cámara groups it: its key, its title and its year. */
+function periodOf(time: number | null): [string, string, string] {
+  if (time == null) return ["none", "Sin fecha", "Sin fecha"];
+  const date = new Date(time);
+  const year = String(date.getFullYear());
+  if (photosGroup === "years") return [year, year, year];
+  if (photosGroup === "months") {
+    const month = date.toLocaleDateString("es-ES", { month: "long" });
+    return [`${year}-${date.getMonth()}`, `${month[0].toUpperCase()}${month.slice(1)} ${year}`, year];
+  }
+  const day = date.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return [`${year}-${date.getMonth()}-${date.getDate()}`, `${day[0].toUpperCase()}${day.slice(1)}`, year];
+}
+
+function sectionRow(section: TimelineSection): HTMLTableRowElement {
+  const tr = document.createElement("tr");
+  tr.className = "section-row";
+  tr.dataset.year = section.year;
+  const td = document.createElement("td");
+  td.colSpan = 6;
+  const title = document.createElement("h3");
+  title.textContent = section.title;
+  const count = document.createElement("span");
+  count.textContent = plural(section.count, "elemento", "elementos");
+  td.append(title, count);
+  tr.appendChild(td);
+  return tr;
+}
+
+/** The years down the side of Cámara: one goes to its photos. */
+function renderYearScrubber(sections: ReturnType<typeof timelineSections>) {
+  const nav = $("#year-scrubber");
+  const years = sections ? [...sections.years] : [];
+  nav.classList.toggle("hidden", years.length < 2);
+  document.querySelector(".content")?.classList.toggle("with-scrubber", years.length >= 2);
+  requestAnimationFrame(markScrubberYear);
+  nav.replaceChildren(
+    ...years.map(([year, index]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = year;
+      button.addEventListener("click", () => goToYear(year, index));
+      return button;
+    }),
+  );
+}
+
+/** Light up the year of the photos at the top of the list. */
+function markScrubberYear() {
+  const nav = $("#year-scrubber");
+  if (nav.classList.contains("hidden")) return;
+  const top = $("#table-wrap").getBoundingClientRect().top + 60;
+  let year: string | undefined;
+  for (const row of document.querySelectorAll<HTMLElement>("#file-list .section-row")) {
+    if (row.getBoundingClientRect().top > top) break;
+    year = row.dataset.year;
+  }
+  year ??= document.querySelector<HTMLElement>("#file-list .section-row")?.dataset.year;
+  for (const button of nav.querySelectorAll("button")) {
+    button.classList.toggle("active", button.textContent === year);
+  }
+}
+
+function goToYear(year: string, index: number) {
+  if (index >= state.visibleLimit) {
+    // Not drawn yet: draw up to it, and a page more.
+    state.visibleLimit = index + PAGE;
+    renderListing();
+  }
+  const row = document.querySelector<HTMLElement>(`#file-list .section-row[data-year="${CSS.escape(year)}"]`);
+  row?.scrollIntoView({ block: "start" });
+}
+
+function setPhotosGroup(group: PhotosGroup) {
+  photosGroup = group;
+  saveChoice(PHOTOS_GROUP_STORAGE, group);
+  renderListing();
 }
 
 function setMusicView(view: MusicView) {
@@ -2476,6 +2620,12 @@ function bindLabelViews() {
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
     button.addEventListener("click", () => setLayout(button.dataset.layout === "grid" ? "grid" : "list"));
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#photos-group button")) {
+    button.addEventListener("click", () => {
+      const group = button.dataset.group;
+      setPhotosGroup(group === "years" || group === "days" ? group : "months");
+    });
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.addEventListener("click", () =>
@@ -7353,8 +7503,11 @@ async function bootstrap() {
       const sort = currentSort();
       const next: typeof sort =
         sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === "name" ? 1 : -1 };
-      if (currentCrumb().virtual === "recent") {
+      const view = currentCrumb().virtual ?? "";
+      if (view === "recent") {
         state.recentSort = next;
+      } else if (isTimeline(view)) {
+        state.timelineSort = next;
       } else {
         state.sort = next;
         saveSort();
@@ -7367,6 +7520,7 @@ async function bootstrap() {
     renderListing();
   });
   const tableWrap = $("#table-wrap");
+  tableWrap.addEventListener("scroll", markScrubberYear, { passive: true });
   tableWrap.addEventListener("click", (event) => {
     if (!(event.target as HTMLElement).closest("tr")) clearSelection();
   });

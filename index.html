@@ -119,6 +119,11 @@
               <button type="button" data-view="albums" aria-pressed="false">Álbumes</button>
               <button type="button" data-view="folders" aria-pressed="false">Carpetas</button>
             </div>
+            <div id="photos-group" class="segmented hidden" role="group" aria-label="Agrupar fotos">
+              <button type="button" data-group="years" aria-pressed="false">Años</button>
+              <button type="button" data-group="months" aria-pressed="true">Meses</button>
+              <button type="button" data-group="days" aria-pressed="false">Días</button>
+            </div>
             <div class="spacer"></div>
             <p id="folder-subtitle" class="subtitle"></p>
             <div id="selection-bar" class="selection-bar hidden" role="toolbar" aria-label="Selección">
@@ -212,6 +217,8 @@
             </p>
           </div>
 
+          <!-- Cámara: a year, and the list goes to its photos. -->
+          <nav id="year-scrubber" class="year-scrubber hidden" aria-label="Años"></nav>
           <div id="table-wrap" class="table-wrap">
             <div id="refresh-line" class="refresh-line hidden"></div>
             <table class="file-table">

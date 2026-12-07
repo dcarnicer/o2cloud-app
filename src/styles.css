@@ -153,8 +153,10 @@ button:disabled {
   height: 34px;
 }
 
+/* The path keeps its words; the search gives way first. */
 .topbar .pathbar {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: 38%;
 }
 
 .topbar .crumb.current {
@@ -3018,4 +3020,85 @@ button.home-card:hover {
   .transfers-strip-icon {
     animation: none;
   }
+}
+
+/* ---------- Cámara: sections by period, and the years ---------- */
+
+.file-table tbody .section-row td {
+  height: auto;
+  padding: 18px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.file-table tbody .section-row:first-child td {
+  padding-top: 10px;
+}
+
+.section-row td {
+  font-size: 13px;
+}
+
+.section-row h3 {
+  display: inline;
+  margin: 0 10px 0 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.section-row span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* In the grid, a section's title goes across, above its tiles. */
+.grid-layout .file-table tbody tr.section-row {
+  grid-column: 1 / -1;
+  display: block;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.grid-layout .file-table tbody .section-row td {
+  padding: 10px 2px 0;
+  border: 0;
+  background: transparent;
+}
+
+.content.with-scrubber .table-wrap {
+  margin-right: 56px;
+}
+
+.year-scrubber {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transform: translateY(-50%);
+  max-height: 70%;
+  overflow-y: auto;
+}
+
+.year-scrubber button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.year-scrubber button:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.year-scrubber button.active {
+  color: var(--accent);
 }
