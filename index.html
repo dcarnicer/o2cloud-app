@@ -280,7 +280,7 @@
                 <span id="player-duration" class="player-time">0:00</span>
               </div>
             </div>
-            <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar">✕</button>
+            <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar"><span data-icon="close"></span></button>
           </section>
         </section>
       </main>
@@ -385,7 +385,7 @@
       <div class="modal-card wide">
         <div class="modal-head">
           <h2 id="trash-title">Papelera</h2>
-          <button id="trash-close" class="icon-btn" aria-label="Cerrar">✕</button>
+          <button id="trash-close" class="icon-btn" aria-label="Cerrar"><span data-icon="close"></span></button>
         </div>
         <p id="trash-summary" class="muted"></p>
         <div class="trash-tools">
@@ -414,53 +414,50 @@
 
     <!-- Settings -->
     <div id="settings-modal" class="modal hidden">
-      <div class="modal-card wide" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="settings-title">
-        <div class="modal-head">
+      <div class="modal-card settings-card" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="settings-title">
+        <nav class="settings-nav" aria-labelledby="settings-title">
           <h2 id="settings-title">Ajustes</h2>
-          <button id="settings-close" class="icon-btn" aria-label="Cerrar">✕</button>
-        </div>
+          <div id="settings-nav-list" class="settings-nav-list"></div>
+        </nav>
+        <button id="settings-close" class="icon-btn settings-close" aria-label="Cerrar">
+          <span data-icon="close"></span>
+        </button>
+        <div id="settings-pane" class="settings-pane">
 
         <section class="settings-section">
           <h3>Subidas y vista</h3>
-          <label class="field checkbox-field">
-            <span>Agrupar fotos y vídeos en «Cámara»</span>
-            <input id="group-camera" type="checkbox" />
+          <label class="setting-row">
+            <span class="setting-text">
+              <span class="setting-title">Agrupar fotos y vídeos en «Cámara»</span>
+              <span class="help">Es una vista virtual: no mueve nada en O2. Cámara muestra las fotos y vídeos por fecha y oculta esas capturas de la raíz.</span>
+            </span>
+            <input id="group-camera" class="switch" type="checkbox" role="switch" />
           </label>
-          <p class="help">
-            Es una vista virtual: no mueve nada en O2. La carpeta Cámara agrupa
-            las fotos y vídeos por año y oculta esas capturas de la raíz.
-          </p>
-          <label class="field checkbox-field">
-            <span>No crear carpetas vacías al subir</span>
-            <input id="skip-empty-folders" type="checkbox" />
+          <label class="setting-row">
+            <span class="setting-text">
+              <span class="setting-title">No crear carpetas vacías al subir</span>
+              <span class="help">Al subir una carpeta, no se crean en O2 sus subcarpetas sin nada que subir (vacías, o solo con archivos ocultos o que O2 rechaza). O2 admite unas 10.000 carpetas por cuenta, contando las de la papelera.</span>
+            </span>
+            <input id="skip-empty-folders" class="switch" type="checkbox" role="switch" />
           </label>
-          <p class="help">
-            Al subir una carpeta, no se crean en O2 sus subcarpetas sin nada que
-            subir (vacías, o solo con archivos ocultos o que O2 rechaza). O2
-            admite unas 10.000 carpetas por cuenta, contando las de la papelera.
-          </p>
-          <label class="field checkbox-field">
-            <span>Hashear otros archivos antes de subir</span>
-            <input id="hash-non-media" type="checkbox" />
+          <label class="setting-row">
+            <span class="setting-text">
+              <span class="setting-title">Hashear otros archivos antes de subir</span>
+              <span class="help">Calcula el SHA-256 de documentos, ZIP y otros archivos para detectar duplicados renombrados en la biblioteca compartida. Lee cada archivo entero antes de subirlo (hasta 512 MB), así que puede tardar más; si la selección no incluye fotos ni vídeos, no recorre toda la cuenta. Los archivos mayores solo se hashean si ya hay algo de su mismo tamaño; si no, se comparan por nombre y tamaño, y su hash se guarda al terminar la subida.</span>
+            </span>
+            <input id="hash-non-media" class="switch" type="checkbox" role="switch" />
           </label>
-          <p class="help">
-            Calcula el SHA-256 de documentos, ZIP y otros archivos para detectar
-            duplicados renombrados en la biblioteca compartida. Lee cada archivo
-            entero antes de subirlo (hasta 512 MB), así que puede tardar más; si
-            la selección no incluye fotos ni vídeos, no recorre toda la cuenta.
-            Los archivos mayores solo se hashean si ya hay algo de su mismo
-            tamaño; si no, se comparan por nombre y tamaño, y su hash se guarda
-            al terminar la subida.
-          </p>
-          <label class="field">
-            <span>Música del pase de fotos</span>
+          <label class="setting-row">
+            <span class="setting-text">
+              <span class="setting-title">Música del pase de fotos</span>
+              <span class="help">Piezas de Kistol en dominio público (CC0), incluidas en la app.</span>
+            </span>
             <select id="slideshow-music">
               <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
               <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
               <option value="none">Sin música</option>
             </select>
           </label>
-          <p class="help">Piezas de Kistol en dominio público (CC0), incluidas en la app.</p>
           <div class="modal-actions left">
             <button id="save-settings" class="primary-btn">Guardar</button>
           </div>
@@ -468,12 +465,12 @@
 
         <section class="settings-section">
           <h3>Velocidad de las transferencias</h3>
-          <label class="field">
-            <span>Límite de subida (MB/s)</span>
+          <label class="setting-row">
+            <span class="setting-title">Límite de subida (MB/s)</span>
             <input id="upload-limit" type="text" inputmode="decimal" placeholder="Sin límite" autocomplete="off" />
           </label>
-          <label class="field">
-            <span>Límite de descarga (MB/s)</span>
+          <label class="setting-row">
+            <span class="setting-title">Límite de descarga (MB/s)</span>
             <input id="download-limit" type="text" inputmode="decimal" placeholder="Sin límite" autocomplete="off" />
           </label>
           <p class="help">
@@ -582,6 +579,7 @@
             <dt>Esc</dt><dd>Cerrar menús o deseleccionar</dd>
           </dl>
         </section>
+        </div>
       </div>
     </div>
 
@@ -590,7 +588,7 @@
       <div class="modal-card wide photos-card" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="photos-title">
         <div class="modal-head">
           <h2 id="photos-title">Subir desde Fotos</h2>
-          <button id="photos-close" class="icon-btn" aria-label="Cerrar">✕</button>
+          <button id="photos-close" class="icon-btn" aria-label="Cerrar"><span data-icon="close"></span></button>
         </div>
         <p id="photos-where" class="muted"></p>
 
@@ -718,7 +716,7 @@
           <h2 id="viewer-title" class="viewer-title"></h2>
           <span id="viewer-count" class="viewer-count"></span>
           <button id="viewer-download" type="button" class="secondary-btn">Descargar</button>
-          <button id="viewer-close" type="button" class="icon-btn viewer-close" aria-label="Cerrar la vista previa">✕</button>
+          <button id="viewer-close" type="button" class="icon-btn viewer-close" aria-label="Cerrar la vista previa"><span data-icon="close"></span></button>
         </div>
         <div id="viewer-stage" class="viewer-stage">
           <button id="viewer-prev" type="button" class="viewer-nav prev" aria-label="Anterior">‹</button>
@@ -743,7 +741,7 @@
           <button id="slide-play" class="icon-btn" aria-label="Pausar" title="Pausar o seguir (espacio)">❚❚</button>
           <button id="slide-next" class="icon-btn" aria-label="Foto siguiente" title="Siguiente (→)">›</button>
           <button id="slide-mute" class="icon-btn" aria-label="Silenciar música" aria-pressed="false" title="Música (M)">♪</button>
-          <button id="slide-close" class="icon-btn" aria-label="Cerrar el pase" title="Cerrar (Esc)">✕</button>
+          <button id="slide-close" class="icon-btn" aria-label="Cerrar el pase" title="Cerrar (Esc)"><span data-icon="close"></span></button>
         </div>
       </div>
     </div>

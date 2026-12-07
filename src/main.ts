@@ -653,9 +653,119 @@ function hideLoginModal() {
   $("#login-modal").classList.add("hidden");
 }
 
-function showSettings() {
+/** Ajustes' sections, in the order the side lists them, by their title. */
+const SETTINGS_PANES: [string, string, IconName][] = [
+  ["Subidas y vista", "General", "sliders"],
+  ["Velocidad de las transferencias", "Transferencias", "gauge"],
+  ["Sesión", "Sesión", "person"],
+  ["Biblioteca de subidas", "Biblioteca", "library"],
+  ["App O2 Cloud", "App", "app"],
+  ["CLI de O2 Cloud", "CLI", "terminal"],
+  ["Atajos de teclado", "Atajos", "keyboard"],
+];
+let settingsPane = 0;
+const SESSION_PANE = 2;
+const CLI_PANE = 5;
+
+/** Ajustes: one list of sections; the side goes to one, and lights the
+ * one in view. */
+function buildSettingsNav() {
+  const pane = $("#settings-pane");
+  const sections = [...pane.querySelectorAll<HTMLElement>(".settings-section")];
+  // In the side's order.
+  for (const [title] of SETTINGS_PANES) {
+    const section = sections.find((s) => s.querySelector("h3")?.textContent?.trim() === title);
+    if (section) pane.appendChild(section);
+  }
+  pane.addEventListener("scroll", markSettingsPane, { passive: true });
+  const list = $("#settings-nav-list");
+  list.replaceChildren();
+  SETTINGS_PANES.forEach(([title, label, glyph], index) => {
+    const section = sections.find((s) => s.querySelector("h3")?.textContent?.trim() === title);
+    if (!section) return;
+    section.dataset.pane = String(index);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-nav-item";
+    button.dataset.pane = String(index);
+    button.append(icon(glyph, 18), label);
+    button.addEventListener("click", () => showSettingsPane(index, true));
+    list.appendChild(button);
+  });
+}
+
+/** Go to a section of Ajustes (an index of SETTINGS_PANES). */
+function showSettingsPane(index: number, smooth = false) {
+  settingsPane = index;
+  const pane = $("#settings-pane");
+  const section = pane.querySelector<HTMLElement>(`.settings-section[data-pane="${index}"]`);
+  pane.scrollTo({ top: index === 0 || !section ? 0 : section.offsetTop - 16, behavior: smooth ? "smooth" : "auto" });
+  lightSettingsPane(index);
+}
+
+function lightSettingsPane(index: number) {
+  for (const button of document.querySelectorAll<HTMLElement>(".settings-nav-item")) {
+    const current = button.dataset.pane === String(index);
+    button.classList.toggle("active", current);
+    if (current) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+/** The section at the top of the list, or the last at its end. */
+function markSettingsPane() {
+  const pane = $("#settings-pane");
+  const sections = [...pane.querySelectorAll<HTMLElement>(".settings-section")];
+  let current = sections[0];
+  if (pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 4) {
+    current = sections[sections.length - 1];
+  } else {
+    for (const section of sections) {
+      if (section.offsetTop - 40 <= pane.scrollTop) current = section;
+    }
+  }
+  if (current?.dataset.pane) {
+    settingsPane = Number(current.dataset.pane);
+    lightSettingsPane(settingsPane);
+  }
+}
+
+/** Open Ajustes, on `pane` (an index of SETTINGS_PANES) or the last one. */
+function showSettings(pane?: number) {
   populateSettings();
+  showSettingsPane(pane ?? settingsPane);
   $("#settings-modal").classList.remove("hidden");
+}
+
+/** Where the CLI in use comes from, as Ajustes says it. */
+const CLI_SOURCES: Record<string, string> = {
+  bundled: "Incluido en la app",
+  managed: "Actualizado por la app",
+  env: "O2CLOUD_CLI (variable de entorno)",
+};
+
+/** A box of details in Ajustes: «label: value» rows, or a line of text.
+ * A third `true` sets the value in monospace (a path). */
+function fillDetails(box: HTMLElement, rows: (string | null | [string, string, boolean?])[]) {
+  box.replaceChildren();
+  for (const row of rows) {
+    if (!row) continue;
+    const line = document.createElement("div");
+    if (typeof row === "string") {
+      line.className = "detail-note";
+      line.textContent = row;
+    } else {
+      line.className = "detail-row";
+      const label = document.createElement("span");
+      label.className = "detail-label";
+      label.textContent = row[0];
+      const value = document.createElement("span");
+      value.className = row[2] ? "detail-value mono" : "detail-value";
+      value.textContent = row[1];
+      line.append(label, value);
+    }
+    box.appendChild(line);
+  }
 }
 
 function hideSettings() {
@@ -6689,62 +6799,44 @@ function populateSettings() {
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
   ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
-  $("#settings-app-info").textContent = appVersion ? `Versión: ${appVersion}` : "";
+  fillDetails($("#settings-app-info"), appVersion ? [["Versión", appVersion]] : []);
 
   const cliDetails = $("#settings-cli-info");
-  cliDetails.replaceChildren();
   if (state.cli?.available) {
-    const lines = [
-      `Versión: ${state.cli.version} (mínima ${state.cli.minimum_version})`,
-      `Origen: ${state.cli.source}`,
-      `Ruta: ${state.cli.path}`,
+    fillDetails(cliDetails, [
+      ["Versión", `${state.cli.version} (mínima ${state.cli.minimum_version})`],
+      ["Origen", CLI_SOURCES[state.cli.source] ?? state.cli.source],
+      ["Ruta", state.cli.path, true],
       state.cli.supported
         ? ""
         : "El CLI es demasiado antiguo. Pulsa «Buscar actualización» para actualizarlo.",
-    ].filter(Boolean);
-    for (const line of lines) {
-      const div = document.createElement("div");
-      div.textContent = line;
-      cliDetails.appendChild(div);
-    }
+    ]);
   } else {
     cliDetails.textContent =
       "CLI no instalado. Pulsa «Buscar actualización» para descargar la última versión.";
   }
 
-  const libraryDetails = $("#settings-library");
-  libraryDetails.replaceChildren();
   const stats = state.libraryStats;
-  const libraryLines = stats
-    ? [
-        `${plural(stats.files, "archivo", "archivos")} · ${formatSize(stats.bytes)}`,
-        `${plural(stats.copies, "copia", "copias")} en O2 · ${plural(stats.devices, "dispositivo", "dispositivos")}`,
-        `Última sincronización: ${formatAgo(stats.last_sync)}`,
-        stats.pending_snapshot ? "Hay cambios pendientes de subir a O2." : "",
-      ].filter(Boolean)
-    : ["Sin sincronizar todavía."];
-  for (const line of libraryLines) {
-    const div = document.createElement("div");
-    div.textContent = line;
-    libraryDetails.appendChild(div);
-  }
+  fillDetails(
+    $("#settings-library"),
+    stats
+      ? [
+          ["Archivos", `${plural(stats.files, "archivo", "archivos")} · ${formatSize(stats.bytes)}`],
+          ["En O2", `${plural(stats.copies, "copia", "copias")} · ${plural(stats.devices, "dispositivo", "dispositivos")}`],
+          ["Última sincronización", formatAgo(stats.last_sync)],
+          stats.pending_snapshot ? "Hay cambios pendientes de subir a O2." : "",
+        ]
+      : ["Sin sincronizar todavía."],
+  );
 
   const sessionDetails = $("#settings-session");
-  sessionDetails.replaceChildren();
   if (state.session?.logged_in) {
-    const lines = [
-      "Sesión activa",
-      state.session.phone ? `Teléfono: ${state.session.phone}` : "",
-      state.session.storage
-        ? `Almacenamiento: ${storageLabel(state.session.storage)}`
-        : "",
+    fillDetails(sessionDetails, [
+      ["Estado", "Sesión activa"],
+      state.session.phone ? ["Teléfono", state.session.phone] : "",
+      state.session.storage ? ["Almacenamiento", storageLabel(state.session.storage)] : "",
       sessionStoredLabel(state.session.stored),
-    ].filter(Boolean);
-    for (const line of lines) {
-      const div = document.createElement("div");
-      div.textContent = line;
-      sessionDetails.appendChild(div);
-    }
+    ]);
   } else {
     sessionDetails.textContent = "No hay sesión iniciada.";
   }
@@ -7005,7 +7097,8 @@ async function notifyCliUpdate() {
 
 /** Open Settings with focus on one of its controls. */
 function openSettingsAt(selector: string) {
-  showSettings();
+  const pane = $(selector).closest<HTMLElement>(".settings-section")?.dataset.pane;
+  showSettings(pane != null ? Number(pane) : undefined);
   // Runs before the dialog's own focus handling, which then leaves it.
   window.setTimeout(() => {
     const target = $(selector);
@@ -7547,13 +7640,14 @@ async function bootstrap() {
     if (transfersOpen()) closeTransfers();
     else openTransfers();
   });
-  $("#settings-btn").addEventListener("click", showSettings);
+  $("#settings-btn").addEventListener("click", () => showSettings());
   $("#session-badge").addEventListener("click", () => {
-    if (state.session?.logged_in) showSettings();
+    if (state.session?.logged_in) showSettings(SESSION_PANE);
     else showLoginModal();
   });
 
   // Modals
+  buildSettingsNav();
   $("#settings-close").addEventListener("click", hideSettings);
   $("#login-btn").addEventListener("click", () => void startLogin());
   $("#login-cancel").addEventListener("click", hideLoginModal);
@@ -7741,14 +7835,14 @@ async function bootstrap() {
     // would open the CLI's login window on top of ours.
     if (state.session?.logged_in) await refresh({ fresh: true });
   } else if (state.cli?.available) {
-    showSettings();
+    showSettings(CLI_PANE);
     toast(
       `El CLI instalado (${state.cli.version}) es anterior al mínimo (${state.cli.minimum_version}). Actualízalo desde Ajustes.`,
       "error",
       9000,
     );
   } else {
-    showSettings();
+    showSettings(CLI_PANE);
     toast("Instala el CLI de O2 Cloud desde Ajustes para empezar.", "info", 9000);
   }
 }
