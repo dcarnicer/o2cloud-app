@@ -21,6 +21,10 @@ CLI objetivo: **2.2.0** (2.0.0 y 2.0.1 del 6 dic, 2.1.0 y 2.2.0 del 7 dic).
   mueve la sesión al llavero y una 1.x ya no la lee, así que volver a 1.9.1
   no sería gratis de todos modos. Un arreglo urgente se hace en `main`.
 - **Rama única** `cli-v2-ux`, sin PRs por fase.
+- **Cúmulo 1.0** (7 dic): la app se renombra a «Cúmulo» («Cliente para O2 Cloud y Movistar
+  Cloud»), con el icono C «Ventana», para no usar la marca de Telefónica como nombre y logo.
+  La rama sale entera como **1.0.0** (CLI 2.x, llavero, rediseño, nombre e icono), sin RC;
+  la actualización desde la 0.5.6 se prueba con borradores. Plan: `design/renombre/PLAN.md`.
 - **Sesión en el llavero del sistema** (7 dic): la app ya no fuerza
   `O2CLOUD_KEYCHAIN=0`; la 2.x mueve los secretos al Llavero de macOS, al
   Administrador de credenciales de Windows o al Secret Service de Linux, y

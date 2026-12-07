@@ -1,5 +1,13 @@
 # Renombrar la app: «O2 Cloud» → «Cúmulo»
 
+> **Decidido por el dueño (7 dic 2026):** la app pasa a llamarse **Cúmulo** con el icono
+> **C «Ventana»** (`design/icono/c-ventana.svg`) y el acento azul actual. No habrá 0.5.7:
+> el cambio de nombre e icono se hace en la rama `cli-v2-ux` y sale todo junto (CLI 2.x,
+> llavero, rediseño, nombre e icono) como **Cúmulo 1.0.0**, sin versiones RC; la
+> actualización desde la 0.5.6 se prueba con borradores sin publicar, con los pasos que
+> ejecuta el actualizador (ver «Comprobaciones»). `main` sigue en 0.5.x solo para arreglos.
+
+
 Plan de trabajo (7 dic 2026, rama `cli-v2-ux` @ `ae1a182`). Los números de línea
 son de esa revisión; en `main` pueden variar (búscalos con `git grep`).
 
