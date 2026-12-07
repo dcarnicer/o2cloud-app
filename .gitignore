@@ -36,3 +36,6 @@ auth.json
 *.o2part.*
 *.o2manifest.json
 *.o2split.json
+
+# UI capture harness (scripts/ui-harness): its own dependencies
+scripts/ui-harness/node_modules/

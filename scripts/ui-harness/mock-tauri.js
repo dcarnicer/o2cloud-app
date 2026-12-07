@@ -1,0 +1,791 @@
+// Simulación del IPC de Tauri para capturar la interfaz en Chrome headless.
+//
+// Se inyecta con `page.addInitScript` antes que la app, tras definir
+// `window.__HARNESS_FIXTURE__` (datos sintéticos, fixture.mjs) y
+// `window.__HARNESS_CONFIG__` (lo que cambia cada escenario). Define
+// `window.__TAURI_INTERNALS__` (invoke, transformCallback, metadata) y
+// `window.__TAURI_EVENT_PLUGIN_INTERNALS__`, y deja en `window.__harness`
+// lo que el guion de capturas usa: emitir eventos, ver las llamadas, etc.
+//
+// Cada comando que la app invoca se contesta con las formas exactas del
+// backend (src-tauri/src/types.rs, commands.rs). Un comando sin simular se
+// rechaza con un error claro y queda anotado en `__harness.unknown`.
+
+(() => {
+  "use strict";
+  const F = window.__HARNESS_FIXTURE__;
+  const C = Object.assign(
+    {
+      session: "in",
+      queue: null,
+      delays: {},
+      fail: {},
+      failOnce: {},
+      appUpdate: null,
+      cliUpdate: null,
+      photosStatus: "authorized",
+      emptyTrash: false,
+      emptyShares: false,
+      libraryCheck: null,
+      latency: 25,
+    },
+    window.__HARNESS_CONFIG__ || {},
+  );
+  if (!F) throw new Error("harness: falta __HARNESS_FIXTURE__");
+
+  /** Comandos contestándose ahora (sin contar los que no acaban nunca). */
+  const state = { pending: 0 };
+  const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+  const calls = [];
+  const unknown = [];
+  const dialogs = [];
+
+  // ---------- Imágenes sintéticas (SVG en data URL) ----------
+
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+  function hills(r, w, h, base, amp, freq) {
+    const phase = r() * Math.PI * 2;
+    let d = `M0 ${h}`;
+    for (let x = 0; x <= w; x += w / 24) {
+      d += ` L${x.toFixed(1)} ${(h * base + Math.sin((x / w) * freq + phase) * h * amp).toFixed(1)}`;
+    }
+    return `${d} L${w} ${h} Z`;
+  }
+
+  /** Una «foto»: cielo, sol y colinas; los vídeos, más oscuros (atardecer). */
+  function sceneSvg(seed, w, h, video = false) {
+    const r = rng(seed);
+    const hue = Math.floor(r() * 360);
+    const light = video ? 46 : 80;
+    const sx = w * (0.2 + r() * 0.6);
+    const sy = h * (0.16 + r() * 0.22);
+    return svgUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+        `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">` +
+        `<stop offset="0" stop-color="hsl(${hue} 70% ${light}%)"/>` +
+        `<stop offset="1" stop-color="hsl(${(hue + 40) % 360} 60% ${light - 22}%)"/></linearGradient></defs>` +
+        `<rect width="${w}" height="${h}" fill="url(#s)"/>` +
+        `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${(Math.min(w, h) * 0.08).toFixed(1)}" fill="hsl(${(hue + 20) % 360} 90% ${video ? 70 : 92}%)"/>` +
+        `<path d="${hills(r, w, h, 0.62, 0.07, 5)}" fill="hsl(${(hue + 150) % 360} 38% ${video ? 26 : 42}%)"/>` +
+        `<path d="${hills(r, w, h, 0.78, 0.05, 8)}" fill="hsl(${(hue + 170) % 360} 45% ${video ? 16 : 30}%)"/>` +
+        `</svg>`,
+    );
+  }
+
+  /** La primera página de un PDF: cabecera de color y líneas de texto. */
+  function pdfSvg(seed, w, h) {
+    const r = rng(seed);
+    const hue = Math.floor(r() * 360);
+    let lines = "";
+    const margin = w * 0.1;
+    for (let y = h * 0.26; y < h * 0.9; y += h * 0.045) {
+      const len = (w - margin * 2) * (0.55 + r() * 0.45);
+      lines += `<rect x="${margin}" y="${y.toFixed(1)}" width="${len.toFixed(1)}" height="${(h * 0.014).toFixed(1)}" rx="2" fill="#cbd5e1"/>`;
+    }
+    return svgUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+        `<rect width="${w}" height="${h}" fill="#ffffff"/>` +
+        `<rect width="${w}" height="${(h * 0.12).toFixed(1)}" fill="hsl(${hue} 55% 45%)"/>` +
+        `<rect x="${margin}" y="${(h * 0.16).toFixed(1)}" width="${(w * 0.5).toFixed(1)}" height="${(h * 0.035).toFixed(1)}" rx="3" fill="#334155"/>` +
+        lines +
+        `</svg>`,
+    );
+  }
+
+  /** Una «cara» abstracta para Personas (sin rasgos). */
+  function personSvg(seed, w, h) {
+    const r = rng(seed);
+    const hue = Math.floor(r() * 360);
+    return svgUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+        `<rect width="${w}" height="${h}" fill="hsl(${hue} 45% 78%)"/>` +
+        `<circle cx="${w / 2}" cy="${h * 0.4}" r="${w * 0.18}" fill="hsl(${hue} 30% 42%)"/>` +
+        `<ellipse cx="${w / 2}" cy="${h * 0.98}" rx="${w * 0.34}" ry="${h * 0.3}" fill="hsl(${hue} 30% 42%)"/>` +
+        `</svg>`,
+    );
+  }
+
+  // ---------- Árbol de carpetas y archivos ----------
+
+  const VIDEO = /\.(mov|mp4|m4v|3gp|avi|mkv|webm)$/i;
+  const IMAGE = /\.(jpe?g|png|heic|heif|gif|webp|tiff?)$/i;
+  const PDF = /\.pdf$/i;
+  const AUDIO = /\.(mp3|m4a|flac|wav|aac|ogg)$/i;
+  const DOC = /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|txt|rtf|epub)$/i;
+
+  /** Todo archivo conocido, por ID: para miniaturas y búsquedas. */
+  const files = new Map();
+  /** IDs a los que O2 «aún no» ha hecho miniatura. */
+  const noThumbnail = new Set();
+
+  function register(list, folderPath) {
+    for (const f of list) {
+      if (f.normal_id != null) files.set(f.normal_id, { file: f, folderPath });
+    }
+    return list;
+  }
+
+  const folders = new Map(Object.entries(F.folders).map(([id, f]) => [Number(id), f]));
+  for (const f of folders.values()) register(f.files, f.path);
+  register(F.root.files, "/");
+
+  let generatedId = 300_000;
+  const madridIso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  function logicalFile(name, size, date, added = date) {
+    return {
+      name,
+      size,
+      date,
+      added,
+      chunked: false,
+      cli_split: false,
+      manifest_id: null,
+      normal_id: generatedId++,
+      parts: [],
+      incomplete: false,
+    };
+  }
+
+  /** El contenido de una carpeta que fixture.mjs solo describe (`gen`). */
+  function generated(entry) {
+    if (entry.generatedFiles) return entry.generatedFiles;
+    const r = rng(entry.id);
+    const list = [];
+    const start = Date.UTC(2023 + (entry.id % 3), entry.id % 11, 2);
+    for (let i = 0; i < entry.count; i++) {
+      const when = madridIso(start + i * 3_600_000 * (2 + Math.floor(r() * 30)));
+      if (entry.gen === "photos") {
+        const video = i % 9 === 4;
+        const name = video ? `VID_${4400 + entry.id + i}.mp4` : `IMG_${3000 + (entry.id % 900) + i}.jpg`;
+        list.push(logicalFile(name, Math.round((video ? 60 + r() * 400 : 2 + r() * 4) * 1024 ** 2), when));
+      } else if (entry.gen === "scans") {
+        list.push(logicalFile(`Escaneo ${String(i + 1).padStart(3, "0")}.jpg`, Math.round((1 + r() * 3) * 1024 ** 2), when));
+      } else if (entry.gen === "slides") {
+        const ext = i % 3 === 0 ? "pdf" : "pptx";
+        list.push(logicalFile(`Presentación ${String(i + 1).padStart(2, "0")}.${ext}`, Math.round((0.5 + r() * 12) * 1024 ** 2), when));
+      } else {
+        const ext = ["docx", "pdf", "xlsx", "pdf", "txt"][i % 5];
+        list.push(logicalFile(`Documento ${String(i + 1).padStart(2, "0")}.${ext}`, Math.round((20 + r() * 900) * 1024), when));
+      }
+    }
+    entry.generatedFiles = register(list, entry.path);
+    return list;
+  }
+
+  const filesOf = (entry) => (entry.gen ? generated(entry) : entry.files);
+
+  function folderSize(entry) {
+    let size = filesOf(entry).reduce((sum, f) => sum + f.size, 0);
+    for (const id of entry.folders) size += folderSize(folders.get(id));
+    return size;
+  }
+
+  /** Una carpeta como `RemoteFolder`. */
+  const remoteFolder = (entry) => ({
+    id: entry.id,
+    name: entry.name,
+    files: filesOf(entry).length,
+    size: folderSize(entry),
+  });
+
+  // ---------- Cámara ----------
+
+  let cameraFiles = null;
+  function camera() {
+    if (cameraFiles) return cameraFiles;
+    cameraFiles = [];
+    const r = rng(2026);
+    for (const { year, count } of F.cameraYears) {
+      for (let i = 0; i < count; i++) {
+        const known = year !== "Sin fecha";
+        const ms = known ? Date.UTC(Number(year), 0, 1) + Math.floor(r() * 330) * 86_400_000 + Math.floor(r() * 86_400_000) : 0;
+        const video = i % 8 === 3;
+        const name = video
+          ? `VID_${year === "Sin fecha" ? "0000" : year}${String(1000 + i)}.mp4`
+          : `IMG_${known ? year.slice(2) : "00"}${String(i + 100).padStart(4, "0")}.jpg`;
+        const size = Math.round((video ? 40 + r() * 500 : 1.5 + r() * 5) * 1024 ** 2);
+        const date = known ? madridIso(ms) : null;
+        cameraFiles.push({ year, file: logicalFile(name, size, date, known ? madridIso(ms + 86_400_000) : madridIso(Date.UTC(2026, 10, 3))) });
+      }
+    }
+    register(cameraFiles.map((c) => c.file), "/");
+    return cameraFiles;
+  }
+
+  function cameraYears() {
+    const all = camera();
+    const folder = (key, name, list, kind) => ({
+      key,
+      name,
+      files: list.length,
+      size: list.reduce((sum, c) => sum + c.file.size, 0),
+      kind,
+    });
+    return [
+      folder("camera/all", "Todo", all, "all"),
+      ...F.cameraYears.map(({ year }) =>
+        folder(year === "Sin fecha" ? "camera/unknown" : `camera/${year}`, year, all.filter((c) => c.year === year), "year"),
+      ),
+    ];
+  }
+
+  // ---------- Música ----------
+
+  const fold = (text) => (text ?? "").toLowerCase();
+  const folderOf = (path) => {
+    const at = (path ?? "/").lastIndexOf("/");
+    return at <= 0 ? "/" : path.slice(0, at);
+  };
+
+  /** Como `album_keys` (commands.rs): `<artista>\u001f<álbum>` en minúsculas. */
+  function albumKeys(songs) {
+    const shelves = new Map();
+    for (const song of songs) {
+      const album = fold(song.album);
+      const artist = fold(song.artist);
+      if (!album || !artist) continue;
+      const key = `${album}|${folderOf(song.path)}`;
+      const shelf = shelves.get(key) ?? { artists: new Set(), tracks: new Map(), two: false };
+      shelves.set(key, shelf);
+      if (song.track != null) {
+        if (!shelf.tracks.has(song.track)) shelf.tracks.set(song.track, artist);
+        shelf.two ||= shelf.tracks.get(song.track) !== artist;
+      }
+      shelf.artists.add(artist);
+    }
+    return songs.map((song) => {
+      const album = fold(song.album);
+      if (!album) return "\u001f";
+      const shelf = shelves.get(`${album}|${folderOf(song.path)}`);
+      let artist = fold(song.artist);
+      if (shelf && shelf.artists.size > 1 && !shelf.two) artist = "varios artistas";
+      else if (shelf && shelf.artists.size === 1) artist = [...shelf.artists][0];
+      return `${artist}\u001f${album}`;
+    });
+  }
+
+  const songKeys = albumKeys(F.songs);
+
+  function musicAlbums() {
+    const albums = new Map();
+    F.songs.forEach((song, index) => {
+      const key = songKeys[index];
+      const [artist, album] = key.split("\u001f");
+      const entry = albums.get(key) ?? { key, album, artist, name: null, artistTag: null, files: 0, size: 0 };
+      albums.set(key, entry);
+      entry.files++;
+      entry.size += song.file.size;
+      entry.name ??= song.album;
+      entry.artistTag ??= song.artist;
+    });
+    return [...albums.values()]
+      .sort((a, b) => Number(!a.album) - Number(!b.album) || (a.album < b.album ? -1 : a.album > b.album ? 1 : 0) || (a.artist < b.artist ? -1 : 1))
+      .map((a) => ({
+        key: `media:music-album:${a.key}`,
+        name: a.name ?? "Sin álbum",
+        files: a.files,
+        size: a.size,
+        kind: "music-album",
+        ...(a.album ? { artist: a.artist === "varios artistas" ? "Varios artistas" : a.artistTag ?? undefined } : {}),
+      }));
+  }
+
+  function musicFolders() {
+    const byFolder = new Map();
+    for (const song of F.songs) {
+      const folder = folderOf(song.path);
+      const entry = byFolder.get(folder) ?? { files: 0, size: 0 };
+      byFolder.set(folder, entry);
+      entry.files++;
+      entry.size += song.file.size;
+    }
+    return [...byFolder.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([folder, entry]) => ({
+        key: `media:music-folder:${folder}`,
+        name: folder === "/" ? "O2 Cloud (raíz)" : folder.replace(/^\//, ""),
+        files: entry.files,
+        size: entry.size,
+        kind: "music-folder",
+      }));
+  }
+
+  const streamUrl = (id) => `https://media.harness.invalid/stream/${id}.wav`;
+  function tracks() {
+    return F.songs.map((song, index) => ({
+      id: song.file.normal_id,
+      name: song.file.name,
+      path: song.path,
+      duration: song.duration,
+      url: streamUrl(song.file.normal_id),
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      track: song.track,
+      genre: song.genre,
+      album_key: songKeys[index],
+    }));
+  }
+
+  // ---------- Recuerdos ----------
+
+  const labelKinds = { moments: "moments", places: "places", people: "people" };
+  function labelFolder(kind, label) {
+    const folder = {
+      key: `label:${label.id}`,
+      name: label.name,
+      files: label.files,
+      size: 0,
+      kind: `label-${kind}`,
+    };
+    folder.thumbnail = kind === "people" ? personSvg(label.id, 320, 320) : sceneSvg(label.id, 480, 320);
+    if (label.location) folder.location = label.location;
+    if (kind === "moments" && label.date) folder.date = `${label.date}T12:00:00Z`;
+    return folder;
+  }
+
+  function findLabel(id) {
+    for (const kind of Object.keys(labelKinds)) {
+      const label = F.labels[kind].find((l) => String(l.id) === String(id));
+      if (label) return { kind, label };
+    }
+    return null;
+  }
+
+  const labelFileCache = new Map();
+  function labelFiles(id) {
+    if (labelFileCache.has(id)) return labelFileCache.get(id);
+    const found = findLabel(id);
+    if (!found) throw "Etiqueta no válida";
+    const { label } = found;
+    const r = rng(label.id);
+    const base = label.date ? Date.parse(`${label.date}T09:00:00Z`) : Date.UTC(2025, 4, 1);
+    const list = [];
+    for (let i = 0; i < Math.min(label.files, 240); i++) {
+      const video = i % 10 === 7;
+      const name = video ? `VID_${String(label.id).slice(-3)}${i}.mp4` : `IMG_${5000 + ((label.id * 7) % 3000) + i}.jpg`;
+      list.push(logicalFile(name, Math.round((video ? 50 + r() * 300 : 1.8 + r() * 4) * 1024 ** 2), madridIso(base + i * 1_900_000)));
+    }
+    register(list, "/");
+    labelFileCache.set(id, list);
+    return list;
+  }
+
+  // ---------- Listados ----------
+
+  const listing = (extra) => ({ path: "/", folders: [], files: [], warnings: [], virtual_folders: [], stale: false, ...extra });
+
+  function listDir({ folderId, path, virtualPath }) {
+    const v = virtualPath ?? null;
+    if (v?.startsWith("labels:")) {
+      const kind = v.slice("labels:".length);
+      const labels = F.labels[kind] ?? [];
+      return listing({ virtual_folders: labels.map((label) => labelFolder(kind, label)) });
+    }
+    if (v?.startsWith("label:")) return listing({ files: labelFiles(v.slice("label:".length)) });
+    if (v?.startsWith("media:music-folder:")) {
+      const folder = v.slice("media:music-folder:".length);
+      return listing({ files: F.songs.filter((s) => folderOf(s.path) === folder).map((s) => s.file) });
+    }
+    if (v?.startsWith("media:music-album:")) {
+      const key = v.slice("media:music-album:".length);
+      const inAlbum = F.songs.filter((_, i) => songKeys[i] === key);
+      inAlbum.sort((a, b) => (a.track ?? 1e9) - (b.track ?? 1e9) || fold(a.file.name).localeCompare(fold(b.file.name)));
+      return listing({ files: inAlbum.map((s) => s.file) });
+    }
+    if (v === "media:music") {
+      return listing({ files: F.songs.map((s) => s.file), virtual_folders: [...musicAlbums(), ...musicFolders()] });
+    }
+    if (v === "media:documents") {
+      const docs = [];
+      for (const { file } of files.values()) if (DOC.test(file.name)) docs.push(file);
+      return listing({ files: docs });
+    }
+    if (v === "camera") return listing({ virtual_folders: cameraYears() });
+    if (v?.startsWith("camera/")) {
+      const year = v.slice("camera/".length);
+      const all = camera();
+      const chosen = year === "all" ? all : all.filter((c) => c.year === (year === "unknown" ? "Sin fecha" : year));
+      return listing({ files: chosen.map((c) => c.file) });
+    }
+    if (v) throw `Vista desconocida: ${v}`;
+    if (folderId == null && (!path || path === "/")) {
+      const virtual = [];
+      if (settings.group_camera) {
+        const all = camera();
+        virtual.push({ key: "camera", name: "Cámara", files: all.length, size: all.reduce((s, c) => s + c.file.size, 0), kind: "camera" });
+      }
+      return listing({
+        folders: F.root.folders.map((id) => remoteFolder(folders.get(id))),
+        files: F.root.files,
+        virtual_folders: virtual,
+      });
+    }
+    const entry = folders.get(Number(folderId));
+    if (!entry) throw `No existe la carpeta ${folderId}`;
+    return listing({
+      path: entry.path,
+      folders: entry.folders.map((id) => remoteFolder(folders.get(id))),
+      files: filesOf(entry),
+    });
+  }
+
+  const normalize = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+  function searchAccount({ query }) {
+    const needle = normalize(String(query).trim());
+    if (needle.length < 2) throw "Escribe al menos 2 letras para buscar en toda la cuenta.";
+    const found = { folders: [], files: [], truncated: false };
+    for (const entry of folders.values()) {
+      if (normalize(entry.name).includes(needle)) found.folders.push({ id: entry.id, name: entry.name, path: entry.path });
+    }
+    found.folders.sort((a, b) => a.path.toLowerCase().localeCompare(b.path.toLowerCase()));
+    const byFolder = new Map();
+    for (const { file, folderPath } of files.values()) {
+      if (!normalize(file.name).includes(needle)) continue;
+      const list = byFolder.get(folderPath) ?? [];
+      byFolder.set(folderPath, list);
+      list.push({ ...file, folder_path: folderPath });
+    }
+    for (const key of [...byFolder.keys()].sort()) found.files.push(...byFolder.get(key));
+    return found;
+  }
+
+  function fileThumbnails({ ids }) {
+    const out = [];
+    for (const id of ids) {
+      const known = files.get(id);
+      if (!known || noThumbnail.has(id)) continue;
+      const name = known.file.name;
+      const portrait = id % 5 === 2;
+      if (PDF.test(name)) {
+        out.push({ id, type: "file", thumbnail: pdfSvg(id, 240, 320), preview: pdfSvg(id, 1080, 1440) });
+      } else if (VIDEO.test(name)) {
+        out.push({ id, type: "video", thumbnail: sceneSvg(id, 320, 180, true), preview: sceneSvg(id, 1440, 810, true) });
+      } else if (IMAGE.test(name)) {
+        out.push({
+          id,
+          type: "picture",
+          thumbnail: portrait ? sceneSvg(id, 240, 320) : sceneSvg(id, 320, 240),
+          preview: portrait ? sceneSvg(id, 1080, 1440) : sceneSvg(id, 1440, 1080),
+        });
+      }
+    }
+    return out;
+  }
+
+  // Un vídeo recién subido y una foto: O2 aún no tiene su miniatura.
+  for (const { file } of files.values()) {
+    if (file.name === "IMG_2066.MOV" || file.name === "IMG_2082.HEIC") noThumbnail.add(file.normal_id);
+  }
+
+  // ---------- Estado que cambia ----------
+
+  const settings = clone(F.settings);
+  let sessionCalls = 0;
+  function session() {
+    const sequence = Array.isArray(C.session) ? C.session : [C.session];
+    const now = sequence[Math.min(sessionCalls++, sequence.length - 1)];
+    if (now === "in") return clone(F.session);
+    return {
+      logged_in: false,
+      raw: "",
+      phone: null,
+      since: null,
+      session: null,
+      renews_silently: false,
+      login: null,
+      stored: null,
+      profile: null,
+      storage: null,
+    };
+  }
+
+  let queue = clone(C.queue) ?? { jobs: [], paused: null };
+
+  function photoMatches({ assets }) {
+    return assets.map((asset, index) => {
+      const n = Number(asset.name.match(/\d+/)?.[0] ?? index);
+      const elsewhere = n % 5 === 0;
+      const here = n % 7 === 0;
+      return {
+        asset_id: asset.id,
+        sha256: null,
+        in_target: here,
+        copies:
+          elsewhere || here
+            ? [
+                {
+                  folder_id: here ? null : 1000,
+                  folder_path: here ? "/" : "/Viajes",
+                  remote_id: 80_000 + n,
+                  remote_name: asset.name,
+                  display_name: asset.name,
+                },
+              ]
+            : [],
+      };
+    });
+  }
+
+  function photosList(args) {
+    let list = F.photos.assets;
+    if (args.mediaType === "video") list = list.filter((a) => a.media_type === "video");
+    else if (args.mediaType === "photo") list = list.filter((a) => a.media_type === "photo");
+    if (args.albumId) list = list.filter((_, i) => i % 4 === 1);
+    if (args.favoritesOnly) list = list.filter((_, i) => i % 6 === 0);
+    if (args.startMs != null) list = list.filter((a) => a.date >= args.startMs);
+    if (args.endMs != null) list = list.filter((a) => a.date <= args.endMs);
+    const page = list.slice(args.offset ?? 0, (args.offset ?? 0) + (args.limit ?? 300));
+    return { assets: page, total: list.length, truncated: (args.offset ?? 0) + page.length < list.length };
+  }
+
+  // ---------- Eventos ----------
+
+  const callbacks = new Map();
+  let nextCallback = 1;
+  const listeners = new Map();
+  let nextEventId = 1;
+
+  function transformCallback(callback, once = false) {
+    const id = nextCallback++;
+    callbacks.set(id, { callback, once });
+    return id;
+  }
+  function unregisterCallback(id) {
+    callbacks.delete(id);
+  }
+  function runCallback(id, data) {
+    const entry = callbacks.get(id);
+    if (!entry) return;
+    if (entry.once) callbacks.delete(id);
+    entry.callback(data);
+  }
+  function emit(event, payload) {
+    const list = listeners.get(event) ?? [];
+    for (const listener of list) runCallback(listener.handler, { event, id: listener.id, payload: clone(payload) });
+    return list.length;
+  }
+
+  // ---------- Comandos ----------
+
+  const handlers = {
+    // Tauri y sus plugins
+    "plugin:event|listen": ({ event, handler }) => {
+      const id = nextEventId++;
+      const list = listeners.get(event) ?? [];
+      listeners.set(event, list);
+      list.push({ id, handler });
+      return id;
+    },
+    "plugin:event|unlisten": ({ event, eventId }) => {
+      const list = listeners.get(event) ?? [];
+      listeners.set(event, list.filter((l) => l.id !== eventId));
+      return null;
+    },
+    "plugin:app|version": () => F.appVersion,
+    "plugin:path|join": ({ paths }) => paths.join("/").replace(/\/+/g, "/"),
+    "plugin:updater|check": () =>
+      C.appUpdate
+        ? { rid: 1, currentVersion: F.appVersion, version: C.appUpdate, date: "2026-12-06T18:00:00Z", body: "", rawJson: {} }
+        : null,
+    "plugin:resources|close": () => null,
+    "plugin:process|restart": () => null,
+    "plugin:process|exit": () => null,
+    "plugin:dialog|message": (args) => {
+      dialogs.push(args);
+      return C.dialogAnswer ?? "Cancel";
+    },
+    "plugin:dialog|open": (args) => {
+      dialogs.push({ open: args.options });
+      return null;
+    },
+    "plugin:dialog|save": (args) => {
+      dialogs.push({ save: args.options });
+      return null;
+    },
+
+    // La app
+    get_cli_info: () => F.cli,
+    get_settings: () => settings,
+    save_settings: ({ settings: next }) => Object.assign(settings, next),
+    photos_access_status: () => ({ available: true, status: C.photosStatus }),
+    photos_request_access: () => ({ available: true, status: "authorized" }),
+    library_status: () => ({ ...F.library, last_sync: Date.now() - 40 * 60_000 }),
+    library_sync: () => ({ ...F.library, last_sync: Date.now() }),
+    library_reconcile: () => ({ ...F.library, last_sync: Date.now() }),
+    library_forget: () => ({ ...F.library, files: 0, bytes: 0, copies: 0, last_sync: null }),
+    library_index_manifests: () => ({ ...F.library, last_sync: Date.now() }),
+    library_match_photos: photoMatches,
+    library_check_paths: ({ paths }) =>
+      C.libraryCheck ??
+      paths.map((path, index) => ({
+        path,
+        sha256: null,
+        copies:
+          index % 2 === 0
+            ? [{ folder_id: 1000, folder_path: "/Viajes", remote_id: 60_000 + index, remote_name: path.split("/").pop(), display_name: path.split("/").pop() }]
+            : [],
+        in_target: false,
+        is_file: true,
+      })),
+    check_local_files: () => [],
+    get_session_status: session,
+    get_quota: () => F.storage,
+    login: () => clone(F.session),
+    logout: () => null,
+    check_cli_update: () =>
+      C.cliUpdate ?? { current: F.cli.version, latest: F.cli.version, update_available: false, asset_name: null, asset_url: null, notes: null },
+    list_dir: listDir,
+    search_account: searchAccount,
+    file_thumbnails: fileThumbnails,
+    label_slides: ({ id }) =>
+      labelFiles(String(id))
+        .filter((f) => IMAGE.test(f.name))
+        .slice(0, 40)
+        .map((f) => ({ id: f.normal_id, name: f.name, date: f.date, preview: sceneSvg(f.normal_id, 1440, 1080) })),
+    music_tracks: tracks,
+    list_shares: () => (C.emptyShares ? [] : F.shares),
+    share_entry: ({ id }) => {
+      const folder = folders.get(Number(id));
+      return {
+        id: 620_000 + (Number(id) % 1000),
+        url: `https://cloud.o2online.es/s/${folder ? "Fq7RtW2pXm" : "Kd4nVb8sLz"}`,
+        path: folder ? folder.path : null,
+        folder: !!folder,
+      };
+    },
+    unshare_link: () => null,
+    trash_list: () => (C.emptyTrash ? { items: [], trash_size: 0, trash_expiry_minutes: 86_400, truncated: false } : F.trash),
+    trash_restore: ({ items }) => ({ done: items, failed: [], warnings: [] }),
+    trash_delete: ({ items }) => ({ done: items, failed: [], warnings: [] }),
+    trash_empty: () => ({ folders: 3, files: 12, freed: F.trash.trash_size, left: 0, purged: 0, not_deleted: [] }),
+    // `CreatedFolder`: un `RemoteFolder` (sin ruta) y si se creó.
+    create_folder: ({ name }) => ({ folder: { id: 9_001, name, files: 0, size: 0 }, created: true }),
+    rename_entry: () => null,
+    move_entries: () => null,
+    copy_entries: () => null,
+    delete_entries: () => null,
+    photos_albums: () => ({ albums: F.photos.albums }),
+    photos_list: photosList,
+    photos_thumbnail: ({ assetId }) => {
+      const index = F.photos.assets.findIndex((a) => a.id === assetId);
+      return { data: F.photos.pngs[Math.max(0, index) % F.photos.pngs.length] };
+    },
+    queue_view: () => queue,
+    queue_add: ({ jobs }) => {
+      queue = { ...queue, jobs: [...queue.jobs, ...jobs.map((job) => ({ ...job, state: "queued", message: "", partials: [] }))] };
+      return null;
+    },
+    queue_remove: () => ({ trashed: 0, kept: 0 }),
+    queue_retry: () => null,
+    queue_pause: () => null,
+    queue_resume: () => null,
+    queue_clear_finished: () => ({ trashed: 0, kept: 0 }),
+    queue_conflicts_answered: () => null,
+    cli_debug_report: () => "/Users/usuario/Desktop/o2cloud-informe.zip",
+  };
+
+  function invoke(cmd, args = {}, options) {
+    calls.push({ cmd, args: summarize(args), at: performance.now() });
+    const handler = handlers[cmd];
+    if (!handler) {
+      unknown.push(cmd);
+      console.error(`[harness] comando sin simular: ${cmd}`);
+      return Promise.reject(`harness: comando sin simular «${cmd}»`);
+    }
+    const delay = C.delays[cmd];
+    if (delay === "never") return new Promise(() => {});
+    const counted = !cmd.startsWith("plugin:event|");
+    if (counted) state.pending++;
+    return new Promise((resolve, reject) => {
+      const run = () => {
+        if (counted) state.pending--;
+        if (C.failOnce[cmd]) {
+          const message = C.failOnce[cmd];
+          delete C.failOnce[cmd];
+          reject(message);
+          return;
+        }
+        if (C.fail[cmd]) {
+          reject(C.fail[cmd]);
+          return;
+        }
+        try {
+          resolve(clone(handler(args, options)));
+        } catch (error) {
+          reject(typeof error === "string" ? error : String(error));
+        }
+      };
+      // Los listeners se registran al momento, como en Tauri.
+      if (cmd.startsWith("plugin:event|")) run();
+      else window.setTimeout(run, typeof delay === "number" ? delay : C.latency);
+    });
+  }
+
+  function summarize(args) {
+    try {
+      const text = JSON.stringify(args);
+      return text.length > 400 ? `${text.slice(0, 400)}…` : JSON.parse(text);
+    } catch {
+      return String(args);
+    }
+  }
+
+  window.__TAURI_INTERNALS__ = {
+    invoke,
+    transformCallback,
+    unregisterCallback,
+    runCallback,
+    callbacks,
+    convertFileSrc: (path) => path,
+    metadata: {
+      currentWindow: { label: "main" },
+      currentWebview: { windowLabel: "main", label: "main" },
+    },
+    plugins: {},
+  };
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener(event, eventId) {
+      const list = listeners.get(event) ?? [];
+      listeners.set(event, list.filter((l) => l.id !== eventId));
+    },
+  };
+
+  window.__harness = {
+    get pending() {
+      return state.pending;
+    },
+    config: C,
+    calls,
+    unknown,
+    dialogs,
+    emit,
+    events: () => [...listeners.entries()].filter(([, l]) => l.length).map(([e]) => e),
+    /** El backend cambia la cola: queue_view la devuelve y se avisa. */
+    setQueue(view) {
+      queue = clone(view);
+      emit("queue-changed", queue);
+    },
+    /** Progreso de una transferencia en pasos reales de tiempo (para su velocidad). */
+    async progress(item, { to, steps = 6, every = 300 } = {}) {
+      const from = item.bytes_done;
+      for (let i = 0; i <= steps; i++) {
+        const bytes = Math.round(from + ((to - from) * i) / steps);
+        emit("transfer-progress", { ...item, bytes_done: bytes });
+        if (i < steps) await new Promise((r) => window.setTimeout(r, every));
+      }
+    },
+  };
+})();

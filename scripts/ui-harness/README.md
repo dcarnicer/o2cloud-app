@@ -1,0 +1,160 @@
+# Arnés de capturas de la interfaz
+
+Captura cada pantalla y estado del front de O2 Cloud en Chrome headless, con el
+IPC de Tauri simulado y datos sintéticos. Sirve de línea base para el rediseño
+y, después, para comprobarlo: se vuelve a ejecutar y se comparan las capturas.
+
+Nunca abre la app real, ni `tauri dev`, ni el CLI, ni toca
+`~/Library/Application Support/es.dabi.o2cloud` (la cola, la sesión): todo lo que
+la app pide al backend lo contesta `mock-tauri.js`.
+
+## Uso
+
+Requisitos: Node 22 o posterior y Google Chrome instalado (se usa el del sistema;
+no se descarga ningún navegador).
+
+```sh
+npm --prefix scripts/ui-harness install      # la primera vez
+node scripts/ui-harness/capture.mjs          # todas las capturas y axe.json
+```
+
+Opciones:
+
+| Opción | Qué hace |
+| --- | --- |
+| `--only nombre[,nombre…]` | Solo esos escenarios: por nombre (`carpeta`), por número (`04`) o por parte del nombre (`modal`). |
+| `--width 1100` | Captura cada escenario elegido solo a ese ancho (alto: 700 para 900, 800 para 1280, 900 para 1440; si no, ancho × 0,625; o `--height`). Añade `-1100` al nombre. |
+| `--height 750` | Alto con `--width`. |
+| `--scale 2` | Capturas a 2× (retina). Por defecto, 1×. |
+| `--no-build` | No ejecuta `npm run build`: usa el `dist/` que haya. |
+| `--no-axe` | No ejecuta axe-core. |
+| `--list` | Lista los escenarios con su número. |
+| `--headed` | Abre Chrome con ventana (para depurar un escenario). |
+
+Ejemplo para revisar el rediseño de una pantalla a un ancho intermedio:
+
+```sh
+node scripts/ui-harness/capture.mjs --only carpeta,busqueda --width 1100
+```
+
+Lo que hace, en orden:
+
+1. `npm run build` en la raíz del repo (salvo `--no-build`).
+2. `npx vite preview --port 5199 --strictPort` en segundo plano (si ya hay uno
+   respondiendo en el 5199, lo reutiliza). El 1420 es el de `tauri dev`: no se toca.
+3. Abre el Chrome del sistema con `playwright-core` (`channel: "chrome"`, headless).
+4. Para cada escenario y variante, un contexto nuevo (sin `localStorage` de antes)
+   en español y con la hora de Madrid. Antes de la app se inyectan los datos
+   (`fixture.mjs`), la configuración del escenario y `mock-tauri.js`.
+5. La red está cortada: solo pasan la página servida, las teselas de
+   `tile.openstreetmap.org` (el mapa de Lugares) y la URL inventada del audio,
+   que se contesta con un WAV de silencio.
+
+## Salida
+
+- `design/diagnostico/capturas/NN-nombre[-parte][-ancho][-dark].png`: 1280×800 en
+  claro siempre; algunos escenarios también a 900×700, 1440×900 o en oscuro.
+- `design/diagnostico/capturas/INDEX.md`: una fila por captura (qué muestra, cómo se
+  llega, advertencias) y lo que no se puede capturar. Se rehace en cada ejecución
+  con lo que haya en la carpeta.
+- `design/diagnostico/capturas/notas.json`: notas que un escenario añade al
+  ejecutarse (p. ej. «las teselas no cargaron»); `INDEX.md` las incluye.
+- `design/diagnostico/axe.json`: violaciones de axe-core (`wcag2a`, `wcag2aa`,
+  `wcag21aa`) por pantalla y por diálogo abierto: regla, impacto, ayuda, selectores,
+  número de elementos y, para el contraste, colores y proporción. Las pantallas
+  principales se analizan enteras; los diálogos, solo dentro de su elemento.
+
+Una ejecución completa borra antes los PNG de la carpeta; con `--only` o `--width`
+solo se reescriben los de esos escenarios y `axe.json` se combina con el anterior.
+Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código 1.
+
+## Archivos
+
+| Archivo | Qué es |
+| --- | --- |
+| `capture.mjs` | El programa: compila, sirve, abre Chrome, recorre los escenarios, escribe PNG, `INDEX.md` y `axe.json`. |
+| `scenarios.mjs` | Un escenario por pantalla o estado, y la lista de lo no capturado. |
+| `mock-tauri.js` | El IPC de Tauri simulado (se ejecuta en la página). |
+| `fixture.mjs` | La cuenta sintética: carpetas, archivos, música, recuerdos, papelera, enlaces, Fotos. |
+| `media.mjs` | Imágenes PNG y el WAV de silencio, generados sin dependencias. |
+
+## Los datos
+
+Una cuenta mediana inventada: 12 carpetas en la raíz (una vacía, «Escaneos»),
+«Viajes» con 3 subcarpetas y 61 archivos (fotos, vídeos, PDF, música, documentos,
+un .zip, un archivo en partes y otro incompleto), Cámara con 557 fotos y vídeos en
+5 años, 34 canciones en 5 álbumes y «Sin álbum», 20 momentos, 15 lugares,
+6 personas («Persona 1…6»), 15 elementos en la papelera, 4 enlaces compartidos,
+64 elementos en Fotos y la cuota al 40 %. El teléfono es +34600000000 y las rutas
+locales, `/Users/usuario/…` y `/Volumes/Externo/…`. Las miniaturas son degradados
+SVG (filas, vista previa, momentos, pase) y PNG (Fotos) generados aquí.
+
+No pongas nombres reales (de personas, carpetas o archivos de nadie) en los datos.
+
+## El mock (`mock-tauri.js`)
+
+Define `window.__TAURI_INTERNALS__` (`invoke`, `transformCallback`,
+`metadata.currentWindow/currentWebview`) y `window.__TAURI_EVENT_PLUGIN_INTERNALS__`.
+`invoke` contesta cada comando de `src/main.ts` con las formas de
+`src-tauri/src/types.rs` y `commands.rs`, y los de los plugins (`event`, `app`,
+`path`, `dialog`, `process`, `updater`, `resources`). Un comando sin simular se
+rechaza con «harness: comando sin simular «x»», queda en `__harness.unknown` y la
+ejecución lo da como fallo: al añadir un `invoke` nuevo a la app, simúlalo aquí.
+
+Los diálogos nativos (`plugin:dialog|message/open/save`) no se pueden dibujar:
+se anotan en `__harness.dialogs` y contestan «Cancelar» (o `config.dialogAnswer`).
+
+Lo que un escenario puede configurar (`config`):
+
+| Clave | Efecto |
+| --- | --- |
+| `session` | `"in"` (por defecto), `"out"`, o una secuencia por llamada a `get_session_status`, p. ej. `["in", "out"]`. |
+| `queue` | El `QueueState` que devuelve `queue_view` al arrancar. |
+| `delays` | `{ comando: ms }`, o `"never"` para que no conteste nunca (estados de carga). |
+| `fail` / `failOnce` | `{ comando: "mensaje" }`: lo rechaza siempre / una vez. |
+| `appUpdate` | Versión que devuelve el updater (aviso de versión nueva). |
+| `cliUpdate` | El `CliRelease` de `check_cli_update`. |
+| `photosStatus` | Permiso de Fotos: `authorized`, `not_determined`, `denied`, `restricted`. |
+| `emptyTrash`, `emptyShares` | Papelera o enlaces vacíos. |
+| `libraryCheck` | Lo que devuelve `library_check_paths` (por defecto, un archivo de cada dos ya está en `/Viajes`). |
+| `latency` | Milisegundos de cada respuesta (25 por defecto). |
+
+Y lo que deja en `window.__harness` para el guion:
+
+| Miembro | Para qué |
+| --- | --- |
+| `emit(evento, payload)` | Emite un evento a la app: `transfer-progress`, `queue-changed`, `tauri://drag-enter`, `tauri://drag-drop`… |
+| `progress(item, { to, steps, every })` | Varios `transfer-progress` espaciados en el tiempo, para que la app calcule velocidad y tiempo restante. |
+| `setQueue(view)` | Cambia la cola y emite `queue-changed`. |
+| `pending` | Comandos contestándose ahora (el guion espera a que sea 0). |
+| `calls`, `unknown`, `dialogs` | Registro de llamadas, comandos sin simular y diálogos nativos pedidos. |
+
+## Añadir un escenario
+
+En `scenarios.mjs`, un objeto más en `scenarios` (el número sale de su posición,
+así que mejor al final para no renumerar los demás):
+
+```js
+{
+  name: "mi-estado",
+  title: "Qué muestra la captura",
+  how: "Cómo llega un usuario a ese estado.",
+  caveat: "En qué difiere de la app real, si en algo.",
+  widths: [900, 1440],   // variantes de ancho, opcional
+  dark: true,            // variante en oscuro, opcional
+  config: { emptyTrash: true },
+  async run(h) {
+    await h.ready();                       // arranque terminado
+    await h.sidebar("Papelera", "library"); // barra lateral (places, memories, library)
+    await h.shot();                        // NN-mi-estado.png
+    await h.axe("#trash-modal");           // axe dentro del diálogo (sin argumento: la página)
+  },
+},
+```
+
+Ayudas de `h`: `ready()`, `listed()` (la vista cargó), `settle()` (sin comandos
+pendientes e imágenes cargadas), `sidebar(nombre, sección)`, `row(nombre)`,
+`open(nombre)`, `emit(evento, payload)`, `shot(parte)`, `axe(selector)`,
+`note(texto)`, `wait(ms)`, `page` (la de Playwright) y `base` (true solo en la
+variante 1280 en claro). Antes de cada captura el ratón se aparta a la barra
+superior, para no dejar estados `:hover` por accidente.

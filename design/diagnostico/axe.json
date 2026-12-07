@@ -1,0 +1,2636 @@
+{
+  "generated": "2026-12-07 14:21",
+  "tool": "axe-core 4.14.1",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21aa"
+  ],
+  "note": "Pantallas principales: axe sobre todo el documento. Diálogos y menús: solo dentro del elemento indicado en «scope». Capturado en Chrome headless con datos sintéticos (1280×800, modo claro). «incomplete» son comprobaciones que axe no pudo decidir (p. ej. contraste sobre imágenes).",
+  "summary": {
+    "color-contrast": {
+      "impact": "serious",
+      "help": "Elements must meet minimum color contrast ratio thresholds",
+      "screens": 20,
+      "nodes": 62
+    },
+    "label": {
+      "impact": "critical",
+      "help": "Form elements must have labels",
+      "screens": 1,
+      "nodes": 1
+    },
+    "aria-required-children": {
+      "impact": "critical",
+      "help": "Certain ARIA roles must contain particular children",
+      "screens": 1,
+      "nodes": 1
+    }
+  },
+  "screens": {
+    "01-login-sin-sesion": {
+      "title": "Arranque sin sesión: diálogo «Conecta con O2 Cloud»",
+      "scope": "#login-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "02-sin-sesion-ventana": {
+      "title": "Ventana principal sin sesión, tras «Ahora no»",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#session-text"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Sin sesión</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.27 (foreground color: #dc2626, background color: #fceeee, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fceeee",
+                "contrastRatio": 4.27,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        },
+        {
+          "id": "th-has-data-cells",
+          "impact": "serious",
+          "help": "Table headers in a data table must refer to data cells",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/th-has-data-cells?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "table"
+          ],
+          "nodes": [
+            {
+              "target": "table",
+              "html": "<table class=\"file-table\">",
+              "failure": "Fix all of the following: Table data cells are missing or empty"
+            }
+          ]
+        }
+      ]
+    },
+    "03-raiz": {
+      "title": "Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">13 carpetas · 4 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "04-carpeta": {
+      "title": "Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            "#session-text",
+            ".crumb[title=\"O2 Cloud\"]",
+            "#folder-subtitle",
+            ".warning"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".crumb[title=\"O2 Cloud\"]",
+              "html": "<button class=\"crumb\" title=\"O2 Cloud\">O2 Cloud</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">3 carpetas · 61 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".warning",
+              "html": "<span class=\"pill warning\" title=\"Faltan el manifiesto o algún fragmento\">incompleto</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.71 (foreground color: #d97706, background color: #f9ebda, font size: 7.5pt (10px), font weight: bold). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#d97706",
+                "bgColor": "#f9ebda",
+                "contrastRatio": 2.71,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "7.5pt (10px)",
+                "fontWeight": "bold"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "06-seleccion": {
+      "title": "Varias filas seleccionadas: barra de selección con Descargar / Mover a la papelera",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 19,
+          "targets": [
+            "#session-text",
+            ".crumb[title=\"O2 Cloud\"]",
+            "#selection-trash",
+            "tr[data-key=\"file:50045\"] > .col-size",
+            "tr[data-key=\"file:50045\"] > .col-date",
+            "tr[data-key=\"file:50045\"] > .col-added",
+            "tr[data-key=\"file:50057\"] > .col-size",
+            "tr[data-key=\"file:50057\"] > .col-date",
+            "tr[data-key=\"file:50057\"] > .col-added",
+            ".warning",
+            "tr[data-key=\"chunked:Copia tarjeta SD.img\"] > .col-size",
+            "tr[data-key=\"chunked:Copia tarjeta SD.img\"] > .col-date",
+            "tr[data-key=\"chunked:Copia tarjeta SD.img\"] > .col-added",
+            "tr[data-key=\"file:50049\"] > .col-size",
+            "tr[data-key=\"file:50049\"] > .col-date",
+            "tr[data-key=\"file:50049\"] > .col-added",
+            "tr[data-key=\"file:50001\"] > .col-size",
+            "tr[data-key=\"file:50001\"] > .col-date",
+            "tr[data-key=\"file:50001\"] > .col-added"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".crumb[title=\"O2 Cloud\"]",
+              "html": "<button class=\"crumb\" title=\"O2 Cloud\">O2 Cloud</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#selection-trash",
+              "html": "<button id=\"selection-trash\" class=\"danger-btn\">Mover a la papelera</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50045\"] > .col-size",
+              "html": "<td class=\"col-size\">214 KB</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50045\"] > .col-date",
+              "html": "<td class=\"col-date\">20/05/2024, 19:00</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50045\"] > .col-added",
+              "html": "<td class=\"col-added\">20/05/2024, 19:00</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50057\"] > .col-size",
+              "html": "<td class=\"col-size\">21,0 KB</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50057\"] > .col-date",
+              "html": "<td class=\"col-date\">22/05/2024, 10:30</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50057\"] > .col-added",
+              "html": "<td class=\"col-added\">22/05/2024, 10:30</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".warning",
+              "html": "<span class=\"pill warning\" title=\"Faltan el manifiesto o algún fragmento\">incompleto</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.71 (foreground color: #d97706, background color: #f9ebda, font size: 7.5pt (10px), font weight: bold). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#d97706",
+                "bgColor": "#f9ebda",
+                "contrastRatio": 2.71,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "7.5pt (10px)",
+                "fontWeight": "bold"
+              }
+            },
+            {
+              "target": "tr[data-key=\"chunked:Copia tarjeta SD.img\"] > .col-size",
+              "html": "<td class=\"col-size\">7,6 GB</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"chunked:Copia tarjeta SD.img\"] > .col-date",
+              "html": "<td class=\"col-date\">03/07/2024, 10:00</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"chunked:Copia tarjeta SD.img\"] > .col-added",
+              "html": "<td class=\"col-added\">03/07/2024, 10:00</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50049\"] > .col-size",
+              "html": "<td class=\"col-size\">98,0 KB</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50049\"] > .col-date",
+              "html": "<td class=\"col-date\">10/06/2024, 09:00</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50049\"] > .col-added",
+              "html": "<td class=\"col-added\">10/06/2024, 09:00</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50001\"] > .col-size",
+              "html": "<td class=\"col-size\">2,8 MB</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50001\"] > .col-date",
+              "html": "<td class=\"col-date\">12/06/2024, 20:23</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "tr[data-key=\"file:50001\"] > .col-added",
+              "html": "<td class=\"col-added\">13/06/2024, 00:30</td>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 3.89 (foreground color: #64748b, background color: #dee9ff, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#dee9ff",
+                "contrastRatio": 3.89,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 5,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]",
+            "#selection-clear"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#selection-clear",
+              "html": "<button id=\"selection-clear\" class=\"icon-btn small\" title=\"Deseleccionar (Esc)\" aria-label=\"Deseleccionar\"> ✕ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "07-menu-contextual": {
+      "title": "Menú contextual de un archivo",
+      "scope": "#menu",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".menu-item.danger[role=\"menuitem\"] > .menu-hint"
+          ],
+          "nodes": [
+            {
+              "target": ".menu-item.danger[role=\"menuitem\"] > .menu-hint",
+              "html": "<span class=\"menu-hint\">⌘⌫</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "09-busqueda": {
+      "title": "Búsqueda en toda la cuenta: «factura»",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#session-text",
+            ".crumb[title=\"O2 Cloud\"]",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".crumb[title=\"O2 Cloud\"]",
+              "html": "<button class=\"crumb\" title=\"O2 Cloud\">O2 Cloud</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">1 carpeta · 17 archivos · vista virtual</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "12-carpeta-vacia": {
+      "title": "Carpeta vacía («Escaneos»)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#session-text",
+            ".crumb[title=\"O2 Cloud\"]",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".crumb[title=\"O2 Cloud\"]",
+              "html": "<button class=\"crumb\" title=\"O2 Cloud\">O2 Cloud</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">0 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        },
+        {
+          "id": "th-has-data-cells",
+          "impact": "serious",
+          "help": "Table headers in a data table must refer to data cells",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/th-has-data-cells?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "table"
+          ],
+          "nodes": [
+            {
+              "target": "table",
+              "html": "<table class=\"file-table\">",
+              "failure": "Fix all of the following: Table data cells are missing or empty"
+            }
+          ]
+        }
+      ]
+    },
+    "13-camara-anos": {
+      "title": "Cámara agrupada por año (vista virtual)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#session-text",
+            ".crumb[title=\"O2 Cloud\"]",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".crumb[title=\"O2 Cloud\"]",
+              "html": "<button class=\"crumb\" title=\"O2 Cloud\">O2 Cloud</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">6 carpetas · vista virtual</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "15-vista-previa-foto": {
+      "title": "Vista previa (Quick Look) de una foto",
+      "scope": "#viewer",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#viewer-title",
+            "#viewer-count",
+            "#viewer-close"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-title",
+              "html": "<h2 id=\"viewer-title\" class=\"viewer-title\">IMG_2045.jpg</h2>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-count",
+              "html": "<span id=\"viewer-count\" class=\"viewer-count\">8 de 50</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-close",
+              "html": "<button id=\"viewer-close\" type=\"button\" class=\"icon-btn viewer-close\" aria-label=\"Cerrar la vista previa\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "18-momentos": {
+      "title": "Recuerdos › Momentos: 20 tarjetas con portada",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">20 momentos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 28,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]",
+            "li:nth-child(1) > .card[type=\"button\"] > .card-text > strong",
+            "li:nth-child(1) > .card[type=\"button\"] > .card-text > span",
+            "li:nth-child(2) > .card[type=\"button\"] > .card-text > strong",
+            "li:nth-child(2) > .card[type=\"button\"] > .card-text > span",
+            "li:nth-child(3) > .card[type=\"button\"] > .card-text > strong",
+            "li:nth-child(3) > .card[type=\"button\"] > .card-text > span"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "li:nth-child(1) > .card[type=\"button\"] > .card-text > strong",
+              "html": "<strong>Un día como hoy</strong>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "li:nth-child(1) > .card[type=\"button\"] > .card-text > span",
+              "html": "<span>7 dic 2025 · 18 fotos</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "li:nth-child(2) > .card[type=\"button\"] > .card-text > strong",
+              "html": "<strong>Navidad en casa</strong>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "li:nth-child(2) > .card[type=\"button\"] > .card-text > span",
+              "html": "<span>24 dic 2025 · 42 fotos</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "li:nth-child(3) > .card[type=\"button\"] > .card-text > strong",
+              "html": "<strong>Fin de semana en la sierra</strong>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "li:nth-child(3) > .card[type=\"button\"] > .card-text > span",
+              "html": "<span>8 nov 2025 · 27 fotos</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "19-lugares-mapa": {
+      "title": "Recuerdos › Lugares en el mapa (15 lugares)",
+      "scope": "document",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "div[title=\"Madrid: 412 fotos\"] > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "div[title=\"Madrid: 412 fotos\"] > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">412</span>",
+              "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
+            }
+          ]
+        }
+      ]
+    },
+    "20-lugares-lista": {
+      "title": "Recuerdos › Lugares como lista",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">15 lugares</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "21-personas": {
+      "title": "Recuerdos › Personas (6)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">6 personas</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "22-momento-abierto": {
+      "title": "Un momento abierto como carpeta virtual («Lisboa», 96 fotos)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#session-text",
+            ".crumb[title=\"Momentos\"]",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".crumb[title=\"Momentos\"]",
+              "html": "<button class=\"crumb\" title=\"Momentos\">Momentos</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "10.5pt (14px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">96 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "23-pase-de-fotos": {
+      "title": "Pase de fotos de un momento",
+      "scope": "#slideshow",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#slide-play",
+            "#slide-mute",
+            "#slide-close"
+          ],
+          "nodes": [
+            {
+              "target": "#slide-play",
+              "html": "<button id=\"slide-play\" class=\"icon-btn\" aria-label=\"Pausar\" title=\"Pausar o seguir (espacio)\">❚❚</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#slide-mute",
+              "html": "<button id=\"slide-mute\" class=\"icon-btn\" aria-label=\"Silenciar música\" aria-pressed=\"false\" title=\"Música (M)\">♪</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#slide-close",
+              "html": "<button id=\"slide-close\" class=\"icon-btn\" aria-label=\"Cerrar el pase\" title=\"Cerrar (Esc)\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "24-musica-canciones": {
+      "title": "Biblioteca › Música: canciones (34)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">34 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "25-musica-albumes": {
+      "title": "Biblioteca › Música: álbumes",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">6 álbumes</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "28-reproductor": {
+      "title": "Reproductor de música sonando (barra inferior)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">34 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 6,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]",
+            "#player-toggle",
+            "#player-close"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#player-toggle",
+              "html": "<button id=\"player-toggle\" class=\"player-play\" aria-label=\"Pausar\" title=\"Reproducir o pausar\">❚❚</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#player-close",
+              "html": "<button id=\"player-close\" class=\"icon-btn\" aria-label=\"Cerrar el reproductor\" title=\"Cerrar\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "29-documentos": {
+      "title": "Biblioteca › Documentos",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">85 archivos</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "30-transferencias": {
+      "title": "Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas",
+      "scope": "#transfers-popover",
+      "violations": [],
+      "incomplete": []
+    },
+    "34-aviso-info": {
+      "title": "Aviso informativo: «Aquí no se puede subir…»",
+      "scope": "#toast-container",
+      "violations": [],
+      "incomplete": []
+    },
+    "35-aviso-actualizacion": {
+      "title": "Aviso con botón: hay una versión nueva de la app",
+      "scope": "#toast-container",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".toast-close"
+          ],
+          "nodes": [
+            {
+              "target": ".toast-close",
+              "html": "<button type=\"button\" class=\"icon-btn toast-close\" aria-label=\"Cerrar aviso\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "39-modal-nueva-carpeta": {
+      "title": "Diálogo «Nueva carpeta»",
+      "scope": "#folder-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "40-modal-renombrar": {
+      "title": "Diálogo «Renombrar archivo»",
+      "scope": "#rename-modal",
+      "violations": [
+        {
+          "id": "label",
+          "impact": "critical",
+          "help": "Form elements must have labels",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/label?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#rename-name"
+          ],
+          "nodes": [
+            {
+              "target": "#rename-name",
+              "html": "<input id=\"rename-name\" class=\"text-input\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" style=\"\">",
+              "failure": "Fix any of the following: Element does not have an implicit (wrapped) <label> Element does not have an explicit <label> aria-label attribute does not exist or is empty aria-labelledby attribute does not exist, references elements that do not exist or references elements that are empty Element has no title attribute Ele"
+            }
+          ]
+        }
+      ],
+      "incomplete": []
+    },
+    "41-modal-mover": {
+      "title": "Diálogo «Mover a…» con el árbol de carpetas",
+      "scope": "#move-modal",
+      "violations": [
+        {
+          "id": "aria-required-children",
+          "impact": "critical",
+          "help": "Certain ARIA roles must contain particular children",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/aria-required-children?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#move-list"
+          ],
+          "nodes": [
+            {
+              "target": "#move-list",
+              "html": "<div id=\"move-list\" class=\"move-list\" role=\"listbox\" aria-label=\"Carpetas\" data-empty=\"No hay subcarpetas aquí.\">",
+              "failure": "Fix any of the following: Element has children which are not allowed: button"
+            }
+          ]
+        }
+      ],
+      "incomplete": []
+    },
+    "42-modal-compartir": {
+      "title": "Diálogo «Enlace para compartir» de una carpeta",
+      "scope": "#share-modal",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#share-remove"
+          ],
+          "nodes": [
+            {
+              "target": "#share-remove",
+              "html": "<button id=\"share-remove\" type=\"button\" class=\"danger-btn\">Dejar de compartir</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": []
+    },
+    "43-modal-enlaces": {
+      "title": "Diálogo «Enlaces compartidos» (4 carpetas)",
+      "scope": "#shares-modal",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".share-item:nth-child(1) > .danger-btn[type=\"button\"]",
+            ".share-item:nth-child(2) > .danger-btn[type=\"button\"]",
+            ".share-item:nth-child(3) > .danger-btn[type=\"button\"]",
+            ".share-item:nth-child(4) > .danger-btn[type=\"button\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".share-item:nth-child(1) > .danger-btn[type=\"button\"]",
+              "html": "<button type=\"button\" class=\"danger-btn\">Quitar</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".share-item:nth-child(2) > .danger-btn[type=\"button\"]",
+              "html": "<button type=\"button\" class=\"danger-btn\">Quitar</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".share-item:nth-child(3) > .danger-btn[type=\"button\"]",
+              "html": "<button type=\"button\" class=\"danger-btn\">Quitar</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": ".share-item:nth-child(4) > .danger-btn[type=\"button\"]",
+              "html": "<button type=\"button\" class=\"danger-btn\">Quitar</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": []
+    },
+    "45-modal-papelera": {
+      "title": "Diálogo «Papelera» con 15 elementos",
+      "scope": "#trash-modal",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#trash-empty"
+          ],
+          "nodes": [
+            {
+              "target": "#trash-empty",
+              "html": "<button id=\"trash-empty\" type=\"button\" class=\"danger-btn\">Vaciar papelera</button>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.12 (foreground color: #dc2626, background color: #fbe9e9, font size: 9.8pt (13px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#dc2626",
+                "bgColor": "#fbe9e9",
+                "contrastRatio": 4.12,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "aria-prohibited-attr",
+          "impact": "serious",
+          "help": "Elements must only use permitted ARIA attributes",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/aria-prohibited-attr?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#trash-list"
+          ],
+          "nodes": [
+            {
+              "target": "#trash-list",
+              "html": "<div id=\"trash-list\" class=\"shares-list trash-list\" aria-label=\"Lo que hay en la papelera\" data-empty=\"No hay nada en la papelera.\">",
+              "failure": "Fix all of the following: aria-label attribute is not well supported on \"div\" elements with no valid role attribute."
+            }
+          ]
+        },
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#trash-close"
+          ],
+          "nodes": [
+            {
+              "target": "#trash-close",
+              "html": "<button id=\"trash-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "47-modal-conflicto-subida": {
+      "title": "Diálogo «Otra versión en O2» (conflicto de subida)",
+      "scope": "#upload-conflict-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "49-modal-conflicto-biblioteca": {
+      "title": "Diálogo «Ya está en O2» (duplicados en otras carpetas)",
+      "scope": "#library-conflict-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "50-modal-ajustes": {
+      "title": "Diálogo «Ajustes»",
+      "scope": "#settings-modal",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#settings-close"
+          ],
+          "nodes": [
+            {
+              "target": "#settings-close",
+              "html": "<button id=\"settings-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "51-modal-fotos": {
+      "title": "Diálogo «Subir desde Fotos»",
+      "scope": "#photos-modal",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "label[title=\"IMG_4100.MOV — /Viajes\"] > .elsewhere.photos-badge[title=\"/Viajes\"]",
+            "label[title=\"IMG_4105.MOV — /Viajes\"] > .elsewhere.photos-badge[title=\"/Viajes\"]"
+          ],
+          "nodes": [
+            {
+              "target": "label[title=\"IMG_4100.MOV — /Viajes\"] > .elsewhere.photos-badge[title=\"/Viajes\"]",
+              "html": "<span class=\"photos-badge elsewhere\" title=\"/Viajes\">Ya en O2</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.63 (foreground color: #d97706, background color: #f4e8da, font size: 7.5pt (10px), font weight: bold). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#d97706",
+                "bgColor": "#f4e8da",
+                "contrastRatio": 2.63,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "7.5pt (10px)",
+                "fontWeight": "bold"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_4105.MOV — /Viajes\"] > .elsewhere.photos-badge[title=\"/Viajes\"]",
+              "html": "<span class=\"photos-badge elsewhere\" title=\"/Viajes\">Ya en O2</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.63 (foreground color: #d97706, background color: #f4e8da, font size: 7.5pt (10px), font weight: bold). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#d97706",
+                "bgColor": "#f4e8da",
+                "contrastRatio": 2.63,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "7.5pt (10px)",
+                "fontWeight": "bold"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#photos-close",
+            ".photos-search > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "#photos-close",
+              "html": "<button id=\"photos-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": ".photos-search > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "52-modal-fotos-permiso": {
+      "title": "Diálogo «Subir desde Fotos» pidiendo permiso",
+      "scope": "#photos-modal",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#photos-close"
+          ],
+          "nodes": [
+            {
+              "target": "#photos-close",
+              "html": "<button id=\"photos-close\" class=\"icon-btn\" aria-label=\"Cerrar\">✕</button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "53-modal-login": {
+      "title": "Diálogo de login abierto desde Ajustes",
+      "scope": "#login-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "54-cargando": {
+      "title": "Cargando la cuenta (primer listado)",
+      "scope": "document",
+      "violations": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#session-text",
+            "#folder-subtitle"
+          ],
+          "nodes": [
+            {
+              "target": "#session-text",
+              "html": "<span id=\"session-text\">Conectado</span>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 2.95 (foreground color: #16a34a, background color: #e8f6ed, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#16a34a",
+                "bgColor": "#e8f6ed",
+                "contrastRatio": 2.95,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            },
+            {
+              "target": "#folder-subtitle",
+              "html": "<p id=\"folder-subtitle\" class=\"subtitle\">Cargando…</p>",
+              "failure": "Fix any of the following: Element has insufficient color contrast of 4.42 (foreground color: #64748b, background color: #f4f7fb, font size: 9.0pt (12px), font weight: normal). Expected contrast ratio of 4.5:1",
+              "contrast": {
+                "fgColor": "#64748b",
+                "bgColor": "#f4f7fb",
+                "contrastRatio": 4.42,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal"
+              }
+            }
+          ]
+        }
+      ],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            ".brand-mark",
+            "#transfers-btn > span[aria-hidden=\"true\"]",
+            "#refresh-btn",
+            "#search-label > span[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".brand-mark",
+              "html": "<span class=\"brand-mark\">O2</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "bold",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⇅</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#refresh-btn",
+              "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": "#search-label > span[aria-hidden=\"true\"]",
+              "html": "<span aria-hidden=\"true\">⌕</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        },
+        {
+          "id": "th-has-data-cells",
+          "impact": "serious",
+          "help": "Table headers in a data table must refer to data cells",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/th-has-data-cells?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "table"
+          ],
+          "nodes": [
+            {
+              "target": "table",
+              "html": "<table class=\"file-table\">",
+              "failure": "Fix all of the following: Table data cells are missing or empty"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

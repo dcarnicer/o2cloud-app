@@ -1,0 +1,1064 @@
+// Los escenarios de captura: uno por pantalla o estado. Cada uno prepara el
+// mock (`config`, ver mock-tauri.js), llega a la pantalla como lo haría
+// alguien con el ratón y el teclado, espera a que se asiente y guarda la
+// captura. `title`, `how` y `caveat` van a INDEX.md; `parts`, a las capturas
+// con parte (`NN-nombre-parte.png`); `widths` y `dark`, a sus variantes.
+
+import { buildFixture } from "./fixture.mjs";
+
+const FIXTURE = buildFixture();
+const folderAt = (path) => {
+  const folder = Object.values(FIXTURE.folders).find((f) => f.path === path);
+  if (!folder) throw new Error(`No hay carpeta ${path} en los datos`);
+  return { id: folder.id, path: folder.path };
+};
+
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+const SESSION_EXPIRED = "La sesión de O2 ha caducado. Vuelve a iniciar sesión.";
+
+// ---------- Trabajos de la cola (QueueJob, src-tauri/src/queue.rs) ----------
+
+function upload(id, local, folder, state, { size, message = "", partials = [], conflicts } = {}) {
+  return {
+    id,
+    spec: { kind: "upload_path", path: local, folder_id: folder.id, folder_path: folder.path, on_conflict: null, known_sha256: null },
+    name: local.split("/").pop(),
+    size,
+    state,
+    message,
+    partials,
+    ...(conflicts ? { conflicts } : {}),
+  };
+}
+
+function download(id, name, size, state, message = "") {
+  return {
+    id,
+    spec: {
+      kind: "download",
+      args: {
+        id: 51_000 + id.length,
+        name,
+        dest: `/Users/usuario/Downloads/${name}`,
+        chunked: false,
+        cliSplit: false,
+        manifestId: null,
+        parts: [],
+        size,
+        folderId: folderAt("/Viajes").id,
+        folderPath: "/Viajes",
+        overwrite: true,
+      },
+    },
+    name,
+    size,
+    state,
+    message,
+    partials: [],
+  };
+}
+
+const VIAJES = folderAt("/Viajes");
+const FACTURAS = folderAt("/Facturas 2025");
+const ROOT = { id: null, path: "/" };
+
+const conflict = (name, size, cloudSize, day) => ({
+  local: `/Users/usuario/Pictures/Lisboa/${name}`,
+  name,
+  size,
+  modified: `2024-06-${day}T18:20:00Z`,
+  cloud: { size: cloudSize, modified: `2024-06-${day}T16:02:00Z` },
+});
+
+/** La cola mezclada: subida y descarga en curso, en espera, en cola, hechas, fallidas y un conflicto. */
+const MIXED_QUEUE = {
+  paused: null,
+  jobs: [
+    upload("job-up-run", "/Users/usuario/Movies/Ruta en bici 4K.mp4", VIAJES, "running", {
+      size: Math.round(9.6 * GB),
+      partials: [{ name: "Ruta en bici 4K.mp4", folder_id: VIAJES.id, folder_path: VIAJES.path, before: [], size: Math.round(9.6 * GB) }],
+    }),
+    download("job-down-run", "Timelapse puerto.mov", Math.round(3.8 * GB), "running"),
+    upload("job-up-wait", "/Volumes/Externo/Fotos 2019", ROOT, "waiting", {
+      size: 0,
+      message: "Esperando: no se encuentra /Volumes/Externo/Fotos 2019 (¿disco desconectado?). Seguirá al volver.",
+    }),
+    ...[4131, 4132, 4133, 4134, 4135].map((n) =>
+      upload(`job-up-q${n}`, `/Users/usuario/Pictures/Exportadas/IMG_${n}.MOV`, VIAJES, "queued", { size: Math.round((120 + (n % 7) * 90) * MB) }),
+    ),
+    upload("job-up-conflict", "/Users/usuario/Pictures/Lisboa", VIAJES, "done", {
+      size: Math.round(96 * MB),
+      message: "Subidos 14; 2 tienen otra versión en O2: elige qué hacer",
+      conflicts: [conflict("IMG_2047.jpg", 5_412_220, 4_980_112, 13), conflict("IMG_2052.jpg", 6_001_004, 3_120_550, 14)],
+    }),
+    upload("job-up-fail", "/Users/usuario/Pictures/IMG_0457.jpg", FACTURAS, "failed", {
+      size: Math.round(3.2 * MB),
+      message: "O2 no acepta el archivo (MED-1000): su perfil de color no se puede leer.",
+    }),
+    download("job-down-fail", "Manual lavadora.pdf", Math.round(4.2 * MB), "failed", "No se ha podido descargar: O2 cortó la conexión (timeout). «Reintentar» sigue donde se quedó."),
+    upload("job-up-done", "/Users/usuario/Documents/Factura luz octubre.pdf", FACTURAS, "done", { size: 182_400, message: "Subido" }),
+    download("job-down-done", "Reserva hotel Alfama.pdf", 497_664, "done", "Descargado"),
+    {
+      id: "job-folder-done",
+      spec: { kind: "download_folder", id: folderAt("/Recetas").id, name: "Recetas", dest: "/Users/usuario/Downloads" },
+      name: "Recetas",
+      size: Math.round(160 * MB),
+      state: "done",
+      message: "Descargada",
+      partials: [],
+    },
+  ],
+};
+
+const UP_PROGRESS = {
+  id: "job-up-run",
+  kind: "upload",
+  name: "Ruta en bici 4K.mp4",
+  phase: "upload",
+  current: 1,
+  total: 3,
+  bytes_done: Math.round(4.31 * GB),
+  bytes_total: Math.round(9.6 * GB),
+  message: "Subiendo fragmento 2/3",
+};
+const DOWN_PROGRESS = {
+  id: "job-down-run",
+  kind: "download",
+  name: "Timelapse puerto.mov",
+  phase: "download",
+  current: 0,
+  total: 0,
+  bytes_done: Math.round(1.12 * GB),
+  bytes_total: Math.round(3.8 * GB),
+  message: "Descargando Timelapse puerto.mov",
+};
+
+// ---------- Ayudas comunes ----------
+
+async function openTransfers(h) {
+  await h.page.click("#transfers-btn");
+  await h.page.waitForSelector("#transfers-popover:not(.hidden)");
+  await h.wait(250);
+}
+
+async function closeToasts(h) {
+  for (const close of await h.page.locator(".toast .toast-close").all()) await close.click().catch(() => {});
+  await h.page.waitForFunction(() => !document.querySelector(".toast"), null, { timeout: 12000 }).catch(() => {});
+}
+
+async function menuItem(h, label) {
+  await h.page.locator("#menu .menu-item", { hasText: label }).first().click();
+}
+
+async function contextMenu(h, name) {
+  // Desplazar la lista cierra el menú (como en la app): primero a la vista.
+  await h.row(name).scrollIntoViewIfNeeded();
+  await h.wait(250);
+  await h.row(name).click({ button: "right" });
+  await h.page.waitForSelector("#menu:not(.hidden)");
+  await h.wait(150);
+}
+
+async function search(h, text) {
+  await h.page.click("#search");
+  await h.page.keyboard.type(text, { delay: 20 });
+  await h.page.keyboard.press("Enter");
+}
+
+async function viewer(h, name) {
+  await h.sidebar("Viajes", "places");
+  await h.row(name).click();
+  await h.page.keyboard.press(" ");
+  await h.page.waitForSelector("#viewer:not(.hidden)");
+  await h.page.waitForFunction(() => !document.querySelector("#viewer-image").classList.contains("hidden") || /no tiene/.test(document.querySelector("#viewer-empty").textContent));
+  await h.settle(300);
+}
+
+async function waitToast(h, type) {
+  await h.page.waitForSelector(`.toast.${type}`, { timeout: 10000 });
+  await h.wait(450);
+}
+
+// ---------- Escenarios ----------
+
+export const scenarios = [
+  {
+    name: "login-sin-sesion",
+    title: "Arranque sin sesión: diálogo «Conecta con O2 Cloud»",
+    how: "Abrir la app sin sesión de O2 (get_session_status → logged_in: false).",
+    config: { session: "out" },
+    async run(h) {
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      await h.ready();
+      await h.shot();
+      await h.axe("#login-modal");
+    },
+  },
+  {
+    name: "sin-sesion-ventana",
+    title: "Ventana principal sin sesión, tras «Ahora no»",
+    how: "Arranque sin sesión → «Ahora no» en el diálogo de login.",
+    caveat: "Sin sesión la app no pide ningún listado: la lista queda vacía, sin texto de estado.",
+    config: { session: "out" },
+    async run(h) {
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      await h.ready();
+      await h.page.click("#login-cancel");
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "raiz",
+    title: "Raíz de O2 Cloud: Cámara (virtual), 12 carpetas y archivos sueltos",
+    how: "Abrir la app con sesión.",
+    caveat:
+      "La barra lateral lista las carpetas de la raíz en el orden en que llegan del backend (aquí, el de los datos sintéticos; en la app, el de O2), no por nombre como la tabla.",
+    widths: [900, 1440],
+    dark: true,
+    async run(h) {
+      await h.ready();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "carpeta",
+    title: "Carpeta «Viajes»: 3 subcarpetas y 61 archivos mezclados con miniaturas",
+    how: "Barra lateral → «Viajes».",
+    caveat: "Miniaturas: degradados SVG del arnés en lugar de las fotos de O2. Una foto y un vídeo quedan sin miniatura a propósito (O2 aún procesándolos).",
+    parts: { final: "final de la lista: archivo en partes («trozos»), «incompleto», vídeos" },
+    widths: [900, 1440],
+    dark: true,
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await h.shot();
+      await h.axe();
+      if (h.base) {
+        await h.page.evaluate(() => {
+          const wrap = document.querySelector("#table-wrap");
+          wrap.scrollTop = wrap.scrollHeight;
+        });
+        await h.settle();
+        await h.shot("final");
+      }
+    },
+  },
+  {
+    name: "orden-anadido",
+    title: "«Viajes» ordenada por «Añadido» (más recientes primero)",
+    how: "Barra lateral → «Viajes» → cabecera «Añadido».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await h.page.click('.sort[data-sort="added"]');
+      await h.settle();
+      await h.shot();
+    },
+  },
+  {
+    name: "seleccion",
+    title: "Varias filas seleccionadas: barra de selección con Descargar / Mover a la papelera",
+    how: "«Viajes» → clic en una fila, Mayús+clic tres más abajo, ⌘+clic en otra.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await h.row("Billetes tren Madrid-Lisboa.pdf").click();
+      await h.row("Entradas museo.pdf").click({ modifiers: ["Shift"] });
+      await h.row("IMG_2042.jpg").click({ modifiers: ["Meta"] });
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "menu-contextual",
+    title: "Menú contextual de un archivo",
+    how: "«Viajes» → clic derecho en una foto.",
+    parts: { varios: "menú contextual con varios elementos seleccionados (carpeta incluida)" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await contextMenu(h, "IMG_2042.jpg");
+      await h.shot();
+      await h.axe("#menu");
+      await h.page.keyboard.press("Escape");
+      await h.row("Lisboa 2024").click();
+      await h.row("Atardecer Belém.mov").click({ modifiers: ["Shift"] });
+      await contextMenu(h, "Atardecer Belém.mov");
+      await h.shot("varios");
+    },
+  },
+  {
+    name: "menu-subir",
+    title: "Menú «＋ Subir ▾»",
+    how: "Raíz → botón «＋ Subir ▾».",
+    async run(h) {
+      await h.ready();
+      await h.page.click("#upload-btn");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot();
+    },
+  },
+  {
+    name: "busqueda",
+    title: "Búsqueda en toda la cuenta: «factura»",
+    how: "Escribir «factura» en el buscador y pulsar Intro.",
+    widths: [900, 1440],
+    async run(h) {
+      await h.ready();
+      await search(h, "factura");
+      await h.listed();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "busqueda-sin-resultados",
+    title: "Búsqueda en toda la cuenta sin resultados",
+    how: "Escribir «zzxq» en el buscador y pulsar Intro.",
+    async run(h) {
+      await h.ready();
+      await search(h, "zzxq");
+      await h.listed();
+      await h.shot();
+    },
+  },
+  {
+    name: "filtro-carpeta",
+    title: "Filtro dentro de la carpeta (sin Intro): «lista»",
+    how: "«Viajes» → escribir «lista» en el buscador, sin pulsar Intro.",
+    parts: { nada: "filtro sin coincidencias en la carpeta" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await h.page.click("#search");
+      await h.page.keyboard.type("lista", { delay: 20 });
+      await h.settle();
+      await h.shot();
+      await h.page.keyboard.type("zz", { delay: 20 });
+      await h.settle();
+      await h.shot("nada");
+    },
+  },
+  {
+    name: "carpeta-vacia",
+    title: "Carpeta vacía («Escaneos»)",
+    how: "Barra lateral → «Escaneos».",
+    parts: { "menu-fondo": "menú contextual del fondo (subir, nueva carpeta, recargar)" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Escaneos", "places");
+      await h.shot();
+      await h.axe();
+      await h.page.click("#empty-state", { button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot("menu-fondo");
+    },
+  },
+  {
+    name: "camara-anos",
+    title: "Cámara agrupada por año (vista virtual)",
+    how: "Barra lateral → «Cámara».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "places");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "camara-2025",
+    title: "Cámara › 2025: 212 fotos y vídeos con miniatura",
+    how: "Barra lateral → «Cámara» → fila «2025».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "places");
+      await h.row("2025").click();
+      await h.listed();
+      await h.shot();
+    },
+  },
+  {
+    name: "vista-previa-foto",
+    title: "Vista previa (Quick Look) de una foto",
+    how: "«Viajes» → seleccionar «IMG_2045.jpg» → Espacio.",
+    caveat: "La «foto» es un degradado SVG del arnés.",
+    async run(h) {
+      await viewer(h, "IMG_2045.jpg");
+      await h.shot();
+      await h.axe("#viewer");
+    },
+  },
+  {
+    name: "vista-previa-pdf",
+    title: "Vista previa de un PDF (primera página)",
+    how: "«Viajes» → seleccionar «Itinerario.pdf» → Espacio.",
+    caveat: "La página es un dibujo SVG del arnés.",
+    async run(h) {
+      await viewer(h, "Itinerario.pdf");
+      await h.shot();
+    },
+  },
+  {
+    name: "vista-previa-video",
+    title: "Vista previa de un vídeo (un fotograma)",
+    how: "«Viajes» → seleccionar «Tranvía 28.mp4» → Espacio.",
+    async run(h) {
+      await viewer(h, "Tranvía 28.mp4");
+      await h.shot();
+    },
+  },
+  {
+    name: "momentos",
+    title: "Recuerdos › Momentos: 20 tarjetas con portada",
+    how: "Barra lateral → «Momentos».",
+    caveat: "Portadas: degradados SVG del arnés (en la app son URL firmadas de O2).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Momentos", "memories");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "lugares-mapa",
+    title: "Recuerdos › Lugares en el mapa (15 lugares)",
+    how: "Barra lateral → «Lugares» (el mapa es la vista por defecto).",
+    caveat: "Las teselas vienen de tile.openstreetmap.org (la única red permitida); si no cargan, el mapa sale gris (se anota abajo).",
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Lugares", "memories");
+      const loaded = await h.page
+        .waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length >= 4, null, { timeout: 15000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!loaded) h.note("Las teselas de OpenStreetMap no cargaron: mapa gris.");
+      await h.settle(800);
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "lugares-lista",
+    title: "Recuerdos › Lugares como lista",
+    how: "Barra lateral → «Lugares» → «Lista».",
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Lugares", "memories");
+      await h.page.click('#view-toggle button[data-view="list"]');
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "personas",
+    title: "Recuerdos › Personas (6)",
+    how: "Barra lateral → «Personas».",
+    caveat: "Nombres «Persona 1…6» y caras abstractas del arnés. La lista no muestra las portadas (solo Momentos usa tarjetas).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "memories");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "momento-abierto",
+    title: "Un momento abierto como carpeta virtual («Lisboa», 96 fotos)",
+    how: "Barra lateral → «Momentos» → tarjeta «Lisboa».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Momentos", "memories");
+      await h.page.locator("#cards .card", { hasText: "Lisboa" }).first().click();
+      await h.listed();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "pase-de-fotos",
+    title: "Pase de fotos de un momento",
+    how: "Momentos → «Lisboa» → «▶ Ver como pase».",
+    caveat: "Fotos SVG del arnés; la música del pase suena (sin altavoz en headless).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Momentos", "memories");
+      await h.page.locator("#cards .card", { hasText: "Lisboa" }).first().click();
+      await h.listed();
+      await h.page.click("#slideshow-btn");
+      await h.page.waitForSelector("#slideshow:not(.hidden) .slide.shown", { timeout: 10000 });
+      await h.wait(1500);
+      await h.shot();
+      await h.axe("#slideshow");
+    },
+  },
+  {
+    name: "musica-canciones",
+    title: "Biblioteca › Música: canciones (34)",
+    how: "Barra lateral → «Música» (Biblioteca).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "musica-albumes",
+    title: "Biblioteca › Música: álbumes",
+    how: "Música → «Álbumes».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click('#music-toggle button[data-view="albums"]');
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "musica-carpetas",
+    title: "Biblioteca › Música: carpetas",
+    how: "Música → «Carpetas».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click('#music-toggle button[data-view="folders"]');
+      await h.settle();
+      await h.shot();
+    },
+  },
+  {
+    name: "musica-album",
+    title: "Un álbum abierto («Mareas · Los Ejemplos»), por número de pista",
+    how: "Música → «Álbumes» → «Mareas».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click('#music-toggle button[data-view="albums"]');
+      await h.settle();
+      await h.row("Mareas").click();
+      await h.listed();
+      await h.shot();
+    },
+  },
+  {
+    name: "reproductor",
+    title: "Reproductor de música sonando (barra inferior)",
+    how: "Música → «▶ Reproducir»; el arnés adelanta la canción a 1:04.",
+    caveat: "El audio es un WAV de silencio de 3:50 servido por el arnés; su duración sustituye a la de la canción.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click("#play-music-btn");
+      await h.page.waitForSelector("#player:not(.hidden)");
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused && document.querySelector("#player-audio").readyState >= 1, null, { timeout: 10000 });
+      await h.page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const audio = document.querySelector("#player-audio");
+            audio.addEventListener("seeked", resolve, { once: true });
+            audio.currentTime = 64;
+          }),
+      );
+      await h.settle(600);
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "documentos",
+    title: "Biblioteca › Documentos",
+    how: "Barra lateral → «Documentos».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Documentos", "library");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "transferencias",
+    title: "Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas",
+    how: "Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅.",
+    caveat: "Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms. Se cierra antes el aviso «Retomando la cola…» del arranque.",
+    parts: { final: "la lista bajada hasta el final: fallidas (Reintentar, Reparar…) y hechas", todas: "«Ver todas»: toda la cola" },
+    widths: [900, 1440],
+    config: { queue: MIXED_QUEUE },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      await h.page.evaluate(
+        ([up, down]) =>
+          Promise.all([
+            window.__harness.progress(up, { to: up.bytes_done + 21 * 1024 ** 2, steps: 6, every: 300 }),
+            window.__harness.progress(down, { to: down.bytes_done + 42 * 1024 ** 2, steps: 6, every: 300 }),
+          ]),
+        [UP_PROGRESS, DOWN_PROGRESS],
+      );
+      await openTransfers(h);
+      await h.shot();
+      await h.axe("#transfers-popover");
+      if (h.base) {
+        await h.page.evaluate(() => {
+          const list = document.querySelector("#queue-list");
+          list.scrollTop = list.scrollHeight;
+        });
+        await h.wait(200);
+        await h.shot("final");
+        await h.page.click(".queue-more");
+        await h.page.evaluate(() => (document.querySelector("#queue-list").scrollTop = 0));
+        await h.wait(200);
+        await h.shot("todas");
+      }
+    },
+  },
+  {
+    name: "transferencias-esperando-o2",
+    title: "Transferencias: subida enviada, esperando a que O2 la confirme",
+    how: "Cola con una subida en curso cuyo progreso dice «O2 no ha contestado al recibirlo…».",
+    config: {
+      queue: {
+        paused: null,
+        jobs: [
+          upload("job-up-wait-o2", "/Users/usuario/Movies/IMG_4120.MOV", ROOT, "running", { size: Math.round(1.3 * GB) }),
+          upload("job-up-next", "/Users/usuario/Movies/IMG_4121.MOV", ROOT, "queued", { size: Math.round(640 * MB) }),
+        ],
+      },
+    },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const total = Math.round(1.3 * GB);
+      await h.emit("transfer-progress", {
+        id: "job-up-wait-o2",
+        kind: "upload",
+        name: "IMG_4120.MOV",
+        phase: "upload",
+        current: 0,
+        total: 1,
+        bytes_done: total,
+        bytes_total: total,
+        message: "O2 no ha contestado al recibirlo; esperando a que aparezca (hasta 20 min)…",
+      });
+      await openTransfers(h);
+      await h.shot();
+    },
+  },
+  {
+    name: "transferencias-en-pausa",
+    title: "Transferencias: cola en pausa por el usuario",
+    how: "Arranque con la cola en pausa (paused: \"user\") → botón ⇅.",
+    config: {
+      queue: {
+        paused: "user",
+        jobs: [
+          ...[4140, 4141, 4142].map((n) => upload(`job-p${n}`, `/Users/usuario/Pictures/Exportadas/IMG_${n}.MOV`, ROOT, "queued", { size: Math.round(300 * MB) })),
+          upload("job-p-done", "/Users/usuario/Documents/Factura agua T2.pdf", FACTURAS, "done", { size: 180_224, message: "Subido" }),
+        ],
+      },
+    },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      await openTransfers(h);
+      await h.shot();
+    },
+  },
+  {
+    name: "transferencias-vacio",
+    title: "Transferencias sin nada",
+    how: "Botón ⇅ con la cola vacía.",
+    async run(h) {
+      await h.ready();
+      await openTransfers(h);
+      await h.shot();
+    },
+  },
+  {
+    name: "aviso-info",
+    title: "Aviso informativo: «Aquí no se puede subir…»",
+    how: "Momentos → soltar un archivo sobre la ventana (evento tauri://drag-drop del arnés).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Momentos", "memories");
+      await h.emit("tauri://drag-drop", { paths: ["/Users/usuario/Pictures/IMG_9001.jpg"], position: { x: 640, y: 400 } });
+      await waitToast(h, "info");
+      await h.shot();
+      await h.axe("#toast-container");
+    },
+  },
+  {
+    name: "aviso-actualizacion",
+    title: "Aviso con botón: hay una versión nueva de la app",
+    how: "Arranque con el updater devolviendo la 0.5.7.",
+    config: { appUpdate: "0.5.7" },
+    async run(h) {
+      await h.ready();
+      await h.page.waitForSelector(".toast.actionable");
+      await h.wait(450);
+      await h.shot();
+      await h.axe("#toast-container");
+    },
+  },
+  {
+    name: "aviso-error",
+    title: "Aviso de error: búsqueda de una sola letra",
+    how: "Escribir «a» en el buscador y pulsar Intro.",
+    async run(h) {
+      await h.ready();
+      await search(h, "a");
+      await waitToast(h, "error");
+      await h.shot();
+    },
+  },
+  {
+    name: "aviso-exito",
+    title: "Aviso de éxito: carpeta creada",
+    how: "Raíz → «Nueva carpeta» → «Presupuestos 2026» → Intro.",
+    async run(h) {
+      await h.ready();
+      await h.page.click("#new-folder-btn");
+      await h.page.keyboard.type("Presupuestos 2026", { delay: 15 });
+      await h.page.keyboard.press("Enter");
+      await waitToast(h, "success");
+      await h.settle(200);
+      await h.shot();
+    },
+  },
+  {
+    name: "sesion-caducada",
+    title: "Sesión caducada: aviso de error y diálogo de login",
+    how: "Arranque con sesión, pero el listado falla con «La sesión de O2 ha caducado…»; la sesión ya no está.",
+    config: { session: ["in", "out"], fail: { list_dir: SESSION_EXPIRED } },
+    async run(h) {
+      await h.page.waitForSelector("#login-modal:not(.hidden)", { timeout: 15000 });
+      await waitToast(h, "error");
+      await h.settle(200);
+      await h.shot();
+    },
+  },
+  {
+    name: "modal-nueva-carpeta",
+    title: "Diálogo «Nueva carpeta»",
+    how: "Raíz → «Nueva carpeta» → escribir un nombre.",
+    async run(h) {
+      await h.ready();
+      await h.page.click("#new-folder-btn");
+      await h.page.keyboard.type("Presupuestos 2026", { delay: 15 });
+      await h.wait(200);
+      await h.shot();
+      await h.axe("#folder-modal");
+    },
+  },
+  {
+    name: "modal-renombrar",
+    title: "Diálogo «Renombrar archivo»",
+    how: "«Viajes» → clic derecho en «Notas del viaje.docx» → «Renombrar…».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await contextMenu(h, "Notas del viaje.docx");
+      await menuItem(h, "Renombrar…");
+      await h.page.waitForSelector("#rename-modal:not(.hidden)");
+      await h.wait(200);
+      await h.shot();
+      await h.axe("#rename-modal");
+    },
+  },
+  {
+    name: "modal-mover",
+    title: "Diálogo «Mover a…» con el árbol de carpetas",
+    how: "«Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…».",
+    parts: { casa: "tras entrar en «Casa» dentro del diálogo (ruta y subcarpeta)" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await h.row("IMG_2041.jpg").click();
+      await h.row("IMG_2044.jpg").click({ modifiers: ["Shift"] });
+      await contextMenu(h, "IMG_2044.jpg");
+      await menuItem(h, "Mover a…");
+      await h.page.waitForSelector("#move-list .move-item");
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#move-modal");
+      await h.page.locator("#move-list .move-item", { hasText: "Casa" }).click();
+      await h.page.waitForFunction(() => document.querySelector("#move-ok").textContent.includes("Casa"));
+      await h.settle(200);
+      await h.shot("casa");
+    },
+  },
+  {
+    name: "modal-compartir",
+    title: "Diálogo «Enlace para compartir» de una carpeta",
+    how: "«Viajes» → clic derecho en «Lisboa 2024» → «Compartir enlace…».",
+    caveat: "El enlace es inventado.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await contextMenu(h, "Lisboa 2024");
+      await menuItem(h, "Compartir enlace…");
+      await h.page.waitForSelector("#share-modal:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#share-modal");
+    },
+  },
+  {
+    name: "modal-enlaces",
+    title: "Diálogo «Enlaces compartidos» (4 carpetas)",
+    how: "Barra lateral → «Enlaces compartidos».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Enlaces compartidos", "library");
+      await h.page.waitForSelector("#shares-list .share-item");
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#shares-modal");
+    },
+  },
+  {
+    name: "modal-enlaces-vacio",
+    title: "Diálogo «Enlaces compartidos» sin enlaces",
+    how: "Barra lateral → «Enlaces compartidos» (list_shares → []).",
+    config: { emptyShares: true },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Enlaces compartidos", "library");
+      await h.settle(300);
+      await h.shot();
+    },
+  },
+  {
+    name: "modal-papelera",
+    title: "Diálogo «Papelera» con 15 elementos",
+    how: "Barra lateral → «Papelera».",
+    parts: { seleccion: "con dos elementos marcados («Restaurar 2», «Borrar 2 para siempre»)" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Papelera", "library");
+      await h.page.waitForSelector("#trash-list .share-item");
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#trash-modal");
+      const boxes = h.page.locator("#trash-list input[type=checkbox]");
+      await boxes.nth(1).check();
+      await boxes.nth(3).check();
+      await h.wait(150);
+      await h.shot("seleccion");
+    },
+  },
+  {
+    name: "modal-papelera-vacia",
+    title: "Diálogo «Papelera» vacía",
+    how: "Barra lateral → «Papelera» (trash_list sin elementos).",
+    config: { emptyTrash: true },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Papelera", "library");
+      await h.settle(300);
+      await h.shot();
+    },
+  },
+  {
+    name: "modal-conflicto-subida",
+    title: "Diálogo «Otra versión en O2» (conflicto de subida)",
+    how: "Arranque con una subida terminada que dejó 2 archivos con otro tamaño en O2 y nada más en cola hacia esa carpeta.",
+    config: {
+      queue: {
+        paused: null,
+        jobs: [MIXED_QUEUE.jobs.find((job) => job.id === "job-up-conflict")],
+      },
+    },
+    async run(h) {
+      await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
+      await h.ready();
+      await h.shot();
+      await h.axe("#upload-conflict-modal");
+    },
+  },
+  {
+    name: "arrastrar-soltar",
+    title: "Arrastrando archivos sobre la ventana: «Suelta para subir…»",
+    how: "Raíz → evento tauri://drag-enter del arnés.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "places");
+      await h.emit("tauri://drag-enter", { paths: ["/Users/usuario/Pictures/IMG_9001.jpg"], position: { x: 640, y: 400 } });
+      await h.wait(300);
+      await h.shot();
+    },
+  },
+  {
+    name: "modal-conflicto-biblioteca",
+    title: "Diálogo «Ya está en O2» (duplicados en otras carpetas)",
+    how: "Raíz → soltar 4 archivos (tauri://drag-drop); la comprobación de la biblioteca encuentra 2 ya subidos en /Viajes.",
+    caveat: "Detrás queda abierto el panel de transferencias con «Comprobando duplicados», como en la app.",
+    async run(h) {
+      await h.ready();
+      await h.emit("tauri://drag-drop", {
+        paths: [
+          "/Users/usuario/Pictures/Lisboa/IMG_2043.jpg",
+          "/Users/usuario/Pictures/Lisboa/IMG_2090.jpg",
+          "/Users/usuario/Pictures/Lisboa/IMG_2045.jpg",
+          "/Users/usuario/Pictures/Lisboa/IMG_2091.jpg",
+        ],
+        position: { x: 640, y: 400 },
+      });
+      await h.page.waitForSelector("#library-conflict-modal:not(.hidden)", { timeout: 10000 });
+      await h.settle(250);
+      await h.shot();
+      await h.axe("#library-conflict-modal");
+    },
+  },
+  {
+    name: "modal-ajustes",
+    title: "Diálogo «Ajustes»",
+    how: "Botón ⚙ de la barra superior; se baja por el diálogo para las siguientes partes.",
+    caveat: "macOS: el CLI va con la app (managed_updates: false), así que no sale «Buscar actualización» del CLI.",
+    parts: {
+      1: "arriba: «Subidas y vista» y «Velocidad de las transferencias»",
+      2: "«App O2 Cloud» y «CLI de O2 Cloud»",
+      3: "«Biblioteca de subidas» y «Sesión»",
+      4: "final: «Sesión» y «Atajos de teclado»",
+      5: "quinta pantalla",
+      6: "sexta pantalla",
+    },
+    dark: true,
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.settle(200);
+      await h.shot("1");
+      await h.axe("#settings-modal");
+      for (let part = 2; part <= 6; part++) {
+        const moved = await h.page.evaluate(() => {
+          const card = document.querySelector("#settings-modal .modal-card");
+          const before = card.scrollTop;
+          card.scrollTop = before + card.clientHeight * 0.85;
+          return card.scrollTop > before;
+        });
+        if (!moved) break;
+        await h.wait(200);
+        await h.shot(String(part));
+      }
+    },
+  },
+  {
+    name: "modal-fotos",
+    title: "Diálogo «Subir desde Fotos»",
+    how: "Raíz → «＋ Subir ▾» → «Desde Fotos…».",
+    caveat: "Miniaturas PNG generadas por el arnés; «Ya en O2» / «Ya aquí» según library_match_photos simulado.",
+    parts: { "": "con el filtro por defecto («Vídeos»)", todo: "«Fotos y vídeos» con «Seleccionar pendientes»" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#upload-btn");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await menuItem(h, "Desde Fotos…");
+      await h.page.waitForSelector("#photos-list .photos-row");
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#photos-modal");
+      await h.page.selectOption("#photos-media", "all");
+      await h.page.waitForSelector("#photos-list .photos-row");
+      await h.settle(200);
+      await h.page.click("#photos-select-pending");
+      await h.settle(300);
+      await h.shot("todo");
+    },
+  },
+  {
+    name: "modal-fotos-permiso",
+    title: "Diálogo «Subir desde Fotos» pidiendo permiso",
+    how: "Raíz → «＋ Subir ▾» → «Desde Fotos…» sin permiso todavía (not_determined).",
+    config: { photosStatus: "not_determined" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#upload-btn");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await menuItem(h, "Desde Fotos…");
+      await h.page.waitForSelector("#photos-permission:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#photos-modal");
+    },
+  },
+  {
+    name: "modal-login",
+    title: "Diálogo de login abierto desde Ajustes",
+    how: "⚙ → «Iniciar sesión» (sección Sesión).",
+    parts: { abriendo: "tras pulsar «Iniciar sesión»: esperando la ventana de O2" },
+    config: { delays: { login: "never" } },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.click("#settings-login");
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#login-modal");
+      await h.page.click("#login-btn");
+      await h.wait(250);
+      await h.shot("abriendo");
+    },
+  },
+  {
+    name: "cargando",
+    title: "Cargando la cuenta (primer listado)",
+    how: "Arranque con list_dir sin contestar.",
+    caveat: "El listado no acaba nunca a propósito.",
+    config: { delays: { list_dir: "never" } },
+    async run(h) {
+      await h.page.waitForSelector("#loading-state:not(.hidden)", { timeout: 15000 });
+      await h.settle(300);
+      await h.shot();
+      await h.axe();
+    },
+  },
+];
+
+/** Lo que el arnés no puede dibujar, y por qué. */
+export const NOT_CAPTURED = [
+  {
+    what: "Diálogos nativos (plugin-dialog)",
+    why:
+      "«Mover a la papelera», «Vaciar papelera», «Borrar para siempre», «Olvidar biblioteca», «Limpiar terminadas» con partes, " +
+      "«Cancelar transferencia» / «Quitar de la cola», «Antes de subir» (reparar), «Reparar», el resumen de «Sincronizar carpeta» y los " +
+      "selectores de archivos y carpetas son hojas nativas de macOS, no HTML. El arnés registra la llamada (`__harness.dialogs`) y contesta «Cancelar».",
+  },
+  {
+    what: "Ventana de login de O2",
+    why: "La abre el CLI (`o2cloud login`) fuera de la app; el arnés nunca llama al CLI.",
+  },
+  {
+    what: "Instalación de una actualización (progreso de descarga de la app)",
+    why: "Llega por un Channel del updater; no simulado. Sí está el aviso de «versión nueva».",
+  },
+  {
+    what: "Barra de título y marco de la ventana de macOS",
+    why: "Las capturas son solo el contenido del webview.",
+  },
+  {
+    what: "Barras de desplazamiento",
+    why: "Chrome headless las oculta; en macOS suelen ser superpuestas y tampoco se ven hasta desplazar.",
+  },
+  {
+    what: "Windows y Linux",
+    why: "Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible).",
+  },
+  {
+    what: "Permiso de Fotos denegado o restringido",
+    why: "Solo se captura el estado «sin decidir»; los otros cambian solo el texto del mismo panel.",
+  },
+];
