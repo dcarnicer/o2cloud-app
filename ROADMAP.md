@@ -10,20 +10,20 @@
   comprobar también la actualización desde la app. Lo que queda está en
   [`PENDING_TESTS.md`](PENDING_TESTS.md).
 
-## Después: CLI 2.0 y remozado de la app
+## En curso: CLI 2.x y remozado de la app
 
-La migración al **esquema 2** del CLI y la revisión de UX/UI van juntas,
-pero **no se empiezan todavía**. La app seguirá en 1.9.x mientras tanto y
-rechaza 2.x a propósito (`SUPPORTED_MAJOR = 1`), así que Ajustes no ofrecerá
-la 2.0.
+La migración al **esquema 2** del CLI (objetivo: 2.2.0) y la revisión de
+UX/UI van juntas, en la rama `cli-v2-ux` (desde el 7 dic 2026). `main`
+sigue en 1.9.x para los arreglos y rechaza 2.x a propósito
+(`SUPPORTED_MAJOR = 1`), así que Ajustes no ofrecerá la 2.x.
 
-Cuando arranque:
+En la rama:
 
-- adaptador para leer esquema 1.x y 2.0 durante la transición;
-- migración por dominios: listados, papelera, enlaces, acciones y
-  transferencias;
-- mejoras de uso que abre la 2.0: «Recientes», filtros de `find`, `du` y
-  espejo O2 → disco;
+- solo esquema 2, sin compatibilidad con 1.x;
+- primero el backend, por dominios: listados, papelera, enlaces, acciones y
+  transferencias; después el front;
+- mejoras de uso que abre la 2.x: «Recientes», filtros de `find`, `du`,
+  espejo O2 → disco, nombrar y juntar personas, enlaces a archivos;
 - revisión general de la ventana, densidad, barra superior, panel de
   transferencias, estados vacíos y accesibilidad.
 
