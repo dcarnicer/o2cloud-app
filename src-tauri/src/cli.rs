@@ -67,23 +67,17 @@ pub const MIN_VERSION: &str = "2.2.0";
 /// app is updated for it.
 pub const SUPPORTED_MAJOR: u64 = 2;
 
-/// What every run of the CLI gets in its environment (see `command`).
+/// A command that runs the CLI at `path`. Every run of the CLI starts here:
+/// `run_inner`, `version_of`, `capabilities_of` and the live tests.
 ///
-/// `O2CLOUD_KEYCHAIN=0`: a 2.x CLI otherwise moves the session's secrets
-/// into the system's keychain, and a 1.x (the CLI of the app's 0.5.x
-/// releases, which use the same session directory) can't read a session
-/// moved there. With it the session stays in (and goes back to)
-/// `auth.json`. Whether a release keeps it is still to be decided: see
-/// «Decisiones pendientes» (llavero o `O2CLOUD_KEYCHAIN=0`) in V2_PLAN.md.
-const CLI_ENV: &[(&str, &str)] = &[("O2CLOUD_KEYCHAIN", "0")];
-
-/// A command that runs the CLI at `path`, with `CLI_ENV`. Every run of the
-/// CLI starts here: `run_inner`, `version_of`, `capabilities_of` and the
-/// live tests.
+/// The session is where the CLI keeps it: from 2.0, its secrets in the
+/// system's keychain (macOS Keychain, Windows Credential Manager, the Secret
+/// Service on Linux) and the rest in `auth.json`; a 1.x session moves there
+/// on the first run, after which a 0.5.x app (CLI 1.x) can't read it. The
+/// app doesn't set `O2CLOUD_KEYCHAIN`, so one the user set (`0`: all in
+/// `auth.json`, e.g. on a machine without a keychain) still applies.
 pub fn command(path: impl AsRef<Path>) -> std::process::Command {
-    let mut command = std::process::Command::new(path.as_ref());
-    command.envs(CLI_ENV.iter().copied());
-    command
+    std::process::Command::new(path.as_ref())
 }
 
 /// `command`, without a console window on Windows: for the quick runs
@@ -1695,17 +1689,17 @@ mod tests {
     }
 
     #[test]
-    fn every_cli_run_keeps_the_session_out_of_the_keychain() {
-        let keychain_off = |command: &std::process::Command| {
-            command
-                .get_envs()
-                .any(|(k, v)| k == "O2CLOUD_KEYCHAIN" && v == Some("0".as_ref()))
+    fn no_cli_run_decides_where_the_session_is_kept() {
+        // The CLI's own choice (the keychain) or the user's
+        // `O2CLOUD_KEYCHAIN`, never one the app imposes.
+        let sets_keychain = |command: &std::process::Command| {
+            command.get_envs().any(|(k, _)| k == "O2CLOUD_KEYCHAIN")
         };
-        assert!(keychain_off(&command("/usr/local/bin/o2cloud")));
+        assert!(!sets_keychain(&command("/usr/local/bin/o2cloud")));
         // The quick ones without a console, and `run_inner`'s (tokio's).
-        assert!(keychain_off(&hidden_command(Path::new("o2cloud"))));
+        assert!(!sets_keychain(&hidden_command(Path::new("o2cloud"))));
         let tokio = tokio::process::Command::from(command("o2cloud"));
-        assert!(keychain_off(tokio.as_std()));
+        assert!(!sets_keychain(tokio.as_std()));
     }
 
     fn exit(code: i32, stdout: &str, stderr: &str) -> CliExit {

@@ -21,6 +21,14 @@ CLI objetivo: **2.2.0** (2.0.0 y 2.0.1 del 6 dic, 2.1.0 y 2.2.0 del 7 dic).
   mueve la sesión al llavero y una 1.x ya no la lee, así que volver a 1.9.1
   no sería gratis de todos modos. Un arreglo urgente se hace en `main`.
 - **Rama única** `cli-v2-ux`, sin PRs por fase.
+- **Sesión en el llavero del sistema** (7 dic): la app ya no fuerza
+  `O2CLOUD_KEYCHAIN=0`; la 2.x mueve los secretos al Llavero de macOS, al
+  Administrador de credenciales de Windows o al Secret Service de Linux, y
+  una 0.5.x ya no puede leerlos. Un `O2CLOUD_KEYCHAIN=0` del usuario se sigue
+  respetando. El CLI de macOS va firmado ad hoc por su autor (el de Intel, sin
+  firmar) y la app no lo vuelve a firmar: macOS puede preguntar por el acceso
+  al llavero cada vez que cambia el binario (actualización de la app o desde
+  Ajustes). Se está comprobando en un Mac real (PENDING_TESTS §38).
 
 ## Lo que cambia de 1.9.1 a 2.2.0
 
@@ -141,7 +149,7 @@ Crear `cli_schema.rs` con:
 | 4 ✅ | Enlaces: `share`, `shares` (ahora también de archivos), `unshare` | bajo |
 | 5 ✅ | Acciones: `mkdir`, `cp`, `mv`, `rename`, `rm`, `fix`, `debug-report` | medio |
 | 6 ✅ | Transferencias: `upload`, `upload-zip`, `upload-dir`, `download`, `download-dir` | alto |
-| 7 | Tests en vivo, `live_*`, release.yml, docs y la descarga del CLI desde Ajustes | medio |
+| 7 🔄 | Tests en vivo, `live_*`, release.yml, docs y la descarga del CLI desde Ajustes | medio |
 
 La fase 6 es la crítica: cola persistente, reanudación, progreso, esperas por
 O2, cancelación (ahora 130) y limpieza de partes comparten el mismo flujo de
@@ -278,8 +286,6 @@ falta si queremos diseñar allí en lugar de iterar sobre HTML.
 
 ## Decisiones pendientes
 
-- ¿La release usa el llavero o `O2CLOUD_KEYCHAIN=0`? Depende de los avisos
-  de macOS al actualizar el CLI y de Windows/Linux.
 - ¿Mantenemos la ventana estilo Finder o cambiamos la navegación?
 - ¿Qué priorizamos después de la migración: Recientes, filtros, `du`,
   personas o espejo al disco?
