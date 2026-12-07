@@ -511,7 +511,7 @@ mod tests {
             panic!("set O2CLOUD_LIVE_CLI to the o2cloud binary");
         };
         let run = |args: &[&str], env: &[(&str, &str)]| {
-            let out = std::process::Command::new(&cli)
+            let out = crate::cli::command(&cli)
                 .args(args)
                 .envs(env.iter().copied())
                 .stdin(std::process::Stdio::null())

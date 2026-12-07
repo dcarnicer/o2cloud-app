@@ -12,13 +12,14 @@ use walkdir::WalkDir;
 use crate::cache::{CachedListing, ListingCache};
 use crate::camera;
 use crate::cli::{self, CliManager, SESSION_EXPIRED};
+use crate::cli_schema::Envelope;
 use crate::library::{self, NewUpload, UploadLibrary};
 use crate::photos;
 use crate::transfer::{self, ExistingFiles, UploadOutcome};
 use crate::types::{
-    AppSettings, CliInfo, CliRelease, Location, LogicalFile, LogicalListing, LsResponse,
-    MkdirOutput, RemoteFile, RemoteFolder, SessionStatus, Slide, SongTags, StatusOutput,
-    StorageSpace, Track, TransferProgress, VirtualFolder,
+    AccountItem, AppSettings, CliInfo, CliRelease, CliStorage, Location, LogicalFile,
+    LogicalListing, LsResponse, MkdirOutput, RemoteFile, RemoteFolder, SessionStatus, Slide,
+    SongTags, StatusSummary, StorageSpace, Track, TransferProgress, VirtualFolder,
 };
 use crate::zipper;
 use sha2::Digest;
@@ -141,20 +142,26 @@ pub fn save_settings(
 
 async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionStatus, String> {
     let args = vec!["status".to_string(), "--json".to_string()];
-    let output = cli::run(app, path, &args).await?;
-    let status: StatusOutput = cli::parse_json(&output)?;
-    Ok(session_status(status, output.text().to_string()))
+    let exit = cli::run_exit(app, path, &args).await?;
+    let status = cli::envelope_of::<AccountItem, StatusSummary>(&exit)?.into_result()?;
+    Ok(session_status(status, exit.output.stdout))
 }
 
-fn session_status(status: StatusOutput, raw: String) -> SessionStatus {
+/// What `status --json` says: one `account` item, and the storage in its
+/// summary while the session is active.
+fn session_status(status: Envelope<AccountItem, StatusSummary>, raw: String) -> SessionStatus {
+    let account = status.items.into_iter().next().unwrap_or_default();
     SessionStatus {
-        logged_in: status.logged_in && status.session.as_deref() == Some("active"),
+        logged_in: account.logged_in && account.session.as_deref() == Some("active"),
         raw,
-        phone: status.phone,
-        since: status.since,
-        session: status.session,
-        renews_silently: status.renews_silently,
-        storage: status.storage,
+        phone: account.phone,
+        since: account.since,
+        session: account.session,
+        renews_silently: account.renews_silently,
+        login: account.login,
+        stored: account.stored,
+        profile: account.profile,
+        storage: status.summary.storage.map(StorageSpace::from),
     }
 }
 
@@ -164,6 +171,10 @@ pub async fn get_session_status(
     state: State<'_, AppState>,
 ) -> Result<SessionStatus, String> {
     let path = state.cli.path_or_err()?;
+    // Read the first time (the app has just started, or Settings installed
+    // another CLI): a CLI that doesn't write schema 2 is refused here, before
+    // the front lists anything with it.
+    state.cli.capabilities().await?;
     fetch_session_status(&app, &path).await
 }
 
@@ -4797,7 +4808,9 @@ pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<Sto
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec!["quota".to_string(), "--json".to_string()];
-    cli::run_json(&app, &cli_path, &args).await
+    let quota: Envelope<serde_json::Value, CliStorage> =
+        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    Ok(quota.summary.into())
 }
 
 /// A local file (or folder) `o2cloud fix` finds O2 would refuse, or keep
@@ -4939,9 +4952,14 @@ pub async fn install_cli_update(
     let rejected = |err: String| {
         format!("La versión {version} no ha pasado la prueba; se mantiene la anterior. {err}")
     };
+    // It must write the schema the app reads.
+    cli::read_capabilities(&new_path).await.map_err(rejected)?;
     if session_active(&app, &new_path).await.map_err(rejected)? {
         let test_args = vec!["ls".to_string(), "--json".to_string()];
-        match cli::run_json::<LsResponse>(&app, &new_path, &test_args).await {
+        let listed = cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(
+            &app, &new_path, &test_args,
+        );
+        match listed.await {
             Ok(_) => {}
             // The session expired while testing. That says nothing about the
             // new CLI; the next login exercises it.
@@ -5094,7 +5112,7 @@ mod tests {
     #[ignore]
     fn live_whole_files() {
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
-        let out = std::process::Command::new(&cli)
+        let out = crate::cli::command(&cli)
             .args(["ls", "-a", "--json"])
             .stdin(std::process::Stdio::null())
             .output()
@@ -5133,7 +5151,7 @@ mod tests {
     fn live_thumbnails() {
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
         let run = |args: &[String]| {
-            let out = std::process::Command::new(&cli)
+            let out = crate::cli::command(&cli)
                 .args(args)
                 .stdin(std::process::Stdio::null())
                 .output()
@@ -5366,10 +5384,7 @@ mod tests {
     fn live_labels() {
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
         let run = |args: &[&str]| {
-            let out = std::process::Command::new(&cli)
-                .args(args)
-                .output()
-                .unwrap();
+            let out = crate::cli::command(&cli).args(args).output().unwrap();
             assert!(
                 out.status.success(),
                 "{}",
@@ -5496,7 +5511,7 @@ mod tests {
     fn live_organize() {
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
         let run = |args: &[&str]| {
-            let out = std::process::Command::new(&cli)
+            let out = crate::cli::command(&cli)
                 .args(args)
                 .stdin(std::process::Stdio::null())
                 .output()
@@ -5622,7 +5637,7 @@ mod tests {
         use unicode_normalization::UnicodeNormalization;
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
         let started = Instant::now();
-        let out = std::process::Command::new(&cli)
+        let out = crate::cli::command(&cli)
             .args(["find", "", "--json"])
             .stdin(std::process::Stdio::null())
             .output()
@@ -5753,7 +5768,7 @@ mod tests {
     fn live_trash() {
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
         let run = |args: &[&str]| {
-            let out = std::process::Command::new(&cli)
+            let out = crate::cli::command(&cli)
                 .args(args)
                 .stdin(std::process::Stdio::null())
                 .output()
@@ -6198,37 +6213,66 @@ mod tests {
 
     #[test]
     fn session_is_active_only_when_o2_accepts_it() {
-        let active: StatusOutput = serde_json::from_str(
-            r#"{
-                "logged_in": true,
-                "phone": "+34600000000",
-                "since": "2026-10-30T00:00:00Z",
-                "session": "active",
-                "renews_silently": true,
-                "storage": {
-                    "quota": 10995116277760,
-                    "used": 1073741824,
-                    "free": 10994042535936,
-                    "softdeleted": 0,
-                    "nolimit": false
-                }
-            }"#,
-        )
-        .unwrap();
-        let status = session_status(active, String::new());
-        assert!(status.logged_in);
-        assert_eq!(status.phone.as_deref(), Some("+34600000000"));
-        let storage = status.storage.unwrap();
+        let status = |stdout: &str| {
+            let envelope = crate::cli_schema::parse_envelope(stdout).unwrap();
+            session_status(envelope, stdout.to_string())
+        };
+        let active = status(
+            r#"{"schema":2,"command":"status","run":null,"items":[{"kind":"account","logged_in":true,"phone":"+34600000000","since":"2026-10-30T00:00:00Z","renews_silently":true,"login":"app","stored":"file","profile":null,"session":"active"}],"summary":{"storage":{"quota":10995116277760,"used":1073741824,"free":10994042535936,"trash":5368709120,"nolimit":false}}}"#,
+        );
+        assert!(active.logged_in);
+        assert_eq!(active.phone.as_deref(), Some("+34600000000"));
+        assert_eq!(active.since.as_deref(), Some("2026-10-30T00:00:00Z"));
+        assert!(active.renews_silently);
+        assert_eq!(active.login.as_deref(), Some("app"));
+        assert_eq!(active.stored.as_deref(), Some("file"));
+        assert_eq!(active.profile, None);
+        assert!(active.raw.contains("\"account\""));
+        let storage = active.storage.unwrap();
         assert_eq!(storage.used, 1073741824);
         assert_eq!(storage.quota, 10995116277760);
+        // The CLI's `trash` is what the front reads as `softdeleted`.
+        assert_eq!(storage.softdeleted, 5368709120);
+        let front = serde_json::to_value(&storage).unwrap();
+        assert_eq!(front["softdeleted"], 5368709120u64);
+        assert!(front.get("trash").is_none());
 
-        let expired: StatusOutput = serde_json::from_str(
-            r#"{"logged_in": true, "session": "expired", "renews_silently": true}"#,
-        )
-        .unwrap();
-        assert!(!session_status(expired, String::new()).logged_in);
+        let expired = status(
+            r#"{"schema":2,"command":"status","run":null,"items":[{"kind":"account","logged_in":true,"phone":"+34600000000","since":null,"renews_silently":false,"login":"web","stored":"keychain","profile":"work","session":"expired"}],"summary":{"storage":null}}"#,
+        );
+        assert!(!expired.logged_in);
+        assert_eq!(expired.session.as_deref(), Some("expired"));
+        assert_eq!(expired.stored.as_deref(), Some("keychain"));
+        assert_eq!(expired.profile.as_deref(), Some("work"));
+        assert!(expired.storage.is_none());
 
-        let not_logged: StatusOutput = serde_json::from_str(r#"{"logged_in": false}"#).unwrap();
-        assert!(!session_status(not_logged, String::new()).logged_in);
+        let not_logged = status(
+            r#"{"schema":2,"command":"status","run":null,"items":[{"kind":"account","logged_in":false}],"summary":{}}"#,
+        );
+        assert!(!not_logged.logged_in);
+        assert!(not_logged.storage.is_none());
+        // No item at all: not logged in either.
+        let empty = status(r#"{"schema":2,"command":"status","run":null,"items":[],"summary":{}}"#);
+        assert!(!empty.logged_in);
+    }
+
+    #[test]
+    fn reads_the_quota_summary() {
+        let stdout = r#"{"schema":2,"command":"quota","run":null,"items":[],"summary":{"quota":10995116277760,"used":1073741824,"free":10994042535936,"trash":2048,"nolimit":false,"limits":{"trash_expiry_minutes":43200,"folder_move_items":null,"folder_delete_items":null,"max_upload_mb":4096}}}"#;
+        let quota: Envelope<serde_json::Value, CliStorage> =
+            crate::cli_schema::parse_envelope(stdout).unwrap();
+        let quota = StorageSpace::from(quota.summary);
+        assert_eq!((quota.quota, quota.used), (10995116277760, 1073741824));
+        assert_eq!((quota.free, quota.softdeleted), (10994042535936, 2048));
+        assert!(!quota.nolimit);
+        // A plan with no limit; the front reads the same names as before.
+        let stdout = r#"{"schema":2,"command":"quota","run":null,"items":[],"summary":{"quota":0,"used":5,"free":0,"trash":0,"nolimit":true,"limits":{}}}"#;
+        let quota: Envelope<serde_json::Value, CliStorage> =
+            crate::cli_schema::parse_envelope(stdout).unwrap();
+        let front = serde_json::to_value(StorageSpace::from(quota.summary)).unwrap();
+        assert_eq!(
+            front,
+            serde_json::json!({"quota":0,"used":5,"free":0,"softdeleted":0,"nolimit":true})
+        );
     }
 }

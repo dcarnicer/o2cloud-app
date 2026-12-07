@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
+use crate::cli_schema::{self, Capabilities, Envelope};
 use crate::types::{CliInfo, CliRelease};
 
 const RELEASES_API: &str =
@@ -16,7 +17,11 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 1.9.1 fixes a Windows stack overflow and a run that waited
+/// with the app. 2.2.0 is the first the app reads: 2.0 gave every command
+/// one JSON output, schema 2 (`cli_schema`), and keeps the session where a
+/// 1.x can't read it, so no 1.x is used any more (V2_PLAN.md); 2.1 and 2.2
+/// edit labels and list links to files. It has everything 1.x brought:
+/// 1.9.1 fixes a Windows stack overflow and a run that waited
 /// for another to release the session lock; 1.9.0 gives `added` (when a file
 /// was added to the account, which a rename or move doesn't change) in
 /// `ls`/`find --json`, shown and sorted by the folder view, and has
@@ -50,12 +55,44 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "1.9.1";
+pub const MIN_VERSION: &str = "2.2.0";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
 /// app is updated for it.
-pub const SUPPORTED_MAJOR: u64 = 1;
+pub const SUPPORTED_MAJOR: u64 = 2;
+
+/// What every run of the CLI gets in its environment (see `command`).
+///
+/// `O2CLOUD_KEYCHAIN=0`: a 2.x CLI otherwise moves the session's secrets
+/// into the system's keychain, and a 1.x (the CLI of the app's 0.5.x
+/// releases, which use the same session directory) can't read a session
+/// moved there. With it the session stays in (and goes back to)
+/// `auth.json`. Whether a release keeps it is still to be decided: see
+/// «Decisiones pendientes» (llavero o `O2CLOUD_KEYCHAIN=0`) in V2_PLAN.md.
+const CLI_ENV: &[(&str, &str)] = &[("O2CLOUD_KEYCHAIN", "0")];
+
+/// A command that runs the CLI at `path`, with `CLI_ENV`. Every run of the
+/// CLI starts here: `run_inner`, `version_of`, `capabilities_of` and the
+/// live tests.
+pub fn command(path: impl AsRef<Path>) -> std::process::Command {
+    let mut command = std::process::Command::new(path.as_ref());
+    command.envs(CLI_ENV.iter().copied());
+    command
+}
+
+/// `command`, without a console window on Windows: for the quick runs
+/// outside `run_inner`, some of them while the app starts.
+fn hidden_command(path: &Path) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = command(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command
+}
 
 /// Returned when O2 no longer accepts the stored session. The frontend opens
 /// the app's login window when it sees this.
@@ -76,25 +113,35 @@ pub fn version_supported(version: &str) -> bool {
     version >= minimum && version.major == SUPPORTED_MAJOR
 }
 
+/// Why the app doesn't use a CLI of `version` (see `version_supported`).
+fn unsupported_version(what: &str, version: &str) -> String {
+    match semver::Version::parse(version) {
+        Ok(v) if v.major > SUPPORTED_MAJOR => format!(
+            "{what} ({version}) es de una versión que esta app todavía no admite: usa la \
+             {SUPPORTED_MAJOR}.x, desde la {MIN_VERSION}."
+        ),
+        _ => format!("{what} ({version}) es anterior a la versión mínima {MIN_VERSION}."),
+    }
+}
+
 pub struct CliManager {
     path: RwLock<PathBuf>,
     version: RwLock<String>,
     source: RwLock<String>,
+    /// What the CLI in use can do, read once (see `capabilities`): with the
+    /// path and version it was read from.
+    capabilities: tokio::sync::Mutex<Option<(PathBuf, String, Capabilities)>>,
 }
 
 impl CliManager {
     pub fn discover(app: &AppHandle) -> Self {
-        match discover_cli(app) {
-            Ok((path, version, source)) => Self {
-                path: RwLock::new(path),
-                version: RwLock::new(version),
-                source: RwLock::new(source),
-            },
-            Err(_) => Self {
-                path: RwLock::new(PathBuf::new()),
-                version: RwLock::new("0.0.0".into()),
-                source: RwLock::new("none".into()),
-            },
+        let (path, version, source) =
+            discover_cli(app).unwrap_or_else(|_| (PathBuf::new(), "0.0.0".into(), "none".into()));
+        Self {
+            path: RwLock::new(path),
+            version: RwLock::new(version),
+            source: RwLock::new(source),
+            capabilities: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -110,10 +157,31 @@ impl CliManager {
         let version = self.version();
         if !version_supported(&version) {
             return Err(format!(
-                "El CLI de O2 Cloud instalado ({version}) es anterior a la versión mínima {MIN_VERSION}. Actualízalo desde Ajustes."
+                "{} Actualízalo desde Ajustes.",
+                unsupported_version("El CLI de O2 Cloud instalado", &version)
             ));
         }
         Ok(path)
+    }
+
+    /// What the CLI in use says it can do (`o2cloud capabilities --json`),
+    /// checked to write schema 2. Read once per CLI, the first time it is
+    /// asked for (not while the app starts), off the async runtime and
+    /// without a console window; again only once Settings installs another.
+    pub async fn capabilities(&self) -> Result<Capabilities, String> {
+        let path = self.path_or_err()?;
+        let version = self.version();
+        // Held while reading: two callers at once read it once.
+        let mut cached = self.capabilities.lock().await;
+        if let Some((read_path, read_version, capabilities)) = cached.as_ref()
+            && *read_path == path
+            && *read_version == version
+        {
+            return Ok(capabilities.clone());
+        }
+        let capabilities = read_capabilities(&path).await?;
+        *cached = Some((path, version, capabilities.clone()));
+        Ok(capabilities)
     }
 
     pub fn info(&self) -> CliInfo {
@@ -183,19 +251,52 @@ fn managed_current_path(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn version_of(path: &Path) -> Option<String> {
-    let mut command = std::process::Command::new(path);
-    command.arg("--version");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // This runs while the app starts; don't flash a console window.
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let output = command.output().ok()?;
+    // This runs while the app starts; don't flash a console window.
+    let output = hidden_command(path).arg("--version").output().ok()?;
     if !output.status.success() {
         return None;
     }
     parse_version(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// What the CLI at `path` says it can do, checked to write schema 2 (see
+/// `CliManager::capabilities`, which keeps it).
+pub async fn read_capabilities(path: &Path) -> Result<Capabilities, String> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || capabilities_of(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn capabilities_of(path: &Path) -> Result<Capabilities, String> {
+    let output = hidden_command(path)
+        .args(["capabilities", "--json"])
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?;
+    capabilities_from(&CliExit {
+        code: output.status.code().unwrap_or(-1),
+        output: CliOutput {
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        },
+    })
+}
+
+/// What a `capabilities --json` run said, if it says schema 2.
+fn capabilities_from(exit: &CliExit) -> Result<Capabilities, String> {
+    let capabilities = envelope_of::<serde_json::Value, Capabilities>(exit)?
+        .into_result()?
+        .summary;
+    if capabilities.schema != cli_schema::SCHEMA {
+        return Err(format!(
+            "El CLI de O2 Cloud ({}) dice que escribe el esquema {} y la app lee el {}: hace \
+             falta la versión {MIN_VERSION} o una 2.x posterior. Actualízalo desde Ajustes.",
+            capabilities.version,
+            capabilities.schema,
+            cli_schema::SCHEMA
+        ));
+    }
+    Ok(capabilities)
 }
 
 fn parse_version(raw: &str) -> Option<String> {
@@ -633,7 +734,7 @@ async fn run_inner(
     mut watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
     let limits = *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut cmd = tokio::process::Command::new(path);
+    let mut cmd = tokio::process::Command::from(command(path));
     cmd.args(with_speed_limit(args, limits))
         .envs(env.iter().copied())
         .stdin(Stdio::null())
@@ -726,7 +827,66 @@ pub fn error_detail(output: &str) -> &str {
     }
 }
 
-/// Parse the JSON value a `--json` command printed. Progress and human
+/// The envelope a finished `--json` run printed (`cli_schema::Envelope`),
+/// with its `error` if the run failed and the items it got through before
+/// (exit 6: some files failed). An error here means there is no envelope
+/// to read: the CLI's message on stderr if it exited with an error code,
+/// else why its stdout isn't one (another schema, or not JSON).
+pub fn envelope_of<I, S>(exit: &CliExit) -> Result<Envelope<I, S>, String>
+where
+    I: serde::de::DeserializeOwned,
+    S: serde::de::DeserializeOwned + Default,
+{
+    let failed = || match error_detail(&exit.output.stderr) {
+        "" => format!(
+            "El CLI terminó con el código {} sin decir por qué.",
+            exit.code
+        ),
+        detail => detail.to_string(),
+    };
+    match cli_schema::parse_envelope::<I, S>(&exit.output.stdout) {
+        // The CLI always says why a run failed: one that didn't is not to
+        // be trusted (cut short, or not the CLI).
+        Ok(envelope) if exit.code != 0 && envelope.error.is_none() => Err(failed()),
+        Ok(envelope) => Ok(envelope),
+        Err(_) if exit.code != 0 && !exit.output.stderr.trim().is_empty() => Err(failed()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Run a `--json` command and read its envelope, whether the run failed or
+/// not: its `error` is for the caller to look at, with the items it got
+/// through (`Envelope::into_result` turns it into the app's error, and an
+/// ended session into `SESSION_EXPIRED`). An error here is a run with no
+/// envelope to read (see `envelope_of`), or the CLI's login window.
+pub async fn run_envelope<I, S>(
+    app: &AppHandle,
+    path: &Path,
+    args: &[String],
+) -> Result<Envelope<I, S>, String>
+where
+    I: serde::de::DeserializeOwned,
+    S: serde::de::DeserializeOwned + Default,
+{
+    envelope_of(&run_exit(app, path, args).await?)
+}
+
+/// `run_envelope`, for commands where a failed run leaves nothing to use:
+/// its error is this one's (`SESSION_EXPIRED` for an ended session).
+pub async fn run_envelope_ok<I, S>(
+    app: &AppHandle,
+    path: &Path,
+    args: &[String],
+) -> Result<Envelope<I, S>, String>
+where
+    I: serde::de::DeserializeOwned,
+    S: serde::de::DeserializeOwned + Default,
+{
+    run_envelope(app, path, args).await?.into_result()
+}
+
+/// Parse the JSON value a 1.x `--json` command printed (schema 1), for the
+/// commands not read through `run_envelope` yet. Progress and human
 /// messages stay on stderr, but skip any leading text just in case.
 pub fn parse_json<T: for<'de> Deserialize<'de>>(output: &CliOutput) -> Result<T, String> {
     let raw = output.text();
@@ -884,8 +1044,9 @@ pub async fn download_and_install(
     let installed_version = version_of(&target)
         .ok_or_else(|| "El binario descargado no responde a --version".to_string())?;
     if !version_supported(&installed_version) {
-        return Err(format!(
-            "La versión descargada ({installed_version}) es anterior a la mínima ({MIN_VERSION})"
+        return Err(unsupported_version(
+            "La versión descargada",
+            &installed_version,
         ));
     }
     if installed_version != version {
@@ -999,29 +1160,32 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "1.9.2"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
+        let found = [cli("managed", "2.2.1"), cli("bundled", "2.3.0")];
+        assert_eq!(chosen(&found), some("bundled 2.3.0"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "1.9.4"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("managed 1.9.4"));
-        let found = [cli("managed", "1.9.3"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("managed 1.9.3"));
+        let found = [cli("managed", "2.3.1"), cli("bundled", "2.3.0")];
+        assert_eq!(chosen(&found), some("managed 2.3.1"));
+        let found = [cli("managed", "2.3.0"), cli("bundled", "2.3.0")];
+        assert_eq!(chosen(&found), some("managed 2.3.0"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "1.9.2"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("env 1.9.2"));
-        let found = [cli("env", "0.9.0"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
-        // Unsupported ones (too old, another major) are skipped.
-        let found = [cli("managed", "2.0.0"), cli("bundled", "1.9.3")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
+        let found = [cli("env", "2.2.0"), cli("bundled", "2.3.0")];
+        assert_eq!(chosen(&found), some("env 2.2.0"));
+        let found = [cli("env", "1.9.1"), cli("bundled", "2.3.0")];
+        assert_eq!(chosen(&found), some("bundled 2.3.0"));
+        // Unsupported ones (too old, another major) are skipped: a 1.x
+        // left managed from an older app, or a 3.x.
+        let found = [cli("managed", "1.9.1"), cli("bundled", "2.2.0")];
+        assert_eq!(chosen(&found), some("bundled 2.2.0"));
+        let found = [cli("managed", "3.0.0"), cli("bundled", "2.2.0")];
+        assert_eq!(chosen(&found), some("bundled 2.2.0"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "1.9.3"), cli("system", "1.9.4")];
-        assert_eq!(chosen(&found), some("bundled 1.9.3"));
-        let found = [cli("system", "1.9.2")];
-        assert_eq!(chosen(&found), some("system 1.9.2"));
+        let found = [cli("bundled", "2.2.0"), cli("system", "2.3.0")];
+        assert_eq!(chosen(&found), some("bundled 2.2.0"));
+        let found = [cli("system", "2.2.1")];
+        assert_eq!(chosen(&found), some("system 2.2.1"));
         // An old one only if nothing is supported, to say what to update.
-        let found = [cli("managed", "1.4.3"), cli("system", "0.12.0")];
-        assert_eq!(chosen(&found), some("managed 1.4.3"));
+        let found = [cli("managed", "1.9.1"), cli("system", "0.12.0")];
+        assert_eq!(chosen(&found), some("managed 1.9.1"));
         assert_eq!(chosen(&[]), None);
     }
 
@@ -1095,41 +1259,128 @@ mod tests {
     }
 
     #[test]
-    fn requires_cli_1_x() {
+    fn requires_cli_2_2() {
         assert!(!version_supported("0.12.0"));
-        assert!(!version_supported("0.15.4"));
         assert!(!version_supported("not-a-version"));
-        // Thumbnails by ID and song tags came in 1.5.
-        assert!(!version_supported("1.1.0"));
-        assert!(!version_supported("1.4.3"));
-        // 1.5.1 gives up dead connections itself.
-        assert!(!version_supported("1.5.0"));
-        // 1.6.0 resumes a file with a part there twice; 1.6.1 tells a wrong
-        // copy of a part from another version.
-        assert!(!version_supported("1.5.1"));
-        assert!(!version_supported("1.6.0"));
-        // Always the latest CLI, the one bundled: 1.7.1 says what emptying
-        // the trash left; 1.8.1 waits for an upload O2 didn't answer.
-        assert!(!version_supported("1.6.4"));
-        assert!(!version_supported("1.7.0"));
-        assert!(!version_supported("1.8.0"));
-        // 1.8.2 matches names however their accents are encoded; 1.9.0 adds
-        // `added` to listings, which the folder view sorts by.
-        assert!(!version_supported("1.8.1"));
-        assert!(!version_supported("1.8.2"));
+        // 1.x writes schema 1, and can't read a session a 2.x moved.
         assert!(!version_supported("1.9.0"));
-        assert!(version_supported("1.9.1"));
-        // A new major version may change what the app relies on.
+        assert!(!version_supported("1.9.1"));
+        // Always the latest CLI, the one bundled: 2.0 brought schema 2,
+        // 2.1 label editing, 2.2 links to files.
         assert!(!version_supported("2.0.0"));
+        assert!(!version_supported("2.0.1"));
+        assert!(!version_supported("2.1.0"));
+        assert!(version_supported("2.2.0"));
+        assert!(version_supported("2.2.1"));
+        assert!(version_supported("2.10.0"));
+        // A new major version may change what the app relies on.
+        assert!(!version_supported("3.0.0"));
+    }
+
+    #[test]
+    fn says_why_a_cli_is_not_used() {
+        let old = unsupported_version("El CLI", "2.1.0");
+        assert_eq!(old, "El CLI (2.1.0) es anterior a la versión mínima 2.2.0.");
+        assert!(unsupported_version("El CLI", "1.9.1").contains("anterior"));
+        let newer = unsupported_version("El CLI", "3.0.0");
+        assert!(newer.contains("todavía no admite"), "{newer}");
+        assert!(newer.contains("2.x"), "{newer}");
     }
 
     #[test]
     fn offers_updates_within_the_major_version() {
-        assert!(update_offered("1.0.0", "1.0.1"));
-        assert!(update_offered("0.15.4", "1.2.0"));
-        assert!(!update_offered("1.0.0", "1.0.0"));
-        assert!(!update_offered("1.3.0", "2.0.0"));
-        assert!(update_offered("unknown", "1.0.0"));
+        assert!(update_offered("2.2.0", "2.2.1"));
+        // From a 1.x left over, to the 2.x the app reads.
+        assert!(update_offered("1.9.1", "2.2.0"));
+        assert!(!update_offered("2.2.0", "2.2.0"));
+        assert!(!update_offered("2.3.0", "3.0.0"));
+        assert!(!update_offered("1.9.1", "1.9.2"));
+        assert!(update_offered("unknown", "2.2.0"));
+    }
+
+    #[test]
+    fn every_cli_run_keeps_the_session_out_of_the_keychain() {
+        let keychain_off = |command: &std::process::Command| {
+            command
+                .get_envs()
+                .any(|(k, v)| k == "O2CLOUD_KEYCHAIN" && v == Some("0".as_ref()))
+        };
+        assert!(keychain_off(&command("/usr/local/bin/o2cloud")));
+        // The quick ones without a console, and `run_inner`'s (tokio's).
+        assert!(keychain_off(&hidden_command(Path::new("o2cloud"))));
+        let tokio = tokio::process::Command::from(command("o2cloud"));
+        assert!(keychain_off(tokio.as_std()));
+    }
+
+    fn exit(code: i32, stdout: &str, stderr: &str) -> CliExit {
+        CliExit {
+            code,
+            output: CliOutput {
+                stdout: stdout.into(),
+                stderr: stderr.into(),
+            },
+        }
+    }
+
+    #[test]
+    fn reads_the_envelope_of_a_run_that_failed() {
+        // Exit 6: the items, then the error; both for the caller.
+        let stdout = r#"{"schema":2,"command":"trash rm","run":"r","items":[{"kind":"file","action":"purged","ids":[1]},{"kind":"file","action":"failed","ids":[2],"error":{"code":"api_error","message":"no","retryable":false,"status":400,"sapi_code":"MED-1000"}}],"summary":{"purged":1,"failed":1,"verified":true},"error":{"code":"partial_failure","message":"1 of 2 failed","retryable":true,"exit_code":6,"run":"r","status":null,"sapi_code":null}}"#;
+        let envelope: Envelope<cli_schema::Item> =
+            envelope_of(&exit(6, stdout, "Error: 1 of 2 failed [run r]\n")).unwrap();
+        assert_eq!(envelope.items.len(), 2);
+        assert_eq!(envelope.error.as_ref().unwrap().exit_code, Some(6));
+        let item_error = envelope.items[1].error.as_ref().unwrap();
+        assert_eq!(item_error.sapi_code.as_deref(), Some("MED-1000"));
+        assert_eq!(envelope.into_result().unwrap_err(), "1 of 2 failed");
+
+        // No envelope (it couldn't start): what it said on stderr.
+        let error = envelope_of::<serde_json::Value, serde_json::Value>(&exit(
+            1,
+            "",
+            "→ Something\nError: Configuration error: bad config.toml\n",
+        ))
+        .unwrap_err();
+        assert_eq!(error, "Configuration error: bad config.toml");
+        // An error code with nothing said about it isn't a result.
+        let quiet = r#"{"schema":2,"command":"ls","run":"r","items":[],"summary":{}}"#;
+        let error =
+            envelope_of::<serde_json::Value, serde_json::Value>(&exit(-1, quiet, "")).unwrap_err();
+        assert!(error.contains("-1"), "{error}");
+        // A 1.x's output that worked is another schema.
+        let error = envelope_of::<serde_json::Value, serde_json::Value>(&exit(
+            0,
+            r#"{"used":1,"quota":2}"#,
+            "",
+        ))
+        .unwrap_err();
+        assert!(error.contains("esquema 2"), "{error}");
+    }
+
+    #[test]
+    fn reads_capabilities_of_schema_2_only() {
+        let stdout = r#"{"schema":2,"command":"capabilities","run":null,"items":[],"summary":{"version":"2.2.0","schema":2,"formats":["human","json","jsonl"],"commands":["login","status","quota","capabilities"],"features":["streaming","cancel","login_app","login_web","keychain"]}}"#;
+        let capabilities = capabilities_from(&exit(0, stdout, "")).unwrap();
+        assert_eq!(capabilities.version, "2.2.0");
+        assert!(capabilities.has_feature("login_app"));
+        assert!(capabilities.has_command("capabilities"));
+
+        // A schema the app doesn't read, said in the summary…
+        let stdout = r#"{"schema":2,"command":"capabilities","run":null,"items":[],"summary":{"version":"2.9.0","schema":3,"features":[]}}"#;
+        let error = capabilities_from(&exit(0, stdout, "")).unwrap_err();
+        assert!(error.contains("esquema 3"), "{error}");
+        // …or in the envelope.
+        let stdout = r#"{"schema":3,"command":"capabilities","run":null,"items":[],"summary":{"version":"3.0.0","schema":3}}"#;
+        let error = capabilities_from(&exit(0, stdout, "")).unwrap_err();
+        assert!(error.contains("esquema 3"), "{error}");
+        // A CLI without the command (1.x): its own words.
+        let error = capabilities_from(&exit(
+            2,
+            "",
+            "error: unrecognized subcommand 'capabilities'\n",
+        ))
+        .unwrap_err();
+        assert!(error.contains("unrecognized subcommand"), "{error}");
     }
 
     #[test]

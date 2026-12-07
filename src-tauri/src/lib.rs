@@ -1,6 +1,7 @@
 mod cache;
 mod camera;
 mod cli;
+mod cli_schema;
 mod commands;
 mod download_dir;
 mod library;

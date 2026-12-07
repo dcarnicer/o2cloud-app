@@ -260,9 +260,24 @@ pub struct CliInfo {
     pub minimum_version: String,
 }
 
-/// Storage figures shared by `status --json` and `quota --json`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Storage figures as the front reads them (`get_quota`, a session's
+/// `storage`), from the CLI's `CliStorage`.
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct StorageSpace {
+    pub quota: u64,
+    pub used: u64,
+    pub free: u64,
+    /// Bytes in the trash (O2's name; the CLI's `trash`).
+    pub softdeleted: u64,
+    /// The plan has no storage limit.
+    pub nolimit: bool,
+}
+
+/// Storage figures as the CLI gives them: `summary.storage` of `o2cloud
+/// status --json`, and the `summary` of `o2cloud quota --json` (which adds
+/// `limits`, not read).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CliStorage {
     #[serde(default)]
     pub quota: u64,
     #[serde(default)]
@@ -271,27 +286,58 @@ pub struct StorageSpace {
     pub free: u64,
     /// Bytes in the trash.
     #[serde(default)]
-    pub softdeleted: u64,
+    pub trash: u64,
     /// The plan has no storage limit.
     #[serde(default)]
     pub nolimit: bool,
 }
 
-/// Raw shape produced by `o2cloud status --json`.
+impl From<CliStorage> for StorageSpace {
+    fn from(storage: CliStorage) -> Self {
+        Self {
+            quota: storage.quota,
+            used: storage.used,
+            free: storage.free,
+            softdeleted: storage.trash,
+            nolimit: storage.nolimit,
+        }
+    }
+}
+
+/// The `account` item of `o2cloud status --json`: `{"kind":"account",
+/// "logged_in":false}` alone when not logged in.
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct StatusOutput {
+pub struct AccountItem {
     #[serde(default)]
     pub logged_in: bool,
+    /// `+34…`.
     #[serde(default)]
     pub phone: Option<String>,
+    /// When the session began, ISO 8601.
     #[serde(default)]
     pub since: Option<String>,
+    /// `active`, `expired` or `unknown` (O2 couldn't be asked).
     #[serde(default)]
     pub session: Option<String>,
     #[serde(default)]
     pub renews_silently: bool,
+    /// `app` (renews itself without SMS) or `web`.
     #[serde(default)]
-    pub storage: Option<StorageSpace>,
+    pub login: Option<String>,
+    /// Where the session is kept: `keychain` or `file` (`auth.json`).
+    #[serde(default)]
+    pub stored: Option<String>,
+    /// The CLI's profile; `None` for the default one.
+    #[serde(default)]
+    pub profile: Option<String>,
+}
+
+/// The `summary` of `o2cloud status --json`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct StatusSummary {
+    /// `None` when O2 couldn't be asked, or the session isn't active.
+    #[serde(default)]
+    pub storage: Option<CliStorage>,
 }
 
 /// Raw shape produced by `o2cloud mkdir --json`.
@@ -349,6 +395,12 @@ pub struct SessionStatus {
     pub since: Option<String>,
     pub session: Option<String>,
     pub renews_silently: bool,
+    /// `app` or `web` (see `AccountItem`).
+    pub login: Option<String>,
+    /// Where the CLI keeps the session: `keychain` or `file`.
+    pub stored: Option<String>,
+    /// The CLI's profile; `None` for the default one.
+    pub profile: Option<String>,
     pub storage: Option<StorageSpace>,
 }
 

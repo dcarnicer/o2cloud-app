@@ -464,7 +464,7 @@ mod tests {
         use unicode_normalization::UnicodeNormalization;
         let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
         let run = |args: &[String]| {
-            let out = std::process::Command::new(&cli)
+            let out = crate::cli::command(&cli)
                 .args(args)
                 .stdin(std::process::Stdio::null())
                 .output()
