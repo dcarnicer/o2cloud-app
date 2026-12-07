@@ -2875,7 +2875,8 @@ button.home-card:hover {
 .grid-layout tbody .col-date,
 .grid-layout tbody .col-added,
 .grid-layout tbody .col-actions,
-.grid-layout .name-meta,
+.grid-layout .row:not(.virtual-row) .name-meta,
+.grid-layout .virtual-row .col-size,
 .grid-layout .pill {
   display: none !important;
 }
@@ -3400,4 +3401,10 @@ select:focus-visible {
   font-family: inherit;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* A place, a person, a moment: how many photos, under its name. */
+.grid-layout .virtual-row .name-meta {
+  padding: 2px 10px 9px;
+  font-size: 11px;
 }

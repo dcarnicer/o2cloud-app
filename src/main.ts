@@ -1336,6 +1336,19 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   glyph.className = `row-icon icon-${entryIcon(entry)}`;
   glyph.appendChild(icon(entryIcon(entry)));
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
+  // A place, a person or a moment: its cover photo, as on the cards.
+  if (entry.kind === "virtual" && entry.folder.thumbnail) {
+    const cover = new Image();
+    cover.className = "row-thumb";
+    cover.alt = "";
+    cover.decoding = "async";
+    cover.referrerPolicy = "no-referrer";
+    cover.onload = () => {
+      glyph.replaceChildren(cover);
+      glyph.classList.add("has-thumb");
+    };
+    cover.src = entry.folder.thumbnail;
+  }
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = entry.name;
