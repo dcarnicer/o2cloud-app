@@ -7,10 +7,6 @@
 //! an unknown event, kind or action reads as `Unknown`/`Other` instead of
 //! failing the whole output.
 
-// Phase 1 of the migration (V2_PLAN.md) reads only `status`, `quota` and
-// `capabilities` through this module; the events and most of `Item` are
-// for the listings, the trash and the transfers, which come next.
-#![allow(dead_code)]
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -32,12 +28,17 @@ pub struct Envelope<I = Value, S = Value> {
     #[serde(default)]
     pub schema: u64,
     /// The command as typed, subcommand included: `ls`, `trash empty`…
+    // The header is read by the tests only, for now: the app knows what it
+    // ran. Kept so a run can be identified in a report.
+    #[allow(dead_code)]
     #[serde(default)]
     pub command: String,
     /// The run's ID, which also finds its log (`o2cloud debug-report`).
+    #[allow(dead_code)]
     #[serde(default)]
     pub run: Option<String>,
     /// Only on commands with `--dry-run`.
+    #[allow(dead_code)]
     #[serde(default)]
     pub dry_run: Option<bool>,
     /// What the command listed or did.
@@ -134,6 +135,9 @@ pub enum Event<I = Value, S = Value> {
     Progress(ProgressEvent),
     Retry(RetryEvent),
     Waiting(WaitingEvent),
+    /// `upload-zip`'s steps. The app zips folders itself and runs `upload`,
+    /// so it has no reader yet.
+    #[allow(dead_code)]
     Phase(PhaseEvent),
     End(EndEvent<S>),
     /// An event a later CLI added.
@@ -386,6 +390,9 @@ pub struct Capabilities {
     pub features: Vec<String>,
 }
 
+// For the features and commands the app will check (the login window,
+// `du`, labels editing…); only the tests ask yet.
+#[allow(dead_code)]
 impl Capabilities {
     pub fn has_feature(&self, feature: &str) -> bool {
         self.features.iter().any(|f| f == feature)

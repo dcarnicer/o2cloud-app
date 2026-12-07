@@ -385,16 +385,6 @@ pub struct CliOutput {
     pub stderr: String,
 }
 
-impl CliOutput {
-    pub fn text(&self) -> &str {
-        if self.stdout.trim().is_empty() {
-            &self.stderr
-        } else {
-            &self.stdout
-        }
-    }
-}
-
 async fn collect_stream<R: AsyncRead + Unpin>(
     reader: R,
     app: AppHandle,
@@ -571,12 +561,6 @@ pub struct CliExit {
     pub output: CliOutput,
 }
 
-/// The CLI's exit code for "something with that name is already there".
-// No caller since the transfers read `end`'s error (V2_PLAN.md phase 6):
-// left for the cleanup after the migration.
-#[allow(dead_code)]
-pub const EXIT_CONFLICT: i32 = 5;
-
 fn opens_login_window(line: &str) -> bool {
     line.trim_start_matches(['→', ' '])
         .starts_with(LOGIN_WINDOW_MARKER)
@@ -638,21 +622,6 @@ async fn drain_stream(mut task: tokio::task::JoinHandle<String>) -> Result<Strin
             Err("El CLI dejó una salida abierta; se ha cancelado la espera.".into())
         }
     }
-}
-
-/// Like `run`, calling `watch` with the CLI's process ID every
-/// `WATCH_INTERVAL` while it runs, to sample how far a transfer has got.
-/// If `watch` breaks, the CLI is stopped and the reason is the error.
-// No caller since downloads read their `--json` error (V2_PLAN.md phase
-// 6): left for the cleanup after the migration.
-#[allow(dead_code)]
-pub async fn run_watched(
-    app: &AppHandle,
-    path: &Path,
-    args: &[String],
-    watch: impl FnMut(u32) -> ControlFlow<String>,
-) -> Result<CliOutput, String> {
-    run_watched_with_env(app, path, args, &[], watch).await
 }
 
 async fn run_watched_with_env(
@@ -1094,27 +1063,6 @@ where
     S: serde::de::DeserializeOwned + Default,
 {
     run_envelope(app, path, args).await?.into_result()
-}
-
-/// Parse the JSON value a 1.x `--json` command printed (schema 1), for the
-/// commands not read through `run_envelope` yet. Progress and human
-/// messages stay on stderr, but skip any leading text just in case.
-pub fn parse_json<T: for<'de> Deserialize<'de>>(output: &CliOutput) -> Result<T, String> {
-    let raw = output.text();
-    // What the CLI printed isn't repeated in the error: it can hold
-    // signed links to files.
-    let json_start = raw
-        .find(['{', '['])
-        .ok_or_else(|| "El CLI no devolvió JSON.".to_string())?;
-    serde_json::from_str(&raw[json_start..]).map_err(|e| format!("JSON inválido del CLI: {e}"))
-}
-
-pub async fn run_json<T: for<'de> Deserialize<'de>>(
-    app: &AppHandle,
-    path: &Path,
-    args: &[String],
-) -> Result<T, String> {
-    parse_json(&run(app, path, args).await?)
 }
 
 fn asset_name_for_platform() -> Option<&'static str> {
@@ -1795,18 +1743,10 @@ mod tests {
     }
 
     #[test]
-    fn reads_json_after_progress_text() {
-        let output = CliOutput {
-            stdout: "warning: something\n{\"id\": 42, \"created\": true}\n".into(),
-            stderr: "→ Creating folder…\n".into(),
-        };
-        #[derive(Deserialize)]
-        struct Created {
-            id: u64,
-            created: bool,
-        }
-        let created: Created = parse_json(&output).unwrap();
-        assert_eq!(created.id, 42);
-        assert!(created.created);
+    fn reads_the_envelope_after_other_text() {
+        let stdout = "warning: something\n{\"schema\":2,\"command\":\"mkdir\",\"run\":\"r\",\"items\":[{\"kind\":\"folder\",\"action\":\"created\",\"ids\":[42]}],\"summary\":{\"created\":1}}\n";
+        let envelope: Envelope<cli_schema::Item> =
+            envelope_of(&exit(0, stdout, "→ Creating folder…\n")).unwrap();
+        assert_eq!(envelope.items[0].id(), Some(42));
     }
 }

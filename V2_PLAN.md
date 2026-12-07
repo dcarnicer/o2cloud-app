@@ -136,11 +136,11 @@ Crear `cli_schema.rs` con:
 |---|---|---|
 | 0 ✅ | Fixtures del esquema 2 (con el O2 simulado del CLI) y banco de pruebas | bajo |
 | 1 ✅ | `cli_schema`, versión mínima 2.2.0, `capabilities`; `status`, `quota` | bajo |
-| 2 | Lecturas: `ls`, `ls -a`, `find`, `media`, `labels`, `thumbnails` | medio |
-| 3 | Papelera: `trash list`, `restore`, `rm`, `empty` | medio |
-| 4 | Enlaces: `share`, `shares` (ahora también de archivos), `unshare` | bajo |
-| 5 | Acciones: `mkdir`, `cp`, `mv`, `rename`, `rm`, `fix`, `debug-report` | medio |
-| 6 | Transferencias: `upload`, `upload-zip`, `upload-dir`, `download`, `download-dir` | alto |
+| 2 ✅ | Lecturas: `ls`, `ls -a`, `find`, `media`, `labels`, `thumbnails` | medio |
+| 3 ✅ | Papelera: `trash list`, `restore`, `rm`, `empty` | medio |
+| 4 ✅ | Enlaces: `share`, `shares` (ahora también de archivos), `unshare` | bajo |
+| 5 ✅ | Acciones: `mkdir`, `cp`, `mv`, `rename`, `rm`, `fix`, `debug-report` | medio |
+| 6 ✅ | Transferencias: `upload`, `upload-zip`, `upload-dir`, `download`, `download-dir` | alto |
 | 7 | Tests en vivo, `live_*`, release.yml, docs y la descarga del CLI desde Ajustes | medio |
 
 La fase 6 es la crítica: cola persistente, reanudación, progreso, esperas por
@@ -163,6 +163,19 @@ eventos.
   [`transfers/MAPPING.md`](src-tauri/tests/fixtures/cli2/transfers/MAPPING.md).
   Lo más delicado: `download_dir.rs` detecta los manifiestos por `path`, que
   ahora es la ruta de la nube, y fallaría sin avisar.
+- **Fases 2–5** (listados, papelera, enlaces, acciones): todo pasa por
+  `run_envelope`; `mv`, `rename`, `rm`, `unshare`, `login`, `logout` y
+  `debug-report` usan ya `--json` (errores tipados). Lo que recibe el front no
+  cambia. `shares` filtra los enlaces a archivos (la vista solo sabe mostrar
+  carpetas; entran con el rediseño). La caché de listados de la 0.5.6 se sigue
+  leyendo.
+- **Fase 6** (transferencias): eventos tipados; reintentos y rechazos por
+  `retryable`/`status`/`sapi_code`, no por el texto; manifiestos de
+  `download-dir` por `local`. Opciones explícitas frente a un `config.toml`
+  del CLI: `--on-conflict fail`, `-j 2` en `upload-dir`/`download-dir` y
+  `--bwlimit 0` cuando no hay límite (ahora `upload-dir` también respeta el
+  límite de subida). Pausar, quitar y cerrar la app mandan SIGTERM (fin
+  `cancelled`, 130) y matan a los 3 s. La cola de la 0.5.6 se sigue leyendo.
 - **Hasta la fase 7** la app de esta rama no arranca con el CLI incluido
   (sigue siendo la 1.9.1): para probarla hace falta `O2CLOUD_CLI` apuntando a
   una 2.2.0.
