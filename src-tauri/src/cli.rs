@@ -1364,6 +1364,25 @@ mod tests {
         assert_eq!(capabilities.version, "2.2.0");
         assert!(capabilities.has_feature("login_app"));
         assert!(capabilities.has_command("capabilities"));
+        // As CLI 2.2.0 writes it (tests/fixtures/cli2).
+        let stdout = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli2/capabilities.json"),
+        )
+        .unwrap();
+        let capabilities = capabilities_from(&exit(0, &stdout, "")).unwrap();
+        assert_eq!((capabilities.version.as_str(), capabilities.schema), ("2.2.0", 2));
+        assert!(capabilities.has_command("du") && capabilities.has_command("trash empty"));
+        // The session envelope of a failed run is the app's SESSION_EXPIRED.
+        let stdout = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/cli2/error-session-expired.json"),
+        )
+        .unwrap();
+        let error = envelope_of::<serde_json::Value, serde_json::Value>(&exit(4, &stdout, ""))
+            .unwrap()
+            .into_result()
+            .unwrap_err();
+        assert_eq!(error, SESSION_EXPIRED);
 
         // A schema the app doesn't read, said in the summary…
         let stdout = r#"{"schema":2,"command":"capabilities","run":null,"items":[],"summary":{"version":"2.9.0","schema":3,"features":[]}}"#;

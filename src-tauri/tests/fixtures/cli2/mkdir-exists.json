@@ -1,0 +1,1 @@
+{"schema":2,"command":"mkdir","run":"00000000","items":[{"kind":"folder","action":"exists","ids":[6],"name":".o2cloud-gui","path":"/.o2cloud-gui","folderid":1},{"kind":"folder","action":"exists","ids":[7],"name":"library","path":"/.o2cloud-gui/library","folderid":6}],"summary":{"created":0}}

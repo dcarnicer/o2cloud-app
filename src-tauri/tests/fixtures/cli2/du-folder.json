@@ -1,0 +1,1 @@
+{"schema":2,"command":"du","run":"00000000","items":[{"kind":"folder","ids":[3],"name":"2024","path":"/Fotos/2024","folderid":2,"size":3043200,"files":2,"folders":0,"depth":1}],"summary":{"path":"/Fotos","bytes":4986236800,"files":6,"folders":1,"folder_limit":{"used":7,"max":10000,"account":6,"trash":1,"at_least":true}}}

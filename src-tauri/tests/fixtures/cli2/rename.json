@@ -1,0 +1,1 @@
+{"schema":2,"command":"rename","run":"00000000","items":[{"kind":"file","action":"renamed","ids":[101],"name":"playa.jpg","path":"/Fotos/playa.jpg","folderid":2,"from":{"path":"/Fotos/a.jpg","name":"a.jpg"}}],"summary":{}}

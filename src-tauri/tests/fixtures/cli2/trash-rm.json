@@ -1,0 +1,1 @@
+{"schema":2,"command":"trash rm","run":"00000000","items":[{"kind":"file","ids":[302],"name":"borrar.jpg","action":"purged"},{"kind":"folder","ids":[301],"name":"Viejo","action":"purged"}],"summary":{"purged":2,"failed":0,"verified":true}}

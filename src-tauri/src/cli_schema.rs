@@ -777,6 +777,84 @@ mod tests {
         assert!(message.contains("es del esquema 1"), "{message}");
     }
 
+    /// Every fixture the CLI 2.2.0 wrote (tests/fixtures/cli2, MANIFEST.md
+    /// there): the common types read each `--json` output and each
+    /// `--json-lines` line, whatever the command.
+    #[test]
+    fn reads_every_fixture() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli2");
+        let mut read = 0;
+        for dir in [root.clone(), root.join("transfers")] {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                let name = path.display().to_string();
+                let extension = path.extension().and_then(|e| e.to_str());
+                if !matches!(extension, Some("json" | "jsonl")) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                match extension {
+                    Some("json") => {
+                        let envelope = parse_envelope::<Item, Value>(&text)
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        assert!(!envelope.command.is_empty(), "{name}");
+                    }
+                    Some("jsonl") => {
+                        let events: Vec<Event<Item, Value>> = text
+                            .lines()
+                            .map(|l| parse_event(l).unwrap_or_else(|e| panic!("{name}: {e}: {l}")))
+                            .collect();
+                        assert!(
+                            matches!(events.last(), Some(Event::End(_))),
+                            "{name}: `end` is always last"
+                        );
+                        assert!(
+                            !events.iter().any(|e| matches!(e, Event::Unknown)),
+                            "{name}: an event the app doesn't know"
+                        );
+                    }
+                    _ => continue,
+                }
+                read += 1;
+            }
+        }
+        assert!(read >= 90, "only {read} fixtures read");
+    }
+
+    fn fixture(name: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cli2")
+            .join(name);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    #[test]
+    fn reads_the_cli_errors() {
+        let error = |name: &str| {
+            parse_envelope::<Item, Value>(&fixture(name))
+                .unwrap()
+                .error
+                .unwrap()
+        };
+        let expired = error("error-session-expired.json");
+        assert!(expired.session_ended());
+        assert_eq!(expired.exit_code, Some(4));
+        assert_eq!(expired.message_for_app(), SESSION_EXPIRED);
+        // A mistake in the command line: no run yet.
+        let invalid = error("error-invalid-args.json");
+        assert_eq!(invalid.code, "invalid");
+        assert_eq!((invalid.exit_code, invalid.run), (Some(2), None));
+        let server = error("error-server.json");
+        assert_eq!((server.code.as_str(), server.retryable), ("server_error", true));
+        assert_eq!((server.status, server.exit_code), (Some(503), Some(7)));
+        assert!(!server.session_ended());
+        assert!(server.message_for_app().contains("503"));
+        assert_eq!(error("error-not-found.json").exit_code, Some(3));
+    }
+
     #[test]
     fn reads_capabilities() {
         let stdout = r#"{"schema":2,"command":"capabilities","run":null,"items":[],"summary":{"version":"2.2.0","schema":2,"formats":["human","json","jsonl"],"commands":["login","ls","trash","trash list","trash empty","labels rename"],"features":["streaming","cancel","item_errors","retry_events","dry_run","login_session","profiles","local_mirror","login_app","login_web","keychain"]}}"#;

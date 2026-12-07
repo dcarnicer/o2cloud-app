@@ -1,0 +1,1 @@
+{"schema":2,"command":"trash restore","run":"00000000","items":[],"summary":{},"error":{"code":"not_found","message":"Not found: not in the trash: 999 (nothing was done). What is inside a trashed folder isn't listed on its own: it comes back with the folder","retryable":false,"status":null,"sapi_code":null,"exit_code":3,"run":"00000000"}}

@@ -6275,4 +6275,41 @@ mod tests {
             serde_json::json!({"quota":0,"used":5,"free":0,"softdeleted":0,"nolimit":true})
         );
     }
+
+    /// What CLI 2.2.0 wrote (tests/fixtures/cli2, MANIFEST.md there).
+    fn cli2_fixture(name: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cli2")
+            .join(name);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    #[test]
+    fn reads_status_and_quota_as_cli_2_2_writes_them() {
+        let status = |name: &str| {
+            let stdout = cli2_fixture(name);
+            let envelope = crate::cli_schema::parse_envelope(&stdout).unwrap();
+            session_status(envelope, stdout)
+        };
+        let active = status("status.json");
+        assert!(active.logged_in);
+        assert_eq!(active.login.as_deref(), Some("web"));
+        assert_eq!(active.stored.as_deref(), Some("file"));
+        let storage = active.storage.unwrap();
+        assert_eq!((storage.used, storage.softdeleted), (5002269872, 2650000));
+        // `status` exits 0 for an expired session or none: not an error.
+        let expired = status("status-expired.json");
+        assert!(!expired.logged_in);
+        assert_eq!(expired.session.as_deref(), Some("expired"));
+        assert!(expired.storage.is_none());
+        let logged_out = status("status-logged-out.json");
+        assert!(!logged_out.logged_in);
+        assert!(logged_out.storage.is_none());
+
+        let quota: Envelope<serde_json::Value, CliStorage> =
+            crate::cli_schema::parse_envelope(&cli2_fixture("quota.json")).unwrap();
+        let quota = StorageSpace::from(quota.summary);
+        assert_eq!((quota.quota, quota.free), (1099511627776, 1094509357904));
+        assert_eq!(quota.softdeleted, 2650000);
+    }
 }

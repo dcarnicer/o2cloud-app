@@ -1,0 +1,1 @@
+{"schema":2,"command":"cp","run":"00000000","items":[],"summary":{},"error":{"code":"conflict","message":"/Documentos already has a file named 'a.jpg' (use --name to give the copy another name)","retryable":false,"status":null,"sapi_code":null,"exit_code":5,"run":"00000000"}}

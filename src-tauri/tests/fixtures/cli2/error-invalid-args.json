@@ -1,0 +1,1 @@
+{"schema":2,"command":"ls","run":null,"items":[],"summary":{},"error":{"code":"invalid","message":"unexpected argument '--no-such-option' found","retryable":false,"status":null,"sapi_code":null,"exit_code":2,"run":null}}

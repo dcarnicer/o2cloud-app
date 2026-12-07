@@ -1,0 +1,1 @@
+{"schema":2,"command":"mkdir","run":"00000000","items":[{"kind":"folder","action":"exists","ids":[2],"name":"Fotos","path":"/Fotos","folderid":1},{"kind":"folder","action":"created","ids":[1001],"name":"2025","path":"/Fotos/2025","folderid":2},{"kind":"folder","action":"created","ids":[1002],"name":"Verano","path":"/Fotos/2025/Verano","folderid":1001}],"summary":{"created":2}}

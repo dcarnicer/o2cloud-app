@@ -1,0 +1,1 @@
+{"schema":2,"command":"ls","run":"00000000","items":[{"kind":"file","ids":[113],"name":"o2app-library-device-1.json","path":"/.o2cloud-gui/library/o2app-library-device-1.json","folderid":7,"size":2048,"date":"2026-12-01T09:00:00Z","added":"2026-12-01T09:00:00Z"}],"summary":{"path":"/.o2cloud-gui/library","folders":0,"files":1,"bytes":2048,"total":1}}

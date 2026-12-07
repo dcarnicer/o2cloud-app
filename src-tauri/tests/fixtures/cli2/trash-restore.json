@@ -1,0 +1,1 @@
+{"schema":2,"command":"trash restore","run":"00000000","items":[{"kind":"folder","ids":[301],"name":"Viejo","path":"/Fotos/Viejo","folderid":2,"action":"restored"},{"kind":"file","ids":[302],"name":"borrar.jpg","folderid":2,"path":"/Fotos/borrar.jpg","action":"restored"}],"summary":{"restored":2,"failed":0,"verified":true,"warnings":[]}}

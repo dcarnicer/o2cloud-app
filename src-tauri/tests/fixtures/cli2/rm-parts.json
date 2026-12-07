@@ -1,0 +1,1 @@
+{"schema":2,"command":"rm","run":"00000000","items":[{"kind":"file","action":"deleted","ids":[106,107],"name":"vacaciones.mov","path":"/Fotos/vacaciones.mov","folderid":2}],"summary":{"deleted":1,"failed":0}}

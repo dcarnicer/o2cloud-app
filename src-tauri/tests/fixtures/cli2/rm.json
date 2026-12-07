@@ -1,0 +1,1 @@
+{"schema":2,"command":"rm","run":"00000000","items":[{"kind":"file","action":"deleted","ids":[104],"name":"video.mp4","path":"/Fotos/video.mp4","folderid":2}],"summary":{"deleted":1,"failed":0}}

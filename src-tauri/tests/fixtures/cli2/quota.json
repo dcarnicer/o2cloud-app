@@ -1,0 +1,1 @@
+{"schema":2,"command":"quota","run":"00000000","items":[],"summary":{"quota":1099511627776,"used":5002269872,"free":1094509357904,"trash":2650000,"nolimit":false,"limits":{"trash_expiry_minutes":43200,"folder_move_items":1000,"folder_delete_items":1000,"max_upload_mb":4096}}}
