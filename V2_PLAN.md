@@ -25,10 +25,12 @@ CLI objetivo: **2.2.0** (2.0.0 y 2.0.1 del 6 dic, 2.1.0 y 2.2.0 del 7 dic).
   `O2CLOUD_KEYCHAIN=0`; la 2.x mueve los secretos al Llavero de macOS, al
   Administrador de credenciales de Windows o al Secret Service de Linux, y
   una 0.5.x ya no puede leerlos. Un `O2CLOUD_KEYCHAIN=0` del usuario se sigue
-  respetando. El CLI de macOS va firmado ad hoc por su autor (el de Intel, sin
-  firmar) y la app no lo vuelve a firmar: macOS puede preguntar por el acceso
-  al llavero cada vez que cambia el binario (actualización de la app o desde
-  Ajustes). Se está comprobando en un Mac real (PENDING_TESTS §38).
+  respetando. Probado en un Mac: con el CLI oficial (firma ad hoc) macOS pide
+  la contraseña del llavero cada vez que cambia el binario. Decidido firmar
+  el CLI incluido en CI con el certificado de la app y el identificador fijo
+  `es.dabi.o2cloud.cli`: así un «Permitir siempre» vale para los siguientes
+  (probado con la 2.2.0 y la 2.1.0 firmadas igual). Un CLI actualizado desde
+  Ajustes conserva la firma oficial y pregunta una vez por versión.
 
 ## Lo que cambia de 1.9.1 a 2.2.0
 

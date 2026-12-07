@@ -325,12 +325,20 @@ The CI-only configs `src-tauri/tauri.macos.release.conf.json`,
 `tauri.windows.release.conf.json` and `tauri.linux.release.conf.json` select the
 CLI that goes into each installer. Keep them in sync when the layout changes.
 
-The bundled CLI is a resource, not re-signed: each macOS slice keeps the
-signature it is published with (ad hoc on Apple Silicon, none on Intel), and
-the app's signature only seals its bytes. The CLI keeps the session's
-secrets in the system's keychain, and macOS ties access to a keychain item to
-the signature of the program reading it, so a new CLI may make macOS ask once
-whether `o2cloud` can use the `o2cloud-cli` item.
+The CLI keeps the session's secrets in the system's keychain, and the macOS
+login keychain lets a program read an item by its code signature. The
+official CLI is signed ad hoc on Apple Silicon (its signature is the build's
+hash) and not at all on Intel, so to the keychain every new CLI is another
+program, and macOS asks for the user's password after each update. CI
+therefore signs the bundled universal CLI with the app's certificate under
+the fixed identifier `es.dabi.o2cloud.cli` («Sign the bundled o2cloud CLI
+(macOS)», after its checksum is checked and before the build seals the
+app): one «Permitir siempre» then holds for later CLIs signed alike. Checked
+on a Mac on 7 Dec 2026: 2.2.0 and 2.1.0 signed with one identity and that
+identifier read the same keychain entry without asking, while the official
+2.1.0 asked twice. A CLI updated from Settings keeps the official signature,
+so macOS asks again for it. Local builds (`app.sh`, `tauri dev`) use the
+repo's binary, not re-signed.
 
 To change the CLI version:
 

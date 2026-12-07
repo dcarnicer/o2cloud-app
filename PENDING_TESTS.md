@@ -1193,18 +1193,27 @@ decidir.
       son débiles), así que arranca en Ubuntu 22.04, y el paso lo comprueba.
       Los 183 símbolos de GTK, WebKit y GLib que pide son los mismos que los
       de la 1.9.1, que ya arrancaba en el runner de 22.04.
-- [x] Firma: el CLI incluido va como recurso y no se vuelve a firmar con el
-      certificado de la app (la firma de la app solo sella sus bytes). La
-      rebanada arm64 lleva la firma ad hoc del enlazador (`cdhash
-      1ca0860e…`, sin TeamIdentifier) y la x86_64 ninguna: para el Llavero,
-      cada binario del CLI es un programa distinto.
+- [x] Firma: el CLI incluido va como recurso y Tauri no lo vuelve a firmar
+      (la firma de la app solo sella sus bytes). La rebanada arm64 oficial
+      lleva la firma ad hoc del enlazador (`cdhash 1ca0860e…`, sin
+      TeamIdentifier) y la x86_64 ninguna: para el Llavero, cada binario del
+      CLI es un programa distinto.
+- [x] Llavero en un Mac real (7 dic, Apple Silicon): la 2.2.0 oficial movió
+      la sesión de `auth.json` al llavero sin preguntar (`stored:
+      keychain`). La 2.1.0 oficial, al leerla, hizo salir dos diálogos de
+      contraseña (con «Permitir», uno por acceso). Firmadas la 2.2.0 y la
+      2.1.0 con una misma identidad y el identificador
+      `es.dabi.o2cloud.cli`: dos diálogos la primera vez («Permitir
+      siempre»), y después la 2.1.0, la 2.2.0 y la universal (arm64 y x86_64
+      por Rosetta) leen la sesión sin preguntar. Por eso CI firma el CLI
+      incluido con el certificado de la app («Sign the bundled o2cloud CLI
+      (macOS)»); el mismo comando se probó aquí con otra identidad.
 - [ ] Tests en vivo (`live_*`) con la 2.2.0 contra la cuenta real.
-- [ ] Llavero en macOS: al actualizar desde la 0.5.6, la sesión pasa sola de
-      `auth.json` al llavero, sin volver a entrar. ¿Pide macOS permiso
-      cuando cambia el CLI? Del incluido al de Ajustes con la misma 2.2.0
-      (en Apple Silicon debería ser el mismo cdhash), una versión nueva desde
-      Ajustes y una app nueva con otro CLI incluido; «Permitir siempre» y
-      «Denegar».
+- [ ] Llavero con la release: la app publicada (CLI firmado en CI con el
+      certificado propio) al actualizar desde la 0.5.6 mueve la sesión sin
+      volver a entrar y sin preguntar; tras una segunda release con otro CLI,
+      sigue sin preguntar. Un CLI actualizado desde Ajustes (firma oficial)
+      pregunta una vez por versión. «Denegar»: qué ve la app.
 - [ ] Volver a la 0.5.6 después: pide entrar de nuevo, y la 2.x vuelve a
       mover la sesión al llavero.
 - [ ] Windows: la 2.2.0 incluida, la sesión en el Administrador de

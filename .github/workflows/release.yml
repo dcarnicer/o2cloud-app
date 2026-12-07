@@ -286,6 +286,28 @@ jobs:
           security find-identity -p codesigning "$keychain" | grep -F "\"$IDENTITY\""
           echo "APPLE_SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
+      # The CLI keeps the session in the login keychain, whose items trust
+      # programs by their signature. The official CLI is signed ad hoc (its
+      # Intel half not at all), so every new CLI is another program to the
+      # keychain and macOS asks for the user's password after each update.
+      # Signed with the app's certificate under a fixed identifier, one
+      # «Permitir siempre» holds for the next ones (checked on a Mac:
+      # 2.2.0 and 2.1.0 signed alike read the same entry without asking).
+      # Signed after its checksum was checked, and before the build seals
+      # the app's resources.
+      - name: Sign the bundled o2cloud CLI (macOS)
+        if: matrix.platform == 'macos-latest'
+        run: |
+          set -euo pipefail
+          cli=src-tauri/bin/macos/o2cloud
+          codesign --force --timestamp=none --sign "$APPLE_SIGNING_IDENTITY" \
+            --identifier es.dabi.o2cloud.cli "$cli"
+          codesign --verify --strict --all-architectures --verbose=2 "$cli"
+          codesign --display --requirements - "$cli" 2>&1 \
+            | grep -F 'identifier "es.dabi.o2cloud.cli"'
+          lipo -info "$cli"
+          "$cli" --version
+
       - name: Install dependencies
         run: npm ci
 

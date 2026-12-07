@@ -392,12 +392,13 @@ doesn't choose where the session goes; the CLI does.
   can't read the session and asks to log in again. Logging in there writes a
   1.x session, which the next 2.x run moves to the keychain again.
 - **macOS and the CLI's signature.** The Keychain lets a program read an item
-  by its code signature. The bundled CLI keeps the signature it is published
-  with (ad hoc on Apple Silicon, none on Intel); the app's certificate
-  doesn't cover it. So a different CLI binary (a new version bundled with an
-  app update, or one updated from Settings) may make macOS ask once whether
-  `o2cloud` can use the `o2cloud-cli` item; «Permitir siempre» answers it for
-  that binary.
+  by its code signature. The official CLI is signed ad hoc (Apple Silicon) or
+  not at all (Intel), so each new version would be another program and macOS
+  would ask for your password after every update. Release builds sign the
+  bundled CLI with the app's certificate under a fixed identifier
+  (`es.dabi.o2cloud.cli`), so one «Permitir siempre» holds across app
+  updates. A CLI updated from Settings keeps the official signature, and
+  macOS asks again for each one.
 - **`O2CLOUD_KEYCHAIN=0`** keeps the whole session in `auth.json`, and moves
   one already in the keychain back there on the next run. It is for where no
   keychain can be opened: a NAS or a server, jobs with no desktop (cron over
@@ -484,7 +485,7 @@ event per line, the last always `end`. The app reads schema 2 only
 - Linux release packages are unsigned. They bundle the official 2.2.0 Linux CLI, which runs on Ubuntu 22.04 and later (GLIBC 2.34).
 - macOS ARM64 is the main tested target. Windows x86_64 builds, its unit tests pass and the main flows were tested against a real O2 account; very large chunked transfers, cancellation/resume and session expiry still need a Windows run. Linux x86_64 builds and runs under WSL2, but uploads/downloads, the CLI login window and native desktop packaging still need a Linux run. The CLI publishes macOS, Linux x86_64 and Windows x86_64 binaries, plus static Linux x86_64 and ARM64 `-musl` builds without the login window or the keychain (for a NAS or a server); the app doesn't ship Linux ARM64.
 - The published `o2cloud-cli` Linux 0.8.0–0.12.0 binaries need GLIBC 2.43; 2.2.0 needs 2.34, and the release workflow checks it before bundling. Under WSLg, the CLI's login window fails; use a native Linux desktop, or copy a session made elsewhere with `O2CLOUD_KEYCHAIN=0` so that its `auth.json` holds all of it.
-- The session lives in the system's keychain since CLI 2.0. Going back to a 0.5.x app (CLI 1.x) means logging in again, and on macOS a new CLI binary may ask once for access to it (see [Session and keychain](#session-and-keychain)).
+- The session lives in the system's keychain since CLI 2.0. Going back to a 0.5.x app (CLI 1.x) means logging in again, and on macOS a CLI updated from Settings asks for the keychain password once per version (see [Session and keychain](#session-and-keychain)).
 - On Windows, upload progress comes from the CLI's `--json-lines` events, the same as on macOS; the old per-process I/O counters are gone.
 - Windows rejects some names that O2 accepts (`<>:"/\|?*`, `CON`, `PRN`, trailing dots/spaces, very long names). Downloads replace those characters and the saved file may have a slightly different name than the one shown in O2. Chunk temporary files use app-controlled names, so a remote part name cannot escape the download folder.
 

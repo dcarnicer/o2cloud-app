@@ -13,8 +13,10 @@ built with Tauri 2 and backed by
   macOS Keychain, the Windows Credential Manager or the Secret Service on
   Linux (GNOME Keyring, KWallet); no new login is needed. After that,
   **0.5.x can't read the session**: going back to it means logging in
-  again. On macOS, a new CLI may ask once to let `o2cloud` use its
-  keychain item. To keep the session in `auth.json` instead (a NAS, a
+  again. On macOS the bundled CLI is now signed with the app's
+  certificate, so the keychain lets it in across updates: macOS may ask
+  once for your password («Permitir siempre»), not after every update. To
+  keep the session in `auth.json` instead (a NAS, a
   server, jobs with no desktop), set `O2CLOUD_KEYCHAIN=0`.
 - **Stopping transfers cleanly.** Pausing, removing a job or quitting
   asks the CLI to stop (it ends its output as cancelled) and only kills
