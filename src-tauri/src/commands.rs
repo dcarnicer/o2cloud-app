@@ -2125,10 +2125,11 @@ pub struct UploadSummary {
     /// Left out of a folder because O2 never takes them (`o2_refuses`).
     pub left_out: u64,
     pub failed: Vec<String>,
-    /// Files O2 already has with the same name and another size, as the
-    /// CLI described them (`local`, `name`, `size`, `modified`, `cloud`):
-    /// not uploaded, for the user to choose to overwrite or skip.
-    pub conflicts: Vec<serde_json::Value>,
+    /// Files O2 already has with the same name and another size (`local`,
+    /// `name`, `size`, `modified`, and the cloud's copy in `cloud`, the
+    /// CLI's `existing`): not uploaded, for the user to choose to
+    /// overwrite or skip.
+    pub conflicts: Vec<crate::types::UploadConflict>,
     /// The uploads succeeded but the shared library could not be updated.
     pub library_warning: Option<String>,
 }
@@ -2139,7 +2140,7 @@ impl UploadSummary {
     fn fail(&mut self, label: &str, local: Option<&str>, err: &str) {
         match (transfer::conflict_of(err), local) {
             (Some(mut conflict), Some(local)) => {
-                conflict["local"] = local.into();
+                conflict.local = local.to_string();
                 self.conflicts.push(conflict);
             }
             (Some(conflict), None) => self.failed.push(format!(
@@ -3602,8 +3603,10 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
         return;
     };
     if job.state == crate::queue::JobState::Running {
-        // Let the stopped CLI exit first.
+        // Let the stopped CLI exit first: asked to stop, it ends within
+        // `STOP_GRACE` (killed if not).
         tokio::time::sleep(Duration::from_secs(1)).await;
+        cli::stopped_runs_ended(cli::STOP_GRACE).await;
     }
     for partial in job.partials.clone() {
         if state.queue.view().partial_in_use(&partial, job) {
@@ -3790,8 +3793,8 @@ async fn upload_zip_job(
     // A .zip of another size there: asked about as the folder, to be zipped
     // (the same zip) and sent again.
     for conflict in &mut summary.conflicts {
-        conflict["local"] = dir.to_string_lossy().to_string().into();
-        conflict["zip"] = true.into();
+        conflict.local = dir.to_string_lossy().to_string();
+        conflict.zip = true;
     }
     if summary.failed.is_empty() && summary.conflicts.is_empty() {
         let _ = std::fs::remove_dir_all(&work);
@@ -3883,7 +3886,12 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
     crate::queue::Outcome {
         ok: summary.failed.is_empty(),
         message,
-        conflicts: summary.conflicts.clone(),
+        // Kept in the queue as JSON, as 0.5.x did.
+        conflicts: summary
+            .conflicts
+            .iter()
+            .filter_map(|conflict| serde_json::to_value(conflict).ok())
+            .collect(),
         detail: serde_json::to_value(&summary).ok(),
         ..Default::default()
     }
@@ -4163,6 +4171,9 @@ pub async fn queue_remove(
     if let crate::queue::JobSpec::Download { args } = &job.spec {
         let partial = transfer::partial_path(Path::new(&args.dest));
         tokio::time::sleep(Duration::from_secs(1)).await;
+        cli::stopped_runs_ended(cli::STOP_GRACE).await;
+        // And the CLI's mark of a download to resume, next to it.
+        let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
         let _ = tokio::fs::remove_file(partial).await;
     }
     forget_zip(&app, &job);
