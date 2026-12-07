@@ -1708,7 +1708,11 @@ async fn label_folders(
     let labels: Vec<CliLabel> = cli::run_json(app, cli_path, &args)
         .await?
         .items_of("label")?;
-    Ok(label_listing(kind, labels))
+    let mut listing = label_listing(kind, labels);
+    if kind == "people" {
+        crate::person_names::apply(&mut listing.virtual_folders, &crate::person_names::saved(app));
+    }
+    Ok(listing)
 }
 
 /// `label_folders`' listing from the CLI's labels.
@@ -1727,7 +1731,10 @@ fn label_listing(kind: &str, mut labels: Vec<CliLabel>) -> LogicalListing {
     let virtual_folders = labels
         .into_iter()
         .map(|label| {
-            let name = label.name.unwrap_or_else(|| label.id.to_string());
+            // A face O2 didn't name: no number, which says nothing.
+            let name = label.name.unwrap_or_else(|| {
+                if kind == "people" { "Sin nombre".to_string() } else { label.id.to_string() }
+            });
             VirtualFolder {
                 key: format!("label:{}", label.id),
                 name,
@@ -5324,6 +5331,9 @@ mod tests {
             shown.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
             ["Baiona"]
         );
+        let people: Vec<CliLabel> =
+            serde_json::from_str(r#"[{"ids":[12],"name":null,"count":3}]"#).unwrap();
+        assert_eq!(label_listing("people", people).virtual_folders[0].name, "Sin nombre");
         // No people yet: says why.
         let empty = label_listing("people", Vec::new());
         assert!(empty.warnings[0].contains("reconocimiento facial"));

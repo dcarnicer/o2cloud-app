@@ -5,6 +5,7 @@ mod commands;
 mod download_dir;
 mod library;
 mod local_cache;
+mod person_names;
 mod photos;
 mod queue;
 mod sync_dir;
@@ -97,6 +98,7 @@ pub fn run() {
             commands::recent_account_files,
             local_cache::cache_usage,
             local_cache::clear_cache,
+            person_names::set_person_name,
             commands::share_entry,
             commands::list_shares,
             commands::unshare_link,

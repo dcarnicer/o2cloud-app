@@ -1217,6 +1217,7 @@ const ICON_PATHS = {
   download: "M12 4v11m0 0-4-4m4 4 4-4M5 19h14",
   trash: "M4 7h16M10 11v6m4-6v6M9 7V5h6v2M6 7l1 12h10l1-12",
   play: "M8 5.5v13l10.5-6.5z",
+  pencil: "M14.5 5.5l4 4-10 10h-4v-4zM12.5 7.5l4 4",
 };
 
 function svgIcon(name: keyof typeof ICON_PATHS): SVGSVGElement {
@@ -1447,6 +1448,9 @@ function renderRow(entry: Entry): HTMLTableRowElement {
       actions.appendChild(makeAction("play", "Reproducir", () => void playFile(file)));
     }
     actions.appendChild(makeAction("download", "Descargar", () => void downloadFiles([entry.file])));
+  }
+  if (isPerson(entry)) {
+    actions.appendChild(makeAction("pencil", `Ponerle nombre a ${entry.name}`, () => openPersonName(entry)));
   }
   if (entry.kind !== "virtual") {
     actions.appendChild(
@@ -2850,6 +2854,8 @@ function updateSelection() {
   selectAllBox.checked = all > 0 && state.selected.size === all;
   selectAllBox.indeterminate = state.selected.size > 0 && state.selected.size < all;
   selectAllBox.disabled = all === 0;
+  // Places, people, moments: nothing to tick, so no box.
+  selectAllBox.style.visibility = all === 0 ? "hidden" : "";
 
   const entries = selectedEntries();
   $("#selection-bar").classList.toggle("hidden", !entries.length);
@@ -3064,7 +3070,9 @@ function onRowContextMenu(event: MouseEvent, entry: Entry) {
   event.preventDefault();
   event.stopPropagation();
   if (entry.kind === "virtual") {
-    showMenu([{ label: "Abrir", hint: "↩", run: () => openEntry(entry) }], event.clientX, event.clientY);
+    const items: MenuEntry[] = [{ label: "Abrir", hint: "↩", run: () => openEntry(entry) }];
+    if (isPerson(entry)) items.push({ label: "Ponerle nombre…", run: () => openPersonName(entry) });
+    showMenu(items, event.clientX, event.clientY);
     return;
   }
   if (!state.selected.has(entry.key)) {
@@ -6129,12 +6137,45 @@ function fileIds(file: LogicalFile) {
     : { ids: file.normal_id != null ? [file.normal_id] : [], manifest_id: null };
 }
 
-let renaming: FolderEntry | FileEntry | null = null;
+let renaming: FolderEntry | FileEntry | VirtualEntry | null = null;
+
+/** A person O2 grouped faces into: a name kept on this computer (O2's
+ * API can't save one). */
+function isPerson(entry: Entry): entry is VirtualEntry {
+  return entry.kind === "virtual" && entry.folder.kind === "label-people";
+}
+
+function openPersonName(entry: VirtualEntry) {
+  renaming = entry;
+  $("#rename-title").textContent = "Ponerle nombre";
+  $("#rename-where").textContent =
+    "Solo en este ordenador: O2 no deja guardar nombres. Vacío, vuelve el de O2.";
+  const input = $("#rename-name") as HTMLInputElement;
+  // A person O2 didn't name: nothing to keep.
+  input.value = entry.name === "Sin nombre" ? "" : entry.name;
+  $("#rename-error").textContent = "";
+  $("#rename-ok").textContent = "Guardar";
+  $("#rename-modal").classList.remove("hidden");
+  input.focus();
+  input.select();
+}
+
+async function submitPersonName(entry: VirtualEntry, name: string) {
+  const error = $("#rename-error");
+  try {
+    await invoke("set_person_name", { id: entry.folder.key.slice("label:".length), name });
+    hideRename();
+    await refresh({ fresh: true });
+  } catch (err) {
+    error.textContent = String(err).split("\n")[0];
+  }
+}
 
 function openRename(entry: FolderEntry | FileEntry) {
   if (cantAddress(entry)) return;
   renaming = entry;
   $("#rename-title").textContent = entry.kind === "folder" ? "Renombrar carpeta" : "Renombrar archivo";
+  $("#rename-ok").textContent = "Renombrar";
   $("#rename-where").textContent = `«${entry.name}»`;
   const input = $("#rename-name") as HTMLInputElement;
   input.value = entry.name;
@@ -6156,6 +6197,10 @@ async function submitRename(event: SubmitEvent) {
   const entry = renaming;
   if (!entry) return;
   const name = ($("#rename-name") as HTMLInputElement).value.trim();
+  if (entry.kind === "virtual") {
+    await submitPersonName(entry, name);
+    return;
+  }
   const error = $("#rename-error");
   if (name === entry.name) {
     hideRename();
