@@ -9,6 +9,8 @@
   --ui-topbar-height: 54px;
   --ui-sidebar-width: 210px;
   --ui-sidebar-width-compact: 64px; /* bloque de 760 px, hoy inalcanzable */
+  --ui-activity-width: 320px; /* panel Actividad (patterns/activity.css) */
+  --ui-activity-header-height: 58px; /* su cabecera: centrada con la barra de la ruta */
   --ui-dialog-width-sm: 440px;
   --ui-dialog-width-md: 620px; /* .modal-card.wide */
   --ui-dialog-width-lg: 720px; /* .photos-card: hoy lo pisa .wide (620) */
@@ -28,9 +30,11 @@
   --ui-brand-mark-size-sm: 20px; /* inicio de sesión; por debajo de 20, solo el contorno */
   --ui-brand-mark-fg: var(--ui-accent-text);
 
-  /* Contador de ⇅: blanco fijo sobre el acento, también en oscuro */
+  /* Contador del botón de Actividad: blanco fijo sobre el acento, también en
+     oscuro; en gris con la cola en pausa (blanco sobre él, 4,8:1 en los dos) */
   --ui-counter-bg: var(--ui-accent-solid);
   --ui-counter-fg: var(--ui-neutral-0);
+  --ui-counter-quiet-bg: var(--ui-neutral-500);
 
   /* Zona de arrastre */
   --ui-dropzone-border: var(--ui-accent-solid);

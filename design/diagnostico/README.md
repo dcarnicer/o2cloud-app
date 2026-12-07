@@ -9,8 +9,8 @@ El estilo visual queda a propuesta del diagnóstico.
 | [`critica.md`](critica.md) | Crítica de diseño: 8 problemas principales, 50 hallazgos por área, modelos de navegación, tres direcciones visuales, 17 mejoras rápidas. |
 | [`accesibilidad.md`](accesibilidad.md) | WCAG 2.1 AA: 25 problemas (2 bloqueantes, 7 altos), requisitos para el rediseño. |
 | [`sistema.md`](sistema.md) | Auditoría del CSS y los componentes: 71 hallazgos, estructura de tokens y 26 componentes base, plan de migración. |
-| [`capturas/`](capturas/INDEX.md) | 83 capturas de 55 escenarios (900, 1100, 1280, 1440 px; claro y oscuro) con datos inventados. Es la línea base con la que `compare.mjs` compara cada cambio. |
-| `axe.json`, `axe-oscuro.json`, `a11y.json` | Resultados de axe-core (claro y oscuro) y de los 20 controles de accesibilidad (54 de 130 aserciones pasan hoy). |
+| [`capturas/`](capturas/INDEX.md) | 99 capturas de 59 escenarios (900, 1100, 1280, 1440 px; claro y oscuro) con datos inventados. Es la línea base con la que `compare.mjs` compara cada cambio. |
+| `axe.json`, `axe-oscuro.json`, `a11y.json` | Resultados de axe-core (claro y oscuro) y de los 20 controles de accesibilidad (75 de 136 aserciones pasan hoy; en el diagnóstico, 54 de 130). |
 
 Todo se regenera con el arnés de [`scripts/ui-harness/`](../../scripts/ui-harness/README.md)
 (Chrome sin ventana, IPC simulada, sin abrir la app ni tocar la cuenta):

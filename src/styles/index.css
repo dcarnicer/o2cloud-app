@@ -27,7 +27,6 @@
 @import "./components/empty-state.css" layer(components);
 @import "./components/progress.css" layer(components);
 @import "./components/drop-overlay.css" layer(components);
-@import "./components/popover.css" layer(components);
 @import "./components/menu.css" layer(components);
 @import "./components/dialog.css" layer(components);
 @import "./components/field.css" layer(components);
@@ -44,7 +43,7 @@
 @import "./patterns/sidebar.css" layer(patterns);
 @import "./patterns/toolbar.css" layer(patterns);
 @import "./patterns/file-list.css" layer(patterns);
-@import "./patterns/transfers.css" layer(patterns);
+@import "./patterns/activity.css" layer(patterns);
 @import "./patterns/settings.css" layer(patterns);
 @import "./patterns/login.css" layer(patterns);
 @import "./patterns/photos.css" layer(patterns);

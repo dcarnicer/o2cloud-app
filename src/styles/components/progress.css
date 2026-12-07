@@ -1,4 +1,6 @@
-/* Indicador de carga (.spinner) y barra de progreso de la cola (.progress). */
+/* Indicador de carga (.spinner) y barra de progreso de Actividad (.progress):
+   solo con progreso real (sin barras llenas para lo terminado o lo fallido,
+   ni indeterminadas). */
 
 .spinner {
   width: 26px;
@@ -17,7 +19,7 @@
 }
 
 .progress {
-  height: 5px;
+  height: 4px;
   overflow: hidden;
   border-radius: var(--ui-radius-full);
   background: var(--ui-progress-track);
@@ -32,21 +34,7 @@
   transition: width var(--ui-duration-250) var(--ui-ease-standard);
 }
 
-.progress-fill.done {
-  background: var(--ui-success-solid);
-}
-
-.progress-fill.error {
-  background: var(--ui-danger-solid);
-}
-
-/* Running, but nothing measurable yet (or ever, on some platforms). */
-.progress-fill.indeterminate {
-  width: 35%;
-  transition: none;
-  animation: progress-indeterminate var(--ui-duration-1400) var(--ui-ease-in-out) infinite;
-}
-
+/* The refresh line of the list (patterns/file-list.css) runs with it. */
 @keyframes progress-indeterminate {
   from {
     transform: translateX(-100%);

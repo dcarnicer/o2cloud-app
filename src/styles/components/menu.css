@@ -1,4 +1,4 @@
-/* Menú contextual, el de «Subir» y el del fondo de la lista. */
+/* Menú contextual, el de «Subir», el del fondo de la lista y el ⋯ de Actividad. */
 
 .menu {
   position: fixed;
@@ -59,4 +59,15 @@
   height: 1px;
   margin: var(--ui-space-1) var(--ui-space-1-5);
   background: var(--ui-border-subtle);
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

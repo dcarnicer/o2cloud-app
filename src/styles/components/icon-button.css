@@ -1,4 +1,4 @@
-/* Botón de icono, el estado abierto de ⇅ y su contador y mini barra. */
+/* Botón de icono; el de Actividad, abierto, con su contador y su punto. */
 
 .icon-btn {
   position: relative;
@@ -26,14 +26,18 @@
   color: var(--ui-text-primary);
 }
 
-.transfers-btn.active {
+.activity-btn.active {
   color: var(--ui-accent-text);
 }
 
-.transfers-btn[aria-expanded="true"] {
+.activity-btn[aria-expanded="true"] {
   background: var(--ui-accent-subtle-bg);
   border-color: var(--ui-accent-subtle-border-strong);
   color: var(--ui-accent-subtle-fg);
+}
+
+.activity-btn-icon {
+  display: inline-flex;
 }
 
 .count-badge {
@@ -53,21 +57,32 @@
   line-height: var(--ui-line-height-1);
 }
 
-.transfers-progress {
-  position: absolute;
-  right: var(--ui-space-1-5);
-  bottom: var(--ui-space-1);
-  left: var(--ui-space-1-5);
-  height: 3px;
-  overflow: hidden;
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-progress-track-strong);
+/* The queue in pause: nothing moves. */
+.count-badge.quiet {
+  background: var(--ui-counter-quiet-bg);
 }
 
-#transfers-progress-fill {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: var(--ui-progress-fill);
-  transition: width var(--ui-duration-250) var(--ui-ease-standard);
+/* Something needs you (red: failed; amber: waiting, asking, the session),
+   with a ring of the bar's colour to stand out from the icon. */
+.attention-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--ui-radius-circle);
+  background: var(--ui-danger-solid);
+  box-shadow: 0 0 0 2px var(--ui-surface-toolbar);
+}
+
+.attention-dot[data-tone="warning"] {
+  background: var(--ui-warning-fg);
+}
+
+@media (forced-colors: active) {
+  .attention-dot {
+    forced-color-adjust: none;
+    background: Mark;
+    box-shadow: 0 0 0 1px CanvasText;
+  }
 }

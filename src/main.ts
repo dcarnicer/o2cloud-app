@@ -23,6 +23,7 @@ const SHORTCUT = {
   trash: IS_MAC ? "⌘⌫" : "Supr",
   newFolder: IS_MAC ? "⇧⌘N" : "Ctrl+Shift+N",
   open: IS_MAC ? "↩" : "Intro",
+  activity: IS_MAC ? "⌥⌘0" : "Ctrl+Alt+0",
 };
 
 /** O2 allows characters and device names that Windows cannot save. */
@@ -775,7 +776,7 @@ function renderSession() {
   }
   // The content's empty state and the footer say it too.
   renderListing();
-  renderActivitySummary();
+  renderQueue();
 }
 
 function storageLabel(storage: StorageSpace): string {
@@ -2463,6 +2464,12 @@ function renderMap() {
     }).addTo(map);
     map.attributionControl.setPrefix(false);
     markers = L.layerGroup().addTo(map);
+    // Actividad docked or closed changes the map's width, not the window's
+    // (which is all Leaflet follows by itself).
+    const box = $("#map");
+    new ResizeObserver(() => {
+      if (box.offsetWidth > 0) map?.invalidateSize();
+    }).observe(box);
   }
   // The container was hidden: Leaflet measures it again.
   map.invalidateSize();
@@ -3476,22 +3483,17 @@ function sharesMenu(): MenuEntry[] {
   return items;
 }
 
-// ---------- Transfers ----------
-
-interface QueueRow {
-  row: HTMLDivElement;
-  name: HTMLSpanElement;
-  message: HTMLSpanElement;
-  fill: HTMLDivElement;
-  detail: HTMLDivElement;
-  cancel: HTMLButtonElement;
-  retry: HTMLButtonElement;
-  repair: HTMLButtonElement;
-}
-
-// Rows are updated in place, so the bar animates between updates and an
-// indeterminate bar doesn't restart on every event.
-const queueRows = new Map<string, QueueRow>();
+// ---------- Actividad ----------
+//
+// The panel on the right (critica.md §2.3 and §3, design/prototipo/
+// actividad.html): what needs a decision first (a conflict to choose, a
+// file O2 refused, one waiting for its disk, one that failed), each with
+// its whole message and one action; then what runs, the queue in short and
+// what finished. The toolbar's button and the sidebar's footer say the same
+// in a few words, so the state is seen with the panel closed too. Docked
+// beside the content from 1100 px, over it below that
+// (patterns/activity.css). Rows are kept and updated in place: progress
+// comes several times a second, and a row's button may have the focus.
 
 /** Smoothed speed of each running transfer, in bytes per second. */
 const transferRates = new Map<string, { bytes: number; time: number; rate: number }>();
@@ -3530,310 +3532,63 @@ function formatDuration(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** How far along a transfer is, or null while nothing can be measured yet. */
+/** The same, in words, for a screen reader. */
+function spokenDuration(seconds: number): string {
+  if (seconds < 60) return plural(Math.max(1, Math.round(seconds)), "segundo", "segundos");
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return plural(minutes, "minuto", "minutos");
+  const hours = plural(Math.floor(minutes / 60), "hora", "horas");
+  return minutes % 60 ? `${hours} y ${plural(minutes % 60, "minuto", "minutos")}` : hours;
+}
+
+/** «Unos 11 min», the header's estimate. */
+function aboutDuration(seconds: number): string {
+  if (seconds < 60) return "Menos de un minuto";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `Unos ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60 ? ` y ${minutes % 60} min` : "";
+  return hours === 1 ? `Una hora${rest}` : `Unas ${hours} h${rest}`;
+}
+
+/** «4,3 de 9,6 GB»; «500 MB de 9,6 GB» when the units differ. */
+function amountOf(done: number, total: number): string {
+  const whole = formatSize(total);
+  const part = formatSize(done);
+  const unit = whole.slice(whole.lastIndexOf(" "));
+  return part.endsWith(unit) ? `${part.slice(0, -unit.length)} de ${whole}` : `${part} de ${whole}`;
+}
+
+/** How far along a running transfer is, or null while nothing can be
+ * measured: then it has no bar (a bar is only ever real progress). */
 function progressRatio(item: TransferProgress): number | null {
-  if (isFinished(item)) return 1;
-  if (item.phase === "queued") return 0;
-  if (item.bytes_total > 0 && item.bytes_done > 0) {
-    return Math.min(1, item.bytes_done / item.bytes_total);
-  }
-  if (item.total > 0 && item.current > 0) return Math.min(1, item.current / item.total);
+  if (item.bytes_total > 0 && item.bytes_done > 0) return Math.min(1, item.bytes_done / item.bytes_total);
+  if (item.bytes_total <= 0 && item.total > 0 && item.current > 0) return Math.min(1, item.current / item.total);
   return null;
 }
 
-function transferDetail(item: TransferProgress): string {
-  if (item.phase === "error" || item.bytes_total <= 0) return "";
-  if (item.phase === "done" || item.phase === "queued") return formatSize(item.bytes_total);
-  const parts = [`${formatSize(item.bytes_done)} de ${formatSize(item.bytes_total)}`];
-  const rate = transferRates.get(item.id)?.rate ?? 0;
-  // Nothing left to send (O2 is storing it): a speed would only go stale.
-  if (rate > 0 && item.bytes_done < item.bytes_total) {
-    parts.push(`${formatSize(rate)}/s`);
-    const left = (item.bytes_total - item.bytes_done) / rate;
-    if (left >= 1) parts.push(`quedan ${formatDuration(left)}`);
-  }
-  return parts.join(" · ");
-}
-
-function createQueueRow(): QueueRow {
-  const row = document.createElement("div");
-  const top = document.createElement("div");
-  top.className = "queue-item-top";
-  const name = document.createElement("span");
-  name.className = "queue-name";
-  const message = document.createElement("span");
-  message.className = "queue-message";
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.className = "link-btn queue-retry hidden";
-  retry.textContent = "Reintentar";
-  retry.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const id = retry.dataset.id;
-    if (!id) return;
-    if (retry.dataset.action === "choose") {
-      const job = queueJobs.get(id);
-      if (job && !askingConflicts.has(id)) answerConflicts([job]);
-    } else {
-      retryJobs([id]);
-    }
-  });
-  // For a file O2 refused for what's in it: `fix` it on the disk, then again.
-  const repair = document.createElement("button");
-  repair.type = "button";
-  repair.className = "link-btn queue-repair hidden";
-  repair.textContent = "Reparar…";
-  repair.title = "Comprueba qué tiene el archivo y, si tú quieres, lo repara en tu disco y lo vuelve a subir";
-  repair.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const job = repair.dataset.id ? jobOf(repair.dataset.id) : undefined;
-    if (job) void repairJob(job);
-  });
-  // Cancels a running job, or takes a waiting or failed one out of the queue.
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "link-btn queue-cancel hidden";
-  cancel.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (cancel.dataset.id) void removeJob(cancel.dataset.id);
-  });
-  const actions = document.createElement("span");
-  actions.className = "queue-actions";
-  actions.append(repair, retry, cancel);
-  top.append(name, message, actions);
-
-  const bar = document.createElement("div");
-  bar.className = "progress";
-  const fill = document.createElement("div");
-  fill.className = "progress-fill";
-  bar.appendChild(fill);
-
-  const detail = document.createElement("div");
-  detail.className = "queue-detail";
-  row.append(top, bar, detail);
-  return { row, name, message, fill, detail, cancel, retry, repair };
-}
-
-function updateQueueRow(view: QueueRow, item: TransferProgress) {
-  view.row.className = `queue-item ${item.phase}`;
-  const icon =
-    item.kind === "download"
-      ? "↓"
-      : item.kind === "delete"
-        ? "⌫"
-        : item.kind === "library"
-          ? "☁"
-          : item.kind === "cli"
-            ? "⚙"
-            : item.kind === "move"
-              ? "→"
-              : item.kind === "copy"
-                ? "⧉"
-                : "↑";
-  view.name.textContent = `${icon} ${item.name}`;
-  view.name.title = item.name;
-  // Errors can be long: the first line is shown, all of it on hover.
-  view.message.textContent = item.message.split("\n")[0];
-  view.message.title = item.message;
-
-  const ratio = progressRatio(item);
-  view.fill.classList.toggle("indeterminate", ratio === null);
-  view.fill.classList.toggle("done", item.phase === "done");
-  view.fill.classList.toggle("error", item.phase === "error");
-  view.fill.style.width = ratio === null ? "" : `${Math.round(ratio * 100)}%`;
-
-  const detail = transferDetail(item);
-  view.detail.textContent = detail;
-  view.detail.classList.toggle("hidden", !detail);
-
-  // A folder's file retries its folder, once that has finished.
-  const canRetry = item.phase === "error" && jobOf(item.id)?.state === "failed";
-  // Or, for an upload with files O2 has in another version, what to do.
-  const canChoose = !!queueJobs.get(item.id)?.conflicts?.length && !canRetry;
-  view.retry.classList.toggle("hidden", !canRetry && !canChoose);
-  view.retry.dataset.id = canRetry || canChoose ? item.id : "";
-  view.retry.dataset.action = canChoose ? "choose" : "retry";
-  view.retry.textContent = canChoose ? "Elegir…" : "Reintentar";
-  view.retry.title = canChoose
-    ? "Qué hacer con los archivos que O2 tiene en otra versión"
-    : canRetry && folderOf(item.id) !== null
-      ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
-      : "";
-
-  const failedJob = canRetry ? jobOf(item.id) : undefined;
-  const canRepair =
-    failedJob?.spec.kind === "upload_path" && !failedJob.spec.zip && refusedForContent(item.message);
-  view.repair.classList.toggle("hidden", !canRepair);
-  view.repair.dataset.id = canRepair ? item.id : "";
-
-  const job = queueJobs.get(item.id);
-  const canRemove = job !== undefined && (job.state !== "done" || !!job.conflicts?.length);
-  view.cancel.classList.toggle("hidden", !canRemove);
-  const label = job?.state === "running" ? "Cancelar" : "Quitar";
-  if (view.cancel.dataset.id !== (canRemove ? item.id : "") || view.cancel.dataset.label !== label) {
-    view.cancel.dataset.id = canRemove ? item.id : "";
-    view.cancel.dataset.label = label;
-    view.cancel.disabled = false;
-    view.cancel.textContent = label;
-  }
-  view.cancel.title =
-    job?.state === "running"
-      ? "Para la transferencia y la quita de la cola"
-      : canRemove
-        ? "La quita de la cola"
-        : "";
-}
-
-/** The toolbar button: how many files are left, and how far the transfers are overall. */
-function renderTransfersButton(filesLeft: number) {
-  const active = [...state.queue.values()].filter((item) => !isFinished(item));
-  const count = $("#transfers-count");
-  count.textContent = String(filesLeft);
-  count.classList.toggle("hidden", !filesLeft);
-  $("#transfers-btn").classList.toggle("active", filesLeft > 0);
-
-  const measured = active.filter((item) => item.bytes_total > 0);
-  const total = measured.reduce((sum, item) => sum + item.bytes_total, 0);
-  const done = measured.reduce((sum, item) => sum + Math.min(item.bytes_done, item.bytes_total), 0);
-  $("#transfers-progress").classList.toggle("hidden", !total);
-  if (total) $("#transfers-progress-fill").style.width = `${Math.round((done / total) * 100)}%`;
-}
-
-/** The sidebar footer's two lines: how the queue goes, and what needs you.
- * Built once and updated in place: progress events come several times a
- * second, and one of them may have the keyboard focus. */
-const activityLines = {
-  status: null as HTMLButtonElement | null,
-  attention: null as HTMLButtonElement | null,
-};
-
-function activityLine(kind: "status" | "attention"): HTMLButtonElement {
-  const existing = activityLines[kind];
-  if (existing) return existing;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "activity-line";
-  button.dataset.line = kind;
-  button.setAttribute("aria-controls", "transfers-popover");
-  button.setAttribute("aria-expanded", "false");
-  const text = document.createElement("span");
-  text.className = "activity-text";
-  const aside = document.createElement("span");
-  aside.className = "activity-aside";
-  button.append(icon("cloud-check"), text, aside);
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (button.dataset.action === "login") showLoginModal();
-    else if (transfersOpen()) closeTransfers();
-    else openTransfers(button);
-  });
-  activityLines[kind] = button;
-  $("#activity-summary").appendChild(button);
-  return button;
-}
-
-function setActivityLine(
-  kind: "status" | "attention",
-  glyph: IconName | null,
-  tone: "" | "quiet" | "warning" | "danger",
-  text: string,
-  aside = "",
-  title = "",
-) {
-  const button = activityLine(kind);
-  button.classList.toggle("hidden", !glyph);
-  if (!glyph) return;
-  if (button.dataset.icon !== glyph) {
-    button.dataset.icon = glyph;
-    button.firstElementChild?.replaceWith(icon(glyph));
-  }
-  button.dataset.tone = tone;
-  const [textEl, asideEl] = [button.children[1], button.children[2]] as HTMLElement[];
-  if (textEl.textContent !== text) textEl.textContent = text;
-  // «8 min» for the eye; «, quedan 8 min» for a screen reader.
-  const spoken = aside ? `, quedan ${aside}` : "";
-  if (asideEl.dataset.spoken !== spoken) {
-    asideEl.dataset.spoken = spoken;
-    asideEl.replaceChildren();
-    if (aside) {
-      const sr = document.createElement("span");
-      sr.className = "sr-only";
-      sr.textContent = ", quedan ";
-      asideEl.append(sr, aside);
-    }
-  }
-  button.title = title || "Mostrar las transferencias";
-}
-
-/** «↑ 2 en curso · 8 min», «‖ En pausa · 3 pendientes», «! 3 necesitan
- * algo»: the queue at a glance, from what the transfers popover lists. */
-function renderActivitySummary(top: TransferProgress[] = groupTransfers().top) {
-  const jobs = [...queueJobs.values()];
-  const pending = jobs.filter((job) => jobPending(job) || job.state === "waiting").length;
-  const running = top.filter((item) => !isFinished(item) && item.phase !== "queued");
-  const queued = top.filter((item) => item.phase === "queued").length;
-  const attention = jobs.filter(
-    (job) => job.state === "failed" || job.state === "waiting" || !!job.conflicts?.length,
-  ).length;
-
-  const signedOut = !!state.session && !state.session.logged_in;
-  const status = activityLine("status");
-  status.dataset.action = signedOut && !pending ? "login" : "";
-  // That one logs in; the others show the transfers.
-  if (status.dataset.action) {
-    status.removeAttribute("aria-controls");
-    status.removeAttribute("aria-expanded");
-  } else if (!status.hasAttribute("aria-controls")) {
-    status.setAttribute("aria-controls", "transfers-popover");
-    status.setAttribute("aria-expanded", String(transfersOpen()));
-  }
-  if (queuePaused === "session") {
-    setActivityLine("status", "key-round", "warning", "Sesión caducada · la cola espera", "", "Inicia sesión y la cola seguirá donde estaba");
-  } else if (signedOut && !pending) {
-    setActivityLine("status", "key-round", "warning", "Sin sesión", "", "Inicia sesión en O2 Cloud");
-  } else if (queuePaused) {
-    setActivityLine("status", "pause", "quiet", pending ? `En pausa · ${plural(pending, "pendiente", "pendientes")}` : "En pausa");
-  } else if (running.length) {
-    const ups = running.every((item) => item.kind === "upload");
-    const downs = running.every((item) => item.kind === "download");
-    // The longest of what's running: uploads and downloads go at once.
-    const seconds = Math.max(
-      0,
-      ...running.map((item) => {
-        const rate = transferRates.get(item.id)?.rate ?? 0;
-        return rate > 0 && item.bytes_total > item.bytes_done ? (item.bytes_total - item.bytes_done) / rate : 0;
-      }),
-    );
-    setActivityLine(
-      "status",
-      ups ? "arrow-up" : downs ? "arrow-down" : "arrow-down-up",
-      "",
-      `${running.length.toLocaleString("es-ES")} en curso`,
-      seconds >= 1 ? formatDuration(seconds) : "",
-    );
-  } else if (queued) {
-    setActivityLine("status", "arrow-down-up", "quiet", `${queued.toLocaleString("es-ES")} en cola`);
-  } else {
-    setActivityLine("status", "cloud-check", "quiet", "Todo al día", "", "No hay transferencias pendientes");
-  }
-  setActivityLine(
-    "attention",
-    attention ? "circle-alert" : null,
-    "danger",
-    `${attention.toLocaleString("es-ES")} ${attention === 1 ? "necesita" : "necesitan"} algo`,
-    "",
-    "Transferencias que fallaron, esperan o piden que elijas",
+/** An upload sent whole, waiting for O2 to say it has it: that can take
+ * minutes with a big file. */
+function confirmingWithO2(item: TransferProgress): boolean {
+  return (
+    item.kind === "upload" &&
+    item.phase === "upload" &&
+    item.bytes_total > 0 &&
+    item.bytes_done >= item.bytes_total
   );
+}
+
+/** Data on its way (not hashing, splitting or listing first). */
+function sending(item: TransferProgress): boolean {
+  return item.phase === "upload" || item.phase === "download";
 }
 
 /** Finished transfers remembered at most. */
 const MAX_FINISHED = 100;
-/** Rows the transfers popover shows at once. */
-const MAX_TRANSFER_ROWS = 50;
-/** Queued transfers listed before the rest are summed up in one line,
- * unless the whole queue is asked for. */
+/** Rows a section lists at most; the rest are counted. */
+const MAX_SECTION_ROWS = 50;
+/** «En cola» opens by itself up to this many. */
 const QUEUED_ROWS = 3;
-let showWholeQueue = false;
 
 /**
  * Keep the queue bounded during long uploads by forgetting the oldest
@@ -3888,145 +3643,1442 @@ function countFilesLeft(top: TransferProgress[], files: Map<string, TransferProg
     .reduce((sum, item) => sum + (files.has(item.id) ? Math.max(1, item.total - item.current) : 1), 0);
 }
 
-type QueueLine = { item: TransferProgress; file: boolean } | { queued: number };
-
-/**
- * What the popover lists, top to bottom: the transfers running, each
- * folder upload with the file it is on and those that failed; the next
- * few queued and how many more; then the finished, failed first, newest
- * first. A folder's files that went well aren't listed.
- */
-function queueLines(top: TransferProgress[], files: Map<string, TransferProgress[]>): QueueLine[] {
-  const lines: QueueLine[] = [];
-  const add = (item: TransferProgress) => {
-    lines.push({ item, file: false });
-    const own = files.get(item.id) ?? [];
-    for (const file of own.filter((file) => !isFinished(file))) lines.push({ item: file, file: true });
-    for (const file of own.filter((file) => file.phase === "error").reverse()) {
-      lines.push({ item: file, file: true });
-    }
-  };
-  const queued = top.filter((item) => item.phase === "queued");
-  top.filter((item) => !isFinished(item) && item.phase !== "queued").forEach(add);
-  const listed = showWholeQueue ? MAX_TRANSFER_ROWS : QUEUED_ROWS;
-  queued.slice(0, listed).forEach(add);
-  if (queued.length > QUEUED_ROWS) lines.push({ queued: Math.max(0, queued.length - listed) });
-  top.filter((item) => item.phase === "error").reverse().forEach(add);
-  top.filter((item) => item.phase === "done").reverse().forEach(add);
-  return lines.slice(0, MAX_TRANSFER_ROWS);
+/** The queue as Actividad shows it, in its four sections. */
+interface ActivityView {
+  files: Map<string, TransferProgress[]>;
+  /** Conflicts to choose, failed (newest first), waiting for a disk. */
+  attention: TransferProgress[];
+  running: TransferProgress[];
+  queued: TransferProgress[];
+  /** Newest first. */
+  done: TransferProgress[];
+  /** Files still to transfer (what «pendientes» counts). */
+  left: number;
+  /** Something failed, not only waiting or asking. */
+  failed: boolean;
 }
 
-const queueEmpty = Object.assign(document.createElement("div"), {
-  className: "queue-empty",
-  textContent: "No hay transferencias ni operaciones.",
-});
-const queueMore = Object.assign(document.createElement("button"), {
-  type: "button",
-  className: "queue-more",
-});
-queueMore.addEventListener("click", (event) => {
-  event.stopPropagation();
-  showWholeQueue = !showWholeQueue;
-  renderQueue();
-});
-
-function renderQueue() {
-  const list = $("#queue-list");
+function activityView(): ActivityView {
   const { top, files } = groupTransfers();
-  const lines = queueLines(top, files);
-
-  const shown = new Set(lines.flatMap((line) => ("item" in line ? [line.item.id] : [])));
-  for (const [id, view] of queueRows) {
-    if (!shown.has(id)) {
-      view.row.remove();
-      queueRows.delete(id);
-    }
+  const conflicts: TransferProgress[] = [];
+  const failed: TransferProgress[] = [];
+  const waiting: TransferProgress[] = [];
+  const running: TransferProgress[] = [];
+  const queued: TransferProgress[] = [];
+  const done: TransferProgress[] = [];
+  for (const item of top) {
+    const job = queueJobs.get(item.id);
+    if (job?.conflicts?.length) conflicts.push(item);
+    else if (job?.state === "waiting") waiting.push(item);
+    else if (item.phase === "error") failed.push(item);
+    else if (item.phase === "done") done.push(item);
+    else if (item.phase === "queued") queued.push(item);
+    else running.push(item);
   }
-  ($("#transfers-clear") as HTMLButtonElement).disabled = !lines.some(
-    (line) => "item" in line && isFinished(line.item),
-  );
-  const retryable = [...queueJobs.values()].filter((job) => job.state === "failed").length;
-  const retryAll = $("#transfers-retry") as HTMLButtonElement;
-  retryAll.classList.toggle("hidden", retryable < 2);
-  retryAll.textContent = `Reintentar fallidos (${retryable})`;
-  const pause = $("#transfers-pause") as HTMLButtonElement;
-  const pending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
-  pause.classList.toggle("hidden", !pending && !queuePaused);
-  pause.textContent =
-    queuePaused === "session" ? "Iniciar sesión" : queuePaused ? "Reanudar" : "Pausar";
-  pause.title =
-    queuePaused === "session"
-      ? "La cola sigue al iniciar sesión"
-      : queuePaused
-        ? "Sigue con la cola donde se quedó"
-        : "Para lo que está en curso; seguirá donde se quedó al reanudar";
-  $("#transfers-paused").classList.toggle("hidden", !queuePaused);
-  renderTransfersButton(countFilesLeft(top, files));
-  renderActivitySummary(top);
+  return {
+    files,
+    attention: [...conflicts, ...failed.reverse(), ...waiting],
+    running,
+    queued,
+    done: done.reverse(),
+    left: countFilesLeft(top, files),
+    failed: failed.length > 0,
+  };
+}
 
-  const elements = lines.map((line) => {
-    if (!("item" in line)) {
-      queueMore.textContent = showWholeQueue
-        ? line.queued
-          ? `Y ${line.queued} más en cola · Ver menos`
-          : "Ver menos"
-        : `Y ${line.queued} más en cola · Ver todas`;
-      return queueMore;
-    }
-    let view = queueRows.get(line.item.id);
-    if (!view) {
-      view = createQueueRow();
-      queueRows.set(line.item.id, view);
-    }
-    updateQueueRow(view, line.item);
-    view.row.classList.toggle("file", line.file);
-    return view.row;
+/** What the header's bar measures: the transfers pending since the queue
+ * was last idle, so it doesn't jump back as each one finishes. */
+const batch = { sizes: new Map<string, number>(), done: 0 };
+
+function batchProgress(view: ActivityView): { done: number; total: number } | null {
+  if (!view.left) {
+    batch.sizes.clear();
+    batch.done = 0;
+    return null;
+  }
+  for (const [id, size] of batch.sizes) {
+    const row = state.queue.get(id);
+    if (row?.phase === "done") batch.done += size;
+    if (!row || isFinished(row)) batch.sizes.delete(id);
+  }
+  for (const item of [...view.running, ...view.queued]) {
+    if (item.bytes_total > 0) batch.sizes.set(item.id, item.bytes_total);
+  }
+  let total = batch.done;
+  let done = batch.done;
+  for (const [id, size] of batch.sizes) {
+    const row = state.queue.get(id);
+    total += size;
+    if (row && sending(row)) done += Math.min(row.bytes_done, size);
+  }
+  return total > 0 ? { done, total } : null;
+}
+
+/** Bytes left and speed of each lane (uploads and downloads go at once). */
+function laneTotals(view: ActivityView) {
+  const lanes = { upload: { left: 0, rate: 0 }, download: { left: 0, rate: 0 } };
+  const lane = (item: TransferProgress) =>
+    item.kind === "upload" ? lanes.upload : item.kind === "download" ? lanes.download : null;
+  const runningFiles = view.running.flatMap((item) =>
+    (view.files.get(item.id) ?? []).filter((file) => !isFinished(file) && file.phase !== "queued"),
+  );
+  for (const item of [...view.running, ...view.queued, ...runningFiles]) {
+    const own = lane(item);
+    if (!own || item.bytes_total <= 0) continue;
+    own.left += item.bytes_total - (sending(item) ? Math.min(item.bytes_done, item.bytes_total) : 0);
+    const rate = transferRates.get(item.id)?.rate ?? 0;
+    if (rate > 0 && item.bytes_done < item.bytes_total) own.rate += rate;
+  }
+  // The longest lane, if each one with something left has a speed.
+  const times = Object.values(lanes)
+    .filter((each) => each.left > 0)
+    .map((each) => (each.rate > 0 ? each.left / each.rate : Infinity));
+  const seconds = times.length && times.every(Number.isFinite) ? Math.max(...times) : 0;
+  return { left: lanes.upload.left + lanes.download.left, up: lanes.upload.rate, down: lanes.download.rate, seconds };
+}
+
+// ---- Rows ----
+
+interface ActivityAction {
+  /** What the button says; none for an icon button. */
+  label: string;
+  /** Its accessible name, with the file it acts on («Quitar IMG_4131.MOV»). */
+  name: string;
+  title?: string;
+  icon?: IconName;
+  /** Working on it (cancelling…): disabled. */
+  busy?: boolean;
+  run: () => void;
+}
+
+interface ActivityItem {
+  key: string;
+  icon: IconName;
+  tone: "active" | "quiet" | "warning" | "danger";
+  spin?: boolean;
+  name: string;
+  /** Said before the name to a screen reader («Subida:»), when nothing
+   * else on the row says what it is. */
+  spoken?: string;
+  /** At the end of the first line: time left, size, «Subido · 10:42». */
+  aside?: string;
+  /** What the aside is, for a screen reader («, quedan»). */
+  asideSpoken?: string;
+  bar?: { ratio: number; label: string; text: string } | null;
+  /** One line: «Subiendo · 4,3 de 9,6 GB · 11,6 MB/s». */
+  meta?: string;
+  /** The whole message: two lines, and all of it with «Detalles». */
+  msg?: string;
+  /** What «Detalles» adds: paths, sizes, names. */
+  details?: string;
+  action?: ActivityAction | null;
+  links?: ActivityAction[];
+  compact?: boolean;
+  /** A file of a folder upload, under it. */
+  sub?: boolean;
+}
+
+interface ItemView {
+  li: HTMLLIElement;
+  icon: HTMLSpanElement;
+  spoken: HTMLSpanElement;
+  name: HTMLSpanElement;
+  aside: HTMLSpanElement;
+  actionBox: HTMLDivElement;
+  action: HTMLButtonElement;
+  bar: HTMLDivElement;
+  fill: HTMLDivElement;
+  meta: HTMLParagraphElement;
+  msg: HTMLParagraphElement;
+  links: HTMLDivElement;
+  more: HTMLButtonElement;
+  details: HTMLParagraphElement;
+  /** What the buttons do now (the model is made again on every render). */
+  runs: { action: () => void; links: (() => void)[] };
+  key: string;
+}
+
+const itemViews = new Map<string, ItemView>();
+/** Rows whose «Detalles» are open. */
+const expandedItems = new Set<string>();
+/** Jobs being cancelled or taken out (their button waits). */
+const removingJobs = new Set<string>();
+/** When rows finished, seen from here: «Subido · 10:42». */
+const finishedAt = new Map<string, number>();
+const lastPhase = new Map<string, string>();
+let itemSerial = 0;
+
+function setText(element: HTMLElement, text: string) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function show(element: Element, visible: boolean) {
+  element.classList.toggle("hidden", !visible);
+}
+
+function createItemView(key: string): ItemView {
+  const serial = ++itemSerial;
+  const li = document.createElement("li");
+  const iconSlot = document.createElement("span");
+  iconSlot.className = "activity-item-icon";
+  const title = document.createElement("div");
+  title.className = "activity-item-title";
+  const spoken = document.createElement("span");
+  spoken.className = "sr-only";
+  const name = document.createElement("span");
+  name.className = "activity-name";
+  const aside = document.createElement("span");
+  aside.className = "activity-eta";
+  title.append(spoken, name, aside);
+  const actionBox = document.createElement("div");
+  actionBox.className = "activity-action";
+  const action = document.createElement("button");
+  action.type = "button";
+  actionBox.appendChild(action);
+  const bar = document.createElement("div");
+  bar.className = "progress";
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  const fill = document.createElement("div");
+  fill.className = "progress-fill";
+  bar.appendChild(fill);
+  const meta = document.createElement("p");
+  meta.className = "activity-meta";
+  const msg = document.createElement("p");
+  msg.className = "activity-msg";
+  msg.id = `activity-msg-${serial}`;
+  const links = document.createElement("div");
+  links.className = "activity-links";
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "link-btn activity-link";
+  links.appendChild(more);
+  const details = document.createElement("p");
+  details.className = "activity-details";
+  details.id = `activity-details-${serial}`;
+  more.setAttribute("aria-controls", `${msg.id} ${details.id}`);
+  li.append(iconSlot, title, actionBox, bar, meta, msg, links, details);
+  const view: ItemView = {
+    li,
+    icon: iconSlot,
+    spoken,
+    name,
+    aside,
+    actionBox,
+    action,
+    bar,
+    fill,
+    meta,
+    msg,
+    links,
+    more,
+    details,
+    runs: { action: () => {}, links: [] },
+    key,
+  };
+  // Busy buttons are aria-disabled, not disabled: a disabled button loses
+  // the keyboard focus.
+  action.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (action.getAttribute("aria-disabled") !== "true") view.runs.action();
   });
-  if (!elements.length) elements.push(queueEmpty);
-  // In order, moving only what is out of place.
+  more.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (expandedItems.has(view.key)) expandedItems.delete(view.key);
+    else expandedItems.add(view.key);
+    renderQueue();
+  });
+  return view;
+}
+
+function updateItemView(view: ItemView, model: ActivityItem) {
+  const action = model.action ?? null;
+  view.li.className = [
+    "activity-item",
+    model.compact ? "compact" : "",
+    model.sub ? "sub" : "",
+    action ? "has-action" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  view.li.dataset.tone = model.tone;
+  const glyph = `${model.icon}${model.spin ? " spin" : ""}`;
+  if (view.icon.dataset.icon !== glyph) {
+    view.icon.dataset.icon = glyph;
+    const svg = icon(model.icon);
+    if (model.spin) svg.classList.add("activity-spin");
+    view.icon.replaceChildren(svg);
+  }
+  setText(view.spoken, model.spoken ?? "");
+  setText(view.name, model.name);
+  view.name.title = model.name;
+  // «8 min» for the eye; «, quedan 8 min» for a screen reader.
+  const aside = `${model.asideSpoken ?? ""}|${model.aside ?? ""}`;
+  if (view.aside.dataset.text !== aside) {
+    view.aside.dataset.text = aside;
+    view.aside.replaceChildren();
+    if (model.asideSpoken && model.aside) {
+      const sr = document.createElement("span");
+      sr.className = "sr-only";
+      sr.textContent = model.asideSpoken;
+      view.aside.append(sr);
+    }
+    if (model.aside) view.aside.append(model.aside);
+  }
+  show(view.aside, !!model.aside);
+
+  show(view.actionBox, !!action);
+  if (action) {
+    view.runs.action = action.run;
+    const look = `${action.icon ?? ""}|${action.label}`;
+    if (view.action.dataset.look !== look) {
+      view.action.dataset.look = look;
+      view.action.className = action.icon ? "icon-btn activity-row-icon" : "secondary-btn activity-row-btn";
+      view.action.replaceChildren(action.icon ? icon(action.icon) : document.createTextNode(action.label));
+    }
+    if (view.action.getAttribute("aria-label") !== action.name) view.action.setAttribute("aria-label", action.name);
+    view.action.title = action.title ?? (action.icon ? action.label : "");
+    view.action.setAttribute("aria-disabled", String(!!action.busy));
+  }
+
+  const bar = model.bar ?? null;
+  show(view.bar, !!bar);
+  if (bar) {
+    const percent = Math.round(bar.ratio * 100);
+    view.fill.style.width = `${percent}%`;
+    view.bar.setAttribute("aria-valuenow", String(percent));
+    if (view.bar.getAttribute("aria-valuetext") !== bar.text) view.bar.setAttribute("aria-valuetext", bar.text);
+    if (view.bar.getAttribute("aria-label") !== bar.label) view.bar.setAttribute("aria-label", bar.label);
+  }
+  setText(view.meta, model.meta ?? "");
+  show(view.meta, !!model.meta);
+
+  const expanded = expandedItems.has(model.key);
+  setText(view.msg, model.msg ?? "");
+  show(view.msg, !!model.msg);
+  view.msg.classList.toggle("expanded", expanded);
+  setText(view.details, model.details ?? "");
+  show(view.details, expanded && !!model.details);
+
+  // «Detalles» when there is more than the two lines show; open, the rest
+  // and the row's other actions («Quitar»). Without details, those at once.
+  const more = !!model.details || (model.msg?.length ?? 0) > 90 || !!model.msg?.includes("\n");
+  const links = !more || expanded ? (model.links ?? []) : [];
+  show(view.links, more || links.length > 0);
+  show(view.more, more);
+  if (more) {
+    setText(view.more, expanded ? "Ocultar detalles" : "Detalles");
+    view.more.setAttribute("aria-label", `Detalles de ${model.name}`);
+    view.more.setAttribute("aria-expanded", String(expanded));
+  }
+  const buttons = [...view.links.querySelectorAll<HTMLButtonElement>(".activity-link-action")];
+  view.runs.links = links.map((link) => link.run);
+  links.forEach((link, index) => {
+    let button = buttons[index];
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "link-btn activity-link activity-link-action";
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (button.getAttribute("aria-disabled") !== "true") view.runs.links[index]?.();
+      });
+      view.links.appendChild(button);
+    }
+    setText(button, link.label);
+    if (button.getAttribute("aria-label") !== link.name) button.setAttribute("aria-label", link.name);
+    button.title = link.title ?? "";
+    button.setAttribute("aria-disabled", String(!!link.busy));
+  });
+  for (const extra of buttons.slice(links.length)) extra.remove();
+}
+
+/** «Quitar X»: a job out of the queue (stopping it if it runs). */
+function removeAction(job: QueueJob, label = "Quitar"): ActivityAction {
+  const busy = removingJobs.has(job.id);
+  return {
+    label: busy ? "Quitando…" : label,
+    name: busy ? `Quitando ${job.name}…` : `Quitar ${job.name}`,
+    title: "La quita de la cola",
+    busy,
+    run: () => void removeJob(job.id),
+  };
+}
+
+/** What a job does and where, for «Detalles». */
+function jobDetails(job: QueueJob | undefined): string {
+  if (!job) return "";
+  const spec = job.spec;
+  const where =
+    spec.kind === "upload_path"
+      ? `${spec.path} → ${spec.folder_path || "/"}`
+      : spec.kind === "upload_photo"
+        ? `Fotos → ${spec.folder_path || "/"}`
+        : spec.kind === "download"
+          ? `${job.name} → ${String(spec.args.dest ?? "")}`
+          : `${spec.name} → ${spec.dest}`;
+  return job.size > 0 ? `${where} · ${formatSize(job.size)}` : where;
+}
+
+function itemIcon(item: TransferProgress): IconName {
+  switch (item.kind) {
+    case "upload":
+      return "arrow-up";
+    case "download":
+      return "arrow-down";
+    case "delete":
+      return "trash-2";
+    case "move":
+      return "folder-input";
+    case "copy":
+      return "copy";
+    default:
+      return "loader-circle";
+  }
+}
+
+/** A row of «En curso». */
+function runningItem(item: TransferProgress, sub = false): ActivityItem {
+  const job = sub ? undefined : queueJobs.get(item.id);
+  const up = item.kind === "upload";
+  const down = item.kind === "download";
+  const rate = transferRates.get(item.id)?.rate ?? 0;
+  const left = item.bytes_total - item.bytes_done;
+  const seconds = rate > 0 && left > 0 ? left / rate : 0;
+  const busy = !!job && removingJobs.has(job.id);
+  const what = up ? "la subida" : down ? "la descarga" : "";
+  const cancel: ActivityAction | null =
+    job && job.state !== "done"
+      ? {
+          label: "Cancelar",
+          name: busy ? `Cancelando ${what} de ${item.name}…` : `Cancelar ${what} de ${item.name}`,
+          icon: "x",
+          busy,
+          run: () => void removeJob(job.id),
+        }
+      : null;
+  const glyph = itemIcon(item);
+  const base: ActivityItem = {
+    key: item.id,
+    icon: glyph,
+    // A long operation with nothing to measure (a sync, the library): it goes round.
+    spin: glyph === "loader-circle",
+    tone: "active",
+    name: item.name,
+    sub,
+    action: cancel,
+  };
+  // O2 still saying something it waits for (a copy it is checking, a part
+  // it hasn't answered for): said in full.
+  const o2Says = /^O2 /.test(item.message) ? item.message : "";
+  if (confirmingWithO2(item)) {
+    return {
+      ...base,
+      icon: "loader-circle",
+      spin: true,
+      meta: "Confirmando con O2",
+      msg: `Enviado entero (${formatSize(item.bytes_total)}). ${o2Says || "O2 tarda unos minutos en confirmar los archivos grandes."}`,
+    };
+  }
+  const ratio = progressRatio(item);
+  const bytes = item.bytes_total > 0;
+  const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${item.total} archivos`;
+  let meta: string;
+  if (sending(item) && bytes) {
+    meta = [up ? "Subiendo" : "Descargando", amount, rate > 0 && left > 0 ? `${formatSize(rate)}/s` : ""]
+      .filter(Boolean)
+      .join(" · ");
+  } else if (!bytes && item.total > 0 && item.phase !== "scan") {
+    meta = `${up ? "Subiendo" : "Descargando"} · ${amount}`;
+  } else if (item.phase === "starting") {
+    meta = "Empezando…";
+  } else {
+    meta = item.message + (bytes && item.bytes_done > 0 ? ` · ${amount}` : "");
+  }
+  return {
+    ...base,
+    compact: sub && ratio === null,
+    aside: seconds >= 1 ? formatDuration(seconds) : "",
+    asideSpoken: "Quedan ",
+    bar:
+      ratio === null
+        ? null
+        : {
+            ratio,
+            label: up ? `Subida de ${item.name}` : down ? `Descarga de ${item.name}` : `Progreso de ${item.name}`,
+            text: seconds >= 1 ? `${amount}, quedan ${spokenDuration(seconds)}` : amount,
+          },
+    meta,
+    msg: o2Says && o2Says !== meta ? o2Says : "",
+  };
+}
+
+/** A row of «En cola». */
+function queuedItem(item: TransferProgress): ActivityItem {
+  const job = queueJobs.get(item.id);
+  const up = item.kind === "upload";
+  const busy = !!job && removingJobs.has(job.id);
+  return {
+    key: item.id,
+    icon: itemIcon(item),
+    tone: "quiet",
+    compact: true,
+    name: item.name,
+    spoken: up ? "Subida: " : item.kind === "download" ? "Descarga: " : "",
+    aside: item.bytes_total > 0 ? formatSize(item.bytes_total) : "",
+    action: job
+      ? {
+          label: "Quitar",
+          name: busy ? `Quitando ${item.name}…` : `Quitar ${item.name} de la cola`,
+          icon: "x",
+          busy,
+          run: () => void removeJob(job.id),
+        }
+      : null,
+  };
+}
+
+/** «Esperando al disco «Externo»…» from the backend's message with the path. */
+function waitingMessage(job: QueueJob): string {
+  const path = /^Esperando: no se encuentra (.+?) \(/.exec(job.message)?.[1];
+  const disk = path && /^\/Volumes\/([^/]+)/.exec(path)?.[1];
+  if (disk) return `Esperando al disco «${disk}». Seguirá sola al conectarlo.`;
+  return job.message || "Esperando.";
+}
+
+/** A row of «Necesita tu atención»: what to choose, what failed, what waits. */
+function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem {
+  const job = queueJobs.get(item.id);
+  const name = item.name;
+  if (job?.conflicts?.length) {
+    const count = job.conflicts.length;
+    return {
+      key: item.id,
+      icon: "copy",
+      tone: "warning",
+      name,
+      msg: job.message || `${plural(count, "archivo tiene", "archivos tienen")} otra versión en O2: elige qué hacer.`,
+      details: job.conflicts.map((conflict) => conflict.name).join(", "),
+      action: {
+        label: "Elegir…",
+        name: `Elegir qué hacer con ${plural(count, "archivo", "archivos")} de ${name}`,
+        title: "Qué hacer con los archivos que O2 tiene en otra versión",
+        busy: askingConflicts.has(job.id),
+        run: () => {
+          if (askingConflicts.has(job.id)) return;
+          answerConflicts([job]);
+          // Answered, the row moves to «Terminadas»: when the dialog gives
+          // the focus back to «Elegir…», it is no longer there.
+          void conflictQueue.then(() => window.setTimeout(keepFocusInActivity, 50));
+        },
+      },
+      links: [removeAction(job)],
+    };
+  }
+  if (job?.state === "waiting") {
+    return {
+      key: item.id,
+      icon: "hard-drive",
+      tone: "warning",
+      name,
+      msg: waitingMessage(job),
+      details: job.message !== waitingMessage(job) ? job.message : "",
+      links: [removeAction(job)],
+    };
+  }
+  const failedJob = job?.state === "failed" ? job : undefined;
+  const repairable =
+    failedJob?.spec.kind === "upload_path" && !failedJob.spec.zip && refusedForContent(item.message);
+  const what = item.kind === "download" ? "la descarga" : "la subida";
+  let action: ActivityAction | null = null;
+  if (failedJob && repairable) {
+    action = {
+      label: "Reparar…",
+      name: `Reparar ${name}`,
+      title: "Comprueba qué tiene el archivo y, si tú quieres, lo repara en tu disco y lo vuelve a subir",
+      run: () => void repairJob(failedJob),
+    };
+  } else if (failedJob) {
+    action = {
+      label: "Reintentar",
+      name: `Reintentar ${what} de ${name}`,
+      title:
+        failedJob.spec.kind === "upload_path" && view.files.has(item.id)
+          ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
+          : "",
+      run: () => retryJobs([item.id]),
+    };
+  }
+  return {
+    key: item.id,
+    icon: "circle-alert",
+    tone: "danger",
+    name,
+    msg: item.message || "No se ha podido.",
+    details: jobDetails(job),
+    action,
+    // An operation (a move, a delete…) can't be retried from here: it is
+    // only taken off the list.
+    links: job
+      ? [removeAction(job)]
+      : [
+          {
+            label: "Quitar",
+            name: `Quitar ${name} de la lista`,
+            run: () => {
+              state.queue.delete(item.id);
+              renderQueue();
+            },
+          },
+        ],
+  };
+}
+
+/** A file of a folder upload, under the folder: running, or failed. */
+function fileItems(view: ActivityView, folder: TransferProgress): ActivityItem[] {
+  const own = view.files.get(folder.id) ?? [];
+  const running = own.filter((file) => !isFinished(file) && file.phase !== "queued").map((file) => runningItem(file, true));
+  const failed = own
+    .filter((file) => file.phase === "error")
+    .reverse()
+    .map(
+      (file): ActivityItem => ({
+        key: file.id,
+        icon: "circle-alert",
+        tone: "danger",
+        name: file.name,
+        msg: file.message || "No se ha podido.",
+        sub: true,
+      }),
+    );
+  return [...running, ...failed];
+}
+
+function doneVerb(item: TransferProgress): string {
+  const spec = queueJobs.get(item.id)?.spec;
+  if (!spec) return "";
+  if (spec.kind === "download_folder") return "Descargada";
+  return isUploadSpec(spec) ? "Subido" : "Descargado";
+}
+
+/** A row of «Terminadas». */
+function doneItem(item: TransferProgress): ActivityItem {
+  const verb = doneVerb(item);
+  const at = finishedAt.get(item.id);
+  const time = at ? new Date(at).toLocaleTimeString("es-ES", { hour: "numeric", minute: "2-digit" }) : "";
+  const message = item.message.trim();
+  return {
+    key: item.id,
+    icon: "check",
+    tone: "quiet",
+    compact: true,
+    name: item.name,
+    aside: [verb, time].filter(Boolean).join(" · "),
+    // What it says beyond «Subido» («Subidos 14; 2 ya estaban en O2»).
+    msg: message && message !== verb && message !== "Hecho" ? message : "",
+  };
+}
+
+// ---- Sections ----
+
+type SectionKey = "attention" | "running" | "queued" | "done";
+
+const SECTION_LABELS: Record<SectionKey, string> = {
+  attention: "Necesita tu atención",
+  running: "En curso",
+  queued: "En cola",
+  done: "Terminadas",
+};
+
+/** Sections opened or closed by hand; null: by what they have. */
+const sectionChoice: Record<SectionKey, boolean | null> = {
+  attention: null,
+  running: null,
+  queued: null,
+  done: null,
+};
+
+function sectionOpen(key: SectionKey, view: ActivityView): boolean {
+  const chosen = sectionChoice[key];
+  if (chosen !== null) return chosen;
+  if (key === "queued") return view.queued.length <= QUEUED_ROWS;
+  // What finished shows by itself when there is nothing else.
+  if (key === "done") return !view.attention.length && !view.running.length && !view.queued.length;
+  return true;
+}
+
+interface SectionView {
+  root: HTMLElement;
+  toggle: HTMLButtonElement;
+  count: HTMLSpanElement;
+  aside: HTMLSpanElement;
+  link: HTMLButtonElement;
+  note: HTMLParagraphElement;
+  list: HTMLUListElement;
+  /** The «Y 12 más» line under a long list. */
+  more: HTMLLIElement;
+}
+
+let activityDom: { empty: HTMLDivElement; sections: Record<SectionKey, SectionView> } | null = null;
+
+function buildActivityBody() {
+  const body = $("#activity-body");
+  const empty = document.createElement("div");
+  empty.className = "activity-empty hidden";
+  const title = document.createElement("strong");
+  title.textContent = "Todo al día";
+  const text = document.createElement("span");
+  text.textContent = "Nada pendiente de subir ni de bajar.";
+  empty.append(icon("cloud-check", "lg"), title, text);
+  body.appendChild(empty);
+
+  const build = (key: SectionKey): SectionView => {
+    const root = document.createElement("section");
+    root.className = "activity-section hidden";
+    root.dataset.section = key;
+    const head = document.createElement("div");
+    head.className = "activity-section-head";
+    const heading = document.createElement("h3");
+    heading.className = "activity-section-heading";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "activity-section-toggle";
+    toggle.setAttribute("aria-controls", `activity-list-${key}`);
+    const count = document.createElement("span");
+    count.className = "activity-count";
+    toggle.append(icon("chevron-right", "xs"), `${SECTION_LABELS[key]} `, count);
+    heading.appendChild(toggle);
+    const aside = document.createElement("span");
+    aside.className = "activity-section-aside hidden";
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "link-btn activity-section-link hidden";
+    head.append(heading, aside, link);
+    const note = document.createElement("p");
+    note.className = "activity-note hidden";
+    const list = document.createElement("ul");
+    list.className = "activity-list";
+    list.id = `activity-list-${key}`;
+    list.setAttribute("role", "list");
+    const more = document.createElement("li");
+    more.className = "activity-list-more";
+    root.append(head, note, list);
+    body.appendChild(root);
+    toggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      sectionChoice[key] = toggle.getAttribute("aria-expanded") !== "true";
+      renderQueue();
+    });
+    return { root, toggle, count, aside, link, note, list, more };
+  };
+  const sections = {
+    attention: build("attention"),
+    running: build("running"),
+    queued: build("queued"),
+    done: build("done"),
+  };
+  // «Ver todo»: the queue, open; the focus stays on the section.
+  sections.queued.link.textContent = "Ver todo";
+  sections.queued.link.setAttribute("aria-label", "Ver toda la cola");
+  sections.queued.link.addEventListener("click", (event) => {
+    event.stopPropagation();
+    sectionChoice.queued = true;
+    renderQueue();
+    sections.queued.toggle.focus();
+  });
+  sections.done.link.textContent = "Limpiar";
+  sections.done.link.setAttribute("aria-label", "Limpiar terminadas");
+  sections.done.link.title = "Quita de la lista lo que ha terminado bien";
+  sections.done.link.addEventListener("click", (event) => {
+    event.stopPropagation();
+    // The section goes: the focus, to the panel.
+    $("#activity-title").focus();
+    void clearFinishedTransfers();
+  });
+  activityDom = { empty, sections };
+  return activityDom;
+}
+
+/** Put a section's rows in its list, in order, moving only what is out of place. */
+function fillList(section: SectionView, items: ActivityItem[], hidden: number, used: Set<string>) {
+  const elements: HTMLElement[] = items.map((model) => {
+    let view = itemViews.get(model.key);
+    if (!view) {
+      view = createItemView(model.key);
+      itemViews.set(model.key, view);
+    }
+    used.add(model.key);
+    updateItemView(view, model);
+    return view.li;
+  });
+  if (hidden > 0) {
+    setText(section.more, `Y ${hidden.toLocaleString("es-ES")} más.`);
+    elements.push(section.more);
+  }
+  const list = section.list;
   elements.forEach((element, index) => {
     if (list.children[index] !== element) list.insertBefore(element, list.children[index] ?? null);
   });
   while (list.children.length > elements.length) list.lastElementChild?.remove();
 }
 
+function renderActivityBody(view: ActivityView) {
+  const dom = activityDom ?? buildActivityBody();
+  const { sections } = dom;
+  const nothing = !view.left && !view.attention.length && !view.running.length && !queuePaused;
+  show(dom.empty, nothing);
+
+  const counts: Record<SectionKey, number> = {
+    attention: view.attention.length,
+    running: view.running.length,
+    queued: view.queued.length,
+    done: view.done.length,
+  };
+  const rows: Record<SectionKey, ActivityItem[]> = { attention: [], running: [], queued: [], done: [] };
+  const hidden: Record<SectionKey, number> = { attention: 0, running: 0, queued: 0, done: 0 };
+  const open = {} as Record<SectionKey, boolean>;
+  for (const key of Object.keys(sections) as SectionKey[]) open[key] = sectionOpen(key, view);
+  if (open.attention) {
+    for (const item of view.attention) rows.attention.push(attentionItem(item, view), ...fileItems(view, item));
+  }
+  if (open.running) {
+    for (const item of view.running) rows.running.push(runningItem(item), ...fileItems(view, item));
+  }
+  if (open.queued) {
+    rows.queued = view.queued.slice(0, MAX_SECTION_ROWS).map(queuedItem);
+    hidden.queued = view.queued.length - rows.queued.length;
+  }
+  if (open.done) {
+    rows.done = view.done.slice(0, MAX_SECTION_ROWS).map(doneItem);
+    hidden.done = view.done.length - rows.done.length;
+  }
+
+  const used = new Set<string>();
+  for (const key of Object.keys(sections) as SectionKey[]) {
+    const section = sections[key];
+    show(section.root, counts[key] > 0);
+    section.toggle.setAttribute("aria-expanded", String(open[key]));
+    setText(section.count, counts[key].toLocaleString("es-ES"));
+    show(section.list, open[key]);
+    fillList(section, rows[key], hidden[key], used);
+  }
+
+  // «En cola», closed: how many, how much and the next; open: how much.
+  const queuedBytes = view.queued.reduce((sum, item) => sum + Math.max(0, item.bytes_total), 0);
+  const queued = sections.queued;
+  show(queued.link, !open.queued);
+  setText(queued.aside, queuedBytes > 0 ? formatSize(queuedBytes) : "");
+  show(queued.aside, open.queued && queuedBytes > 0);
+  show(queued.note, !open.queued && view.queued.length > 0);
+  if (!open.queued && view.queued.length) {
+    const ups = view.queued.filter((item) => item.kind === "upload").length;
+    const downs = view.queued.length - ups;
+    const what = [ups ? plural(ups, "subida", "subidas") : "", downs ? plural(downs, "descarga", "descargas") : ""]
+      .filter(Boolean)
+      .join(" y ");
+    const text = `${what}${queuedBytes > 0 ? ` · ${formatSize(queuedBytes)}` : ""}. La siguiente: `;
+    const next = view.queued[0].name;
+    if (queued.note.dataset.text !== text + next) {
+      queued.note.dataset.text = text + next;
+      const strong = document.createElement("strong");
+      strong.textContent = next;
+      queued.note.replaceChildren(text, strong);
+    }
+  }
+  show(sections.done.link, view.done.length > 0);
+
+  for (const [key, item] of itemViews) {
+    if (!used.has(key)) {
+      item.li.remove();
+      itemViews.delete(key);
+    }
+  }
+  for (const key of expandedItems) if (!state.queue.has(key)) expandedItems.delete(key);
+}
+
+// ---- Header ----
+
+let totalsDom: { main: HTMLParagraphElement; sub: HTMLParagraphElement; bar: HTMLDivElement; fill: HTMLDivElement } | null = null;
+
+function buildTotals() {
+  const box = $("#activity-totals");
+  const main = document.createElement("p");
+  main.className = "activity-totals-main";
+  const sub = document.createElement("p");
+  sub.className = "activity-totals-sub";
+  const bar = document.createElement("div");
+  bar.className = "progress";
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", "Progreso de la cola");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  const fill = document.createElement("div");
+  fill.className = "progress-fill";
+  bar.appendChild(fill);
+  box.append(main, sub, bar);
+  totalsDom = { main, sub, bar, fill };
+  return totalsDom;
+}
+
+/** Set a paragraph's content only when it says something else. */
+function setParts(element: HTMLElement, parts: (string | Node)[]) {
+  const text = parts.map((part) => (typeof part === "string" ? part : part.textContent)).join("");
+  if (element.dataset.text === text) return;
+  element.dataset.text = text;
+  element.replaceChildren(...parts);
+}
+
+function strong(text: string): HTMLElement {
+  const element = document.createElement("strong");
+  element.textContent = text;
+  return element;
+}
+
+/** «↑ 11,6 MB/s»: the arrow for the eye, the word for a screen reader. */
+function speed(arrow: string, word: string, rate: number): (string | Node)[] {
+  const glyph = document.createElement("span");
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.textContent = `${arrow} `;
+  const sr = document.createElement("span");
+  sr.className = "sr-only";
+  sr.textContent = `${word} `;
+  return [glyph, sr, `${formatSize(rate)}/s`];
+}
+
+/** The header's summary: what is left, how long and how fast; or the
+ * pause, or the session, said once here (the rows don't repeat it). */
+function renderActivityTotals(view: ActivityView) {
+  const dom = totalsDom ?? buildTotals();
+  const box = $("#activity-totals");
+  const lanes = laneTotals(view);
+  const pending = view.left ? plural(view.left, "pendiente", "pendientes") : "";
+  const bytes = lanes.left > 0 ? formatSize(lanes.left) : "";
+  const showing = !!view.left || !!queuePaused;
+  show(box, showing);
+  box.dataset.state = queuePaused ?? "";
+  if (!showing) return;
+  let progress: { done: number; total: number } | null = null;
+  if (queuePaused === "session") {
+    const key = document.createElement("span");
+    key.className = "activity-totals-icon";
+    key.appendChild(icon("key-round"));
+    setParts(dom.main, [key, strong("Esperando a que inicies sesión")]);
+    const what = [pending, bytes].filter(Boolean).join(", ");
+    setParts(dom.sub, [
+      `La sesión de O2 ha caducado. ${what ? `La cola (${what}) seguirá sola al volver a entrar.` : "Inicia sesión para seguir."}`,
+    ]);
+  } else if (queuePaused) {
+    setParts(dom.main, [strong("En pausa"), pending ? ` · ${[pending, bytes].filter(Boolean).join(", ")}` : ""]);
+    setParts(dom.sub, [
+      view.left ? "No se sube ni se descarga nada hasta que la reanudes." : "No hay nada pendiente.",
+    ]);
+  } else {
+    setParts(dom.main, [strong(pending), bytes ? ` · quedan ${bytes}` : ""]);
+    const sub: (string | Node)[] = [];
+    const add = (...parts: (string | Node)[]) => {
+      if (sub.length) sub.push(" · ");
+      sub.push(...parts);
+    };
+    if (lanes.seconds >= 1) add(aboutDuration(lanes.seconds));
+    if (lanes.up > 0) add(...speed("↑", "subida", lanes.up));
+    if (lanes.down > 0) add(...speed("↓", "bajada", lanes.down));
+    if (!sub.length) {
+      add(
+        view.running.some(confirmingWithO2)
+          ? "Esperando a que O2 confirme lo enviado"
+          : view.running.some((item) => item.bytes_total > 0)
+            ? "Calculando…"
+            : view.running.length
+              ? "En curso"
+              : view.queued.length
+                ? "En cola"
+                : "Esperando",
+      );
+    }
+    setParts(dom.sub, sub);
+    progress = batchProgress(view);
+  }
+  show(dom.bar, !!progress);
+  if (progress) {
+    const percent = Math.round((progress.done / progress.total) * 100);
+    dom.fill.style.width = `${percent}%`;
+    dom.bar.setAttribute("aria-valuenow", String(percent));
+    dom.bar.setAttribute("aria-valuetext", amountOf(progress.done, progress.total));
+  }
+}
+
+/** The ⋯ menu: what is done to many at once. */
+function activityMenu(view: ActivityView): MenuEntry[] {
+  const retryable = [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length).length;
+  const failed = failedItems(view).length;
+  return [
+    {
+      label: retryable ? `Reintentar las fallidas (${retryable})` : "Reintentar las fallidas",
+      disabled: !retryable,
+      run: retryAllFailed,
+    },
+    {
+      label: failed ? `Quitar las fallidas (${failed})` : "Quitar las fallidas",
+      disabled: !failed,
+      run: () => void clearFailedTransfers(),
+    },
+    "separator",
+    { label: "Limpiar terminadas", disabled: !view.done.length, run: () => void clearFinishedTransfers() },
+  ];
+}
+
+/** What failed, of «Necesita tu atención» (not what waits or asks). */
+function failedItems(view: ActivityView): TransferProgress[] {
+  return view.attention.filter((item) => {
+    const job = queueJobs.get(item.id);
+    return item.phase === "error" && !job?.conflicts?.length && job?.state !== "waiting";
+  });
+}
+
+function renderActivityHeader(view: ActivityView) {
+  const pause = $("#activity-pause") as HTMLButtonElement;
+  const visible = !!view.left || !!queuePaused;
+  const mode = queuePaused === "session" ? "login" : queuePaused ? "resume" : "pause";
+  if (pause.dataset.mode !== mode) {
+    pause.dataset.mode = mode;
+    // «Reanudar» and «Iniciar sesión…» are the panel's one main button.
+    pause.classList.toggle("ghost-btn", mode === "pause");
+    pause.classList.toggle("primary-btn", mode !== "pause");
+    const glyph: IconName | null = mode === "pause" ? "pause" : mode === "resume" ? "play" : null;
+    const label = mode === "login" ? "Iniciar sesión…" : mode === "resume" ? "Reanudar" : "Pausar";
+    pause.replaceChildren(...(glyph ? [icon(glyph)] : []), label);
+    pause.title =
+      mode === "login"
+        ? "La cola sigue al iniciar sesión"
+        : mode === "resume"
+          ? "Sigue con la cola donde se quedó"
+          : "Para lo que está en curso; seguirá donde se quedó al reanudar";
+  }
+  show(pause, visible);
+  const any = activityMenu(view).some((entry) => entry !== "separator" && !entry.disabled);
+  show($("#activity-more"), any);
+}
+
+// ---- The toolbar's button and the sidebar's footer ----
+
+/** The toolbar's button: the queue's state in its icon, how many are
+ * left, and a dot when something needs you; all of it in its name. */
+function renderActivityButton(view: ActivityView) {
+  const button = $("#activity-btn");
+  const glyph: IconName = queuePaused === "session" ? "key-round" : queuePaused ? "pause" : "arrow-down-up";
+  const slot = $("#activity-btn-icon");
+  if (slot.dataset.icon !== glyph) {
+    slot.dataset.icon = glyph;
+    slot.replaceChildren(icon(glyph, "md"));
+  }
+  const count = $("#activity-count");
+  setText(count, view.left.toLocaleString("es-ES"));
+  show(count, view.left > 0);
+  count.classList.toggle("quiet", !!queuePaused);
+  const tone = view.failed ? "danger" : view.attention.length || queuePaused === "session" ? "warning" : "";
+  const dot = $("#activity-dot");
+  dot.dataset.tone = tone;
+  show(dot, !!tone);
+  button.classList.toggle("active", view.left > 0 && !queuePaused);
+  const parts: string[] = [];
+  if (queuePaused === "session") parts.push("sesión caducada");
+  else if (queuePaused) parts.push("en pausa");
+  if (view.left) parts.push(plural(view.left, "pendiente", "pendientes"));
+  if (view.attention.length) {
+    parts.push(`${view.attention.length.toLocaleString("es-ES")} ${view.attention.length === 1 ? "necesita" : "necesitan"} tu atención`);
+  }
+  if (!parts.length) parts.push("todo al día");
+  const name = `Actividad: ${parts.join(", ")}`;
+  if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+}
+
+/** The sidebar footer's two lines: how the queue goes, and what needs you.
+ * Built once and updated in place: progress events come several times a
+ * second, and one of them may have the keyboard focus. */
+const activityLines = {
+  status: null as HTMLButtonElement | null,
+  attention: null as HTMLButtonElement | null,
+};
+
+function activityLine(kind: "status" | "attention"): HTMLButtonElement {
+  const existing = activityLines[kind];
+  if (existing) return existing;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "activity-line";
+  button.dataset.line = kind;
+  button.setAttribute("aria-controls", "activity");
+  button.setAttribute("aria-expanded", String(activityOpen()));
+  const text = document.createElement("span");
+  text.className = "activity-text";
+  const aside = document.createElement("span");
+  aside.className = "activity-aside";
+  button.append(icon("cloud-check"), text, aside);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (button.dataset.action === "login") showLoginModal();
+    else toggleActivity(button);
+  });
+  activityLines[kind] = button;
+  $("#activity-summary").appendChild(button);
+  return button;
+}
+
+function setActivityLine(
+  kind: "status" | "attention",
+  glyph: IconName | null,
+  tone: "" | "quiet" | "warning" | "danger",
+  text: string,
+  aside = "",
+  title = "",
+) {
+  const button = activityLine(kind);
+  button.classList.toggle("hidden", !glyph);
+  if (!glyph) return;
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.firstElementChild?.replaceWith(icon(glyph));
+  }
+  button.dataset.tone = tone;
+  const [textEl, asideEl] = [button.children[1], button.children[2]] as HTMLElement[];
+  if (textEl.textContent !== text) textEl.textContent = text;
+  // «8 min» for the eye; «, quedan 8 min» for a screen reader.
+  const spoken = aside ? `, quedan ${aside}` : "";
+  if (asideEl.dataset.spoken !== spoken) {
+    asideEl.dataset.spoken = spoken;
+    asideEl.replaceChildren();
+    if (aside) {
+      const sr = document.createElement("span");
+      sr.className = "sr-only";
+      sr.textContent = ", quedan ";
+      asideEl.append(sr, aside);
+    }
+  }
+  button.title = title || "Mostrar u ocultar Actividad";
+}
+
+/** «↑ 2 en curso · 8 min», «‖ En pausa · 3 pendientes», «! 3 necesitan
+ * algo»: the queue at a glance, from what Actividad lists. */
+function renderActivitySummary(view: ActivityView) {
+  const pending = view.left;
+  const running = view.running;
+  const signedOut = !!state.session && !state.session.logged_in;
+  const status = activityLine("status");
+  status.dataset.action = signedOut && !pending && !queuePaused ? "login" : "";
+  // That one logs in; the others show Actividad.
+  if (status.dataset.action) {
+    status.removeAttribute("aria-controls");
+    status.removeAttribute("aria-expanded");
+  } else if (!status.hasAttribute("aria-controls")) {
+    status.setAttribute("aria-controls", "activity");
+    status.setAttribute("aria-expanded", String(activityOpen()));
+  }
+  if (queuePaused === "session") {
+    setActivityLine("status", "key-round", "warning", "Sesión caducada", "", "La cola espera: inicia sesión y seguirá donde estaba");
+  } else if (status.dataset.action) {
+    setActivityLine("status", "key-round", "warning", "Sin sesión", "", "Inicia sesión en O2 Cloud");
+  } else if (queuePaused) {
+    setActivityLine("status", "pause", "quiet", pending ? `En pausa · ${plural(pending, "pendiente", "pendientes")}` : "En pausa");
+  } else if (running.length) {
+    const ups = running.every((item) => item.kind === "upload");
+    const downs = running.every((item) => item.kind === "download");
+    // The longest of what's running (uploads and downloads go at once);
+    // the header of Actividad says how long the whole queue takes.
+    const seconds = Math.max(
+      0,
+      ...running.map((item) => {
+        const rate = transferRates.get(item.id)?.rate ?? 0;
+        return rate > 0 && item.bytes_total > item.bytes_done ? (item.bytes_total - item.bytes_done) / rate : 0;
+      }),
+    );
+    setActivityLine(
+      "status",
+      ups ? "arrow-up" : downs ? "arrow-down" : "arrow-down-up",
+      "",
+      `${running.length.toLocaleString("es-ES")} en curso`,
+      seconds >= 1 ? formatDuration(seconds) : "",
+    );
+  } else if (view.queued.length) {
+    setActivityLine("status", "arrow-down-up", "quiet", `${view.queued.length.toLocaleString("es-ES")} en cola`);
+  } else {
+    setActivityLine("status", "cloud-check", "quiet", "Todo al día", "", "No hay transferencias pendientes");
+  }
+  const attention = view.attention.length;
+  setActivityLine(
+    "attention",
+    attention ? "circle-alert" : null,
+    view.failed ? "danger" : "warning",
+    `${attention.toLocaleString("es-ES")} ${attention === 1 ? "necesita" : "necesitan"} algo`,
+    "",
+    "Lo que falló, espera o pide que elijas",
+  );
+}
+
+/** When each row finished, as seen from here. */
+function noteFinished() {
+  for (const [id, item] of state.queue) {
+    const before = lastPhase.get(id);
+    if (before !== undefined && before !== item.phase && isFinished(item) && !finishedAt.has(id)) {
+      finishedAt.set(id, Date.now());
+    }
+    if (!isFinished(item)) finishedAt.delete(id);
+    lastPhase.set(id, item.phase);
+  }
+  for (const id of lastPhase.keys()) {
+    if (!state.queue.has(id)) {
+      lastPhase.delete(id);
+      finishedAt.delete(id);
+    }
+  }
+}
+
+/** Draw Actividad, its button and the sidebar's footer from the queue. */
+function renderQueue() {
+  const panel = $("#activity");
+  const hadFocus = panel.contains(document.activeElement);
+  noteFinished();
+  const view = activityView();
+  renderActivityButton(view);
+  renderActivitySummary(view);
+  renderActivityHeader(view);
+  renderActivityTotals(view);
+  renderActivityBody(view);
+  // The row (or the button) that had the focus went (taken out, retried,
+  // finished): the focus stays in the panel, not lost on the page.
+  if (hadFocus) keepFocusInActivity();
+}
+
+function keepFocusInActivity() {
+  const active = document.activeElement as HTMLElement | null;
+  const lost = !active || active === document.body || active.offsetParent === null;
+  if (lost && activityOpen()) $("#activity-title").focus();
+}
+
+/** «Limpiar terminadas»: what went well, off the list (those with a
+ * conflict to answer stay, and what failed waits in «Necesita tu atención»). */
 async function clearFinishedTransfers() {
-  // Failed uploads cut half-way take what they sent to the trash.
-  const halfway = [...queueJobs.values()].filter(
-    (job) => job.state === "failed" && job.partials?.length,
-  ).length;
+  const done = activityView().done;
+  const jobs = done.map((item) => queueJobs.get(item.id)).filter((job): job is QueueJob => job?.state === "done");
+  for (const item of done) {
+    state.queue.delete(item.id);
+    transferRates.delete(item.id);
+  }
+  renderQueue();
+  if (!jobs.length) return;
+  try {
+    // With nothing failed, the backend's own «clear finished» is the same, in one go.
+    if (![...queueJobs.values()].some((job) => job.state === "failed")) await invoke<Cleanup>("queue_clear_finished");
+    else await Promise.all(jobs.map((job) => invoke<Cleanup>("queue_remove", { id: job.id })));
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+/** «Quitar las fallidas»: what failed, off the queue. Uploads cut half-way
+ * take what they sent to the trash. */
+async function clearFailedTransfers() {
+  const failed = failedItems(activityView());
+  const jobs = failed.map((item) => queueJobs.get(item.id)).filter((job): job is QueueJob => job?.state === "failed");
+  const halfway = jobs.filter((job) => job.partials?.length).length;
   if (
     halfway &&
     !(await confirm(
       halfway === 1
-        ? "Una subida fallida dejó partes de un archivo en O2. Al limpiarla irán a la papelera de O2; «Reintentar» seguiría desde ellas."
-        : `${halfway} subidas fallidas dejaron partes de archivos en O2. Al limpiarlas irán a la papelera de O2; «Reintentar» seguiría desde ellas.`,
-      { title: "Limpiar terminadas", kind: "warning", okLabel: "Limpiar", cancelLabel: "Cancelar" },
+        ? "Una subida fallida dejó partes de un archivo en O2. Al quitarla irán a la papelera de O2; «Reintentar» seguiría desde ellas."
+        : `${halfway} subidas fallidas dejaron partes de archivos en O2. Al quitarlas irán a la papelera de O2; «Reintentar» seguiría desde ellas.`,
+      { title: "Quitar las fallidas", kind: "warning", okLabel: "Quitar", cancelLabel: "Cancelar" },
     ))
   ) {
     return;
   }
-  for (const [id, item] of state.queue) {
-    // Those with a conflict to answer stay.
-    if (isFinished(item) && !jobOf(id)?.conflicts?.length) {
-      state.queue.delete(id);
-      transferRates.delete(id);
-    }
+  for (const item of failed) {
+    if (!queueJobs.has(item.id)) state.queue.delete(item.id);
   }
   renderQueue();
-  try {
-    const cleanup = await invoke<Cleanup>("queue_clear_finished");
-    if (halfway) reportCleanup(cleanup);
-  } catch (error) {
-    reportError(error);
+  const results = await Promise.allSettled(jobs.map((job) => invoke<Cleanup>("queue_remove", { id: job.id })));
+  const cleanup: Cleanup = { trashed: 0, kept: 0 };
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      cleanup.trashed += result.value.trashed;
+      cleanup.kept += result.value.kept;
+    }
   }
+  const error = results.find((result) => result.status === "rejected");
+  if (error) reportError((error as PromiseRejectedResult).reason);
+  if (halfway) reportCleanup(cleanup);
+}
+
+// ---- Milestones, for a screen reader ----
+
+/** What happened to the queue since it was last said: told politely, at
+ * most once every 10 s, never its progress (accesibilidad.md §3.6). */
+const milestones = { done: [] as string[], failed: [] as string[], attention: [] as string[], state: "" };
+let milestoneTimer = 0;
+let lastMilestoneAt = 0;
+const MILESTONE_GAP_MS = 10_000;
+
+function sayMilestones() {
+  milestoneTimer = 0;
+  const parts: string[] = [];
+  const { done, failed, attention } = milestones;
+  if (done.length === 1) parts.push(`Terminada: ${done[0]}.`);
+  else if (done.length) parts.push(`${done.length} transferencias terminadas.`);
+  if (failed.length === 1) parts.push(`No se ha podido: ${failed[0]}.`);
+  else if (failed.length) parts.push(`${failed.length} transferencias han fallado.`);
+  if (attention.length === 1) parts.push(`${attention[0]} necesita tu atención.`);
+  else if (attention.length) parts.push(`${attention.length} transferencias necesitan tu atención.`);
+  if (milestones.state) parts.push(milestones.state);
+  milestones.done = [];
+  milestones.failed = [];
+  milestones.attention = [];
+  milestones.state = "";
+  if (!parts.length) return;
+  lastMilestoneAt = Date.now();
+  const region = $("#activity-announcer");
+  region.textContent = "";
+  window.setTimeout(() => (region.textContent = parts.join(" ")), 50);
+}
+
+function scheduleMilestones() {
+  if (milestoneTimer) return;
+  // A moment, so what comes together is said together.
+  const wait = Math.max(400, lastMilestoneAt + MILESTONE_GAP_MS - Date.now());
+  milestoneTimer = window.setTimeout(sayMilestones, wait);
+}
+
+/** Compare the queue with how it was: what finished, failed or waits now. */
+function noteMilestones(
+  before: Map<string, { state: QueueJob["state"]; conflicts: number }>,
+  wasPaused: QueueState["paused"],
+  hadPending: boolean,
+) {
+  let any = false;
+  for (const job of queueJobs.values()) {
+    const was = before.get(job.id);
+    const conflicts = job.conflicts?.length ?? 0;
+    if (!was || (was.state === job.state && was.conflicts === conflicts)) continue;
+    if (conflicts && !was.conflicts) milestones.attention.push(job.name);
+    else if (job.state === "done" && was.state !== "done") milestones.done.push(job.name);
+    else if (job.state === "failed" && was.state !== "failed") milestones.failed.push(job.name);
+    else if (job.state === "waiting" && was.state !== "waiting") milestones.attention.push(job.name);
+    else continue;
+    any = true;
+  }
+  const pending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
+  let said = "";
+  if (queuePaused !== wasPaused) {
+    said =
+      queuePaused === "session"
+        ? "La sesión de O2 ha caducado: la cola espera a que inicies sesión."
+        : queuePaused
+          ? "Cola en pausa."
+          : "Cola reanudada.";
+  } else if (hadPending && !pending) said = "Ya no queda nada pendiente.";
+  else if (!hadPending && pending) said = "Empieza la cola.";
+  if (said) milestones.state = said;
+  if (any || said) scheduleMilestones();
+}
+
+// ---- Showing and hiding the panel ----
+
+const ACTIVITY_STORAGE = "o2cloud.activity";
+/** Below this width the panel goes over the content (patterns/activity.css). */
+const activityOverlayQuery = window.matchMedia("(max-width: 1099px)");
+/** Where the focus goes back when the panel closes. */
+let activityReturnFocus: HTMLElement | null = null;
+
+function activityOpen(): boolean {
+  return !$("#activity").classList.contains("hidden");
+}
+
+function activityOverlays(): boolean {
+  return activityOverlayQuery.matches;
+}
+
+function syncActivityOpeners() {
+  const open = String(activityOpen());
+  for (const opener of document.querySelectorAll<HTMLElement>('[aria-controls="activity"]')) {
+    opener.setAttribute("aria-expanded", open);
+  }
+  document.documentElement.classList.toggle("activity-open", activityOpen());
+}
+
+/** Show the panel; asked for by the user, the focus goes to it (and comes
+ * back to `opener` when it closes). Opened by the app (an upload added),
+ * the focus stays where it is. */
+function openActivity({ focus = false, opener }: { focus?: boolean; opener?: HTMLElement | null } = {}) {
+  const panel = $("#activity");
+  if (!activityOpen()) {
+    panel.classList.remove("hidden");
+    saveChoice(ACTIVITY_STORAGE, "open");
+    syncActivityOpeners();
+  }
+  if (focus) {
+    const from = opener ?? (document.activeElement as HTMLElement | null);
+    if (from && !panel.contains(from)) activityReturnFocus = from;
+    $("#activity-title").focus();
+  }
+}
+
+function closeActivity({ restoreFocus = true }: { restoreFocus?: boolean } = {}) {
+  if (!activityOpen()) return;
+  const panel = $("#activity");
+  const hadFocus = panel.contains(document.activeElement);
+  panel.classList.add("hidden");
+  saveChoice(ACTIVITY_STORAGE, "closed");
+  syncActivityOpeners();
+  if (restoreFocus && hadFocus) activityOpener().focus();
+  activityReturnFocus = null;
+}
+
+/** What opened the panel, if it is still there to take the focus; else its button. */
+function activityOpener(): HTMLElement {
+  const back = activityReturnFocus;
+  if (back && document.contains(back) && back.offsetParent !== null) return back;
+  return $("#activity-btn");
+}
+
+function toggleActivity(opener: HTMLElement | null) {
+  if (activityOpen()) closeActivity();
+  else openActivity({ focus: true, opener });
+}
+
+/** Esc in Actividad: over the content, it closes; docked, the focus goes
+ * back to where it came from and the panel stays. */
+function leaveActivity() {
+  if (activityOverlays()) closeActivity();
+  else activityOpener().focus();
+}
+
+/** F6 / Shift+F6: from the sidebar to the content to Actividad, and round
+ * (accesibilidad.md §3.3). */
+function cycleRegions(back: boolean) {
+  const regions: { root: HTMLElement; focus: () => void }[] = [
+    {
+      root: $(".sidebar"),
+      focus: () => document.querySelector<HTMLElement>('#sidebar-nav .place[tabindex="0"]')?.focus(),
+    },
+    {
+      root: $("#content"),
+      focus: () => {
+        const list = $("#table-wrap");
+        (list.offsetParent !== null ? list : $("#content")).focus();
+      },
+    },
+  ];
+  if (activityOpen()) regions.push({ root: $("#activity"), focus: () => $("#activity-title").focus() });
+  const at = regions.findIndex((region) => region.root.contains(document.activeElement));
+  const next =
+    at < 0 ? (back ? regions.length - 1 : 0) : (at + (back ? regions.length - 1 : 1)) % regions.length;
+  regions[next].focus();
 }
 
 // ---------- The transfer queue ----------
 //
 // The backend keeps the queue, saved to disk so it outlives the app, and
 // runs it: uploads one at a time and downloads one at a time, each in the
-// order they were added. Here every job is a row of the transfers list.
+// order they were added. Here every job is a row of Actividad.
 
 type JobSpec =
   | {
@@ -4141,8 +5193,15 @@ function forgetJob(id: string) {
 }
 
 /** Show the queue as the backend has it now. */
+/** Whether the queue was shown once: what changes after that is told. */
+let queueSeen = false;
+
 function applyQueueView(view: QueueState) {
-  const wasSession = queuePaused === "session";
+  const wasPaused = queuePaused;
+  const before = new Map(
+    [...queueJobs].map(([id, job]) => [id, { state: job.state, conflicts: job.conflicts?.length ?? 0 }]),
+  );
+  const hadPending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
   queuePaused = view.paused ?? null;
   const now = new Map(view.jobs.map((job) => [job.id, job]));
   let pendingGone = false;
@@ -4175,16 +5234,18 @@ function applyQueueView(view: QueueState) {
     const next = jobRow(job, row);
     if (next !== row) state.queue.set(job.id, next);
   }
+  for (const id of removingJobs) if (!queueJobs.has(id)) removingJobs.delete(id);
   renderQueue();
+  if (queueSeen) noteMilestones(before, wasPaused, hadPending);
+  queueSeen = true;
   // The last job of a lane taken out: what the others did is told now.
   if (pendingGone) reportTallies();
   askPendingConflicts();
-  if (queuePaused === "session" && !wasSession) {
-    // Not a status check: the CLI may say the session is fine while the
-    // transfers are refused, and that would go round and round.
-    showLoginModal();
-    setLoginStatus("La sesión de O2 ha terminado: inicia sesión y la cola seguirá donde estaba.");
-  }
+  // The queue stopped for the session: said once, in Actividad (its
+  // header, «Iniciar sesión…»), the toolbar's button and the sidebar's
+  // footer; the login dialog waits for the user to ask (critica.md E2).
+  // Not a status check either: the CLI may say the session is fine while
+  // the transfers are refused, and that would go round and round.
 }
 
 /** After logging in, the queue goes on if it stopped for the session. */
@@ -4207,7 +5268,7 @@ async function addJobs(list: { spec: JobSpec; name: string; size?: number }[], v
     if (view) jobViews.set(job.id, view);
   }
   renderQueue();
-  openTransfers();
+  openActivity();
   try {
     await invoke("queue_add", { jobs });
   } catch (error) {
@@ -4265,11 +5326,8 @@ async function removeJob(id: string) {
   ) {
     return;
   }
-  const button = queueRows.get(id)?.cancel;
-  if (button) {
-    button.disabled = true;
-    button.textContent = job.state === "running" ? "Cancelando…" : "Quitando…";
-  }
+  removingJobs.add(id);
+  renderQueue();
   try {
     const cleanup = await invoke<Cleanup>("queue_remove", { id });
     if (partials.length) {
@@ -4278,10 +5336,8 @@ async function removeJob(id: string) {
     }
   } catch (error) {
     reportError(error);
-    if (button) {
-      button.disabled = false;
-      button.textContent = job.state === "running" ? "Cancelar" : "Quitar";
-    }
+    removingJobs.delete(id);
+    renderQueue();
   }
 }
 
@@ -4492,7 +5548,7 @@ function reportDownloads(tally: typeof downloadTally) {
       toast(tally.folders ? `Carpeta descargada: ${tally.first}` : `Descarga completada: ${tally.first}`, "success");
     } else if (tally.incomplete) {
       toast(
-        `«${tally.first}» no se ha descargado entera: «Reintentar», en Transferencias, sigue donde se quedó.`,
+        `«${tally.first}» no se ha descargado entera: «Reintentar», en Actividad, sigue donde se quedó.`,
         "error",
         12000,
       );
@@ -4503,7 +5559,7 @@ function reportDownloads(tally: typeof downloadTally) {
   }
   if (tally.failed || tally.incomplete) {
     toast(
-      `Descargados ${tally.done} de ${count}. Los errores están en Transferencias; «Reintentar» sigue donde se quedaron.`,
+      `Descargados ${tally.done} de ${count}. Los errores están en Actividad; «Reintentar» sigue donde se quedaron.`,
       "error",
       12000,
     );
@@ -4537,7 +5593,7 @@ async function restoreQueue() {
     queuePaused === "user" ? `La cola está en pausa: ${what}.` : `Retomando la cola: ${what}.`,
     "info",
     8000,
-    { label: "Ver", run: openTransfers },
+    { label: "Ver", run: () => openActivity({ focus: true }) },
   );
 }
 
@@ -4568,7 +5624,7 @@ async function sendPhotos(
 
 /**
  * A long operation that is not a file transfer (delete, library sync, CLI
- * update). It shares the queue popover so every pending action is visible.
+ * update). It is listed in Actividad too, so every pending action is visible.
  */
 function queueOperation(
   kind: "delete" | "library" | "cli" | "move" | "copy",
@@ -4589,7 +5645,7 @@ function queueOperation(
     message,
   });
   renderQueue();
-  if (open) openTransfers();
+  if (open) openActivity();
   return id;
 }
 
@@ -4602,47 +5658,6 @@ function finishOperation(id: string, message: string, failed = false) {
     message,
   });
   renderQueue();
-}
-
-function transfersOpen(): boolean {
-  return !$("#transfers-popover").classList.contains("hidden");
-}
-
-/** What opened the transfers popover: the top bar's button, or a line of
- * the sidebar's footer (the popover then opens beside the sidebar). */
-let transfersAnchor: HTMLElement | null = null;
-
-function transfersOpeners(): HTMLElement[] {
-  return [$("#transfers-btn"), ...document.querySelectorAll<HTMLElement>("#activity-summary .activity-line[aria-controls]")];
-}
-
-function openTransfers(anchor?: HTMLElement) {
-  const popover = $("#transfers-popover");
-  transfersAnchor = anchor ?? transfersAnchor ?? $("#transfers-btn");
-  if (!document.contains(transfersAnchor) || transfersAnchor.classList.contains("hidden")) {
-    transfersAnchor = $("#transfers-btn");
-  }
-  const rect = transfersAnchor.getBoundingClientRect();
-  if (transfersAnchor.closest(".sidebar")) {
-    const side = $(".sidebar").getBoundingClientRect();
-    popover.style.top = "";
-    popover.style.right = "";
-    popover.style.left = `${side.right + 8}px`;
-    popover.style.bottom = `${Math.max(12, window.innerHeight - rect.bottom)}px`;
-  } else {
-    popover.style.left = "";
-    popover.style.bottom = "";
-    popover.style.top = `${rect.bottom + 8}px`;
-    popover.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
-  }
-  popover.classList.remove("hidden");
-  for (const opener of transfersOpeners()) opener.setAttribute("aria-expanded", "true");
-}
-
-function closeTransfers() {
-  $("#transfers-popover").classList.add("hidden");
-  transfersAnchor = null;
-  for (const opener of transfersOpeners()) opener.setAttribute("aria-expanded", "false");
 }
 
 // ---------- Loading ----------
@@ -5339,7 +6354,7 @@ async function prepareUploadPaths(paths: string[]) {
     toast("No hay nada que subir: ya estaba todo en O2.", "success");
     return;
   }
-  // The transfers button then counts only what goes up: say so, with
+  // Actividad then counts only what goes up: say so, with
   // what was left out.
   const skipped = duplicates.length - uploadDuplicates.size;
   if (skipped) {
@@ -7728,8 +8743,8 @@ function onKeyDown(event: KeyboardEvent) {
   }
 
   if (key === "Escape") {
-    // What is on top first: a dialog covers the transfers popover (the
-    // duplicate check opens it right before asking).
+    // What is on top first: a dialog covers Actividad (the duplicate
+    // check opens it right before asking).
     if (menuOpen()) hideMenu();
     else if (anyModalOpen()) {
       if (conflictResolve) {
@@ -7748,8 +8763,9 @@ function onKeyDown(event: KeyboardEvent) {
         hidePhotos();
         if (state.session?.logged_in) hideLoginModal();
       }
-    } else if (transfersOpen()) closeTransfers();
-    else if (event.target === search && search.value) {
+    } else if (activityOpen() && (activityOverlays() || $("#activity").contains(document.activeElement))) {
+      leaveActivity();
+    } else if (event.target === search && search.value) {
       search.value = "";
       state.filter = "";
       renderListing();
@@ -7759,6 +8775,12 @@ function onKeyDown(event: KeyboardEvent) {
     return;
   }
   if (anyModalOpen()) return;
+  if (key === "F6") {
+    event.preventDefault();
+    hideMenu();
+    cycleRegions(event.shiftKey);
+    return;
+  }
   if (menuOpen() && (key === "ArrowDown" || key === "ArrowUp")) {
     event.preventDefault();
     moveMenuFocus(key === "ArrowDown" ? 1 : -1);
@@ -7776,6 +8798,14 @@ function onKeyDown(event: KeyboardEvent) {
     return;
   }
   if (isTyping(event.target)) return;
+
+  // ⌥⌘0 (Ctrl+Alt+0): Actividad, as an inspector. By the key's place: with
+  // ⌥ held, `key` is another character on most layouts.
+  if (event.code === "Digit0" && event.altKey && (IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey) {
+    event.preventDefault();
+    toggleActivity(document.activeElement as HTMLElement | null);
+    return;
+  }
 
   if (mod && event.shiftKey && key.toLowerCase() === "n") {
     event.preventDefault();
@@ -7817,6 +8847,8 @@ function applyPlatformLabels() {
     "refresh-btn": `Recargar (${SHORTCUT.refresh})`,
     "search-label": `Buscar en esta carpeta (${SHORTCUT.search}); Intro busca en toda la cuenta`,
     "new-folder-btn": `Nueva carpeta (${SHORTCUT.newFolder})`,
+    "activity-btn": `Actividad (${SHORTCUT.activity})`,
+    "activity-close": `Ocultar Actividad (${SHORTCUT.activity})`,
   };
   for (const [id, title] of Object.entries(titles)) {
     const element = document.getElementById(id);
@@ -7830,6 +8862,7 @@ function applyPlatformLabels() {
     trash: SHORTCUT.trash,
     newFolder: SHORTCUT.newFolder,
     open: SHORTCUT.open,
+    activity: SHORTCUT.activity,
   };
   for (const element of document.querySelectorAll<HTMLElement>("[data-shortcut]")) {
     const key = element.dataset.shortcut;
@@ -7837,6 +8870,9 @@ function applyPlatformLabels() {
   }
   const arrows = document.querySelector<HTMLElement>("[data-shortcut-help='arrows']");
   if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección)";
+  const regions = document.querySelector<HTMLElement>("[data-shortcut-help='regions']");
+  if (regions) regions.textContent = "Pasar a la barra lateral, a la lista o a Actividad (con Mayús, al revés)";
+  $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+0");
 }
 
 /** Icons named in index.html (`data-icon`, `data-icon-size`). */
@@ -7852,6 +8888,11 @@ async function bootstrap() {
   hydrateIcons();
   renderPathbar();
   renderPlaces();
+  // Actividad as it was left (closed the first time).
+  if (loadChoice(ACTIVITY_STORAGE, ["open", "closed"] as const, "closed") === "open") {
+    $("#activity").classList.remove("hidden");
+  }
+  syncActivityOpeners();
   renderQueue();
 
   try {
@@ -8010,14 +9051,19 @@ async function bootstrap() {
   tableWrap.addEventListener("scroll", hideMenu, { passive: true });
 
   // Top bar
-  $("#transfers-btn").addEventListener("click", (event) => {
+  $("#activity-btn").addEventListener("click", (event) => {
     event.stopPropagation();
-    if (transfersOpen()) closeTransfers();
-    else openTransfers();
+    toggleActivity(event.currentTarget as HTMLElement);
   });
-  $("#transfers-clear").addEventListener("click", () => void clearFinishedTransfers());
-  $("#transfers-retry").addEventListener("click", retryAllFailed);
-  $("#transfers-pause").addEventListener("click", toggleQueuePause);
+  // Actividad
+  $("#activity-pause").addEventListener("click", toggleQueuePause);
+  $("#activity-more").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const button = event.currentTarget as HTMLElement;
+    const rect = button.getBoundingClientRect();
+    showMenu(activityMenu(activityView()), rect.right - 220, rect.bottom + 4, button);
+  });
+  $("#activity-close").addEventListener("click", () => closeActivity());
   $("#settings-btn").addEventListener("click", showSettings);
   $("#session-badge").addEventListener("click", () => {
     if (state.session?.logged_in) showSettings();
@@ -8172,19 +9218,21 @@ async function bootstrap() {
     syncUploadConflicts();
   });
 
-  // Close menus and the transfers popover when clicking elsewhere.
+  // Close menus when clicking elsewhere; and Actividad, when it is over
+  // the content (docked, it stays).
   document.addEventListener("mousedown", (event) => {
     const target = event.target as HTMLElement;
     if (menuOpen() && !target.closest("#menu")) hideMenu();
-    if (transfersOpen() && !target.closest("#transfers-popover, #transfers-btn, #activity-summary")) {
-      closeTransfers();
+    if (
+      activityOpen() &&
+      activityOverlays() &&
+      !target.closest("#activity, #activity-btn, #activity-summary, #menu, .modal, .toast-container")
+    ) {
+      closeActivity({ restoreFocus: false });
     }
   });
   window.addEventListener("blur", hideMenu);
-  window.addEventListener("resize", () => {
-    hideMenu();
-    if (transfersOpen()) openTransfers();
-  });
+  window.addEventListener("resize", hideMenu);
   // No browser menu ("Reload", "Inspect"); ours is shown where it applies.
   window.addEventListener("contextmenu", (event) => {
     if (!isTyping(event.target)) event.preventDefault();

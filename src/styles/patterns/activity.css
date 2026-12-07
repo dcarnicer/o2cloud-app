@@ -1,0 +1,439 @@
+/*
+ * Actividad: el panel derecho con la cola (design/prototipo/actividad.html).
+ * Cabecera con el título, Pausar/Reanudar, ⋯ y cerrar; el resumen (lo que
+ * queda, el tiempo, la velocidad y la barra de la cola, o la pausa, o la
+ * sesión); y las secciones Necesita tu atención · En curso · En cola ·
+ * Terminadas. Acoplado junto al contenido desde 1100 px; por debajo, encima
+ * de él (sin encogerlo). La fase 3 le da los valores del prototipo.
+ */
+
+.activity {
+  display: flex;
+  flex-direction: column;
+  width: var(--ui-activity-width);
+  flex: 0 0 var(--ui-activity-width);
+  min-height: 0;
+  border-left: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-inspector);
+}
+
+/* Below 1100 px it goes over the content, as a sheet, instead of
+   shrinking it (the breakpoint is also in main.ts: activityOverlayQuery). */
+@media (max-width: 1099px) {
+  .activity {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--ui-layer-panel);
+    max-width: 100%;
+    box-shadow: var(--ui-elevation-overlay);
+  }
+}
+
+/* Docked, the notices go beside it, not over it. */
+@media (min-width: 1100px) {
+  .activity-open .toast-container {
+    right: calc(var(--ui-activity-width) + var(--ui-space-4-5));
+  }
+}
+
+/* ---- Header ---- */
+
+.activity-header {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  height: var(--ui-activity-header-height);
+  flex: none;
+  padding: 0 var(--ui-space-2) 0 var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface-toolbar);
+}
+
+.activity-title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--ui-font-size-lg);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.activity-title:focus {
+  outline: none;
+}
+
+.activity-title:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
+  outline-offset: var(--ui-focus-offset-wide);
+}
+
+.activity-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  min-height: 28px;
+  padding: var(--ui-space-1) var(--ui-space-2-5);
+  font-size: var(--ui-font-size-md);
+}
+
+.activity-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+/* ---- Summary ---- */
+
+.activity-totals {
+  display: grid;
+  gap: var(--ui-space-0-5);
+  flex: none;
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-totals p {
+  margin: 0;
+}
+
+.activity-totals-main {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-font-size-md);
+}
+
+.activity-totals-main strong {
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.activity-totals-icon {
+  display: inline-flex;
+  margin-right: var(--ui-space-1);
+  color: var(--ui-warning-fg);
+}
+
+.activity-totals-sub {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.activity-totals .progress {
+  margin-top: var(--ui-space-2);
+}
+
+/* ---- Body and sections ---- */
+
+.activity-body {
+  /* Its rows' hidden texts (.sr-only, absolute) stay inside what scrolls:
+     placed against .layout they would make the whole page scroll. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: var(--ui-space-4);
+}
+
+.activity-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--ui-space-1-5);
+  padding: var(--ui-space-6) var(--ui-space-6) var(--ui-space-4);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  text-align: center;
+}
+
+.activity-empty .icon {
+  margin-bottom: var(--ui-space-1);
+}
+
+.activity-empty strong {
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.activity-section + .activity-section {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.activity-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: 36px;
+  padding: 0 var(--ui-space-3) 0 var(--ui-space-2);
+}
+
+.activity-section-heading {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.activity-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  min-height: 24px;
+  padding: 0 var(--ui-space-1-5) 0 var(--ui-space-1);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.activity-section-toggle:hover {
+  background: var(--ui-hover-bg);
+}
+
+.activity-section-toggle .icon {
+  color: var(--ui-text-secondary);
+  transition: transform var(--ui-duration-150) var(--ui-ease-standard);
+}
+
+.activity-section-toggle[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.activity-count {
+  color: var(--ui-text-secondary);
+  font-weight: var(--ui-font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-section-aside {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* «Ver todo», «Limpiar», «Detalles», «Quitar»: text buttons 24 px high
+   (accesibilidad.md §3.4), not 16 px links. */
+.activity-section-link,
+.activity-link {
+  min-height: 24px;
+  padding: 0 var(--ui-space-1-5);
+  border-radius: var(--ui-radius-sm);
+}
+
+.activity-section-link:hover,
+.activity-link:hover {
+  background: var(--ui-hover-bg);
+  text-decoration: none;
+}
+
+.activity-note {
+  margin: 0;
+  padding: 0 var(--ui-space-4) var(--ui-space-3) 34px;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.activity-note strong {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-regular);
+}
+
+.activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-list-more {
+  padding: var(--ui-space-1) var(--ui-space-4) var(--ui-space-2) 40px;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+/* ---- Rows: status icon · name and time or size · one action; under them,
+   the width of the row, the bar, the line of figures, the whole message
+   (two lines, and all of it with «Detalles»), the links and the details. ---- */
+
+.activity-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: var(--ui-space-2);
+  row-gap: var(--ui-space-0-5);
+  align-items: start;
+  padding: var(--ui-space-1-5) var(--ui-space-3) var(--ui-space-2) var(--ui-space-4);
+}
+
+.activity-item:hover {
+  background: var(--ui-hover-bg);
+}
+
+.activity-item.compact {
+  padding-top: var(--ui-space-0-5);
+  padding-bottom: var(--ui-space-0-5);
+}
+
+/* A file of a folder upload, under the folder. */
+.activity-item.sub {
+  padding-left: 40px;
+}
+
+.activity-item-icon {
+  display: inline-flex;
+  grid-column: 1;
+  grid-row: 1;
+  margin-top: var(--ui-space-1);
+  color: var(--ui-text-secondary);
+}
+
+.activity-item[data-tone="active"] .activity-item-icon {
+  color: var(--ui-accent-text);
+}
+
+.activity-item[data-tone="warning"] .activity-item-icon {
+  color: var(--ui-warning-fg);
+}
+
+.activity-item[data-tone="danger"] .activity-item-icon {
+  color: var(--ui-danger-fg);
+}
+
+.activity-item > :not(.activity-item-icon, .activity-action) {
+  grid-column: 2 / -1;
+}
+
+.activity-item-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  grid-row: 1;
+  min-height: 24px;
+  padding-top: var(--ui-space-0-75);
+  font-size: var(--ui-font-size-md);
+}
+
+.activity-item.has-action > .activity-item-title {
+  grid-column: 2;
+}
+
+.activity-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.activity-item.compact .activity-name {
+  font-weight: var(--ui-font-weight-regular);
+}
+
+.activity-eta {
+  flex: none;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-action {
+  display: flex;
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+}
+
+.activity-row-btn {
+  min-height: 24px;
+  padding: var(--ui-space-0-5) var(--ui-space-2-5);
+  font-size: var(--ui-font-size-sm);
+}
+
+.activity-row-icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* Cancelar and Quitar, as an ✕: seen with the pointer on the row or the
+   keyboard in it (the button names its file). */
+.activity-item:not(:hover, :focus-within) .activity-row-icon:not([aria-disabled="true"]) {
+  opacity: 0;
+}
+
+/* Waiting for what it asked (cancelling, taking out, a question open):
+   aria-disabled, so the keyboard focus stays on it. */
+.activity-item [aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.activity-item .progress {
+  margin: var(--ui-space-1-25) 0;
+}
+
+.activity-meta,
+.activity-msg {
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  line-height: var(--ui-line-height-snug);
+}
+
+.activity-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The whole message, never only in a tooltip: two lines, then «Detalles». */
+.activity-msg {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.activity-msg.expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+}
+
+.activity-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1);
+  margin-left: calc(-1 * var(--ui-space-1-5));
+}
+
+.activity-details {
+  margin: var(--ui-space-1) 0 0;
+  padding: var(--ui-space-1-5) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-sunken);
+  box-shadow: var(--ui-shadow-track);
+  color: var(--ui-text-secondary);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-font-size-xs);
+  line-height: var(--ui-line-height-1-45);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Going round while there is nothing to measure (still with reduced
+   motion: reduced-motion.css). */
+.activity-spin {
+  animation: spin var(--ui-duration-ambient) var(--ui-ease-linear) infinite;
+}
+
+/* Windows high contrast: the rows' state is in their icon and text. */
+@media (forced-colors: active) {
+  .activity {
+    border-left: 1px solid CanvasText;
+  }
+}

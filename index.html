@@ -36,18 +36,23 @@
 
         <div class="spacer"></div>
 
+        <!-- Shows and hides the Actividad panel (#activity). Closed, it
+             still tells how the queue goes: the icon (paused, waiting for
+             a login), how many are left and a dot when something needs you.
+             Its name says it all for a screen reader (renderActivityButton). -->
         <button
-          id="transfers-btn"
-          class="icon-btn transfers-btn"
-          title="Transferencias"
-          aria-label="Transferencias"
+          id="activity-btn"
+          class="icon-btn activity-btn"
+          type="button"
+          title="Actividad (⌥⌘0)"
+          aria-label="Actividad"
+          aria-controls="activity"
           aria-expanded="false"
+          aria-keyshortcuts="Alt+Meta+0"
         >
-          <span aria-hidden="true">⇅</span>
-          <span id="transfers-count" class="count-badge hidden">0</span>
-          <span id="transfers-progress" class="transfers-progress hidden">
-            <span id="transfers-progress-fill"></span>
-          </span>
+          <span id="activity-btn-icon" class="activity-btn-icon" data-icon="arrow-down-up" data-icon-size="md"></span>
+          <span id="activity-count" class="count-badge hidden" aria-hidden="true">0</span>
+          <span id="activity-dot" class="attention-dot hidden" aria-hidden="true"></span>
         </button>
         <button id="settings-btn" class="icon-btn" title="Ajustes" aria-label="Ajustes">⚙</button>
       </header>
@@ -233,19 +238,39 @@
             <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar">✕</button>
           </section>
         </main>
-      </div>
-    </div>
 
-    <div id="transfers-popover" class="popover hidden" role="dialog" aria-label="Transferencias">
-      <div class="popover-head">
-        <strong>Transferencias</strong>
-        <span id="transfers-paused" class="queue-paused hidden">En pausa</span>
-        <div class="spacer"></div>
-        <button id="transfers-pause" class="link-btn hidden">Pausar</button>
-        <button id="transfers-retry" class="link-btn hidden">Reintentar fallidos</button>
-        <button id="transfers-clear" class="link-btn">Limpiar terminadas</button>
+        <!-- Actividad: the transfer queue and the long operations, docked
+             beside the content from 1100 px and over it below that
+             (patterns/activity.css). Drawn by renderQueue() in main.ts. -->
+        <aside id="activity" class="activity hidden" aria-labelledby="activity-title">
+          <div class="activity-header">
+            <h2 id="activity-title" class="activity-title" tabindex="-1">Actividad</h2>
+            <!-- Pausar; or, as the panel's one main button, Reanudar or
+                 «Iniciar sesión…» (renderActivityHeader). -->
+            <button id="activity-pause" class="ghost-btn activity-pause hidden" type="button">Pausar</button>
+            <button
+              id="activity-more"
+              class="icon-btn activity-icon-btn hidden"
+              type="button"
+              aria-haspopup="menu"
+              aria-label="Más acciones de Actividad"
+              title="Más acciones"
+              data-icon="ellipsis"
+            ></button>
+            <button
+              id="activity-close"
+              class="icon-btn activity-icon-btn"
+              type="button"
+              aria-label="Ocultar Actividad"
+              title="Ocultar Actividad (⌥⌘0)"
+              data-icon="panel-right-close"
+              data-icon-size="md"
+            ></button>
+          </div>
+          <div id="activity-totals" class="activity-totals hidden"></div>
+          <div id="activity-body" class="activity-body"></div>
+        </aside>
       </div>
-      <div id="queue-list" class="queue-list"></div>
     </div>
 
     <div id="menu" class="menu hidden" role="menu"></div>
@@ -515,7 +540,9 @@
             <dt>↑ ↓</dt><dd data-shortcut-help="arrows">Moverse por la lista (con ⇧, ampliar la selección)</dd>
             <dt data-shortcut="trash">⌘⌫</dt><dd>Mover lo seleccionado a la papelera</dd>
             <dt data-shortcut="newFolder">⇧⌘N</dt><dd>Nueva carpeta</dd>
-            <dt>Esc</dt><dd>Cerrar menús o deseleccionar</dd>
+            <dt data-shortcut="activity">⌥⌘0</dt><dd>Mostrar u ocultar Actividad</dd>
+            <dt>F6</dt><dd data-shortcut-help="regions">Pasar a la barra lateral, a la lista o a Actividad (con ⇧, al revés)</dd>
+            <dt>Esc</dt><dd>Cerrar menús o Actividad (cuando tapa la lista), o deseleccionar</dd>
           </dl>
         </section>
       </div>
@@ -687,5 +714,8 @@
     <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
     <!-- What changes out of sight (a folder pinned…), for a screen reader. -->
     <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+    <!-- The queue's milestones (one finished, one failed, paused…), at most
+         one message every 10 s: never its progress (noteMilestones). -->
+    <div id="activity-announcer" class="sr-only" role="status" aria-live="polite"></div>
   </body>
 </html>

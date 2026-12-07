@@ -143,12 +143,35 @@ const PAUSED_QUEUE = {
   ],
 };
 
+/** La sesión caduca a media cola: antes (una subida en curso, cuatro en
+ * cola y una hecha) y después (todo en cola, en pausa por la sesión). */
+const SESSION_QUEUE = (() => {
+  const queued = [4150, 4151, 4152, 4153].map((n) =>
+    upload(`job-s${n}`, `/Users/usuario/Pictures/Exportadas/IMG_${n}.MOV`, ROOT, "queued", { size: Math.round(380 * MB) }),
+  );
+  const first = (state, message = "") =>
+    upload("job-s4149", "/Users/usuario/Pictures/Exportadas/IMG_4149.MOV", ROOT, state, { size: Math.round(420 * MB), message });
+  const done = upload("job-s-done", "/Users/usuario/Documents/Factura agua T2.pdf", FACTURAS, "done", { size: 180_224, message: "Subido" });
+  return {
+    running: { paused: null, jobs: [first("running"), ...queued, done] },
+    paused: { paused: "session", jobs: [first("queued", "Esperando a que inicies sesión en O2"), ...queued, done] },
+  };
+})();
+
 // ---------- Ayudas comunes ----------
 
-async function openTransfers(h) {
-  await h.page.click("#transfers-btn");
-  await h.page.waitForSelector("#transfers-popover:not(.hidden)");
+/** Abre Actividad con su botón de la barra (cerrado al empezar: cada
+ * escenario empieza sin `localStorage`). */
+async function openActivity(h) {
+  await h.page.click("#activity-btn");
+  await h.page.waitForSelector("#activity:not(.hidden)");
   await h.wait(250);
+}
+
+/** Un botón de Actividad por su nombre accesible (las acciones nombran su archivo). */
+async function activityButton(h, name) {
+  await h.page.locator(`#activity button[aria-label="${name}"]`).first().click();
+  await h.wait(200);
 }
 
 async function closeToasts(h) {
@@ -643,13 +666,21 @@ export const scenarios = [
   },
   {
     name: "transferencias",
-    title: "Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas",
-    how: "Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón ⇅.",
+    title:
+      "Actividad: necesita tu atención (conflicto, rechazado, fallido, esperando al disco), en curso (velocidad y tiempo), en cola y terminadas",
+    how: "Arranque con esa cola (queue_view) y eventos transfer-progress del arnés → botón de Actividad de la barra superior.",
     caveat:
       "Velocidad y tiempo restante salen de eventos emitidos por el arnés cada 300 ms, con `performance.now()` fijado en cada paso " +
-      "(siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque.",
-    parts: { final: "la lista bajada hasta el final: fallidas (Reintentar, Reparar…) y hechas", todas: "«Ver todas»: toda la cola" },
+      "(siempre la misma velocidad). Se cierra antes el aviso «Retomando la cola…» del arranque. A 1280 y 1440 el panel se acopla " +
+      "junto a la lista; a 900 se superpone a ella.",
+    parts: {
+      final: "«Terminadas» abierta y el panel bajado hasta el final",
+      todas: "«Ver todo»: toda la cola",
+      detalles: "«Detalles» de la descarga fallida: el mensaje entero y el dato técnico",
+      cerrado: "el panel cerrado: el botón de la barra con la cuenta y el punto rojo, y el pie de la barra lateral",
+    },
     widths: [900, 1440],
+    dark: true,
     config: { queue: MIXED_QUEUE },
     async run(h) {
       await h.ready();
@@ -662,26 +693,35 @@ export const scenarios = [
           ]),
         [UP_PROGRESS, DOWN_PROGRESS],
       );
-      await openTransfers(h);
+      await openActivity(h);
       await h.shot();
-      await h.axe("#transfers-popover");
+      await h.axe("#activity");
       if (h.base) {
+        await h.page.click("#activity [aria-controls='activity-list-done']");
         await h.page.evaluate(() => {
-          const list = document.querySelector("#queue-list");
-          list.scrollTop = list.scrollHeight;
+          const body = document.querySelector("#activity-body");
+          body.scrollTop = body.scrollHeight;
         });
         await h.wait(200);
         await h.shot("final");
-        await h.page.click(".queue-more");
-        await h.page.evaluate(() => (document.querySelector("#queue-list").scrollTop = 0));
+        await h.page.click("#activity [aria-controls='activity-list-done']");
+        await activityButton(h, "Ver toda la cola");
+        await h.page.evaluate(() => document.querySelector("#activity [data-section='queued']").scrollIntoView());
         await h.wait(200);
         await h.shot("todas");
+        await h.page.click("#activity [aria-controls='activity-list-queued']");
+        await activityButton(h, "Detalles de Manual lavadora.pdf");
+        await h.shot("detalles");
+        await h.page.click("#activity-close");
+        await h.page.waitForSelector("#activity.hidden", { state: "attached" });
+        await h.wait(200);
+        await h.shot("cerrado");
       }
     },
   },
   {
     name: "transferencias-esperando-o2",
-    title: "Transferencias: subida enviada, esperando a que O2 la confirme",
+    title: "Actividad: subida enviada, «Confirmando con O2» (sin barra), y la siguiente en cola",
     how: "Cola con una subida en curso cuyo progreso dice «O2 no ha contestado al recibirlo…».",
     config: {
       queue: {
@@ -707,29 +747,29 @@ export const scenarios = [
         bytes_total: total,
         message: "O2 no ha contestado al recibirlo; esperando a que aparezca (hasta 20 min)…",
       });
-      await openTransfers(h);
+      await openActivity(h);
       await h.shot();
     },
   },
   {
     name: "transferencias-en-pausa",
-    title: "Transferencias: cola en pausa por el usuario",
-    how: "Arranque con la cola en pausa (paused: \"user\") → botón ⇅.",
+    title: "Actividad: cola en pausa por el usuario, dicho una vez en la cabecera con «Reanudar»",
+    how: "Arranque con la cola en pausa (paused: \"user\") → botón de Actividad.",
     config: { queue: PAUSED_QUEUE },
     async run(h) {
       await h.ready();
       await closeToasts(h);
-      await openTransfers(h);
+      await openActivity(h);
       await h.shot();
     },
   },
   {
     name: "transferencias-vacio",
-    title: "Transferencias sin nada",
-    how: "Botón ⇅ con la cola vacía.",
+    title: "Actividad sin nada: «Todo al día»",
+    how: "Botón de Actividad con la cola vacía.",
     async run(h) {
       await h.ready();
-      await openTransfers(h);
+      await openActivity(h);
       await h.shot();
     },
   },
@@ -957,7 +997,7 @@ export const scenarios = [
     name: "modal-conflicto-biblioteca",
     title: "Diálogo «Ya está en O2» (duplicados en otras carpetas)",
     how: "Raíz → soltar 4 archivos (tauri://drag-drop); la comprobación de la biblioteca encuentra 2 ya subidos en /Viajes.",
-    caveat: "Detrás queda abierto el panel de transferencias con «Comprobando duplicados», como en la app.",
+    caveat: "Detrás queda abierta Actividad con «Comprobando duplicados», como en la app.",
     async run(h) {
       await h.ready();
       await h.emit("tauri://drag-drop", {
@@ -1084,11 +1124,15 @@ export const scenarios = [
   {
     name: "lugares-mapa-encima",
     title: "Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa",
-    how: "Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y ⇅ (cola en pausa).",
+    how: "Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y el botón de Actividad (cola en pausa).",
     caveat:
       "Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: " +
-      "`.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura.",
-    parts: { transferencias: "el panel de transferencias abierto sobre el mapa" },
+      "`.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. " +
+      "A 1280 Actividad se acopla junto al mapa (no se solapan); la parte «superpuesta» lo mira a 900, con el panel encima.",
+    parts: {
+      transferencias: "Actividad abierta junto al mapa",
+      superpuesta: "a 900×700, Actividad superpuesta al mapa",
+    },
     config: { queue: PAUSED_QUEUE },
     allow: ["Failed to load resource", "tile.openstreetmap.org"],
     async run(h) {
@@ -1104,12 +1148,16 @@ export const scenarios = [
       const overDialog = await mapAbove(h, "#settings-modal");
       await h.page.keyboard.press("Escape");
       await h.page.waitForSelector("#settings-modal.hidden", { state: "attached" });
-      await openTransfers(h);
+      await openActivity(h);
       await h.shot("transferencias");
-      const overPopover = await mapAbove(h, "#transfers-popover");
+      // Superpuesta (por debajo de 1100 px), el panel tapa parte del mapa.
+      await h.page.setViewportSize({ width: 900, height: 700 });
+      await h.settle(400);
+      await h.shot("superpuesta");
+      const overPanel = await mapAbove(h, "#activity");
       const problems = [
         overDialog.length && `encima de «Ajustes»: ${overDialog.length} puntos (${overDialog.slice(0, 3).join(", ")}…)`,
-        overPopover.length && `encima del panel de transferencias: ${overPopover.length} puntos (${overPopover.slice(0, 3).join(", ")}…)`,
+        overPanel.length && `encima de Actividad: ${overPanel.length} puntos (${overPanel.slice(0, 3).join(", ")}…)`,
       ].filter(Boolean);
       if (problems.length) throw new Error(`el mapa se dibuja ${problems.join("; ")}`);
     },
@@ -1195,6 +1243,36 @@ export const scenarios = [
       await h.page.keyboard.type("f", { delay: 20 });
       await h.settle();
       await h.shot("una-letra");
+    },
+  },
+  {
+    name: "transferencias-sesion-caducada",
+    title: "Actividad: la sesión caduca con la cola a medias; un solo mensaje, en la cabecera, con «Iniciar sesión…»",
+    how:
+      "Cola con una subida en curso → el backend la pausa por la sesión (queue-changed con paused: \"session\", " +
+      "la subida otra vez en cola con «Esperando a que inicies sesión en O2»).",
+    caveat:
+      "El diálogo de login no se abre solo (critica.md E2): lo abre «Iniciar sesión…». El escenario falla si sale. " +
+      "La sesión del arnés sigue «Conectado»: la app no la vuelve a mirar por esto.",
+    parts: { cerrado: "el panel cerrado: la llave y el punto ámbar en el botón, y el pie de la barra lateral" },
+    config: { queue: SESSION_QUEUE.running },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      await openActivity(h);
+      await h.page.evaluate((queue) => window.__harness.setQueue(queue), SESSION_QUEUE.paused);
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#activity");
+      if (await h.page.locator("#login-modal:not(.hidden)").count()) {
+        throw new Error("el diálogo de login se ha abierto solo al pausarse la cola por la sesión");
+      }
+      if (h.base) {
+        await h.page.click("#activity-close");
+        await h.page.waitForSelector("#activity.hidden", { state: "attached" });
+        await h.wait(200);
+        await h.shot("cerrado");
+      }
     },
   },
 ];

@@ -53,8 +53,6 @@
   --ui-green-700: #15803d;
   --ui-amber-400: #fbbf24;
   --ui-amber-600: #d97706;
-  --ui-violet-400: #a78bfa;
-  --ui-violet-500: #8b5cf6;
 
   /* Transparencias (sombras, velos y texto sobre medios) */
   --ui-black-a18: rgb(0 0 0 / 0.18);
@@ -133,7 +131,6 @@
   --ui-space-2: 8px;
   --ui-space-2-25: 9px;
   --ui-space-2-5: 10px;
-  --ui-space-2-75: 11px;
   --ui-space-3: 12px;
   --ui-space-3-5: 14px;
   --ui-space-4: 16px;
@@ -166,11 +163,9 @@
   --ui-duration-ambient: 1200ms;
   /* Fuera de la escala */
   --ui-duration-100: 100ms;
-  --ui-duration-140: 140ms;
   --ui-duration-150: 150ms;
   --ui-duration-250: 250ms;
   --ui-duration-800: 800ms;
-  --ui-duration-1400: 1400ms;
   --ui-ease-standard: ease;
   --ui-ease-in-out: ease-in-out;
   --ui-ease-linear: linear;
@@ -179,8 +174,8 @@
   --ui-layer-sticky: 2; /* cabecera fija de la tabla */
   --ui-layer-sticky-over: 3; /* línea de recarga, sobre la cabecera */
   --ui-layer-dropzone: 20;
+  --ui-layer-panel: 30; /* Actividad sobre el contenido (por debajo de 1100 px) */
   --ui-layer-viewer: 55;
-  --ui-layer-popover: 60;
   --ui-layer-slideshow: 60;
   --ui-layer-menu: 80;
   --ui-layer-modal: 100;

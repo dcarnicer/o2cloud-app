@@ -5,7 +5,6 @@
  */
 
 @media (prefers-reduced-motion: reduce) {
-  .progress-fill.indeterminate,
   .refresh-line::after {
     width: 100%;
     opacity: 0.35;
@@ -13,7 +12,7 @@
   }
 
   .spinner,
-  .popover,
+  .activity-spin,
   .menu,
   .toast {
     animation: none;

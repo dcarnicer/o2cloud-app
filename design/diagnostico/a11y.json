@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 18:36",
+  "generated": "2026-12-07 19:27",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
@@ -44,8 +44,8 @@
       "error": null
     },
     "transferencias": {
-      "ok": 1,
-      "fallos": 5,
+      "ok": 12,
+      "fallos": 0,
       "error": null
     },
     "avisos": {
@@ -89,8 +89,8 @@
       "error": null
     },
     "zoom": {
-      "ok": 11,
-      "fallos": 3,
+      "ok": 12,
+      "fallos": 2,
       "error": null
     },
     "colores-forzados": {
@@ -122,7 +122,7 @@
           "text": "64 paradas de Tab hasta dar la vuelta",
           "data": [
             "button «Conectado» (#session-badge)",
-            "button «Transferencias» (#transfers-btn)",
+            "button «Actividad: todo al día» (#activity-btn)",
             "button «Ajustes» (#settings-btn)",
             "button «O2 Cloud» (#nav-files button.place)",
             "button «Todo al día» (#activity-summary button.activity-line)",
@@ -206,7 +206,7 @@
           "text": "24 de 27 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
           "data": [
             "button «Conectado» (#session-badge): 0/254 px ≥3:1, máx. 2.75:1",
-            "button «Transferencias» (#transfers-btn): 0/136 px ≥3:1, máx. 2.75:1",
+            "button «Actividad: todo al día» (#activity-btn): 0/136 px ≥3:1, máx. 2.75:1",
             "button «Ajustes» (#settings-btn): 0/136 px ≥3:1, máx. 2.75:1",
             "button «Recargar» (#refresh-btn): 0/120 px ≥3:1, máx. 2.65:1",
             "searchbox «Buscar en O2 Cloud» (#search): 0/469 px ≥3:1, máx. 2.3:1",
@@ -651,20 +651,21 @@
       "error": null
     },
     "transferencias": {
-      "title": "Panel de transferencias: llegar con el teclado, progreso y avisos",
+      "title": "Actividad (panel de transferencias): llegar con el teclado, progreso, nombres, avisos de hitos y F6",
       "wcag": [
         "2.1.1",
         "2.4.3",
         "4.1.2",
         "4.1.3",
-        "2.4.6"
+        "2.4.6",
+        "1.3.1"
       ],
       "theme": "claro",
       "items": [
         {
           "id": "boton-nombre-con-cuenta",
-          "ok": false,
-          "text": "el botón ⇅ muestra «8» pero se llama «Transferencias»"
+          "ok": true,
+          "text": "el botón de Actividad muestra «8» y se llama «Actividad: 8 pendientes, 4 necesitan tu atención»"
         },
         {
           "id": "aria-expanded",
@@ -673,23 +674,61 @@
         },
         {
           "id": "foco-al-abrir",
-          "ok": null,
-          "text": "al abrir, el foco queda en #transfers-btn"
+          "ok": true,
+          "text": "al abrir, el foco queda en #activity-title"
+        },
+        {
+          "id": "panel-region",
+          "ok": true,
+          "text": "el panel es complementary «Actividad»"
         },
         {
           "id": "llegar-al-panel",
-          "ok": false,
-          "text": "hacen falta 63 pulsaciones de Tab para llegar al primer botón del panel (está al final del documento)"
+          "ok": true,
+          "text": "hacen falta 1 pulsaciones de Tab para llegar al primer botón del panel"
         },
         {
           "id": "barras-progressbar",
-          "ok": false,
-          "text": "11 barras de progreso, 0 con role=progressbar"
+          "ok": true,
+          "text": "3 barras de progreso, 3 con role=progressbar, valor y texto",
+          "data": [
+            "Progreso de la cola: 5,4 de 15,3 GB",
+            "Subida de Ruta en bici 4K.mp4: 4,3 de 9,6 GB",
+            "Descarga de Timelapse puerto.mov: 1,1 de 3,8 GB"
+          ]
         },
         {
           "id": "botones-con-contexto",
-          "ok": false,
-          "text": "botones con el mismo nombre sin decir de qué archivo: «Cancelar» ×2, «Quitar» ×6, «Reintentar» ×2"
+          "ok": true,
+          "text": "botones con el mismo nombre sin decir de qué archivo: ninguno",
+          "data": [
+            "Pausar",
+            "Más acciones de Actividad",
+            "Ocultar Actividad",
+            "Necesita tu atención 4",
+            "Elegir qué hacer con 2 archivos de Lisboa",
+            "Detalles de Lisboa",
+            "Reintentar la descarga de Manual lavadora.pdf",
+            "Detalles de Manual lavadora.pdf",
+            "Reparar IMG_0457.jpg",
+            "Detalles de IMG_0457.jpg",
+            "Detalles de Fotos 2019",
+            "En curso 2",
+            "Cancelar la descarga de Timelapse puerto.mov",
+            "En cola 5",
+            "Ver toda la cola",
+            "Terminadas 3",
+            "Limpiar terminadas"
+          ]
+        },
+        {
+          "id": "errores-enteros",
+          "ok": true,
+          "text": "2 de 2 mensajes de error enteros en el panel",
+          "data": [
+            "ok: O2 no acepta el archivo (MED-1000): su perfil de color no se puede leer.",
+            "ok: No se ha podido descargar: O2 cortó la conexión (timeout). «Reintentar» sigue donde se quedó."
+          ]
         },
         {
           "id": "regiones-vivas",
@@ -700,18 +739,29 @@
             "#viewer-empty (status)",
             "#slide-caption (polite)",
             "#toast-container (polite)",
-            "#announcer (polite)"
+            "#announcer (polite)",
+            "#activity-announcer (polite)"
           ]
         },
         {
-          "id": "panel",
-          "ok": null,
-          "text": "dialog «Transferencias»"
+          "id": "anuncia-hitos",
+          "ok": true,
+          "text": "región status/polite: tras el progreso «», tras Pausar «Cola en pausa.»"
         },
         {
           "id": "esc-devuelve-foco",
-          "ok": false,
-          "text": "Esc cierra el panel y el foco queda en body"
+          "ok": true,
+          "text": "Esc en el panel acoplado devuelve el foco a #activity-btn"
+        },
+        {
+          "id": "f6-regiones",
+          "ok": true,
+          "text": "F6 cuatro veces: barra lateral → contenido → Actividad → barra lateral"
+        },
+        {
+          "id": "esc-cierra-superpuesto",
+          "ok": true,
+          "text": "a 900 px Esc cierra el panel y el foco queda en #activity-btn"
         }
       ],
       "shots": [
@@ -918,7 +968,7 @@
         {
           "id": "objetivos-transferencias",
           "ok": true,
-          "text": "transferencias: 14 objetivos, 11 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "transferencias: 14 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -988,15 +1038,9 @@
             {
               "name": "transferencias",
               "total": 14,
-              "undersized": 11,
+              "undersized": 0,
               "failing": 0,
-              "small": [
-                "#transfers-pause «Pausar» 40.5×17.4",
-                "#queue-list button.link-btn.queue-cancel «Cancelar» 48.6×15.9 (×2)",
-                "#queue-list button.link-btn.queue-cancel «Quitar» 34×15.9 (×5)",
-                "#queue-list button.link-btn.queue-retry «Reintentar» 57×15.9 (×2)",
-                "#queue-list button.link-btn.queue-repair «Reparar…» 52.2×15.9"
-              ]
+              "small": []
             },
             {
               "name": "ajustes",
@@ -1360,14 +1404,14 @@
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
             "16px": 5,
-            "12px": 50,
-            "17px": 9,
+            "12px": 61,
             "10px": 4,
-            "13px": 70,
+            "17px": 8,
+            "13px": 71,
             "14px": 16,
-            "11px": 19,
+            "11px": 18,
             "42px": 2,
-            "15px": 1,
+            "15px": 2,
             "18px": 14,
             "13.3333px": 3,
             "30px": 2
@@ -1404,7 +1448,7 @@
         {
           "id": "transferencias-640",
           "ok": true,
-          "text": "panel de transferencias a 640×400: 0 controles cortados",
+          "text": "Actividad a 640×400: 0 controles cortados",
           "data": []
         },
         {
@@ -1432,7 +1476,7 @@
         {
           "id": "transferencias-550",
           "ok": true,
-          "text": "panel de transferencias a 550×360: 0 controles cortados",
+          "text": "Actividad a 550×360: 0 controles cortados",
           "data": []
         },
         {
@@ -1463,11 +1507,9 @@
         },
         {
           "id": "transferencias-450",
-          "ok": false,
-          "text": "panel de transferencias a 450×300: 1 controles cortados",
-          "data": [
-            "#queue-list button.queue-more «Y 3 más en cola · Ver todas»"
-          ]
+          "ok": true,
+          "text": "Actividad a 450×300: 0 controles cortados",
+          "data": []
         },
         {
           "id": "espaciado-texto",
@@ -1557,7 +1599,7 @@
           "text": "reglas @media (prefers-reduced-motion: reduce)",
           "data": [
             "@media (prefers-reduced-motion: reduce) { .slide { transition: none; } }",
-            "@media (prefers-reduced-motion: reduce) { .progress-fill.indeterminate, .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .popover, .menu, .toast { animation: auto ease 0s 1 normal none running none; } }"
+            "@media (prefers-reduced-motion: reduce) { .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .activity-spin, .menu, .toast { animation: auto ease 0s 1 normal none running none; } }"
           ]
         }
       ],

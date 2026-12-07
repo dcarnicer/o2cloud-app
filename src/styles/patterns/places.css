@@ -7,7 +7,7 @@
   min-height: 320px;
   gap: var(--ui-space-1-5);
   /* Leaflet's panes and controls use z-index 400–1000: kept inside the map,
-     they stay below dialogs, menus and the transfers popover. */
+     they stay below dialogs, menus and Actividad over the content. */
   isolation: isolate;
 }
 

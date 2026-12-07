@@ -1,4 +1,4 @@
-/* Botones de texto: principal, secundario, de peligro y de enlace. */
+/* Botones de texto: principal, secundario, sin borde, de peligro y de enlace. */
 
 .primary-btn,
 .secondary-btn,
@@ -48,6 +48,19 @@
 
 .danger-btn:hover:not(:disabled) {
   background: var(--ui-danger-bg-hover);
+}
+
+.ghost-btn {
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-9);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-semibold);
+  white-space: nowrap;
+}
+
+.ghost-btn:hover:not(:disabled) {
+  background: var(--ui-hover-bg);
 }
 
 .link-btn {

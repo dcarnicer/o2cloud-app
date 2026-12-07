@@ -46,8 +46,8 @@ only when the map is opened.
 
 ## Lucide icons
 
-The app's line icons (`src/icons.ts`: the sidebar, its footer and some row
-actions) are from [Lucide](https://lucide.dev) (`lucide-icons/lucide`), copied
+The app's line icons (`src/icons.ts`: the sidebar, its footer, the Actividad
+panel and some row actions) are from [Lucide](https://lucide.dev) (`lucide-icons/lucide`), copied
 without changes to their drawing. Lucide is distributed under the ISC License:
 
 ```
@@ -69,8 +69,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
 Some Lucide icons derive from [Feather](https://feathericons.com); of those
-the app uses arrow-down, arrow-up, circle-alert (Feather's alert-circle),
-corner-down-left, link, music and trash-2, under the MIT License:
+the app uses arrow-down, arrow-up, check, chevron-right, circle-alert
+(Feather's alert-circle), corner-down-left, ellipsis (Feather's
+more-horizontal), link, music, trash-2 and x, under the MIT License:
 
 ```
 The MIT License (MIT)

@@ -883,52 +883,110 @@ const checks = [
   },
   {
     name: "transferencias",
-    title: "Panel de transferencias: llegar con el teclado, progreso y avisos",
-    wcag: ["2.1.1", "2.4.3", "4.1.2", "4.1.3", "2.4.6"],
+    title: "Actividad (panel de transferencias): llegar con el teclado, progreso, nombres, avisos de hitos y F6",
+    wcag: ["2.1.1", "2.4.3", "4.1.2", "4.1.3", "2.4.6", "1.3.1"],
     reducedMotion: "reduce",
     config: scenarioConfig("transferencias"),
     async run(t) {
       const { page } = t;
       await t.ready();
       await t.closeToasts();
-      const button = await t.axOf("document.querySelector('#transfers-btn')");
-      const count = await page.evaluate(() => document.querySelector("#transfers-count").textContent);
-      t.expect("boton-nombre-con-cuenta", button?.name.includes(count), `el botón ⇅ muestra «${count}» pero se llama «${button?.name}»`);
-      await page.focus("#transfers-btn");
+      const button = await t.axOf("document.querySelector('#activity-btn')");
+      const count = await page.evaluate(() => document.querySelector("#activity-count").textContent);
+      t.expect("boton-nombre-con-cuenta", button?.name.includes(count), `el botón de Actividad muestra «${count}» y se llama «${button?.name}»`);
+      await page.focus("#activity-btn");
       await t.press("Enter", 300);
-      const expanded = (await t.axOf("document.querySelector('#transfers-btn')"))?.props.expanded;
+      const expanded = (await t.axOf("document.querySelector('#activity-btn')"))?.props.expanded;
       t.expect("aria-expanded", expanded === true, `expanded=${expanded} con el panel abierto`);
       let focus = await t.focused();
-      t.info("foco-al-abrir", `al abrir, el foco queda en ${focus.selector}`);
+      t.expect("foco-al-abrir", focus.selector.startsWith("#activity"), `al abrir, el foco queda en ${focus.selector}`);
+      const panel = await t.axOf("document.querySelector('#activity')");
+      t.expect("panel-region", panel?.role === "complementary" && panel?.name === "Actividad", `el panel es ${panel?.role} «${panel?.name}»`);
       let presses = 0;
       let inside = false;
       for (; presses < 300 && !inside; presses++) {
         await page.keyboard.press("Tab");
-        inside = await page.evaluate(() => !!document.activeElement.closest("#transfers-popover"));
+        inside = await page.evaluate(() => !!document.activeElement.closest("#activity") && document.activeElement.matches("button"));
       }
-      t.expect("llegar-al-panel", inside && presses <= 2, `hacen falta ${presses} pulsaciones de Tab para llegar al primer botón del panel (está al final del documento)`);
-      const bars = await page.evaluate(() => ({
-        bars: document.querySelectorAll("#transfers-popover .progress").length,
-        progressbars: document.querySelectorAll("#transfers-popover [role=progressbar]").length,
-      }));
-      t.expect("barras-progressbar", bars.progressbars >= bars.bars && bars.bars > 0, `${bars.bars} barras de progreso, ${bars.progressbars} con role=progressbar`);
+      t.expect("llegar-al-panel", inside && presses <= 2, `hacen falta ${presses} pulsaciones de Tab para llegar al primer botón del panel`);
+      // La subida y la descarga en curso, con su progreso (como en la captura).
+      await page.evaluate(() => {
+        const GB = 1024 ** 3;
+        const item = (id, kind, name, done, total) => ({ id, kind, name, phase: kind, current: 0, total: 0, bytes_done: Math.round(done * GB), bytes_total: Math.round(total * GB), message: "" });
+        window.__harness.emit("transfer-progress", item("job-up-run", "upload", "Ruta en bici 4K.mp4", 4.31, 9.6));
+        window.__harness.emit("transfer-progress", item("job-down-run", "download", "Timelapse puerto.mov", 1.12, 3.8));
+      });
+      await t.wait(200);
+      const bars = await page.evaluate(() => {
+        const shown = [...document.querySelectorAll("#activity .progress")].filter((b) => window.__a11y.visible(b));
+        const exposed = shown.filter((b) => b.matches("[role=progressbar][aria-valuenow][aria-valuetext]"));
+        return { bars: shown.length, progressbars: exposed.length, texts: exposed.map((b) => `${b.getAttribute("aria-label")}: ${b.getAttribute("aria-valuetext")}`) };
+      });
+      t.expect("barras-progressbar", bars.progressbars >= bars.bars && bars.bars > 0, `${bars.bars} barras de progreso, ${bars.progressbars} con role=progressbar, valor y texto`, bars.texts);
       const buttonNames = await page.evaluate(() =>
-        [...document.querySelectorAll("#transfers-popover button")]
+        [...document.querySelectorAll("#activity button")]
           .filter((b) => window.__a11y.visible(b))
           .map((b) => (b.getAttribute("aria-label") || b.textContent).trim()),
       );
       const dupes = Object.entries(buttonNames.reduce((acc, n) => ({ ...acc, [n]: (acc[n] ?? 0) + 1 }), {})).filter(([, n]) => n > 1);
-      t.expect("botones-con-contexto", dupes.length === 0, `botones con el mismo nombre sin decir de qué archivo: ${dupes.map(([n, c]) => `«${n}» ×${c}`).join(", ") || "ninguno"}`);
+      t.expect("botones-con-contexto", dupes.length === 0, `botones con el mismo nombre sin decir de qué archivo: ${dupes.map(([n, c]) => `«${n}» ×${c}`).join(", ") || "ninguno"}`, buttonNames);
+      // Los errores, enteros en la página (no solo en un title).
+      const failed = await page.evaluate(() => {
+        const queue = window.__harness.config.queue;
+        const messages = queue.jobs.filter((job) => job.state === "failed").map((job) => job.message);
+        const shown = [...document.querySelectorAll("#activity .activity-msg")].map((el) => el.textContent);
+        return messages.map((message) => ({ message, shown: shown.some((text) => text.includes(message)) }));
+      });
+      t.expect("errores-enteros", failed.length > 0 && failed.every((f) => f.shown), `${failed.filter((f) => f.shown).length} de ${failed.length} mensajes de error enteros en el panel`, failed.map((f) => `${f.shown ? "ok" : "falta"}: ${f.message}`));
       const live = await page.evaluate(() =>
         [...document.querySelectorAll("[aria-live], [role=status], [role=alert], [role=log]")].map((el) => `${window.__a11y.selector(el)} (${el.getAttribute("aria-live") ?? el.getAttribute("role")})`),
       );
       t.info("regiones-vivas", "regiones vivas en la página", live);
-      const dialog = await t.axOf("document.querySelector('#transfers-popover')");
-      t.info("panel", `${dialog?.role} «${dialog?.name}»`);
+      // Un hito (la cola en pausa) se anuncia en una región viva educada; el progreso no.
+      const before = await page.evaluate(() => document.querySelector("#activity-announcer")?.textContent ?? null);
+      await page.evaluate(() =>
+        window.__harness.progress(
+          { id: "job-up-run", kind: "upload", name: "Ruta en bici 4K.mp4", phase: "upload", current: 1, total: 3, bytes_done: 4_700_000_000, bytes_total: 10_307_921_510, message: "" },
+          { to: 4_750_000_000, steps: 2, every: 200 },
+        ),
+      );
+      await t.wait(600);
+      const afterProgress = await page.evaluate(() => document.querySelector("#activity-announcer")?.textContent ?? null);
+      await page.click("#activity-pause");
+      await t.wait(900);
+      const announcer = await page.evaluate(() => {
+        const el = document.querySelector("#activity-announcer");
+        return el ? { text: el.textContent, live: el.getAttribute("aria-live"), role: el.getAttribute("role") } : null;
+      });
+      t.expect(
+        "anuncia-hitos",
+        announcer?.live === "polite" && /pausa/i.test(announcer.text) && afterProgress === before,
+        `región ${announcer?.role}/${announcer?.live}: tras el progreso «${afterProgress ?? "—"}», tras Pausar «${announcer?.text ?? "—"}»`,
+      );
+      await page.click("#activity-pause");
+      await t.wait(200);
+      await page.focus("#activity-title");
       await t.press("Escape", 300);
       focus = await t.focused();
-      t.expect("esc-devuelve-foco", focus.selector === "#transfers-btn", `Esc cierra el panel y el foco queda en ${focus.selector}`);
-      await page.click("#transfers-btn");
+      t.expect("esc-devuelve-foco", focus.selector === "#activity-btn", `Esc en el panel acoplado devuelve el foco a ${focus.selector}`);
+      // F6: barra lateral → contenido → Actividad → barra lateral.
+      await page.evaluate(() => document.activeElement?.blur());
+      const regions = [];
+      for (let i = 0; i < 4; i++) {
+        await t.press("F6", 120);
+        regions.push(await page.evaluate(() => (document.activeElement.closest(".sidebar") ? "barra lateral" : document.activeElement.closest("#activity") ? "Actividad" : document.activeElement.closest("#content") ? "contenido" : document.activeElement.tagName)));
+      }
+      t.expect("f6-regiones", regions.join(" → ") === "barra lateral → contenido → Actividad → barra lateral", `F6 cuatro veces: ${regions.join(" → ")}`);
+      // Superpuesto (por debajo de 1100 px): Esc lo cierra y el foco vuelve al botón.
+      await page.setViewportSize({ width: 900, height: 700 });
+      await t.wait(200);
+      await page.focus("#activity-title");
+      await t.press("Escape", 300);
+      focus = await t.focused();
+      const closed = await page.evaluate(() => document.querySelector("#activity").classList.contains("hidden"));
+      t.expect("esc-cierra-superpuesto", closed && focus.selector === "#activity-btn", `a 900 px Esc ${closed ? "cierra" : "no cierra"} el panel y el foco queda en ${focus.selector}`);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.click("#activity-btn");
       await t.wait(300);
       await t.shot("transferencias");
     },
@@ -1091,10 +1149,10 @@ const checks = [
       await page.click("#upload-btn");
       await measure("menu-subir", "#menu");
       await page.keyboard.press("Escape");
-      await page.click("#transfers-btn");
+      await page.click("#activity-btn");
       await t.wait(300);
-      await measure("transferencias", "#transfers-popover");
-      await page.click("#transfers-btn");
+      await measure("transferencias", "#activity");
+      await page.click("#activity-btn");
       await page.click("#settings-btn");
       await t.wait(300);
       await measure("ajustes", "#settings-modal");
@@ -1229,11 +1287,11 @@ const checks = [
         t.info(`ajustes-${size.w}`, `Ajustes a ${size.w}×${size.h}: tarjeta ${modal.w}×${modal.h}, se desplaza ${modal.scrolls}`);
         await t.shot(`zoom-${size.w}x${size.h}-ajustes`);
         await page.keyboard.press("Escape");
-        await page.click("#transfers-btn");
+        await page.click("#activity-btn");
         await t.wait(300);
-        const pop = await page.evaluate(() => window.__a11y.clipped("#transfers-popover"));
-        t.expect(`transferencias-${size.w}`, pop.length === 0, `panel de transferencias a ${size.w}×${size.h}: ${pop.length} controles cortados`, pop.map((c) => `${c.selector} «${c.text}»`));
-        await page.click("#transfers-btn");
+        const pop = await page.evaluate(() => window.__a11y.clipped("#activity"));
+        t.expect(`transferencias-${size.w}`, pop.length === 0, `Actividad a ${size.w}×${size.h}: ${pop.length} controles cortados`, pop.map((c) => `${c.selector} «${c.text}»`));
+        await page.click("#activity-btn");
       }
       // Espaciado de texto (1.4.12) a 1280×800.
       await page.setViewportSize({ width: 1280, height: 800 });
@@ -1311,7 +1369,7 @@ const checks = [
             };
           }),
         );
-      await page.click("#transfers-btn");
+      await page.click("#activity-btn");
       await t.wait(100);
       const list = await running();
       const infinite = list.filter((a) => a.iterations === Infinity);
@@ -1377,8 +1435,8 @@ async function runNonText(t, dark) {
     // Barras de progreso: pista frente al panel.
     const track = document.createElement("div");
     track.className = "progress";
-    $("#queue-list").appendChild(track);
-    out.push(pair("pista de una barra de progreso frente al panel", A.background(track).color, A.parse(getComputedStyle($(".popover")).backgroundColor)));
+    $("#activity-body").appendChild(track);
+    out.push(pair("pista de una barra de progreso frente al panel", A.background(track).color, A.parse(getComputedStyle($("#activity")).backgroundColor)));
     track.remove();
     out.push(pair("relleno de la cuota frente a su pista", A.parse(getComputedStyle($("#quota-fill")).backgroundColor), A.background($(".quota-bar")).color));
     out.push(pair("separador de la ruta «›» (texto)", A.foreground($(".crumb-sep") ?? $(".crumb")), A.background($(".crumb")).color, 4.5));
@@ -1428,10 +1486,10 @@ async function runAxeStates(t, theme, result) {
   await page.keyboard.press("Escape");
   // La insignia con la cuenta de transferencias.
   await run("barra-superior", ".topbar");
-  await page.click("#transfers-btn");
+  await page.click("#activity-btn");
   await t.wait(300);
-  if (theme === "oscuro") await run("transferencias", "#transfers-popover");
-  await page.click("#transfers-btn");
+  if (theme === "oscuro") await run("transferencias", "#activity");
+  await page.click("#activity-btn");
   // Arrastrar sobre la ventana.
   await page.evaluate(() => window.__harness.emit("tauri://drag-enter", { paths: ["/Users/usuario/Pictures/IMG_9001.jpg"], position: { x: 640, y: 400 } }));
   await t.wait(300);

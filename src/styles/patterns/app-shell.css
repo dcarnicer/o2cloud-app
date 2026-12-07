@@ -1,4 +1,5 @@
-/* La ventana: columna con la barra superior, y debajo barra lateral + contenido. */
+/* La ventana: columna con la barra superior, y debajo barra lateral +
+   contenido + Actividad (patterns/activity.css). */
 
 #app {
   display: flex;
@@ -7,6 +8,7 @@
 }
 
 .layout {
+  position: relative; /* Actividad, sobre el contenido por debajo de 1100 px */
   display: flex;
   min-height: 0;
   flex: 1 1 auto;

@@ -161,10 +161,6 @@
   background: var(--ui-hover-bg);
 }
 
-.activity-line[aria-expanded="true"] {
-  background: var(--ui-accent-subtle-bg);
-}
-
 .activity-line:focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus-color-strong);
   outline-offset: calc(-1 * var(--ui-focus-width));

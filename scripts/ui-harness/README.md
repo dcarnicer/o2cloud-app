@@ -123,7 +123,7 @@ Lo que un escenario puede configurar (`config`):
 | Clave | Efecto |
 | --- | --- |
 | `session` | `"in"` (por defecto), `"out"`, o una secuencia por llamada a `get_session_status`, p. ej. `["in", "out"]`. |
-| `queue` | El `QueueState` que devuelve `queue_view` al arrancar. |
+| `queue` | El `QueueState` que devuelve `queue_view` al arrancar. Después, `queue_add`, `queue_remove`, `queue_retry`, `queue_pause`, `queue_resume`, `queue_clear_finished` y `queue_conflicts_answered` la cambian como el backend (`src-tauri/src/queue.rs`) y emiten `queue-changed`; nada se ejecuta. |
 | `delays` | `{ comando: ms }`, o `"never"` para que no conteste nunca (estados de carga). |
 | `fail` / `failOnce` | `{ comando: "mensaje" }`: lo rechaza siempre / una vez. |
 | `appUpdate` | Versión que devuelve el updater (aviso de versión nueva). |
@@ -213,7 +213,8 @@ los hay y 2 si los argumentos están mal.
 
 Dos ejecuciones seguidas sin cambiar nada dan las mismas capturas, píxel a píxel
 (comprobado el 7 dic 2026: dos ejecuciones completas, 82 de 82 iguales; y otra
-posterior frente a la línea base, 83 de 83). Lo que variaba y cómo se fija:
+posterior frente a la línea base, 83 de 83; con Actividad, 99 de 99). Lo que variaba y
+cómo se fija:
 
 | Qué | Por qué variaba | Cómo se fija |
 | --- | --- | --- |
@@ -261,7 +262,9 @@ node scripts/ui-harness/a11y.mjs --no-build --out scripts/ui-harness/out/a11y \
 
 Un escenario puede además comprobar algo y fallar si no se cumple (después de su
 captura, para que se vea): `lugares-mapa-encima` falla si algún punto del mapa de
-Lugares queda por encima de «Ajustes» o del panel de transferencias.
+Lugares queda por encima de «Ajustes» o de Actividad superpuesta (a 900 px), y
+`transferencias-sesion-caducada`, si el diálogo de login se abre solo al pausarse la
+cola por la sesión.
 
 ## Comprobaciones de accesibilidad (`a11y.mjs`)
 
@@ -304,11 +307,11 @@ Qué comprueba:
 | `menu-contextual-teclado` | Shift+F10 / tecla de menú y si Renombrar, Mover, Copiar y Compartir tienen otro camino sin ratón. |
 | `menu-subir` | `aria-haspopup`/`aria-expanded`, foco al abrir, ↓, Fin, Tab y Esc (y adónde vuelve el foco). |
 | `dialogos`, `dialogo-login` | Foco al abrir y al cerrar, Tab atrapado, nombres de los campos, errores anunciados (región viva o `aria-describedby`), roles del árbol de «Mover a…». |
-| `transferencias` | Nombre del botón ⇅ con la cuenta, `aria-expanded`, Tab hasta el panel, `role=progressbar`, botones repetidos sin contexto, regiones vivas, Esc. |
+| `transferencias` | Actividad: nombre del botón de la barra con la cuenta, `aria-expanded`, el foco al abrir, el panel como región `complementary` con nombre, Tab hasta su primer botón, `role=progressbar` con valor y texto, botones que nombran su archivo, los errores enteros (no solo en `title`), la región viva de los hitos (Pausar sí, el progreso no), Esc (acoplado: el foco vuelve al botón; superpuesto a 900 px: además lo cierra) y F6 entre barra lateral, contenido y Actividad. |
 | `avisos` | Región viva, `role=alert` en errores, Tab hasta el botón de un aviso y cuánto duran en pantalla. |
 | `orden-columnas` | `aria-sort` en la cabecera ordenada. |
 | `nombres` | Controles sin nombre, nombres con emoji, botones repetidos, landmarks, encabezados y los nombres de la barra lateral cuando se estrecha. |
-| `objetivos` | WCAG 2.5.8 (24×24 o separados) en raíz, selección, menú, transferencias, Ajustes, Papelera, Fotos y reproductor. |
+| `objetivos` | WCAG 2.5.8 (24×24 o separados) en raíz, selección, menú, Actividad, Ajustes, Papelera, Fotos y reproductor. |
 | `contraste-no-texto`, `contraste-no-texto-oscuro` | 1.4.11: bordes de campos y buscador, fila seleccionada, anillo de foco, segmentado, pistas de progreso, separador de la ruta. |
 | `axe-estados`, `axe-oscuro` | axe en estados que `capture.mjs` no cubre (menú con foco, insignia, arrastrar) y todas las pantallas principales en oscuro. |
 | `zoom` | `zoomHotkeysEnabled` en `tauri.conf.json`, y la interfaz a 640×400, 550×360 y 450×300 (200 % de 1280×800, de la ventana por defecto y de la mínima): controles cortados, textos recortados, barra lateral solo con iconos; espaciado de texto de 1.4.12. |

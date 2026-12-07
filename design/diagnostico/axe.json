@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 18:30",
+  "generated": "2026-12-07 19:19",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -70,21 +70,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -155,21 +146,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -268,21 +250,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -591,22 +564,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]",
             "#selection-clear"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -726,21 +690,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -825,21 +780,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -941,21 +887,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1079,9 +1016,8 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 27,
+          "count": 26,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]",
             "li:nth-child(1) > .card[type=\"button\"] > .card-text > strong",
@@ -1090,17 +1026,10 @@
             "li:nth-child(2) > .card[type=\"button\"] > .card-text > span",
             "li:nth-child(3) > .card[type=\"button\"] > .card-text > strong",
             "li:nth-child(3) > .card[type=\"button\"] > .card-text > span",
-            "li:nth-child(4) > .card[type=\"button\"] > .card-text > strong"
+            "li:nth-child(4) > .card[type=\"button\"] > .card-text > strong",
+            "li:nth-child(4) > .card[type=\"button\"] > .card-text > span"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1200,6 +1129,18 @@
                 "fontWeight": "bold",
                 "messageKey": "bgGradient"
               }
+            },
+            {
+              "target": "li:nth-child(4) > .card[type=\"button\"] > .card-text > span",
+              "html": "<span>19 oct 2025 · 35 fotos</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
             }
           ]
         }
@@ -1279,21 +1220,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1364,21 +1296,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1463,21 +1386,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1593,21 +1507,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span:nth-child(1)",
             "#refresh-btn",
             "#search-label > span"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span:nth-child(1)",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1678,21 +1583,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1763,23 +1659,14 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 5,
+          "count": 4,
           "targets": [
-            "#transfers-btn > span:nth-child(1)",
             "#refresh-btn",
             "#search-label > span",
             "#player-toggle",
             "#player-close"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span:nth-child(1)",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1866,21 +1753,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -1902,10 +1780,40 @@
       ]
     },
     "30-transferencias": {
-      "title": "Transferencias: subida en curso (velocidad y tiempo), descarga, en espera, en cola, conflicto, fallidas y hechas",
-      "scope": "#transfers-popover",
+      "title": "Actividad: necesita tu atención (conflicto, rechazado, fallido, esperando al disco), en curso (velocidad y tiempo), en cola y terminadas",
+      "scope": "#activity",
       "violations": [],
-      "incomplete": []
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(1)",
+            ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(3)"
+          ],
+          "nodes": [
+            {
+              "target": ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(1)",
+              "html": "<span aria-hidden=\"true\">↑ </span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            },
+            {
+              "target": ".activity-totals-sub > span[aria-hidden=\"true\"]:nth-child(3)",
+              "html": "<span aria-hidden=\"true\">↓ </span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
     },
     "34-aviso-info": {
       "title": "Aviso informativo: «Aquí no se puede subir…»",
@@ -2076,21 +1984,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -2175,21 +2074,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -2408,21 +2298,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -2538,21 +2419,12 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 3,
+          "count": 2,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -2629,22 +2501,13 @@
           "impact": "serious",
           "help": "Elements must meet minimum color contrast ratio thresholds",
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
-          "count": 4,
+          "count": 3,
           "targets": [
-            "#transfers-btn > span[aria-hidden=\"true\"]",
             "#refresh-btn",
             "#search-label > span[aria-hidden=\"true\"]",
             "#folder-subtitle"
           ],
           "nodes": [
-            {
-              "target": "#transfers-btn > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">⇅</span>",
-              "failure": "Fix any of the following: Element content contains only non-text characters",
-              "contrast": {
-                "messageKey": "nonBmp"
-              }
-            },
             {
               "target": "#refresh-btn",
               "html": "<button id=\"refresh-btn\" class=\"icon-btn small\" title=\"Recargar (⌘R)\" aria-label=\"Recargar\"> ↻ </button>",
@@ -2676,6 +2539,12 @@
           ]
         }
       ]
+    },
+    "59-transferencias-sesion-caducada": {
+      "title": "Actividad: la sesión caduca con la cola a medias; un solo mensaje, en la cabecera, con «Iniciar sesión…»",
+      "scope": "#activity",
+      "violations": [],
+      "incomplete": []
     }
   }
 }

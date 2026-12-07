@@ -25,7 +25,7 @@ especificidad**; dentro de una capa mandan, como siempre, la especificidad y el 
 | `tokens` | `tokens/primitives.css`, `tokens/semantic.css`, `tokens/components.css` | Solo propiedades personalizadas en `:root`. |
 | `base` | `base.css` | Elementos sin clase: `body`, botones, el foco global. |
 | `components` | `components/*.css` | Piezas reutilizables: iconos (`icon.css`, con `src/icons.ts`), botones, campos, menú, diálogo, tabla, avisos, visor, la marca… |
-| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral (con su pie), lista de una carpeta (también la de Papelera y Enlaces), transferencias, Ajustes, inicio de sesión, Fotos, Lugares, Mover; y el bloque de movimiento reducido, el último. |
+| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: barra superior, barra lateral (con su pie), lista de una carpeta (también la de Papelera y Enlaces), el panel Actividad, Ajustes, inicio de sesión, Fotos, Lugares, Mover; y el bloque de movimiento reducido, el último. |
 | `utilities` | `utilities.css` | `.hidden`, `.spacer`, `.muted`, `.sr-only`: ganan a todo sin `!important`. |
 
 Reglas:
@@ -112,9 +112,10 @@ prototipo junta. No se han fusionado para no mover píxeles:
 - **Escalas**: tamaños 9, 10 y 10,5 → `xs`; 14 → `md` o `lg`; 16, 17 y 18 → `lg` o un
   `xl`; 30 y 42 son glifos (pasarán a tamaños de icono). Pesos 550 y 650. Interlineados
   1, 1,45 y 1,55. Radios 7, 9, 10, 11, 14 y 16, y `circle` frente a `full`. Duraciones
-  100/140/150, 250 y 800/1400. Espacios de 1, 3, 5, 7, 9, 10, 11, 14, 18, 22, 28, 60 y 72 px.
-- **Capas**: el panel de transferencias y el pase de fotos empatan en 60, y el visor (55)
-  queda por debajo del panel y del menú (sistema.md F-16).
+  100/150, 250 y 800. Espacios de 1, 3, 5, 7, 9, 10, 14, 18, 22, 28, 60 y 72 px.
+- **Capas**: Actividad, cuando se superpone al contenido (por debajo de 1100 px), está en
+  30 (`--ui-layer-panel`): por debajo del visor (55), del pase (60), del menú, los
+  diálogos y los avisos. El visor sigue por debajo del menú (sistema.md F-16).
 - **Anchos de diálogo**: `--ui-dialog-width-lg` (720) no se ve hoy: `.photos-card` lleva
   también `.wide`, que le gana (620).
 
@@ -129,7 +130,7 @@ prototipo junta. No se han fusionado para no mover píxeles:
   sombras, `z-index` o duraciones literales en `components/` y `patterns/`.
 - Lo que sigue literal a propósito: medidas propias de una pieza (34 px del botón de
   icono, anchos de columna, `86vh` del diálogo…), grosores de borde, desplazamientos
-  negativos que colocan algo (el contador de ⇅, la línea de recarga), opacidades,
+  negativos que colocan algo (el contador del botón de Actividad, la línea de recarga), opacidades,
   `transform` de las animaciones y desenfoques. Pasarán a tokens de componente cuando la
   fase 3 rehaga cada pieza.
 

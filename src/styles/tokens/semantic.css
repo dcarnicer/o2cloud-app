@@ -25,7 +25,8 @@
   --ui-surface-app: var(--ui-neutral-75); /* fondo de la ventana */
   --ui-surface-toolbar: var(--ui-neutral-0); /* barra superior */
   --ui-surface-sidebar: var(--ui-neutral-0);
-  --ui-surface-raised: var(--ui-neutral-0); /* tabla, menús, popover, diálogos, avisos */
+  --ui-surface-inspector: var(--ui-neutral-0); /* panel Actividad */
+  --ui-surface-raised: var(--ui-neutral-0); /* tabla, menús, diálogos, avisos */
   --ui-surface-sunken: var(--ui-neutral-50); /* cabecera de tabla, listas, bloques de información */
   --ui-surface-inverse: var(--ui-neutral-1000); /* pase de fotos (igual en los dos temas) */
   --ui-surface-inverse-translucent: var(--ui-ink-a94); /* visor (igual en los dos temas) */
@@ -55,7 +56,7 @@
   --ui-accent-subtle-bg: var(--ui-blue-50);
   --ui-accent-subtle-fg: var(--ui-blue-600); /* texto sobre accent-subtle-bg */
   --ui-accent-subtle-border: color-mix(in srgb, var(--ui-accent-solid) 28%, var(--ui-border-default)); /* barra de selección */
-  --ui-accent-subtle-border-strong: color-mix(in srgb, var(--ui-accent-solid) 30%, var(--ui-border-default)); /* ⇅ abierto */
+  --ui-accent-subtle-border-strong: color-mix(in srgb, var(--ui-accent-solid) 30%, var(--ui-border-default)); /* botón de Actividad abierto */
   --ui-accent-glow: color-mix(in srgb, var(--ui-accent-solid) 28%, transparent);
   --ui-accent-glow-strong: color-mix(in srgb, var(--ui-accent-solid) 40%, transparent);
 
@@ -80,9 +81,8 @@
 
   /* ---- Progreso y transferencias ---- */
   --ui-progress-track: var(--ui-neutral-50); /* con borde interior (shadow-track) */
-  --ui-progress-track-strong: var(--ui-neutral-200); /* sin borde: mini barra de ⇅, anillo del spinner */
-  --ui-progress-fill: var(--ui-blue-600); /* también la subida en la cola */
-  --ui-transfer-download: var(--ui-violet-500);
+  --ui-progress-track-strong: var(--ui-neutral-200); /* sin borde: anillo del spinner */
+  --ui-progress-fill: var(--ui-blue-600); /* subidas y descargas: la dirección la dicen la flecha y el texto */
 
   /* ---- Estados ---- */
   --ui-success-fg: var(--ui-green-600);
@@ -125,7 +125,7 @@
   --ui-elevation-raised: 0 10px 30px var(--ui-neutral-900-a8); /* tabla */
   --ui-elevation-toast: 0 10px 30px var(--ui-neutral-900-a8);
   --ui-elevation-menu: 0 18px 50px var(--ui-neutral-900-a18);
-  --ui-elevation-overlay: 0 18px 50px var(--ui-neutral-900-a18); /* panel de transferencias */
+  --ui-elevation-overlay: 0 18px 50px var(--ui-neutral-900-a18); /* Actividad sobre el contenido */
   --ui-elevation-modal: 0 24px 70px var(--ui-black-a28); /* igual en los dos temas */
   --ui-elevation-player: 0 0 0 1px var(--ui-border-default), 0 6px 20px var(--ui-black-a18);
   --ui-shadow-control: 0 1px 3px var(--ui-black-a18), 0 0 0 1px var(--ui-border-default);
@@ -148,6 +148,7 @@
     --ui-surface-app: var(--ui-navy-900);
     --ui-surface-toolbar: var(--ui-navy-850);
     --ui-surface-sidebar: var(--ui-navy-850);
+    --ui-surface-inspector: var(--ui-navy-850);
     --ui-surface-raised: var(--ui-navy-850);
     --ui-surface-sunken: var(--ui-navy-875);
 
@@ -182,7 +183,6 @@
     --ui-progress-track: var(--ui-navy-875);
     --ui-progress-track-strong: var(--ui-navy-750);
     --ui-progress-fill: var(--ui-blue-400);
-    --ui-transfer-download: var(--ui-violet-400);
 
     --ui-success-fg: var(--ui-green-400);
     --ui-success-solid: var(--ui-green-400);

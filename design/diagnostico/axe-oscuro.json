@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 18:36",
+  "generated": "2026-12-07 19:27",
   "tool": "axe-core",
   "tags": [
     "wcag2a",
@@ -77,7 +77,7 @@
     },
     "transferencias": {
       "title": "transferencias",
-      "scope": "#transfers-popover",
+      "scope": "#activity",
       "violations": []
     },
     "arrastrar": {

@@ -576,6 +576,12 @@
     if (entry.once) callbacks.delete(id);
     entry.callback(data);
   }
+  /** El backend cambia la cola: queue_view la devuelve y se avisa. */
+  function changeQueue(change) {
+    queue = { ...queue, ...clone(change) };
+    emit("queue-changed", clone(queue));
+  }
+
   function emit(event, payload) {
     const list = listeners.get(event) ?? [];
     for (const listener of list) runCallback(listener.handler, { event, id: listener.id, payload: clone(payload) });
@@ -688,17 +694,44 @@
       const index = F.photos.assets.findIndex((a) => a.id === assetId);
       return { data: F.photos.pngs[Math.max(0, index) % F.photos.pngs.length] };
     },
+    // La cola cambia como en el backend (src-tauri/src/queue.rs) y lo avisa
+    // con queue-changed, para que Actividad lo enseñe; nada se ejecuta.
     queue_view: () => queue,
     queue_add: ({ jobs }) => {
-      queue = { ...queue, jobs: [...queue.jobs, ...jobs.map((job) => ({ ...job, state: "queued", message: "", partials: [] }))] };
+      changeQueue({ jobs: [...queue.jobs, ...jobs.map((job) => ({ ...job, state: "queued", message: "", partials: [] }))] });
       return null;
     },
-    queue_remove: () => ({ trashed: 0, kept: 0 }),
-    queue_retry: () => null,
-    queue_pause: () => null,
-    queue_resume: () => null,
-    queue_clear_finished: () => ({ trashed: 0, kept: 0 }),
-    queue_conflicts_answered: () => null,
+    queue_remove: ({ id }) => {
+      changeQueue({ jobs: queue.jobs.filter((job) => job.id !== id) });
+      return { trashed: 0, kept: 0 };
+    },
+    queue_retry: ({ ids }) => {
+      const again = queue.jobs.filter((job) => job.state === "failed" && ids.includes(job.id));
+      changeQueue({
+        jobs: [...queue.jobs.filter((job) => !again.includes(job)), ...again.map((job) => ({ ...job, state: "queued", message: "" }))],
+      });
+      return null;
+    },
+    queue_pause: () => {
+      changeQueue({
+        paused: "user",
+        jobs: queue.jobs.map((job) => (job.state === "running" ? { ...job, state: "queued", message: "En pausa" } : job)),
+      });
+      return null;
+    },
+    queue_resume: () => {
+      changeQueue({ paused: null, jobs: queue.jobs.map((job) => (job.state === "queued" ? { ...job, message: "" } : job)) });
+      return null;
+    },
+    queue_clear_finished: () => {
+      const finished = (job) => (job.state === "done" || job.state === "failed") && !job.conflicts?.length;
+      changeQueue({ jobs: queue.jobs.filter((job) => !finished(job)) });
+      return { trashed: 0, kept: 0 };
+    },
+    queue_conflicts_answered: ({ id }) => {
+      changeQueue({ jobs: queue.jobs.map((job) => (job.id === id ? { ...job, conflicts: [] } : job)) });
+      return null;
+    },
     cli_debug_report: () => "/Users/usuario/Desktop/o2cloud-informe.zip",
   };
 
@@ -781,7 +814,7 @@
     /** El backend cambia la cola: queue_view la devuelve y se avisa. */
     setQueue(view) {
       queue = clone(view);
-      emit("queue-changed", queue);
+      emit("queue-changed", clone(queue));
     },
     /**
      * Progreso de una transferencia en pasos de `every` ms (para su velocidad).

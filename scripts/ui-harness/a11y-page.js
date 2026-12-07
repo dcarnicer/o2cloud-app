@@ -216,7 +216,7 @@
       const fraction = visibleFraction(el);
       const offscreenX = r.right > innerWidth + 0.5 || r.left < -0.5;
       if (fraction < min && (offscreenX || fraction > 0)) {
-        const scroller = el.closest(".table-wrap, .queue-list, .modal-card, .photos-list, .move-list, .shares-list, .library-conflict-list, .cards, .sidebar");
+        const scroller = el.closest(".table-wrap, .activity-body, .modal-card, .photos-list, .move-list, .shares-list, .library-conflict-list, .cards, .sidebar");
         const verticalOnly = scroller && !offscreenX;
         if (!verticalOnly) out.push({ ...describe(el), fraction });
       }
