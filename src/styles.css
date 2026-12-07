@@ -2463,6 +2463,11 @@ h1.brand {
   outline-offset: 3px;
 }
 
+/* With a card open, the places' names don't show behind it. */
+.leaflet-container:has(.leaflet-popup) .leaflet-tooltip {
+  display: none;
+}
+
 /* «Ver todos», over the map. */
 .map-fit-all {
   display: inline-flex;
