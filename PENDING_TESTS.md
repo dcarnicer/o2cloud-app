@@ -1208,7 +1208,15 @@ decidir.
       por Rosetta) leen la sesión sin preguntar. Por eso CI firma el CLI
       incluido con el certificado de la app («Sign the bundled o2cloud CLI
       (macOS)»); el mismo comando se probó aquí con otra identidad.
-- [ ] Tests en vivo (`live_*`) con la 2.2.0 contra la cuenta real.
+- [x] Tests en vivo con la 2.2.0 (universal, firmada como en CI) contra la
+      cuenta real, con la sesión en el llavero: `live_folder_room`,
+      `live_labels`, `live_organize`, `live_thumbnails`, `live_trash`,
+      `live_whole_files`, `live_download_dir`, `live_sync` y `live_cli`, 9 de
+      9 en 227 s (`live_unanswered` necesita un CLI de depuración).
+- [x] La app de la rama (`tauri dev`) con la 0.5.6 cerrada: carga la cola y
+      la biblioteca de la 0.5.6, entra sola con las cookies de su ventana de
+      acceso (la 2.2.0 guarda la sesión en el llavero, sin diálogos) y se usa
+      con normalidad.
 - [ ] Llavero con la release: la app publicada (CLI firmado en CI con el
       certificado propio) al actualizar desde la 0.5.6 mueve la sesión sin
       volver a entrar y sin preguntar; tras una segunda release con otro CLI,
