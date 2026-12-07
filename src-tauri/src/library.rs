@@ -619,8 +619,7 @@ pub async fn ensure_folder(app: &AppHandle, cli_path: &Path) -> Result<u64, Stri
         "--json".to_string(),
         LIBRARY_FOLDER.to_string(),
     ];
-    let output = cli::run(app, cli_path, &args).await?;
-    let created: MkdirOutput = cli::parse_json(&output)?;
+    let created = MkdirOutput::from_envelope(cli::run_envelope_ok(app, cli_path, &args).await?)?;
     Ok(created.id)
 }
 
@@ -634,7 +633,7 @@ pub async fn list_snapshots(
         "--json".to_string(),
         folder_id.to_string(),
     ];
-    let listing: LsResponse = cli::run_json(app, cli_path, &args).await?;
+    let listing = LsResponse::from_envelope(cli::run_envelope_ok(app, cli_path, &args).await?);
     Ok(listing
         .files
         .into_iter()
@@ -705,8 +704,10 @@ pub async fn upload_snapshot(
 }
 
 pub async fn delete_snapshot(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
-    let args = vec!["rm".to_string(), id.to_string()];
-    cli::run(app, cli_path, &args).await.map(|_| ())
+    let args = vec!["rm".to_string(), id.to_string(), "--json".to_string()];
+    cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args)
+        .await
+        .map(|_| ())
 }
 
 /// Remove the snapshots downloaded for merging and the ones prepared here.

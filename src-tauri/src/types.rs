@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-/// A folder as returned by `o2cloud ls --json`.
+use crate::cli_schema::{Action, Envelope, Item, Kind};
+
+/// A folder as the app keeps it: in a folder's listing (`LsResponse`, also
+/// saved on disk by `cache`) and for the front. Its serde shape is what CLI
+/// 1.x printed and the app 0.5.6 saved; the CLI's 2.x items are mapped into
+/// it (`from_item`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFolder {
     pub id: u64,
@@ -14,7 +19,8 @@ pub struct RemoteFolder {
     pub size: u64,
 }
 
-/// A media item as returned by `o2cloud ls --json`.
+/// A file as the app keeps it. As with `RemoteFolder`, its serde shape is
+/// the one from before 2.x, and `from_item` maps the CLI's items into it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RemoteFile {
     pub id: u64,
@@ -34,7 +40,9 @@ pub struct RemoteFile {
     pub path: Option<String>,
 }
 
-/// Raw JSON shape produced by `o2cloud ls --json`.
+/// A folder's listing as the app keeps it, and saves it in its listing
+/// cache (`cache`, `listings.json`): the shape CLI 1.x printed, so what the
+/// app 0.5.6 saved still loads. `from_envelope` reads the CLI's `ls`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LsResponse {
     #[serde(default)]
@@ -43,6 +51,81 @@ pub struct LsResponse {
     pub folders: Vec<RemoteFolder>,
     #[serde(default)]
     pub files: Vec<RemoteFile>,
+}
+
+/// A file or folder as the CLI lists it (schema 2): `ls`, `ls -a`, `find`,
+/// `media`, `labels <id>`. A file stored in parts is listed as its parts
+/// (`.001`, `.002`…), one ID each.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ListedItem {
+    #[serde(flatten)]
+    pub item: Item,
+    /// How many files a folder of `ls` has (`null` with `--folder-only`;
+    /// none in `find`).
+    #[serde(default)]
+    pub files: Option<u64>,
+}
+
+/// The `summary` of `ls --json`: the folder's path (none with `-a`).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ListingSummary {
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+impl RemoteFolder {
+    /// A folder the CLI listed; `None` for a file, or a folder with no ID.
+    /// Its size and file count are 0 where the CLI doesn't say (`find`,
+    /// `ls --folder-only`).
+    pub fn from_item(listed: ListedItem) -> Option<Self> {
+        if listed.item.kind != Some(Kind::Folder) {
+            return None;
+        }
+        Some(Self {
+            id: listed.item.id()?,
+            name: folder_name_or_unnamed(listed.item.name),
+            files: listed.files.unwrap_or(0),
+            size: listed.item.size.unwrap_or(0),
+        })
+    }
+}
+
+impl RemoteFile {
+    /// A file the CLI listed (one part of a file stored in parts is a file
+    /// of its own); `None` for a folder, or a file with no ID.
+    pub fn from_item(item: Item) -> Option<Self> {
+        if item.kind != Some(Kind::File) {
+            return None;
+        }
+        Some(Self {
+            id: item.id()?,
+            name: item.name.unwrap_or_default(),
+            size: item.size,
+            date: item.date,
+            added: item.added,
+            path: item.path,
+        })
+    }
+}
+
+impl LsResponse {
+    /// What `ls --json` (or `ls -a --json`) listed: its folders, then its
+    /// files; anything else is left out.
+    pub fn from_envelope(envelope: Envelope<ListedItem, ListingSummary>) -> Self {
+        let mut listing = Self {
+            path: envelope.summary.path.unwrap_or_default(),
+            folders: Vec::new(),
+            files: Vec::new(),
+        };
+        for listed in envelope.items {
+            match listed.item.kind {
+                Some(Kind::Folder) => listing.folders.extend(RemoteFolder::from_item(listed)),
+                Some(Kind::File) => listing.files.extend(RemoteFile::from_item(listed.item)),
+                _ => {}
+            }
+        }
+        listing
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -340,12 +423,27 @@ pub struct StatusSummary {
     pub storage: Option<CliStorage>,
 }
 
-/// Raw shape produced by `o2cloud mkdir --json`.
-#[derive(Debug, Clone, Deserialize)]
+/// The folder `o2cloud mkdir -p --json <path>` made or found.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MkdirOutput {
     pub id: u64,
-    #[serde(default)]
+    /// False when it was there already.
     pub created: bool,
+}
+
+impl MkdirOutput {
+    /// From a run that worked: the CLI gives one item per folder of the
+    /// path, `created` or `exists`; the last one is the folder asked for.
+    pub fn from_envelope(envelope: Envelope<Item, serde_json::Value>) -> Result<Self, String> {
+        let last = envelope.items.last();
+        let id = last
+            .and_then(Item::id)
+            .ok_or_else(|| "El CLI no devolvió el ID de la carpeta.".to_string())?;
+        Ok(Self {
+            id,
+            created: last.is_some_and(|item| item.action == Some(Action::Created)),
+        })
+    }
 }
 
 /// Raw shape produced by `o2cloud upload --json`. From 0.9.0 on, a file the
@@ -439,12 +537,17 @@ fn unnamed_folder() -> String {
 }
 
 fn folder_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let name = null_as_empty(deserializer)?;
-    Ok(if name.is_empty() {
-        UNNAMED_FOLDER.to_string()
-    } else {
-        name
-    })
+    Ok(folder_name_or_unnamed(Option::<String>::deserialize(
+        deserializer,
+    )?))
+}
+
+/// A folder's name, or «(sin nombre)» for none.
+fn folder_name_or_unnamed(name: Option<String>) -> String {
+    match name {
+        Some(name) if !name.is_empty() => name,
+        _ => UNNAMED_FOLDER.to_string(),
+    }
 }
 
 /// A tag's text, trimmed and without control characters. Empty, `null` or
@@ -476,8 +579,23 @@ fn tag_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Optio
 mod tests {
     use super::*;
 
+    /// What CLI 2.2.0 wrote (tests/fixtures/cli2, MANIFEST.md there).
+    fn fixture<I, S>(name: &str) -> Envelope<I, S>
+    where
+        I: serde::de::DeserializeOwned,
+        S: serde::de::DeserializeOwned + Default,
+    {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cli2")
+            .join(name);
+        let text =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        crate::cli_schema::parse_envelope(&text).unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
     #[test]
     fn a_folder_with_no_name_is_listed() {
+        // As a listing saved by the app 0.5.6 (CLI 1.x's shape).
         let listing: LsResponse = serde_json::from_str(
             r#"{"path":"/","folders":[{"id":7,"name":""},{"id":8},{"id":9,"name":null},{"id":10,"name":"Fotos"}],"files":[]}"#,
         )
@@ -487,6 +605,107 @@ mod tests {
             names,
             [UNNAMED_FOLDER, UNNAMED_FOLDER, UNNAMED_FOLDER, "Fotos"]
         );
+        // And as CLI 2.x lists it.
+        let envelope = crate::cli_schema::parse_envelope(
+            r#"{"schema":2,"command":"ls","run":"r","items":[{"kind":"folder","ids":[7],"name":"","path":"/","folderid":1,"files":0,"size":0},{"kind":"folder","ids":[9],"name":null,"path":"/","folderid":1,"files":null,"size":null}],"summary":{"path":"/"}}"#,
+        )
+        .unwrap();
+        let listing = LsResponse::from_envelope(envelope);
+        let names: Vec<&str> = listing.folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, [UNNAMED_FOLDER, UNNAMED_FOLDER]);
+    }
+
+    #[test]
+    fn reads_ls_as_cli_2_2_writes_it() {
+        // The root: its folders (the app's hidden one too), its own files
+        // and the phone's photos, which have no folder.
+        let root = LsResponse::from_envelope(fixture("ls-root.json"));
+        assert_eq!(root.path, "/");
+        let folders: Vec<(u64, &str, u64, u64)> = root
+            .folders
+            .iter()
+            .map(|f| (f.id, f.name.as_str(), f.files, f.size))
+            .collect();
+        assert_eq!(
+            folders,
+            [
+                (6, ".o2cloud-gui", 1, 2048),
+                (5, "Documentos", 1, 180000),
+                (2, "Fotos", 6, 4986236800),
+                (4, "Música", 3, 10100000),
+            ]
+        );
+        let files: Vec<(u64, &str)> = root.files.iter().map(|f| (f.id, f.name.as_str())).collect();
+        assert_eq!(files, [(111, "IMG_0001.jpg"), (112, "notas.txt")]);
+        let photo = &root.files[0];
+        assert_eq!(photo.size, Some(3100000));
+        assert_eq!(photo.date.as_deref(), Some("2026-10-05T11:00:00Z"));
+        assert_eq!(photo.added.as_deref(), Some("2026-11-30T08:15:00Z"));
+        assert_eq!(photo.path.as_deref(), Some("/IMG_0001.jpg"));
+
+        // A folder by ID: a file stored in parts is its parts, one ID each.
+        let fotos = LsResponse::from_envelope(fixture("ls-folder.json"));
+        assert_eq!(fotos.path, "/Fotos");
+        assert_eq!(fotos.folders.len(), 1);
+        let ids: Vec<u64> = fotos.files.iter().map(|f| f.id).collect();
+        assert_eq!(ids, [101, 106, 107, 104]);
+        assert_eq!(fotos.files[1].name, "vacaciones.mov.001");
+
+        // By path; `--folder-only`, whose folders don't say what they hold.
+        let by_path = LsResponse::from_envelope(fixture("ls-folder-path.json"));
+        assert_eq!(
+            (by_path.path.as_str(), by_path.files.len()),
+            ("/Fotos/2024", 2)
+        );
+        let own = LsResponse::from_envelope(fixture("ls-root-folder-only.json"));
+        assert_eq!(own.files.iter().map(|f| f.id).collect::<Vec<_>>(), [112]);
+        assert!(own.folders.iter().all(|f| f.files == 0 && f.size == 0));
+        let empty = LsResponse::from_envelope(fixture("ls-empty-folder.json"));
+        assert!(empty.folders.is_empty() && empty.files.is_empty());
+
+        // `ls -a`: every file, no path.
+        let all = LsResponse::from_envelope(fixture("ls-all.json"));
+        assert_eq!((all.path.as_str(), all.files.len()), ("", 13));
+        assert!(all.folders.is_empty());
+
+        // What the app keeps reads back as it saved it (see `cache`).
+        let saved: LsResponse =
+            serde_json::from_str(&serde_json::to_string(&root).unwrap()).unwrap();
+        assert_eq!(saved.folders[3].name, "Música");
+        assert_eq!(saved.files[1].added, root.files[1].added);
+    }
+
+    #[test]
+    fn reads_the_folder_mkdir_made_or_found() {
+        // `mkdir -p /Fotos/2025/Verano`: one item per folder of the path.
+        let made = MkdirOutput::from_envelope(fixture("mkdir.json")).unwrap();
+        assert_eq!(
+            made,
+            MkdirOutput {
+                id: 1002,
+                created: true
+            }
+        );
+        // The app's library folder, already there.
+        let found = MkdirOutput::from_envelope(fixture("mkdir-exists.json")).unwrap();
+        assert_eq!(
+            found,
+            MkdirOutput {
+                id: 7,
+                created: false
+            }
+        );
+        // O2's folder limit: the run's error, for the caller (it has the
+        // folder that was there, not the one asked for).
+        let refused: Envelope<Item, serde_json::Value> = fixture("mkdir-folder-limit.json");
+        let error = refused.error.as_ref().unwrap();
+        assert_eq!(error.sapi_code.as_deref(), Some("FOL-1035"));
+        assert!(error.message.contains("FOL-1035"));
+        let none: Envelope<Item, serde_json::Value> = crate::cli_schema::parse_envelope(
+            r#"{"schema":2,"command":"mkdir","run":"r","items":[],"summary":{}}"#,
+        )
+        .unwrap();
+        assert!(MkdirOutput::from_envelope(none).is_err());
     }
 
     #[test]

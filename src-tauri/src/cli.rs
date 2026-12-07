@@ -544,15 +544,18 @@ pub async fn run_exit(app: &AppHandle, path: &Path, args: &[String]) -> Result<C
     .await
 }
 
-/// Like `run`, with extra environment variables. Used for secrets such as the
-/// login cookies, which would otherwise show up in the process list.
+/// Like `run_exit`, with extra environment variables. Used for secrets such
+/// as the login cookies, which would otherwise show up in the process list.
 pub async fn run_with_env(
     app: &AppHandle,
     path: &Path,
     args: &[String],
     env: &[(&str, &str)],
-) -> Result<CliOutput, String> {
-    run_watched_with_env(app, path, args, env, |_| ControlFlow::Continue(())).await
+) -> Result<CliExit, String> {
+    run_inner(app, path, args, env, None, None, None, |_| {
+        ControlFlow::Continue(())
+    })
+    .await
 }
 
 /// How often `run_watched` samples a running CLI.

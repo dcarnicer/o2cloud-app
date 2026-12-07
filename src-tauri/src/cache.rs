@@ -330,6 +330,48 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// The listings the app 0.5.6 (CLI 1.9.1) saved keep loading after the
+    /// move to CLI 2.x: the file holds the app's own `LsResponse`, not the
+    /// CLI's output. One the app can't read is dropped: it's only a cache.
+    #[test]
+    fn loads_the_listings_the_app_0_5_6_saved() {
+        let path = std::env::temp_dir().join(format!(
+            "o2cloud-listings-056-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let saved = format!(
+            r#"{{"path:/":{{"fetched_at_ms":{},"listing":{{"path":"/","folders":[{{"id":2,"name":"Fotos","files":6,"size":4986236800}},{{"id":8,"name":""}}],"files":[{{"id":111,"name":"IMG_0001.jpg","size":3100000,"date":"2026-10-05T11:00:00Z","added":"2026-11-30T08:15:00Z","path":"/IMG_0001.jpg"}},{{"id":112,"name":"notas.txt","size":1024,"date":null,"path":"/notas.txt"}}]}}}},"id:2":{{"fetched_at_ms":{},"listing":{{"path":"/Fotos","folders":[],"files":[]}}}}}}"#,
+            now_ms() - 60_000,
+            now_ms() - 10 * TTL.as_millis() as u64,
+        );
+        std::fs::write(&path, saved).unwrap();
+
+        let cache = ListingCache::load(Some(path.clone()));
+        let root = cache.get("path:/").expect("the saved root listing");
+        assert!(!root.stale);
+        assert_eq!(root.listing.folders[0].files, 6);
+        assert_eq!(root.listing.folders[1].name, crate::types::UNNAMED_FOLDER);
+        assert_eq!(root.listing.files[0].id, 111);
+        assert_eq!(root.listing.files[1].added, None);
+        // Older than the TTL: shown, and listed again in the background.
+        assert!(cache.get("id:2").expect("the saved folder").stale);
+
+        // Not what the app saves: an empty cache, no error.
+        std::fs::write(&path, r#"{"schema":2,"command":"ls","items":[]}"#).unwrap();
+        assert!(
+            ListingCache::load(Some(path.clone()))
+                .get("path:/")
+                .is_none()
+        );
+        std::fs::write(&path, "{not json").unwrap();
+        assert!(
+            ListingCache::load(Some(path.clone()))
+                .get("path:/")
+                .is_none()
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn stale_disk_entries_are_marked_for_refreshing() {
         let cache = ListingCache::default();
