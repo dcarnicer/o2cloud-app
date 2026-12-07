@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+  <title>Cúmulo · marca A «Nube»</title>
+  <!-- La silueta del cúmulo del icono A, a una tinta (currentColor), en la cuadrícula de 24
+       de los iconos de la interfaz. Base plana en y = 19,56. -->
+  <defs>
+    <clipPath id="marca-a-base"><rect x="0" y="0" width="24" height="19.56"/></clipPath>
+  </defs>
+  <g clip-path="url(#marca-a-base)">
+    <circle cx="12.77" cy="8.28" r="3.85"/>
+    <circle cx="9.95" cy="9.63" r="3.08"/>
+    <circle cx="15.91" cy="9.95" r="3.14"/>
+    <circle cx="7.64" cy="12.77" r="3.53"/>
+    <circle cx="12.71" cy="12.13" r="4.1"/>
+    <circle cx="17.58" cy="13.15" r="3.46"/>
+    <rect x="5.08" y="15.59" width="13.97" height="3.97"/>
+    <circle cx="5.08" cy="16.49" r="3.08"/>
+    <circle cx="9.56" cy="15.97" r="3.78"/>
+    <circle cx="14.69" cy="15.85" r="3.97"/>
+    <circle cx="19.05" cy="16.74" r="2.95"/>
+  </g>
+</svg>

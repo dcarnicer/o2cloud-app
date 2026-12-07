@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+  <title>Cúmulo · marca C «Ventana»</title>
+  <!-- El hueco con forma de nube del icono C como contorno de 2 unidades (el trazo de los
+       iconos Lucide de la interfaz), con el sol y la colina de la foto dentro. Una tinta. -->
+  <defs>
+    <clipPath id="marca-c-dentro">
+      <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z"/>
+    </clipPath>
+  </defs>
+  <path d="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z"/>
+  <g clip-path="url(#marca-c-dentro)" fill="currentColor" stroke="none">
+    <circle cx="9.4" cy="12.1" r="1.6"/>
+    <path d="M 2 17.4 C 8 17.4 12.4 15.9 22 12.8 L 22 20 L 2 20 Z"/>
+  </g>
+</svg>

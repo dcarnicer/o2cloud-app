@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Cúmulo · concepto A «Nube»</title>
+  <!--
+    Un cúmulo de buen tiempo, alto y mullido, con la base plana y la luz del sol
+    entrando por arriba a la derecha, sobre un cielo de azul profundo a claro.
+    Cuadrícula de macOS: lienzo 1024, cuerpo 824 × 824 en (100, 100), esquina continua
+    de radio 185,4 (herramientas/squircle.mjs) y sombra dentro del lienzo.
+  -->
+  <defs>
+    <path id="cuerpo" d="M 383.41 100 L 640.59 100 C 722.19 100 763 100 799.79 112.14 L 806.92 113.89 C 854.88 131.34 892.66 169.12 910.11 217.08 L 911.86 224.21 C 924 261 924 301.81 924 383.41 L 924 640.59 C 924 722.19 924 763 911.86 799.79 L 910.11 806.92 C 892.66 854.88 854.88 892.66 806.92 910.11 L 799.79 911.86 C 763 924 722.19 924 640.59 924 L 383.41 924 C 301.81 924 261 924 224.21 911.86 L 217.08 910.11 C 169.12 892.66 131.34 854.88 113.89 806.92 L 112.14 799.79 C 100 763 100 722.19 100 640.59 L 100 383.41 C 100 301.81 100 261 112.14 224.21 L 113.89 217.08 C 131.34 169.12 169.12 131.34 217.08 113.89 L 224.21 112.14 C 261 100 301.81 100 383.41 100 Z"/>
+    <clipPath id="recorte"><use href="#cuerpo"/></clipPath>
+
+    <!-- Sombra estándar: una cercana y otra amplia, las dos dentro del lienzo -->
+    <filter id="sombra-cerca" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="sombra-lejos" x="-15%" y="-15%" width="130%" height="135%"><feGaussianBlur stdDeviation="14"/></filter>
+
+    <!-- Cielo: azul cobalto arriba, claro en el horizonte -->
+    <linearGradient id="cielo" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F49B6"/>
+      <stop offset="0.5" stop-color="#3B7BE0"/>
+      <stop offset="1" stop-color="#93C3F2"/>
+    </linearGradient>
+    <radialGradient id="sol" cx="900" cy="120" r="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="0.7" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Cada bocanada: luz de arriba a la derecha, panza fría. Se pintan de atrás adelante:
+         la parte de arriba, iluminada, de la de delante se recorta contra la panza en
+         sombra de la de detrás, y eso dibuja la coliflor del cúmulo. -->
+    <linearGradient id="bocanada" x1="0.72" y1="0" x2="0.28" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.42" stop-color="#FAFCFF"/>
+      <stop offset="0.78" stop-color="#E0E8F8"/>
+      <stop offset="1" stop-color="#C4D2EE"/>
+    </linearGradient>
+    <!-- Las de la fila de delante casi no se oscurecen: la sombra de la panza es común -->
+    <linearGradient id="delante" x1="0.72" y1="0" x2="0.28" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.6" stop-color="#F8FAFE"/>
+      <stop offset="1" stop-color="#E6ECF9"/>
+    </linearGradient>
+    <!-- Panza en sombra y base plana -->
+    <linearGradient id="panza" x1="0" y1="590" x2="0" y2="714" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A66B8" stop-opacity="0"/>
+      <stop offset="0.6" stop-color="#4A66B8" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#3D58A8" stop-opacity="0.30"/>
+    </linearGradient>
+    <!-- Luz cálida del sol en los bordes de arriba a la derecha -->
+    <radialGradient id="borde-calido" cx="720" cy="250" r="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF3DE" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#FFF3DE" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Brillo de material del cuerpo -->
+    <linearGradient id="material" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.05"/>
+    </linearGradient>
+
+    <!-- Silueta (para las capas de luz y sombra) y línea de base plana -->
+    <clipPath id="base-plana"><rect x="100" y="100" width="824" height="614"/></clipPath>
+    <clipPath id="nube">
+      <circle cx="536" cy="362" r="120"/>
+      <circle cx="448" cy="404" r="96"/>
+      <circle cx="634" cy="414" r="98"/>
+      <circle cx="376" cy="502" r="110"/>
+      <circle cx="534" cy="482" r="128"/>
+      <circle cx="686" cy="514" r="108"/>
+      <rect x="296" y="590" width="436" height="124"/>
+      <circle cx="296" cy="618" r="96"/>
+      <circle cx="436" cy="602" r="118"/>
+      <circle cx="596" cy="598" r="124"/>
+      <circle cx="732" cy="626" r="92"/>
+    </clipPath>
+  </defs>
+
+  <g id="sombra">
+    <use href="#cuerpo" transform="translate(0 12)" fill="#000" opacity="0.22" filter="url(#sombra-lejos)"/>
+    <use href="#cuerpo" transform="translate(0 4)" fill="#000" opacity="0.18" filter="url(#sombra-cerca)"/>
+  </g>
+
+  <g id="icono" clip-path="url(#recorte)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#cielo)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#sol)"/>
+
+    <g transform="translate(0 26)">
+    <g clip-path="url(#base-plana)">
+      <!-- de atrás adelante: corona, fila del medio, fila de delante -->
+      <g fill="url(#bocanada)">
+        <circle cx="536" cy="362" r="120"/>
+        <circle cx="448" cy="404" r="96"/>
+        <circle cx="634" cy="414" r="98"/>
+        <circle cx="376" cy="502" r="110"/>
+        <circle cx="534" cy="482" r="128"/>
+        <circle cx="686" cy="514" r="108"/>
+      </g>
+      <g fill="url(#delante)">
+        <rect x="296" y="590" width="436" height="124"/>
+        <circle cx="296" cy="618" r="96"/>
+        <circle cx="436" cy="602" r="118"/>
+        <circle cx="596" cy="598" r="124"/>
+        <circle cx="732" cy="626" r="92"/>
+      </g>
+      <g clip-path="url(#nube)">
+        <rect x="100" y="100" width="824" height="614" fill="url(#panza)"/>
+        <rect x="100" y="100" width="824" height="614" fill="url(#borde-calido)"/>
+      </g>
+    </g>
+    </g>
+
+    <rect x="100" y="100" width="824" height="824" fill="url(#material)"/>
+  </g>
+</svg>

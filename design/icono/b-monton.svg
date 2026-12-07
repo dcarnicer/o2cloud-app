@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Cúmulo · concepto B «Montón»</title>
+  <!--
+    «Cúmulo» también es un montón de cosas. Tres piezas blandas apiladas (dos abajo y
+    una encima, como se apila cualquier cosa) cuyo contorno es el de un cúmulo: de lejos,
+    una nube; de cerca, lo que guardas, amontonado.
+    Cuadrícula de macOS: lienzo 1024, cuerpo 824 × 824 en (100, 100), esquina continua
+    de radio 185,4 (herramientas/squircle.mjs) y sombra dentro del lienzo.
+  -->
+  <defs>
+    <path id="cuerpo" d="M 383.41 100 L 640.59 100 C 722.19 100 763 100 799.79 112.14 L 806.92 113.89 C 854.88 131.34 892.66 169.12 910.11 217.08 L 911.86 224.21 C 924 261 924 301.81 924 383.41 L 924 640.59 C 924 722.19 924 763 911.86 799.79 L 910.11 806.92 C 892.66 854.88 854.88 892.66 806.92 910.11 L 799.79 911.86 C 763 924 722.19 924 640.59 924 L 383.41 924 C 301.81 924 261 924 224.21 911.86 L 217.08 910.11 C 169.12 892.66 131.34 854.88 113.89 806.92 L 112.14 799.79 C 100 763 100 722.19 100 640.59 L 100 383.41 C 100 301.81 100 261 112.14 224.21 L 113.89 217.08 C 131.34 169.12 169.12 131.34 217.08 113.89 L 224.21 112.14 C 261 100 301.81 100 383.41 100 Z"/>
+    <clipPath id="recorte"><use href="#cuerpo"/></clipPath>
+    <filter id="sombra-cerca" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="4"/></filter>
+    <filter id="sombra-lejos" x="-15%" y="-15%" width="130%" height="135%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="contacto" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="suelo" x="-20%" y="-300%" width="140%" height="700%"><feGaussianBlur stdDeviation="16"/></filter>
+
+    <linearGradient id="fondo" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6664EA"/>
+      <stop offset="1" stop-color="#3B35B4"/>
+    </linearGradient>
+    <radialGradient id="luz" cx="512" cy="150" r="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="material" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="0.3" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.06"/>
+    </linearGradient>
+
+    <linearGradient id="pieza-1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3F2FF"/>
+      <stop offset="1" stop-color="#D3D1F6"/>
+    </linearGradient>
+    <linearGradient id="pieza-2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E1E2F8"/>
+    </linearGradient>
+    <linearGradient id="pieza-3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#ECEBFB"/>
+    </linearGradient>
+
+    <path id="abajo-izq" d="M 206 690 L 206 632 A 112 112 0 0 1 318 520 L 428 520 A 112 112 0 0 1 540 632 L 540 690 A 52 52 0 0 1 488 742 L 258 742 A 52 52 0 0 1 206 690 Z"/>
+    <path id="abajo-der" d="M 474 690 L 474 600 A 134 134 0 0 1 608 466 L 684 466 A 134 134 0 0 1 818 600 L 818 690 A 52 52 0 0 1 766 742 L 526 742 A 52 52 0 0 1 474 690 Z"/>
+    <path id="arriba" d="M 320 492 L 320 438 A 152 152 0 0 1 472 286 L 504 286 A 152 152 0 0 1 656 438 L 656 492 A 64 64 0 0 1 592 556 L 384 556 A 64 64 0 0 1 320 492 Z"/>
+    <clipPath id="clip-abajo-izq"><use href="#abajo-izq"/></clipPath>
+    <clipPath id="clip-abajo"><use href="#abajo-izq"/><use href="#abajo-der"/></clipPath>
+  </defs>
+
+  <g id="sombra">
+    <use href="#cuerpo" transform="translate(0 12)" fill="#000" opacity="0.22" filter="url(#sombra-lejos)"/>
+    <use href="#cuerpo" transform="translate(0 4)" fill="#000" opacity="0.18" filter="url(#sombra-cerca)"/>
+  </g>
+
+  <g id="icono" clip-path="url(#recorte)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#fondo)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#luz)"/>
+
+    <!-- sombra en el suelo: el montón está apoyado -->
+    <ellipse cx="512" cy="746" rx="310" ry="22" fill="#1C1668" opacity="0.40" filter="url(#suelo)"/>
+    <!-- abajo a la izquierda -->
+    <use href="#abajo-izq" fill="url(#pieza-1)"/>
+    <!-- abajo a la derecha, delante de la otra, con su sombra de contacto -->
+    <g clip-path="url(#clip-abajo-izq)">
+      <use href="#abajo-der" transform="translate(-14 10)" fill="#2A2380" opacity="0.30" filter="url(#contacto)"/>
+    </g>
+    <use href="#abajo-der" fill="url(#pieza-2)"/>
+    <!-- encima de las dos, algo torcida: está echada encima, no colocada -->
+    <g clip-path="url(#clip-abajo)">
+      <use href="#arriba" transform="rotate(-4 488 556) translate(0 16)" fill="#2A2380" opacity="0.32" filter="url(#contacto)"/>
+    </g>
+    <use href="#arriba" transform="rotate(-4 488 556)" fill="url(#pieza-3)"/>
+
+    <!-- brillo de material del cuerpo -->
+    <rect x="100" y="100" width="824" height="824" fill="url(#material)"/>
+  </g>
+</svg>

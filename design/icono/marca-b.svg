@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+  <title>Cúmulo · marca B «Montón»</title>
+  <!-- Las tres piezas del icono B en un solo color (currentColor) con tres intensidades: la
+       de detrás al 50 %, la de delante al 75 % y la de encima entera. Cada pieza se recorta
+       con las que tiene delante (máscaras), así las transparencias no se suman. -->
+  <defs>
+    <path id="marca-b-izq" d="M 2 17.9 L 2 15.8 A 3.6 3.6 0 0 1 5.6 12.2 L 9.2 12.2 A 3.6 3.6 0 0 1 12.8 15.8 L 12.8 17.9 A 1.6 1.6 0 0 1 11.2 19.5 L 3.6 19.5 A 1.6 1.6 0 0 1 2 17.9 Z"/>
+    <path id="marca-b-der" d="M 10.6 17.9 L 10.6 14.8 A 4.4 4.4 0 0 1 15 10.4 L 17.6 10.4 A 4.4 4.4 0 0 1 22 14.8 L 22 17.9 A 1.6 1.6 0 0 1 20.4 19.5 L 12.2 19.5 A 1.6 1.6 0 0 1 10.6 17.9 Z"/>
+    <path id="marca-b-arriba" d="M 6.2 12.4 L 6.2 9.9 A 5 5 0 0 1 11.2 4.9 L 12 4.9 A 5 5 0 0 1 17 9.9 L 17 12.4 A 2 2 0 0 1 15 14.4 L 8.2 14.4 A 2 2 0 0 1 6.2 12.4 Z"/>
+    <mask id="marca-b-m-der" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="#fff"/>
+      <use href="#marca-b-arriba" transform="rotate(-4 11.6 14.4)" fill="#000"/>
+    </mask>
+    <mask id="marca-b-m-izq" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+      <rect width="24" height="24" fill="#fff"/>
+      <use href="#marca-b-arriba" transform="rotate(-4 11.6 14.4)" fill="#000"/>
+      <use href="#marca-b-der" fill="#000"/>
+    </mask>
+  </defs>
+  <use href="#marca-b-izq" mask="url(#marca-b-m-izq)" fill-opacity="0.5"/>
+  <use href="#marca-b-der" mask="url(#marca-b-m-der)" fill-opacity="0.75"/>
+  <use href="#marca-b-arriba" transform="rotate(-4 11.6 14.4)"/>
+</svg>
