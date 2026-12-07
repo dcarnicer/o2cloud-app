@@ -878,7 +878,7 @@ function fillPlaces(nav: HTMLElement, places: Place[]) {
     button.title = place.label;
     const glyph = document.createElement("span");
     glyph.className = "place-icon";
-    glyph.appendChild(icon(place.icon));
+    glyph.appendChild(icon(place.icon, 20));
     const label = document.createElement("span");
     label.className = "place-label";
     label.textContent = place.label;

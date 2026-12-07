@@ -123,7 +123,7 @@ button:disabled {
   justify-content: flex-end;
   flex: 0 0 auto;
   /* The sidebar's width, less the bar's gap: the path lines up with the content. */
-  width: 202px;
+  width: 220px;
   align-self: stretch;
 }
 
@@ -441,8 +441,8 @@ button:disabled {
 .sidebar {
   display: flex;
   flex-direction: column;
-  width: 210px;
-  flex: 0 0 210px;
+  width: 228px;
+  flex: 0 0 228px;
   padding: 16px 10px 12px;
   border-right: 1px solid var(--border);
   background: var(--panel);
@@ -450,7 +450,7 @@ button:disabled {
 }
 
 #home-nav {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 
 /* The account's space, at the foot of the sidebar. */
@@ -458,11 +458,15 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* At the foot, always in view: the places scroll above it if need be. */
+  position: sticky;
+  bottom: -12px;
   margin-top: auto;
-  padding: 12px 8px 4px;
+  padding: 12px 10px 12px;
+  background: var(--panel);
   border-top: 1px solid var(--border);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -494,7 +498,7 @@ button.sidebar-storage {
 }
 
 button.sidebar-storage:hover {
-  background: var(--panel-2);
+  background: color-mix(in srgb, var(--text) 4%, var(--panel));
 }
 
 .storage-text {
@@ -502,10 +506,10 @@ button.sidebar-storage:hover {
 }
 
 .sidebar-label {
-  margin: 0 8px 6px;
+  margin: 0 10px 6px;
   line-height: 1.4;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -519,20 +523,20 @@ button.sidebar-storage:hover {
 
 /* Each section after the first, apart from the one above. */
 .places + .sidebar-label {
-  margin-top: 18px;
+  margin-top: 14px;
 }
 
 .place {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 11px;
   width: 100%;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   text-align: left;
 }
 
@@ -549,7 +553,7 @@ button.sidebar-storage:hover {
 .place-icon {
   display: flex;
   flex: 0 0 auto;
-  width: 18px;
+  width: 20px;
   justify-content: center;
   color: var(--muted);
 }
