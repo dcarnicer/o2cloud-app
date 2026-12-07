@@ -1700,7 +1700,10 @@ async fn label_folders(
 }
 
 /// `label_folders`' listing from the CLI's labels.
-fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
+fn label_listing(kind: &str, mut labels: Vec<CliLabel>) -> LogicalListing {
+    // O2 keeps a place, a person or a moment after its photos are gone:
+    // empty, with no cover and nothing to open.
+    labels.retain(|label| label.count > 0);
     let mut warnings = Vec::new();
     if labels.is_empty() && kind == "people" {
         warnings.push(
@@ -5298,6 +5301,16 @@ mod tests {
                 lat: 42.2,
                 lon: -8.7
             })
+        );
+        // Empty ones (their photos deleted) don't show.
+        let places: Vec<CliLabel> = serde_json::from_str(
+            r#"[{"ids":[10],"name":"Vigo","count":0},{"ids":[11],"name":"Baiona","count":1}]"#,
+        )
+        .unwrap();
+        let shown = label_listing("places", places).virtual_folders;
+        assert_eq!(
+            shown.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["Baiona"]
         );
         // No people yet: says why.
         let empty = label_listing("people", Vec::new());
