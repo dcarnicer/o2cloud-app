@@ -50,6 +50,18 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Forget every listing kept, on disk and in memory («Vaciar caché»).
+    pub fn forget_listings(&self) {
+        self.listings.clear();
+        self.forget_account_files();
+    }
+
+    /// Forget the whole account's listing kept in memory (Cámara, Inicio).
+    pub fn forget_account_files(&self) {
+        *self.all_files.write().unwrap() = AllFilesCache::default();
+        *self.root_folder_files.write().unwrap() = None;
+    }
+
     pub fn new(app: &AppHandle) -> Self {
         let cli = CliManager::discover(app);
         let settings = load_settings(app);

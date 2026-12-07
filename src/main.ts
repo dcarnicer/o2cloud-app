@@ -659,13 +659,14 @@ const SETTINGS_PANES: [string, string, IconName][] = [
   ["Velocidad de las transferencias", "Transferencias", "gauge"],
   ["Sesión", "Sesión", "person"],
   ["Biblioteca de subidas", "Biblioteca", "library"],
+  ["Caché", "Caché", "archive"],
   ["App O2 Cloud", "App", "app"],
   ["CLI de O2 Cloud", "CLI", "terminal"],
   ["Atajos de teclado", "Atajos", "keyboard"],
 ];
 let settingsPane = 0;
 const SESSION_PANE = 2;
-const CLI_PANE = 5;
+const CLI_PANE = 6;
 
 /** Ajustes: one list of sections; the side goes to one, and lights the
  * one in view. */
@@ -6804,7 +6805,48 @@ async function startLogin() {
 
 // ---------- Settings ----------
 
+/** What the app keeps on disk, in bytes (`local_cache.rs`). */
+interface CacheUsage {
+  listings: number;
+  temporary: number;
+  manifests: number;
+  webview: number;
+}
+
+function showCacheUsage(usage: CacheUsage) {
+  const total = usage.listings + usage.temporary + usage.manifests + usage.webview;
+  fillDetails($("#settings-cache-info"), [
+    ["Listados de carpetas", formatSize(usage.listings)],
+    ["Transferencias a medias", formatSize(usage.temporary)],
+    ["Manifiestos de la biblioteca", formatSize(usage.manifests)],
+    ["Miniaturas (del sistema)", formatSize(usage.webview)],
+    ["Total", formatSize(total)],
+  ]);
+}
+
+async function refreshCacheUsage() {
+  try {
+    showCacheUsage(await invoke<CacheUsage>("cache_usage"));
+  } catch (error) {
+    fillDetails($("#settings-cache-info"), [`No se pudo medir: ${String(error)}`]);
+  }
+}
+
+async function clearCache() {
+  const button = $("#settings-clear-cache") as HTMLButtonElement;
+  button.disabled = true;
+  try {
+    showCacheUsage(await invoke<CacheUsage>("clear_cache"));
+    toast("Caché vaciada", "success");
+  } catch (error) {
+    toast(`No se pudo vaciar la caché: ${String(error)}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function populateSettings() {
+  void refreshCacheUsage();
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
@@ -7700,6 +7742,7 @@ async function bootstrap() {
   );
   $("#settings-library-forget").addEventListener("click", () => void forgetUploadLibrary());
   $("#settings-library-index").addEventListener("click", () => void indexLibraryManifests());
+  $("#settings-clear-cache").addEventListener("click", () => void clearCache());
   $("#settings-check-app-update").addEventListener("click", () => void checkAppUpdate());
   $("#settings-install-app-update").addEventListener("click", () => void installAppUpdate());
   $("#settings-check-update").addEventListener("click", () => void checkCliUpdate());

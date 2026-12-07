@@ -4,6 +4,7 @@ mod cli;
 mod commands;
 mod download_dir;
 mod library;
+mod local_cache;
 mod photos;
 mod queue;
 mod sync_dir;
@@ -46,6 +47,8 @@ pub fn run() {
             app.manage(state);
             // Zips of folders no job will upload any more go.
             commands::prune_zip_cache(app.handle());
+            // Parts and photos of jobs no longer in the queue, old manifests.
+            local_cache::prune_on_start(app.handle());
             // The transfer queue carries on where it was, by itself.
             for lane in [queue::Lane::Upload, queue::Lane::Download] {
                 tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));
@@ -92,6 +95,8 @@ pub fn run() {
             commands::search_account,
             commands::home_overview,
             commands::recent_account_files,
+            local_cache::cache_usage,
+            local_cache::clear_cache,
             commands::share_entry,
             commands::list_shares,
             commands::unshare_link,
