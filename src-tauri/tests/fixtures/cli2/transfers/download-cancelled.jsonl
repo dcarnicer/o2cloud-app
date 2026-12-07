@@ -1,0 +1,2 @@
+{"event":"start","schema":2,"command":"download","run":"00000000","files":1,"bytes":5}
+{"event":"end","summary":{},"error":{"code":"cancelled","message":"Cancelled","retryable":false,"status":null,"sapi_code":null,"exit_code":130,"run":"00000000"}}

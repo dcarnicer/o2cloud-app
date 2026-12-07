@@ -1,0 +1,4 @@
+{"event":"start","schema":2,"command":"upload-dir","run":"00000000","dry_run":false,"files":2,"bytes":7}
+{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[26],"name":"keep.txt","path":"/Fotos/pics/keep.txt","folderid":3,"local":"/fixture/local/pics/keep.txt","rel":"keep.txt","size":4}
+{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[20],"name":"same.txt","path":"/Fotos/pics/same.txt","folderid":3,"local":"/fixture/local/pics/same.txt","rel":"same.txt","size":3,"duplicates_trashed":[25]}
+{"event":"end","summary":{"files":2,"uploaded":0,"updated":0,"skipped":2,"conflict":0,"failed":0,"bytes":0,"not_done":0,"beyond_limits":0,"new_folders":0,"deleted":0,"deleted_folders":0,"delete_failed":0,"delete_withheld":[]}}

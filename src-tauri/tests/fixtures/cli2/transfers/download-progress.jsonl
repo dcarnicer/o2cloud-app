@@ -1,0 +1,6 @@
+{"event":"start","schema":2,"command":"download","run":"00000000","files":1,"bytes":600000}
+{"event":"progress","local":"/fixture/local/v.mp4","bytes":228620,"size":600000}
+{"event":"progress","local":"/fixture/local/v.mp4","bytes":359692,"size":600000}
+{"event":"progress","local":"/fixture/local/v.mp4","bytes":600000,"size":600000}
+{"event":"item","kind":"file","action":"downloaded","ids":[11],"name":"v.mp4","path":"/Fotos/v.mp4","folderid":2,"local":"/fixture/local/v.mp4","size":600000}
+{"event":"end","summary":{"downloaded":1,"bytes":600000}}

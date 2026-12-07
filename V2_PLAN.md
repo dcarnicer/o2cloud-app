@@ -105,9 +105,13 @@ en `v2.2.0`; issue [#93](https://github.com/danielperez9430/o2cloud-cli/issues/9
 - **Llavero y firma.** El acceso al Llavero de macOS va ligado a la firma
   del binario: hay que comprobar si cada actualización del CLI desde
   Ajustes provoca un aviso «o2cloud quiere acceder al llavero».
-- **`-j 4` por defecto.** La cola, el progreso y la reanudación de
-  `transfer.rs` suponen hoy un archivo a la vez en `upload`. En la fase 6
-  hay que decidir si se pasa `-j 1` explícito o se adapta el progreso.
+- **`-j 4` por defecto.** No afecta a `upload`: la app sube un archivo por
+  ejecución y así `-j` no se aplica. Sí a `upload-dir` y `download-dir`,
+  cuyo progreso hay que llevar por `rel` (hasta 4 archivos a la vez).
+- **`config.toml` del CLI.** Un `config.toml` del usuario fija `jobs`,
+  `bwlimit` y `on_conflict` cuando falta la opción: la app tiene que pasar
+  explícitas todas las opciones de las que depende (p. ej.
+  `--on-conflict fail` donde hoy confía en el valor por defecto).
 - **Fixtures sin red.** El CLI trae un O2 simulado (`tests/common`) que solo
   usan sus builds de depuración (`O2CLOUD_TEST_SERVER`, solo loopback): sirve
   para sacar salidas reales del esquema 2 sin tocar la cuenta.
@@ -130,8 +134,8 @@ Crear `cli_schema.rs` con:
 
 | Fase | Qué | Riesgo |
 |---|---|---|
-| 0 | Fixtures del esquema 2 (con el O2 simulado del CLI) y banco de pruebas | bajo |
-| 1 | `cli_schema`, versión mínima 2.2.0, `capabilities`; `status`, `quota` | bajo |
+| 0 ✅ | Fixtures del esquema 2 (con el O2 simulado del CLI) y banco de pruebas | bajo |
+| 1 ✅ | `cli_schema`, versión mínima 2.2.0, `capabilities`; `status`, `quota` | bajo |
 | 2 | Lecturas: `ls`, `ls -a`, `find`, `media`, `labels`, `thumbnails` | medio |
 | 3 | Papelera: `trash list`, `restore`, `rm`, `empty` | medio |
 | 4 | Enlaces: `share`, `shares` (ahora también de archivos), `unshare` | bajo |
@@ -142,6 +146,26 @@ Crear `cli_schema.rs` con:
 La fase 6 es la crítica: cola persistente, reanudación, progreso, esperas por
 O2, cancelación (ahora 130) y limpieza de partes comparten el mismo flujo de
 eventos.
+
+### Estado (7 dic)
+
+- **Fase 0:** 156 salidas reales de la 2.2.0 generadas contra el O2 simulado
+  del CLI, ninguna escrita a mano: 92 de lecturas y acciones
+  (`src-tauri/tests/fixtures/cli2/`) y 64 de transferencias (`transfers/`).
+  Cada carpeta tiene su `MANIFEST.md` (orden, escenario, código de salida y
+  diferencias con `SCHEMA.md`); los generadores están en
+  `scripts/cli2-fixtures/`. Un test lee todas con `cli_schema`.
+- **Fase 1:** `cli_schema.rs`, mínima 2.2.0, `capabilities` (una vez por CLI,
+  fuera del arranque), `status` y `quota` migrados sin cambiar lo que recibe
+  el front, y `O2CLOUD_KEYCHAIN=0` en todas las ejecuciones (`cli::command`).
+- **Fase 6:** el mapa de lo que lee hoy cada línea de las transferencias y
+  dónde está en la 2.2.0 está en
+  [`transfers/MAPPING.md`](src-tauri/tests/fixtures/cli2/transfers/MAPPING.md).
+  Lo más delicado: `download_dir.rs` detecta los manifiestos por `path`, que
+  ahora es la ruta de la nube, y fallaría sin avisar.
+- **Hasta la fase 7** la app de esta rama no arranca con el CLI incluido
+  (sigue siendo la 1.9.1): para probarla hace falta `O2CLOUD_CLI` apuntando a
+  una 2.2.0.
 
 Las funciones nuevas (`du`, filtros de `find`, espejo al disco, edición de
 etiquetas, enlaces a archivos) no entran en estas fases: se exponen desde el
@@ -233,7 +257,6 @@ falta si queremos diseñar allí en lugar de iterar sobre HTML.
 
 - ¿La release usa el llavero o `O2CLOUD_KEYCHAIN=0`? Depende de los avisos
   de macOS al actualizar el CLI y de Windows/Linux.
-- ¿`-j` en `upload`: 1 explícito o progreso de varios archivos a la vez?
 - ¿Mantenemos la ventana estilo Finder o cambiamos la navegación?
 - ¿Qué priorizamos después de la migración: Recientes, filtros, `du`,
   personas o espejo al disco?

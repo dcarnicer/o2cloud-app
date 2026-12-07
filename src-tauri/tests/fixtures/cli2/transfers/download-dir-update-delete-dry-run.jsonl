@@ -1,0 +1,8 @@
+{"event":"start","schema":2,"command":"download-dir","run":"00000000","dry_run":true,"files":3,"bytes":6}
+{"event":"item","kind":"file","ids":[10],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/fixture/local/out/Fotos/a.txt","rel":"Fotos/a.txt","size":3,"action":"updated"}
+{"event":"item","kind":"file","ids":[11],"name":"b.txt","path":"/Fotos/b.txt","folderid":2,"local":"/fixture/local/out/Fotos/b.txt","rel":"Fotos/b.txt","size":2,"reason":"older","action":"skipped"}
+{"event":"item","kind":"file","ids":[12],"name":"c.txt","path":"/Fotos/sub/c.txt","folderid":3,"local":"/fixture/local/out/Fotos/sub/c.txt","rel":"Fotos/sub/c.txt","size":1,"action":"downloaded"}
+{"event":"item","kind":"file","action":"deleted","ids":[],"name":"extra.txt","path":null,"folderid":null,"local":"/fixture/local/out/Fotos/extra.txt","rel":"Fotos/extra.txt","size":1}
+{"event":"item","kind":"file","action":"deleted","ids":[],"name":"x.txt","path":null,"folderid":null,"local":"/fixture/local/out/Fotos/old/x.txt","rel":"Fotos/old/x.txt","size":2}
+{"event":"item","kind":"folder","action":"deleted","ids":[],"name":"old","path":null,"folderid":null,"local":"/fixture/local/out/Fotos/old","rel":"Fotos/old","size":null}
+{"event":"end","summary":{"files":3,"downloaded":1,"updated":1,"resumed":0,"skipped":1,"failed":0,"bytes":4,"deleted":2,"deleted_folders":1,"delete_failed":0,"delete_withheld":[],"trash":null}}

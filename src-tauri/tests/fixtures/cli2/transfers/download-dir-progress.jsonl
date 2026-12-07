@@ -1,0 +1,10 @@
+{"event":"start","schema":2,"command":"download-dir","run":"00000000","dry_run":false,"files":2,"bytes":600000}
+{"event":"progress","rel":"Fotos/sub/b.mp4","bytes":8112,"size":300000}
+{"event":"progress","rel":"Fotos/a.mp4","bytes":253872,"size":300000}
+{"event":"progress","rel":"Fotos/sub/b.mp4","bytes":24496,"size":300000}
+{"event":"item","kind":"file","ids":[10],"name":"a.mp4","path":"/Fotos/a.mp4","folderid":2,"local":"/fixture/local/out/Fotos/a.mp4","rel":"Fotos/a.mp4","size":300000,"action":"downloaded"}
+{"event":"progress","rel":"Fotos/sub/b.mp4","bytes":57264,"size":300000}
+{"event":"progress","rel":"Fotos/sub/b.mp4","bytes":122800,"size":300000}
+{"event":"progress","rel":"Fotos/sub/b.mp4","bytes":253872,"size":300000}
+{"event":"item","kind":"file","ids":[11],"name":"b.mp4","path":"/Fotos/sub/b.mp4","folderid":3,"local":"/fixture/local/out/Fotos/sub/b.mp4","rel":"Fotos/sub/b.mp4","size":300000,"action":"downloaded"}
+{"event":"end","summary":{"files":2,"downloaded":2,"updated":0,"skipped":0,"failed":0,"bytes":600000}}

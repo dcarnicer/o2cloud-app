@@ -1,0 +1,4 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":2048}
+{"event":"waiting","name":"big.mov","reason":"unanswered","patience_s":120}
+{"event":"item","kind":"file","action":"uploaded","ids":[161],"name":"big.mov","path":"/Fotos/big.mov","folderid":2,"local":"/fixture/local/big.mov","size":2048,"sha256":"b2a8170614e23194ae2951423d601987f518ce2f11205d7b0b708080103b9f76"}
+{"event":"end","summary":{"files":1,"uploaded":1,"updated":0,"skipped":0,"conflict":0,"failed":0,"bytes":2048}}

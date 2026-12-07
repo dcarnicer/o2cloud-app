@@ -1,0 +1,2 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":null,"bytes":null}
+{"event":"end","summary":{},"error":{"code":"session_expired","message":"Session expired: run the command again to log in, or `o2cloud login` (an upload or download carries on where it stopped)","retryable":false,"status":null,"sapi_code":null,"exit_code":4,"run":"00000000"}}

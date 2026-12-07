@@ -1,0 +1,13 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":5}
+{"event":"retry","reason":"validating","attempt":1,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":2,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":3,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":4,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":5,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":6,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":7,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"retry","reason":"validating","attempt":8,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"waiting","name":"a.txt","reason":"validating","sapi_code":"MED-1017","patience_s":null}
+{"event":"retry","reason":"validating","attempt":1,"wait_ms":1500,"status":null,"sapi_code":"MED-1017"}
+{"event":"item","kind":"file","action":"updated","ids":[132],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/fixture/local/a.txt","size":5,"replaced":[50],"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}
+{"event":"end","summary":{"files":1,"uploaded":0,"updated":1,"skipped":0,"conflict":0,"failed":0,"bytes":5}}

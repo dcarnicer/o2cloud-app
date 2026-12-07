@@ -1,0 +1,5 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":3,"bytes":12}
+{"event":"item","kind":"file","action":"uploaded","ids":[111],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/fixture/local/a.txt","size":3,"sha256":"9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0"}
+{"event":"item","kind":"file","action":"uploaded","ids":[112],"name":"b.txt","path":"/Fotos/b.txt","folderid":2,"local":"/fixture/local/b.txt","size":4,"sha256":"81cc5b17018674b401b42f35ba07bb79e211239c23bffe658da1577e3e646877"}
+{"event":"item","kind":"file","action":"uploaded","ids":[113],"name":"c.txt","path":"/Fotos/c.txt","folderid":2,"local":"/fixture/local/c.txt","size":5,"sha256":"6304fbfe2b22557c34c42a70056616786a733b3d09fb326308c813d6ab712ec0"}
+{"event":"end","summary":{"files":3,"uploaded":3,"updated":0,"skipped":0,"conflict":0,"failed":0,"bytes":12}}

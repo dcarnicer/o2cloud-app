@@ -1,0 +1,3 @@
+{"event":"start","schema":2,"command":"download","run":"00000000","files":1,"bytes":2500}
+{"event":"item","kind":"file","action":"downloaded","ids":[201,202,203],"name":"big.bin","path":"/Fotos/big.bin","folderid":2,"local":"/fixture/local/big.bin","size":2500}
+{"event":"end","summary":{"downloaded":1,"bytes":2500}}

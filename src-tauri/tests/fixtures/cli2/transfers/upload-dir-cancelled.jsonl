@@ -1,0 +1,3 @@
+{"event":"start","schema":2,"command":"upload-dir","run":"00000000","dry_run":false,"files":2,"bytes":7}
+{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[20],"name":"same.txt","path":"/Fotos/pics/same.txt","folderid":3,"local":"/fixture/local/pics/same.txt","rel":"same.txt","size":3}
+{"event":"end","summary":{},"error":{"code":"cancelled","message":"Cancelled","retryable":false,"status":null,"sapi_code":null,"exit_code":130,"run":"00000000"}}

@@ -1,0 +1,3 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":5}
+{"event":"item","kind":"file","action":"updated","ids":[131],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/fixture/local/a.txt","size":5,"replaced":[50],"sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}
+{"event":"end","summary":{"files":1,"uploaded":0,"updated":1,"skipped":0,"conflict":0,"failed":0,"bytes":5}}

@@ -1,0 +1,2 @@
+{"event":"start","schema":2,"command":"upload-dir","run":"00000000","dry_run":true,"files":null,"bytes":null}
+{"event":"end","summary":{},"error":{"code":"invalid","message":"/fixture/local/pics has no files to upload: with --delete that would empty its cloud folder. Is it the right directory (a disk not mounted)?","retryable":false,"status":null,"sapi_code":null,"exit_code":2,"run":"00000000"}}

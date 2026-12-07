@@ -1,0 +1,2 @@
+{"event":"start","schema":2,"command":"download","run":"00000000","files":null,"bytes":null}
+{"event":"end","summary":{},"error":{"code":"conflict","message":"Refusing to overwrite existing file: /fixture/local/a.txt","retryable":false,"status":null,"sapi_code":null,"exit_code":5,"run":"00000000"}}

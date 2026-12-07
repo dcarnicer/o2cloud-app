@@ -1,0 +1,4 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":2,"bytes":5}
+{"event":"item","kind":"file","action":"failed","ids":[],"name":"b.txt","path":"/Fotos/b.txt","local":"/fixture/local/b.txt","error":{"code":"api_error","message":"API error: Upload failed (status 400 Bad Request): {\"error\":{\"code\":\"<redacted>\",\"message\":\"bad request\"}}","retryable":false,"status":400,"sapi_code":"COM-1001"}}
+{"event":"item","kind":"file","action":"uploaded","ids":[141],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/fixture/local/a.txt","size":3,"sha256":"9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0"}
+{"event":"end","summary":{"files":2,"uploaded":1,"updated":0,"skipped":0,"conflict":0,"failed":1,"bytes":3},"error":{"code":"partial_failure","message":"1 of 2 files failed to upload","retryable":true,"status":null,"sapi_code":null,"exit_code":6,"run":"00000000"}}

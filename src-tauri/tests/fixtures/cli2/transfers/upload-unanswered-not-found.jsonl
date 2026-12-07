@@ -1,0 +1,4 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":2048}
+{"event":"waiting","name":"big.mov","reason":"unanswered","patience_s":120}
+{"event":"item","kind":"file","action":"failed","ids":[],"name":"big.mov","path":"/Fotos/big.mov","local":"/fixture/local/big.mov","error":{"code":"server_error","message":"API error: Upload failed (status 504 Gateway Timeout): Gateway Timeout","retryable":true,"status":504,"sapi_code":null}}
+{"event":"end","summary":{"files":1,"uploaded":0,"updated":0,"skipped":0,"conflict":0,"failed":1,"bytes":0},"error":{"code":"server_error","message":"API error: Upload failed (status 504 Gateway Timeout): Gateway Timeout","retryable":true,"status":504,"sapi_code":null,"exit_code":7,"run":"00000000"}}
