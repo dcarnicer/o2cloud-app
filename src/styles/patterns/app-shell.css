@@ -27,7 +27,6 @@
   flex: 1;
   overflow: hidden;
   background: var(--ui-surface-app);
-  container: contenido / inline-size;
 }
 
 /* What fills the content between its bars, inset as the rows' text. */

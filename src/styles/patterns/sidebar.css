@@ -247,34 +247,34 @@
   background: var(--ui-progress-fill);
 }
 
-/* ---- The drawer: a narrow window or zoom (200 % of the default window is
-   ≈ 550 px). The same sidebar, with its names, over the content from the
-   left; its button is in the toolbar (main.ts: openDrawer, the same width
-   in drawerQuery). Esc, a click outside or opening a place closes it. ---- */
-@media (max-width: 759px) {
-  .sidebar {
-    display: none;
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: var(--ui-layer-drawer);
-    width: min(var(--ui-drawer-width), 85vw);
-    border-right: 0;
-    box-shadow: var(--ui-elevation-drawer);
-  }
-
-  .drawer-open .sidebar {
-    display: flex;
-  }
-
-  .drawer-open .drawer-scrim {
-    display: block;
-  }
-
-  /* (Its button in the toolbar, and the room for macOS's window buttons
-     there: patterns/toolbar.css.) */
+/* ---- The drawer: a narrow window or zoom (below 760 px; 200 % of the
+   default window is ≈ 550 px), or the sidebar hidden from the menu bar
+   (⌃⌘S). The same sidebar, with its names, over the content from the left;
+   its button is in the toolbar. main.ts says when (`sidebar-drawer` on
+   <html>: drawerQuery, syncSidebarMode). Esc, a click outside or opening a
+   place closes it. ---- */
+:where(.sidebar-drawer) .sidebar {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--ui-layer-drawer);
+  width: min(var(--ui-drawer-width), 85vw);
+  border-right: 0;
+  box-shadow: var(--ui-elevation-drawer);
 }
+
+:where(.sidebar-drawer).drawer-open .sidebar {
+  display: flex;
+}
+
+:where(.sidebar-drawer).drawer-open .drawer-scrim {
+  display: block;
+}
+
+/* (Its button in the toolbar, and the room for macOS's window buttons
+   there: patterns/toolbar.css.) */
 
 .drawer-scrim {
   display: none;

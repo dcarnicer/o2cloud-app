@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 21:18",
+  "generated": "2026-12-07 22:22",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
@@ -34,7 +34,7 @@
       "error": null
     },
     "dialogos": {
-      "ok": 7,
+      "ok": 11,
       "fallos": 5,
       "error": null
     },
@@ -90,6 +90,16 @@
     },
     "zoom": {
       "ok": 14,
+      "fallos": 0,
+      "error": null
+    },
+    "columnas-y-barra": {
+      "ok": 28,
+      "fallos": 0,
+      "error": null
+    },
+    "atajos-menu": {
+      "ok": 20,
       "fallos": 0,
       "error": null
     },
@@ -505,6 +515,11 @@
           "text": "el campo de Renombrar se llama «Nombre nuevo»"
         },
         {
+          "id": "renombrar-foco-en-campo",
+          "ok": true,
+          "text": "el foco entra en #rename-name"
+        },
+        {
           "id": "renombrar-error-anunciado",
           "ok": false,
           "text": "error «El nombre no puede llevar «/».»: región viva false"
@@ -526,8 +541,8 @@
         },
         {
           "id": "ajustes-foco-inicial",
-          "ok": null,
-          "text": "el foco entra en #upload-limit"
+          "ok": true,
+          "text": "el foco entra en #settings-title (su título: el diálogo es largo; no el primer campo de texto, «Límite de subida», muy abajo)"
         },
         {
           "id": "ajustes-campos-con-nombre",
@@ -546,6 +561,16 @@
           "id": "ajustes-devuelve-foco",
           "ok": true,
           "text": "Esc cierra Ajustes y el foco vuelve a #settings-btn"
+        },
+        {
+          "id": "ajustes-atajo-foco",
+          "ok": true,
+          "text": "⌘, abre Ajustes con el foco en #settings-title"
+        },
+        {
+          "id": "ajustes-esc-desde-campo",
+          "ok": true,
+          "text": "Esc con el foco en «Límite de subida»: Ajustes se cierra y el foco queda en #table-wrap"
         }
       ],
       "shots": [],
@@ -1427,6 +1452,289 @@
         "zoom-450x300-ajustes.png",
         "espaciado-texto.png"
       ],
+      "error": null
+    },
+    "columnas-y-barra": {
+      "title": "Columnas de la lista y barra de herramientas al estrecharse: Actividad acoplada, ventanas estrechas y zoom",
+      "wcag": [
+        "1.4.4",
+        "1.4.10"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "sin-container-queries",
+          "ok": true,
+          "text": "0 reglas @container en el CSS (con el zoom de WKWebView no se aplicaban)"
+        },
+        {
+          "id": "recargar-1280-acoplada",
+          "ok": true,
+          "text": "Actividad acoplada a 1280: Recargar a la vista (100 % dentro); buscador de 188 px, «Subir» con nombre"
+        },
+        {
+          "id": "columnas-1280-acoplada",
+          "ok": true,
+          "text": "Actividad acoplada a 1280: lista de 732 px; «Fecha» visible, «Añadido» visible (se esperaba visible y visible); nombre de 312 px"
+        },
+        {
+          "id": "barra-sin-cortes-1280-acoplada",
+          "ok": true,
+          "text": "Actividad acoplada a 1280: 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-1100-acoplada",
+          "ok": true,
+          "text": "la ventana por defecto con Actividad acoplada: Recargar a la vista (100 % dentro); buscador de 104 px, «Subir» con nombre"
+        },
+        {
+          "id": "columnas-1100-acoplada",
+          "ok": true,
+          "text": "la ventana por defecto con Actividad acoplada: lista de 552 px; «Fecha» visible, «Añadido» oculta (se esperaba visible y oculta); nombre de 280 px"
+        },
+        {
+          "id": "barra-sin-cortes-1100-acoplada",
+          "ok": true,
+          "text": "la ventana por defecto con Actividad acoplada: 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-1100-acoplada-papelera",
+          "ok": true,
+          "text": "Papelera con Actividad acoplada: Recargar a la vista (100 % dentro); buscador de 104 px, «Subir» con nombre"
+        },
+        {
+          "id": "columnas-1100-acoplada-papelera",
+          "ok": true,
+          "text": "Papelera con Actividad acoplada: lista de 552 px; «Borrado» oculta, «Se borra» visible (se esperaba oculta y visible); nombre de 280 px"
+        },
+        {
+          "id": "barra-sin-cortes-1100-acoplada-papelera",
+          "ok": true,
+          "text": "Papelera con Actividad acoplada: 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-900-superpuesta",
+          "ok": true,
+          "text": "900 con Actividad superpuesta: Recargar a la vista (100 % dentro, bajo Actividad superpuesta); buscador de 160 px, «Subir» con nombre"
+        },
+        {
+          "id": "columnas-900-superpuesta",
+          "ok": true,
+          "text": "900 con Actividad superpuesta: lista de 672 px; «Fecha» visible, «Añadido» oculta (se esperaba visible y oculta); nombre de 400 px"
+        },
+        {
+          "id": "barra-sin-cortes-900-superpuesta",
+          "ok": true,
+          "text": "900 con Actividad superpuesta: 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-900",
+          "ok": true,
+          "text": "la ventana mínima: Recargar a la vista (100 % dentro); buscador de 160 px, «Subir» con nombre"
+        },
+        {
+          "id": "columnas-900",
+          "ok": true,
+          "text": "la ventana mínima: lista de 672 px; «Fecha» visible, «Añadido» oculta (se esperaba visible y oculta); nombre de 400 px"
+        },
+        {
+          "id": "barra-sin-cortes-900",
+          "ok": true,
+          "text": "la ventana mínima: 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-550",
+          "ok": true,
+          "text": "la ventana por defecto al 200 % (cajón): Recargar a la vista (100 % dentro); buscador de 104 px, «Subir» solo icono"
+        },
+        {
+          "id": "columnas-550",
+          "ok": true,
+          "text": "la ventana por defecto al 200 % (cajón): lista de 530 px (cajón); «Fecha» visible, «Añadido» oculta (se esperaba visible y oculta); nombre de 258 px"
+        },
+        {
+          "id": "barra-sin-cortes-550",
+          "ok": true,
+          "text": "la ventana por defecto al 200 % (cajón): 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-450",
+          "ok": true,
+          "text": "la ventana mínima al 200 % (cajón): Recargar a la vista (100 % dentro); buscador de 80 px, «Subir» solo icono"
+        },
+        {
+          "id": "columnas-450",
+          "ok": true,
+          "text": "la ventana mínima al 200 % (cajón): lista de 430 px (cajón); «Fecha» oculta, «Añadido» oculta (se esperaba oculta y oculta); nombre de 306 px"
+        },
+        {
+          "id": "barra-sin-cortes-450",
+          "ok": true,
+          "text": "la ventana mínima al 200 % (cajón): 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-zoom-160",
+          "ok": true,
+          "text": "la ventana por defecto con ⌘+ al 160 %: como el zoom de WKWebView, la vista mide 688×450 en px de CSS: Recargar a la vista (100 % dentro); buscador de 160 px, «Subir» con nombre"
+        },
+        {
+          "id": "columnas-zoom-160",
+          "ok": true,
+          "text": "la ventana por defecto con ⌘+ al 160 %: como el zoom de WKWebView, la vista mide 688×450 en px de CSS: lista de 668 px (cajón); «Fecha» visible, «Añadido» oculta (se esperaba visible y oculta); nombre de 396 px"
+        },
+        {
+          "id": "barra-sin-cortes-zoom-160",
+          "ok": true,
+          "text": "la ventana por defecto con ⌘+ al 160 %: como el zoom de WKWebView, la vista mide 688×450 en px de CSS: 0 controles de la barra cortados",
+          "data": []
+        },
+        {
+          "id": "recargar-zoom-css-160",
+          "ok": true,
+          "text": "la ventana por defecto con `zoom: 1.6` en <html> (la barra lateral sigue en su sitio): Recargar a la vista (100 % dentro); buscador de 104 px, «Subir» solo icono"
+        },
+        {
+          "id": "columnas-zoom-css-160",
+          "ok": true,
+          "text": "la ventana por defecto con `zoom: 1.6` en <html> (la barra lateral sigue en su sitio): lista de 460 px; «Fecha» oculta, «Añadido» oculta (se esperaba oculta y oculta); nombre de 336 px"
+        },
+        {
+          "id": "barra-sin-cortes-zoom-css-160",
+          "ok": true,
+          "text": "la ventana por defecto con `zoom: 1.6` en <html> (la barra lateral sigue en su sitio): 0 controles de la barra cortados",
+          "data": []
+        }
+      ],
+      "shots": [
+        "columnas-1100-acoplada.png",
+        "columnas-450.png",
+        "columnas-zoom-160.png",
+        "columnas-zoom-css-160.png"
+      ],
+      "error": null
+    },
+    "atajos-menu": {
+      "title": "Atajos y la barra de menús de macOS: ⌥⌘L, ⌃⌘ para el sistema, ⌘+ sin repetirse y las órdenes del menú (simuladas)",
+      "wcag": [
+        "2.1.1",
+        "2.4.3"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "actividad-atajo-anunciado",
+          "ok": true,
+          "text": "#activity-btn: aria-keyshortcuts «Alt+Meta+L», title «Actividad (⌥⌘L)»; en Ajustes, «⌥⌘L»"
+        },
+        {
+          "id": "alt-cmd-l-abre",
+          "ok": true,
+          "text": "⌥⌘L: Actividad abierta, el foco en #activity-title, la tecla tomada (no llega al menú)"
+        },
+        {
+          "id": "menu-ocultar-actividad",
+          "ok": true,
+          "text": "el menú dice «Ocultar Actividad»"
+        },
+        {
+          "id": "alt-cmd-l-cierra",
+          "ok": true,
+          "text": "⌥⌘L otra vez la cierra"
+        },
+        {
+          "id": "alt-cmd-l-desde-buscador",
+          "ok": true,
+          "text": "con el foco en el buscador, ⌥⌘L también la abre"
+        },
+        {
+          "id": "alt-cmd-0-ya-no",
+          "ok": true,
+          "text": "⌥⌘0 ya no es de Actividad (en WKWebView el zoom de Tauri lo toma por «tamaño real»)"
+        },
+        {
+          "id": "ctrl-cmd-f-al-menu",
+          "ok": true,
+          "text": "⌃⌘F: la página lo deja al menú; el foco queda en #table-wrap"
+        },
+        {
+          "id": "cmd-f-busca",
+          "ok": true,
+          "text": "⌘F sigue llevando al buscador"
+        },
+        {
+          "id": "zoom-teclas-tomadas",
+          "ok": true,
+          "text": "⌘= ⌘− ⌘0 tomadas por la página",
+          "data": [
+            "=: tomada",
+            "-: tomada",
+            "0: tomada"
+          ]
+        },
+        {
+          "id": "menu-actividad-abre",
+          "ok": true,
+          "text": "Visualización › Mostrar Actividad la abre"
+        },
+        {
+          "id": "menu-actividad-cierra",
+          "ok": true,
+          "text": "y Ocultar Actividad la cierra"
+        },
+        {
+          "id": "menu-sin-repetir",
+          "ok": true,
+          "text": "⌥⌘L y el mismo orden del menú justo después: Actividad abierta, una sola vez"
+        },
+        {
+          "id": "menu-ajustes",
+          "ok": true,
+          "text": "Cúmulo › Ajustes… abre Ajustes con el foco en #settings-title"
+        },
+        {
+          "id": "menu-con-dialogo",
+          "ok": true,
+          "text": "con un diálogo abierto, Mostrar Actividad no hace nada (como su tecla)"
+        },
+        {
+          "id": "menu-ajustes-esc",
+          "ok": true,
+          "text": "Esc cierra Ajustes y el foco vuelve a #table-wrap"
+        },
+        {
+          "id": "menu-ocultar-lateral",
+          "ok": true,
+          "text": "a 1280, Ocultar barra lateral: se va, botón del cajón a la vista; el menú dice «Mostrar barra lateral»"
+        },
+        {
+          "id": "menu-mostrar-lateral",
+          "ok": true,
+          "text": "y Mostrar barra lateral la devuelve (el menú dice «Ocultar barra lateral»)"
+        },
+        {
+          "id": "menu-cajon-abre",
+          "ok": true,
+          "text": "a 700 (cajón), Mostrar barra lateral lo abre: true; el menú dice «Ocultar barra lateral»"
+        },
+        {
+          "id": "menu-cajon-cierra",
+          "ok": true,
+          "text": "y Ocultar barra lateral lo cierra (el menú dice «Mostrar barra lateral»)"
+        },
+        {
+          "id": "menu-ampliar",
+          "ok": true,
+          "text": "Visualización › Ampliar: ⌘+ (de la app)"
+        }
+      ],
+      "shots": [],
       "error": null
     },
     "colores-forzados": {

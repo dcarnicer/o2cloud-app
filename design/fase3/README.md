@@ -145,7 +145,7 @@ nunca se corta), el segmentado Lista/Mapa en Lugares, «Subir» (un botón sin b
 «Nueva carpeta…» ⇧⌘N en su menú), Recargar, el buscador con su ámbito y el botón de
 Actividad. La cabecera de Actividad va en la misma fila. En macOS esa fila es también la
 barra de título: `titleBarStyle: "Overlay"` y `hiddenTitle` en `tauri.conf.json`, los
-semáforos sobre la franja de arriba de la barra lateral (`trafficLightPosition` 20, 24) y
+semáforos sobre la franja de arriba de la barra lateral (`trafficLightPosition` 20, 28) y
 `data-tauri-drag-region` en lo que no coge el clic (la barra, la franja, la cabecera de
 Actividad, el fondo de un diálogo y la fila de arriba del visor): arrastra la ventana y el
 doble clic la amplía (Tauri llama a `internal_toggle_maximize`, que en macOS es el zoom de
@@ -155,7 +155,7 @@ la ventana; no mira el ajuste del sistema «al hacer doble clic en la barra de t
 con la sesión caducada lo dice el pie de la barra lateral (y lo abre), y quién está
 conectado, Ajustes › Sesión y el título de la cuota. Ajustes: un botón ⚙ junto a la cuota,
 al pie de la barra lateral, y ⌘, (Ctrl+, fuera del Mac). Actividad: su botón, al final de la
-barra (⌥⌘0). «Nueva carpeta»: en el menú de «Subir», en el del fondo de la lista y ⇧⌘N.
+barra (⌥⌘L, como «Mostrar descargas» de Safari; Ctrl+Alt+L fuera del Mac). «Nueva carpeta»: en el menú de «Subir», en el del fondo de la lista y ⇧⌘N.
 Lo que solo tienen algunas vistas va en una barra debajo: Canciones/Álbumes/Carpetas y
 «Reproducir» en Música, «Reproducir» en una carpeta con canciones, «Ver como pase» en un
 grupo de fotos, las reglas de la Papelera y «Vaciar papelera».
@@ -198,9 +198,12 @@ lo pulsa.
 550×360) la barra lateral es un cajón con sus nombres, que se abre con el botón de la
 izquierda de la barra de herramientas: tapa el contenido con un velo, el foco entra en el
 lugar actual, el resto de la ventana queda inerte, y Esc, un clic fuera o abrir un lugar lo
-cierran (el foco vuelve al botón). La barra se adapta: el buscador se estrecha, «Subir» se
-queda en su icono, Recargar se va a ⌘R y al menú de la lista, › solo sale si hay adónde ir
-y la ruta se pliega. ⌘+, ⌘− y ⌘0 amplían (`zoomHotkeysEnabled`; en macOS y Linux con el
+cierran (el foco vuelve al botón). La barra se adapta, en este orden: el buscador se
+estrecha (hasta 104 px), «Subir» se queda en su icono, la ruta se pliega en «…» y solo en lo
+más estrecho (la ventana mínima al 200 %) el buscador baja a 80 px y «Subir» pierde su
+flecha; › solo sale si hay adónde ir. Recargar se queda siempre. Las columnas y estos pasos
+van por el ancho que mide `main.ts` (`observeWidthSteps`, un atributo `data-below`), no por
+*container queries*: con el zoom de WKWebView no se aplicaban (ver abajo). ⌘+, ⌘− y ⌘0 amplían (`zoomHotkeysEnabled`; en macOS y Linux con el
 permiso `core:webview:allow-set-webview-zoom`, en Windows el del propio WebView2; Tauri no
 recuerda el nivel al volver a abrir). La escala de letra está en `rem`.
 
@@ -245,6 +248,38 @@ carpeta» y «Renombrar», el árbol de «Mover a…», el botón del aviso (14 
 duración de los avisos y las dos excepciones de contraste a propósito (pista de las barras
 y fondo del segmentado).
 
+### Tras la prueba en la app (7 dic 2026)
+
+Lo que la app real (WKWebView en macOS 27) hizo distinto del arnés, y cómo queda:
+
+- **Semáforos**: con `y` 24 su centro quedaba a 21,7 pt del borde, por encima del título de
+  la barra (≈ 26). `trafficLightPosition` pasa a 20, 28 (centro ≈ 25,7). El arnés los dibuja
+  donde los pone la `y` de `tauri.conf.json` (`capture.mjs`).
+- **Actividad pasa a ⌥⌘L** (Ctrl+Alt+L): en WKWebView el script de zoom de Tauri tomaba ⌥⌘0
+  por «tamaño real». Funciona también con el foco en un campo, como ⌘, y ⌘F.
+- **Columnas y barra sin *container queries***: con el zoom de la vista (⌘+), WebKit medía el
+  contenedor como al 100 % y a 160 % seguían «Fecha» y «Añadido» con el nombre cortado.
+  `main.ts` mide la lista y el contenido en px de CSS (`clientWidth`, con un
+  `ResizeObserver`) y pone `data-below="880 720 …"`; el CSS va por ese atributo, con los
+  mismos umbrales. La barra deja Recargar siempre (antes se iba con Actividad acoplada a
+  1100 px).
+- **Diálogos**: el foco entraba en el primer campo de texto, en Ajustes «Límite de subida»,
+  muy abajo. Ahora va a lo que el diálogo marca (`data-initial-focus`: el título de Ajustes)
+  o a su primer control; Esc cierra desde cualquier control (en la fase de captura, también
+  si el sistema la pasa como otra tecla) y el foco vuelve a quien lo abrió.
+- **Barra de menús en español** (macOS; `src-tauri/src/app_menu.rs`): Cúmulo (Acerca de,
+  Ajustes… ⌘,, Servicios, Ocultar, Salir ⌘Q por `terminate:`, el camino de siempre), Edición
+  (lo que deja copiar y pegar en los campos), Visualización (Mostrar/Ocultar barra lateral
+  ⌃⌘S, Mostrar/Ocultar Actividad ⌥⌘L, Ampliar, Reducir, Tamaño real, pantalla completa
+  ⌃⌘F), Ventana (Cerrar ⌘W, Minimizar ⌘M, Zoom, Traer todo al frente) y Ayuda (el
+  repositorio). Las órdenes que son de la app llegan al front como evento `menu`. En
+  WKWebView una tecla llega antes a la página y solo pasa al menú si la página no la toma:
+  el front toma las suyas (⌘, ⌥⌘L, y ⌘+ ⌘− ⌘0 para el zoom de Tauri) y deja al menú ⌃⌘S y
+  ⌃⌘F (antes ⌃⌘F era el ⌘F del buscador). Ocultar la barra lateral en ancho la deja en
+  cajón (se recuerda). `Info.plist` declara el español (`CFBundleDevelopmentRegion`,
+  `CFBundleLocalizations`) para que lo que pone el sistema (Servicios, «Salir de pantalla
+  completa», los diálogos nativos) salga en español.
+
 ### Lo que no se ve en el arnés
 
 El arnés dibuja la vista web, no la ventana: los semáforos se simulan como en el prototipo
@@ -259,7 +294,7 @@ hay que mirar en `tauri dev` está en `PENDING_TESTS.md` §38 (fase 3B).
 - Música por etiquetas (# · Título · Artista · Álbum · Duración, Artistas) y el reproductor a
   lo ancho de la ventana.
 - Lo que sigue fallando en `a11y.mjs` (arriba) y una pasada con VoiceOver en la app real.
-- Recordar el nivel de zoom (Tauri no lo guarda) y un menú de la app con «Ajustes…».
+- Recordar el nivel de zoom (Tauri no lo guarda).
 
 ## Cómo rehacer las hojas
 

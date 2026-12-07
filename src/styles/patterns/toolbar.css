@@ -21,22 +21,20 @@
   background: var(--ui-surface-toolbar);
 }
 
-/* The drawer's button: only when the sidebar is one (patterns/sidebar.css,
-   the same width). */
+/* The drawer's button: only when the sidebar is one (patterns/sidebar.css:
+   `sidebar-drawer` on <html>). */
 .sidebar-toggle {
   display: none;
 }
 
-@media (max-width: 759px) {
-  .sidebar-toggle {
-    display: inline-grid;
-  }
+:where(.sidebar-drawer) .sidebar-toggle {
+  display: inline-grid;
+}
 
-  /* macOS: the window's buttons stay at the window's corner, over the
-     toolbar now; it starts after them. */
-  :root[data-platform="mac"] .toolbar {
-    padding-left: var(--ui-traffic-lights-width);
-  }
+/* macOS: the window's buttons stay at the window's corner, over the toolbar
+   now; it starts after them. */
+:root:where(.sidebar-drawer)[data-platform="mac"] .toolbar {
+  padding-left: var(--ui-traffic-lights-width);
 }
 
 .toolbar-nav {
@@ -210,54 +208,58 @@ button.crumb:hover {
   padding-left: var(--ui-space-4);
 }
 
-/* ---- Narrower: Actividad docked, a narrow window, zoom. The search box
-   narrows first, then «Subir» keeps only its icon (and its name, for a
-   screen reader); the path folds into «…» by itself (main.ts). ---- */
+/* ---- Narrower: Actividad docked, a narrow window, zoom. By the content's
+   width, measured by main.ts (`data-below` on #content, observeWidthSteps:
+   container queries didn't apply under WKWebView's zoom). In this order:
+   the search box narrows, down to 104 px; then «Subir» keeps only its icon
+   (and its name, for a screen reader); the path folds into «…» by itself
+   when it doesn't fit (fitPathbar, main.ts); and only at the very end
+   (the smallest window at 200 %) the rest gives a little. Recargar stays at
+   every width: it is used often. Docked Actividad leaves the content ≈ 570 px
+   at 1100 and ≈ 750 at 1280. ---- */
 
-@container contenido (max-width: 699px) {
-  .toolbar .search {
-    width: 160px;
-  }
+:where(.content[data-below~="700"]) .toolbar .search {
+  width: 160px;
 }
 
-@container contenido (max-width: 599px) {
-  .toolbar .search {
-    width: 136px;
-  }
+:where(.content[data-below~="640"]) .toolbar .search {
+  width: 136px;
 }
 
-@container contenido (max-width: 579px) {
-  .toolbar-btn-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-  }
-
-  .toolbar-btn {
-    padding: 0 var(--ui-space-1-5);
-  }
-
-  /* The title's room: Recargar stays as ⌘R and in the list's menu. */
-  #refresh-btn {
-    display: none;
-  }
+:where(.content[data-below~="600"]) .toolbar .search {
+  width: 104px;
 }
 
-@container contenido (max-width: 519px) {
-  .toolbar .search {
-    width: 104px;
-  }
+:where(.content[data-below~="560"]) .toolbar-btn-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
 
-  /* Only when there is somewhere to go forward. */
-  #forward-btn:disabled {
-    display: none;
-  }
+:where(.content[data-below~="560"]) .toolbar-btn {
+  padding: 0 var(--ui-space-1-5);
+}
 
-  .viewbar-text {
-    flex-basis: 100%;
-  }
+/* Only when there is somewhere to go forward. */
+:where(.content[data-below~="520"]) #forward-btn:disabled {
+  display: none;
+}
+
+:where(.content[data-below~="520"]) .viewbar-text {
+  flex-basis: 100%;
+}
+
+/* The last step (the drawer's button and, on macOS, the room for the
+   window's buttons are in the toolbar too): a shorter box, and «Subir»
+   without its chevron. */
+:where(.content[data-below~="480"]) .toolbar .search {
+  width: 80px;
+}
+
+:where(.content[data-below~="480"]) .toolbar-btn-chevron {
+  display: none;
 }

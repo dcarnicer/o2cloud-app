@@ -4,7 +4,7 @@ Fase 1 del rediseño (`design/diagnostico/sistema.md` §4): el CSS partido en ar
 capas (`@layer`) y con todos los valores en tokens, sin cambio visual. Fase 3A: los tokens
 tienen los valores de `design/prototipo/tokens.css` («Finder de hoy», claro y oscuro), la
 lista es la del prototipo (a sangre, filas de 28 px con cebra, selección en bloque de
-acento, prioridad de columnas con *container queries*) y los controles salen de una escala
+acento, prioridad de columnas por el ancho de la lista) y los controles salen de una escala
 de alturas, sin halos. Fase 3B: sin barra superior (la de herramientas es la de título en
 macOS), barra de estado con la selección, iconos en todo, la barra lateral como cajón en
 estrecho y la escala de letra en `rem` (`design/fase3/README.md`). Los nombres de clase son
@@ -48,7 +48,14 @@ Reglas:
   de `sidebar.css`.
 - **La plataforma**, en `<html data-platform="mac|windows|linux">` (main.ts,
   `applyPlatformChrome`): solo macOS deja sitio a los semáforos (en el cajón y en el visor).
-  El ancho del cajón (760 px) está también en `drawerQuery` de main.ts.
+  El cajón lo decide main.ts (`drawerQuery`, por debajo de 760 px, o la barra lateral oculta
+  desde el menú): pone `sidebar-drawer` en `<html>` y el CSS va por esa clase.
+- **Los anchos** (las columnas de la lista, los pasos de la barra de herramientas y de la de
+  estado) no son *container queries*: con el zoom de WKWebView (⌘+) WebKit medía el
+  contenedor como al 100 % y no se aplicaban. main.ts mide `#table-wrap` y `#content` en px
+  de CSS (`observeWidthSteps`) y pone `data-below="880 720 …"` con los pasos que no alcanza;
+  el CSS va por `:where(.table-wrap[data-below~="720"]) …`, que no cambia la especificidad.
+  Un umbral nuevo va en las dos partes: la lista de pasos de main.ts y la regla.
 
 ## Tokens
 
@@ -180,8 +187,7 @@ Nuevos: `--ui-row-alt-bg`, `--ui-selected-inactive-*`, `--ui-nav-selected-*`,
 - Lo que sigue literal a propósito: medidas propias de una pieza (anchos de columna, los
   40 px de los botones del pase, los 44×64 de las flechas del visor, `86vh` del diálogo…),
   grosores de borde, opacidades, `transform` de las animaciones, desenfoques y los
-  umbrales de las *container queries* (`@container` no admite `var()`; los cálculos van en
-  un comentario junto a cada uno).
+  umbrales de `data-below` (los cálculos van en un comentario junto a cada uno).
 
 ## Comprobar un cambio
 

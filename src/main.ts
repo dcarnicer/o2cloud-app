@@ -27,7 +27,7 @@ const SHORTCUT = {
   trash: IS_MAC ? "⌘⌫" : "Supr",
   newFolder: IS_MAC ? "⇧⌘N" : "Ctrl+Shift+N",
   open: IS_MAC ? "↩" : "Intro",
-  activity: IS_MAC ? "⌥⌘0" : "Ctrl+Alt+0",
+  activity: IS_MAC ? "⌥⌘L" : "Ctrl+Alt+L",
   back: IS_MAC ? "⌘[ ⌘]" : "Alt+← Alt+→",
   settings: IS_MAC ? "⌘," : "Ctrl+,",
   menu: IS_MAC ? "⇧F10" : "Mayús+F10",
@@ -751,9 +751,14 @@ function manageDialogFocus() {
             modal.getAttribute("role") === "dialog"
               ? modal
               : (modal.querySelector<HTMLElement>("[role=dialog]") ?? modal);
-          const first =
-            dialog.querySelector<HTMLElement>("input:not([type=checkbox]):not([disabled])") ??
-            visibleFocusables(dialog)[0];
+          // What it says to start on (Ajustes, long: its heading); else its
+          // first control, past the head's ✕. Not the first text field
+          // wherever it is: in Ajustes that was a speed limit, far down.
+          const marked = [...dialog.querySelectorAll<HTMLElement>("[data-initial-focus]")].find(
+            (el) => el.offsetParent !== null,
+          );
+          const controls = visibleFocusables(dialog);
+          const first = marked ?? controls.find((el) => !el.closest(".modal-head")) ?? controls[0];
           first?.focus();
           // Nothing to focus yet (still loading, or hidden): the dialog.
           if (!dialog.contains(document.activeElement)) dialog.focus();
@@ -5322,6 +5327,7 @@ function syncActivityOpeners() {
     opener.setAttribute("aria-expanded", open);
   }
   document.documentElement.classList.toggle("activity-open", activityOpen());
+  syncViewMenu();
 }
 
 /** Show the panel; asked for by the user, the focus goes to it (and comes
@@ -5376,7 +5382,7 @@ function leaveActivity() {
 function cycleRegions(back: boolean) {
   const regions: { root: HTMLElement; focus: () => void }[] = [];
   // A closed drawer is no region: its button, in the toolbar, opens it.
-  if (!drawerQuery.matches || drawerOpen()) {
+  if (!sidebarIsDrawer() || drawerOpen()) {
     regions.push({
       root: $(".sidebar"),
       focus: () => document.querySelector<HTMLElement>('#sidebar-nav .place[tabindex="0"]')?.focus(),
@@ -9072,9 +9078,40 @@ function applyPlatformChrome() {
 
 /** Below this width (a narrow window, or zoom: 200 % of the default window
  * is ≈ 550 px) the sidebar is a drawer over the content, opened from the
- * toolbar (patterns/sidebar.css has the same width). */
+ * toolbar. */
 const drawerQuery = window.matchMedia("(max-width: 759px)");
 let drawerReturnFocus: HTMLElement | null = null;
+
+/** The sidebar hidden from the menu bar (Visualización › Ocultar barra
+ * lateral, ⌃⌘S): at any width it is then the drawer. Remembered. */
+const SIDEBAR_STORAGE = "o2cloud.sidebar";
+let sidebarHidden = loadChoice(SIDEBAR_STORAGE, ["shown", "hidden"] as const, "shown") === "hidden";
+
+function sidebarIsDrawer(): boolean {
+  return drawerQuery.matches || sidebarHidden;
+}
+
+/** `sidebar-drawer` on <html>: the CSS of the drawer and its button
+ * (patterns/sidebar.css, toolbar.css). */
+function syncSidebarMode() {
+  document.documentElement.classList.toggle("sidebar-drawer", sidebarIsDrawer());
+  if (!sidebarIsDrawer()) closeDrawer({ restoreFocus: false });
+  syncViewMenu();
+}
+
+/** The menu's «Ocultar/Mostrar barra lateral»: the drawer, if it is one by
+ * the width; else the sidebar in its place goes or comes back. */
+function toggleSidebar() {
+  if (drawerOpen()) closeDrawer();
+  else if (drawerQuery.matches) openDrawer();
+  else {
+    const hadFocus = $("#sidebar").contains(document.activeElement);
+    sidebarHidden = !sidebarHidden;
+    saveChoice(SIDEBAR_STORAGE, sidebarHidden ? "hidden" : "shown");
+    syncSidebarMode();
+    if (sidebarHidden && hadFocus) focusView();
+  }
+}
 
 function drawerOpen(): boolean {
   return document.documentElement.classList.contains("drawer-open");
@@ -9083,12 +9120,13 @@ function drawerOpen(): boolean {
 /** Open the drawer with the focus on its place (the one you are in). The
  * rest of the window can't be reached until it closes (`inert`). */
 function openDrawer() {
-  if (!drawerQuery.matches || drawerOpen()) return;
+  if (!sidebarIsDrawer() || drawerOpen()) return;
   drawerReturnFocus = document.activeElement as HTMLElement | null;
   document.documentElement.classList.add("drawer-open");
   $("#sidebar-toggle").setAttribute("aria-expanded", "true");
   for (const id of ["#content", "#activity"]) $(id).inert = true;
   document.querySelector<HTMLElement>('#sidebar-nav .place[tabindex="0"]')?.focus();
+  syncViewMenu();
 }
 
 function closeDrawer({ restoreFocus = true }: { restoreFocus?: boolean } = {}) {
@@ -9102,6 +9140,28 @@ function closeDrawer({ restoreFocus = true }: { restoreFocus?: boolean } = {}) {
     (back && document.contains(back) && back.offsetParent !== null ? back : $("#sidebar-toggle")).focus();
   }
   drawerReturnFocus = null;
+  syncViewMenu();
+}
+
+// ---------- Widths: the list's columns and the toolbar ----------
+
+/**
+ * `data-below="880 720 …"` on `element`: the steps its content box is
+ * narrower than, in CSS px, for the CSS to key on (the list's columns in
+ * patterns/file-list.css; the toolbar and the status bar on #content).
+ * Measured here rather than with container queries: under WKWebView's page
+ * zoom (⌘+) those read the container as wide as at 100 % and nothing
+ * narrowed. `clientWidth` is in CSS px whatever the zoom.
+ */
+function observeWidthSteps(element: HTMLElement, steps: readonly number[]) {
+  const measure = () => {
+    const style = getComputedStyle(element);
+    const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const below = steps.filter((step) => width < step).join(" ");
+    if (element.dataset.below !== below) element.dataset.below = below;
+  };
+  new ResizeObserver(measure).observe(element);
+  measure();
 }
 
 // ---------- Keyboard ----------
@@ -9113,7 +9173,148 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+/** Esc in a dialog: the one open closes (the focus goes back where it was:
+ * manageDialogFocus). */
+function closeDialogs() {
+  if (conflictResolve) {
+    // Cancel the duplicate prompt but leave the Photos view open.
+    finishLibraryConflict("cancel");
+  } else if (uploadConflictResolve) {
+    // Escape ignores them all, ticked or not.
+    for (const box of conflictBoxes("#upload-conflict-list")) box.checked = false;
+    finishUploadConflicts();
+  } else {
+    hideSettings();
+    hideFolderModal();
+    hideRename();
+    hideMove();
+    hideShare();
+    hidePhotos();
+    if (state.session?.logged_in) hideLoginModal();
+  }
+}
+
+/** Esc, also when the system's text input hands it on as another key (by
+ * the key's place), but not while it ends a composition (an accent, an IME). */
+function isEscape(event: KeyboardEvent): boolean {
+  return (event.key === "Escape" || event.code === "Escape") && !event.isComposing;
+}
+
+/** In the capture phase: Esc closes a dialog from any of its controls,
+ * before a field or anything else in it can keep the key. A native select's
+ * list, open, takes the key itself (the page doesn't get it). */
+function onDialogEscape(event: KeyboardEvent) {
+  if (!isEscape(event) || !anyModalOpen() || menuOpen() || slideshowOpen() || viewerOpen()) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeDialogs();
+}
+
+/** ⌥⌘L (Ctrl+Alt+L elsewhere): Actividad, as Safari's downloads. By the
+ * key's place: with ⌥ held, `key` is another character. On Windows Ctrl+Alt
+ * is AltGr: in a field, a letter AltGr types there (ł) is left to it. */
+function isActivityShortcut(event: KeyboardEvent): boolean {
+  if (event.code !== "KeyL" || !event.altKey || event.shiftKey) return false;
+  if (IS_MAC) return event.metaKey && !event.ctrlKey;
+  if (!event.ctrlKey || event.metaKey) return false;
+  return !(isTyping(event.target) && event.key.length === 1 && event.key.toLowerCase() !== "l");
+}
+
+// ---------- The menu bar (macOS) ----------
+//
+// src-tauri/src/app_menu.rs makes it. Its items that are the app's come here
+// as a `menu` event with their id; their keys reach the page first, and the
+// menu only gets those the page leaves (no preventDefault). So the page takes
+// the keys it handles (⌘, ⌥⌘L, ⌘+ ⌘− ⌘0) and leaves the rest to the menu
+// (⌃⌘S, ⌃⌘F…). Just in case a key ever came both ways, the menu's echo of a
+// key handled here a moment ago is dropped.
+
+const MENU_COMMANDS = ["settings", "toggle-sidebar", "toggle-activity", "zoom-in", "zoom-out", "zoom-reset"] as const;
+type MenuCommand = (typeof MENU_COMMANDS)[number];
+
+let keyCommandEcho: { id: MenuCommand; timer: number } | null = null;
+
+/** A key did what the menu's `id` does. */
+function noteKeyCommand(id: MenuCommand) {
+  if (!IS_MAC) return;
+  if (keyCommandEcho) window.clearTimeout(keyCommandEcho.timer);
+  keyCommandEcho = { id, timer: window.setTimeout(() => (keyCommandEcho = null), 500) };
+}
+
+function runMenuCommand(id: string) {
+  if (!(MENU_COMMANDS as readonly string[]).includes(id)) return;
+  const command = id as MenuCommand;
+  if (keyCommandEcho?.id === command) {
+    window.clearTimeout(keyCommandEcho.timer);
+    keyCommandEcho = null;
+    return;
+  }
+  if (command === "zoom-in" || command === "zoom-out" || command === "zoom-reset") {
+    zoomFromMenu(command);
+    return;
+  }
+  // What covers the window takes no orders from the menu, as from the keys.
+  if (slideshowOpen() || viewerOpen() || anyModalOpen()) return;
+  hideMenu();
+  if (command === "settings") openSettingsFromKeys();
+  else if (command === "toggle-activity") toggleActivityFromKeys();
+  else toggleSidebar();
+}
+
+/** The zoom is Tauri's (zoomHotkeysEnabled): a script of its own listens for
+ * ⌘+ ⌘− ⌘0 on the window and keeps the level. The menu's items press the
+ * same keys for it, so there is one level whichever way it changes. */
+function zoomFromMenu(command: "zoom-in" | "zoom-out" | "zoom-reset") {
+  const key = command === "zoom-in" ? "+" : command === "zoom-out" ? "-" : "0";
+  window.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: IS_MAC, ctrlKey: !IS_MAC }));
+}
+
+/** ⌘+ ⌘− ⌘0 (what Tauri's zoom script takes: ⌘ and that key): taken here
+ * too, so the menu's Ampliar, Reducir and Tamaño real don't zoom again. */
+function onZoomKey(event: KeyboardEvent) {
+  if (!IS_MAC || !event.isTrusted || !event.metaKey) return;
+  const command = ({ "+": "zoom-in", "=": "zoom-in", "-": "zoom-out", "0": "zoom-reset" } as const)[event.key as "+" | "=" | "-" | "0"];
+  if (!command) return;
+  event.preventDefault();
+  noteKeyCommand(command);
+}
+
+/** Ajustes, from ⌘, or the menu: over the drawer and menus, which close. */
+function openSettingsFromKeys() {
+  hideMenu();
+  closeDrawer({ restoreFocus: false });
+  showSettings();
+}
+
+function toggleActivityFromKeys() {
+  closeDrawer({ restoreFocus: false });
+  toggleActivity(document.activeElement as HTMLElement | null);
+}
+
+/** What the menu's sidebar item says (or would): it shows or hides it. */
+let viewMenuSent = "";
+
+function sidebarShown(): boolean {
+  return sidebarIsDrawer() ? drawerOpen() : true;
+}
+
+/** Tell the menu whether the sidebar and Actividad are shown («Ocultar…» or
+ * «Mostrar…»). Only macOS has one. */
+function syncViewMenu() {
+  if (PLATFORM !== "mac") return;
+  const sidebar = sidebarShown();
+  const activity = activityOpen();
+  const sent = `${sidebar} ${activity}`;
+  if (sent === viewMenuSent) return;
+  viewMenuSent = sent;
+  invoke("sync_view_menu", { sidebar, activity }).catch(() => {
+    // An old backend without it: the titles stay as they were.
+  });
+}
+
 function onKeyDown(event: KeyboardEvent) {
+  // Only real keys: the menu's zoom presses one for Tauri's script.
+  if (!event.isTrusted) return;
   const mod = event.metaKey || event.ctrlKey;
   const key = event.key;
   const search = $("#search") as HTMLInputElement;
@@ -9141,24 +9342,8 @@ function onKeyDown(event: KeyboardEvent) {
     // check opens it right before asking).
     if (menuOpen()) hideMenu();
     else if (drawerOpen() && !anyModalOpen()) closeDrawer();
-    else if (anyModalOpen()) {
-      if (conflictResolve) {
-        // Cancel the duplicate prompt but leave the Photos view open.
-        finishLibraryConflict("cancel");
-      } else if (uploadConflictResolve) {
-        // Escape ignores them all, ticked or not.
-        for (const box of conflictBoxes("#upload-conflict-list")) box.checked = false;
-        finishUploadConflicts();
-      } else {
-        hideSettings();
-        hideFolderModal();
-        hideRename();
-        hideMove();
-        hideShare();
-        hidePhotos();
-        if (state.session?.logged_in) hideLoginModal();
-      }
-    } else if (activityOpen() && (activityOverlays() || $("#activity").contains(document.activeElement))) {
+    else if (anyModalOpen()) closeDialogs();
+    else if (activityOpen() && (activityOverlays() || $("#activity").contains(document.activeElement))) {
       leaveActivity();
     } else if (event.target === search && search.value) {
       search.value = "";
@@ -9189,12 +9374,21 @@ function onKeyDown(event: KeyboardEvent) {
       return;
     }
   }
+  // ⌃⌘ with a key is the system's or the menu's (⌃⌘F full screen, ⌃⌘S the
+  // sidebar, ⌃⌘Space emoji): none of the app's.
+  if (event.metaKey && event.ctrlKey) return;
   // ⌘, (Ctrl+,): Ajustes, as in every Mac app.
   if (mod && key === ",") {
     event.preventDefault();
-    hideMenu();
-    closeDrawer({ restoreFocus: false });
-    showSettings();
+    noteKeyCommand("settings");
+    openSettingsFromKeys();
+    return;
+  }
+  // ⌥⌘L: Actividad, also from a field, as ⌘, and ⌘F.
+  if (isActivityShortcut(event)) {
+    event.preventDefault();
+    noteKeyCommand("toggle-activity");
+    toggleActivityFromKeys();
     return;
   }
   // The row's menu, from the keyboard: Mayús+F10 or the menu key, on the
@@ -9222,14 +9416,6 @@ function onKeyDown(event: KeyboardEvent) {
     return;
   }
   if (isTyping(event.target)) return;
-
-  // ⌥⌘0 (Ctrl+Alt+0): Actividad, as an inspector. By the key's place: with
-  // ⌥ held, `key` is another character on most layouts.
-  if (event.code === "Digit0" && event.altKey && (IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey) {
-    event.preventDefault();
-    toggleActivity(document.activeElement as HTMLElement | null);
-    return;
-  }
 
   if (mod && event.shiftKey && key.toLowerCase() === "n") {
     event.preventDefault();
@@ -9323,7 +9509,7 @@ function applyPlatformLabels() {
   if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección)";
   const regions = document.querySelector<HTMLElement>("[data-shortcut-help='regions']");
   if (regions) regions.textContent = "Pasar a la barra lateral, a la lista o a Actividad (con Mayús, al revés)";
-  $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+0");
+  $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+L");
   $("#settings-btn").setAttribute("aria-keyshortcuts", "Control+Comma");
   $("#refresh-btn").setAttribute("aria-keyshortcuts", "Control+R");
   $("#selection-trash").setAttribute("aria-keyshortcuts", "Delete");
@@ -9341,6 +9527,11 @@ function hydrateIcons() {
 
 async function bootstrap() {
   applyPlatformChrome();
+  syncSidebarMode();
+  // The column priority (Añadido, then Fecha…) and the toolbar's steps
+  // (patterns/file-list.css, toolbar.css, statusbar.css).
+  observeWidthSteps($("#table-wrap"), [880, 720, 520, 400]);
+  observeWidthSteps($("#content"), [700, 640, 600, 560, 520, 480]);
   applyPlatformLabels();
   hydrateIcons();
   renderPathbar();
@@ -9451,10 +9642,8 @@ async function bootstrap() {
     toolbarWidth = width;
     fitPathbar();
   }).observe($(".toolbar"));
-  // Wide again: the sidebar is in its place, not a drawer.
-  drawerQuery.addEventListener("change", () => {
-    if (!drawerQuery.matches) closeDrawer({ restoreFocus: false });
-  });
+  // Wide again: the sidebar is in its place, not a drawer (unless hidden).
+  drawerQuery.addEventListener("change", syncSidebarMode);
   $("#loading-retry").addEventListener("click", () => window.location.reload());
   $("#refresh-btn").addEventListener("click", () => void refresh({ fresh: true }));
   $("#search").addEventListener("input", (event) => {
@@ -9720,20 +9909,11 @@ async function bootstrap() {
   window.addEventListener("contextmenu", (event) => {
     if (!isTyping(event.target)) event.preventDefault();
   });
+  window.addEventListener("keydown", onDialogEscape, true);
   window.addEventListener("keydown", onKeyDown);
-  // ⌥⌘0 is Actividad's: in the capture phase, before Tauri's zoom keys
-  // (zoomHotkeysEnabled), which would take its 0 for «actual size» where ⌥
-  // doesn't change the key (Linux).
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.code === "Digit0" && event.altKey && (event.metaKey || event.ctrlKey)) {
-        event.stopPropagation();
-        onKeyDown(event);
-      }
-    },
-    true,
-  );
+  window.addEventListener("keydown", onZoomKey);
+  // The menu bar's items that are the app's (app_menu.rs).
+  if (PLATFORM === "mac") void listen<string>("menu", (event) => runMenuCommand(event.payload));
 
   // Alongside loading the account: GitHub may answer slowly or not at all.
   void notifyAppUpdate();

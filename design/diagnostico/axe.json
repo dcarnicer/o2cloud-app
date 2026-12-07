@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 21:16",
+  "generated": "2026-12-07 22:15",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -614,6 +614,12 @@
     "62-seleccion-mas-menu": {
       "title": "La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a (menu)",
       "scope": "#menu",
+      "violations": [],
+      "incomplete": []
+    },
+    "65-ventana-160": {
+      "title": "La ventana por defecto con ⌘+ al 160 %: cajón, la lista sin «Añadido» y Recargar en la barra",
+      "scope": "document",
       "violations": [],
       "incomplete": []
     }

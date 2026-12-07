@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>es</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>es</string>
+  </array>
   <key>NSPhotoLibraryUsageDescription</key>
   <string>Cúmulo necesita acceso a tu biblioteca de Fotos para subir los vídeos y fotos que elijas a O2 Cloud.</string>
 </dict>

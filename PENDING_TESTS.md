@@ -1410,7 +1410,7 @@ Después de publicar:
 #### Rediseño, fase 3B: la barra de título unificada
 
 La barra superior se va: la de herramientas del contenido es también la barra de título
-en macOS (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition` 20, 24 en
+en macOS (`titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition` 20, 28 en
 `tauri.conf.json`), con los semáforos sobre la franja de arriba de la barra lateral y
 `data-tauri-drag-region` donde nada coge el clic. Además: iconos en lugar de emoji y
 glifos, la selección en una barra de estado abajo, la lista y sus menús con el teclado,
@@ -1429,33 +1429,89 @@ Qué cambia y por qué: `design/fase3/README.md` (3B). Los permisos nuevos de
       los dos bloqueantes y `zoom-permitido`; axe sin violaciones en claro (44 pantallas y
       diálogos) ni en oscuro (16).
 
-En `tauri dev`, en el Mac (al cambiar `tauri.conf.json` y los permisos, `tauri dev` vuelve
-a compilar y abre la ventana de nuevo):
+Arreglos tras la prueba en la app del 7 dic (lo de «por comprobar otra vez», abajo):
 
-- [ ] Los semáforos están dentro de la franja de arriba de la barra lateral, a unos 20 px del
-      borde izquierdo y centrados en la fila de la barra de herramientas (a la altura de ‹ ›
-      y del título). Si quedan altos o bajos, cambiar la `y` de `trafficLightPosition` (un
-      punto por unidad; su centro tiene que quedar a 26 px del borde de arriba).
-- [ ] No se ve el título «Cúmulo» ni una barra de título gris encima del contenido.
-- [ ] La ventana se arrastra desde la franja de arriba de la barra lateral, los huecos de la
-      barra de herramientas, el título de la vista y la cabecera de Actividad; con un
-      diálogo abierto, desde su fondo; con el visor abierto, desde su fila de arriba.
-- [ ] Los botones de la barra (‹ › Subir, Recargar, Actividad, el cajón), la ruta, el
-      buscador y Lista/Mapa responden al clic y no arrastran, también en su parte de arriba
-      (el sistema reserva unos 40 px para los semáforos).
-- [ ] Doble clic en un hueco de la barra: la ventana se amplía, y otro doble clic la
-      devuelve. Tauri amplía siempre: no lee «Al hacer doble clic en la barra de título»
-      de Ajustes del Sistema › Escritorio y Dock (anotar si se echa de menos «Minimizar»).
-- [ ] Pantalla completa (botón verde o ⌃⌘F): los semáforos se van y vuelven con la barra
-      de menús; al salir, otra vez en su sitio. La franja vacía de arriba de la barra
-      lateral se queda (esperado).
-- [ ] Ventana estrecha o ⌘+ (hasta que la barra lateral pasa a cajón, por debajo de 760 px
-      de vista): la barra de herramientas empieza justo después de los semáforos (la app
-      les guarda menos sitio cuanto más zoom: `outerWidth / innerWidth`); el botón de la
-      izquierda abre el cajón y Esc, un clic fuera o abrir un lugar lo cierran. ⌘− y ⌘0
-      vuelven (el nivel de zoom no se recuerda al volver a abrir).
-- [ ] ⌥⌘0 abre y cierra Actividad sin cambiar el zoom; ⌘, abre Ajustes; ⌘[ y ⌘] van atrás y
-      adelante; Mayús+F10 en una fila abre su menú con el foco dentro.
+- [x] `npm run build`; `cargo test` (197, 10 en vivo ignorados), con 4 nuevos de la barra de
+      menús (`app_menu.rs`): los menús y sus títulos en español, cada orden del front una vez
+      y en `MENU_COMMANDS` de main.ts, los atajos se leen como los lee Tauri y no chocan con
+      los del sistema, y los títulos de Mostrar/Ocultar.
+- [x] Arnés: frente a la línea base cambian 11 capturas, todas a propósito (Ajustes sin el
+      foco en «Límite de subida», ⌥⌘L en la lista de atajos, Recargar en la barra a 550 px) y
+      hay 3 nuevas (Actividad acoplada a 1280 y a 1100, la ventana al 160 %). Línea base
+      rehecha; una segunda ejecución da 117 de 117 iguales.
+- [x] `a11y.mjs --baseline`: 0 empeoran; 52 comprobaciones nuevas, todas bien (176 de 188):
+      `columnas-y-barra` (Recargar, las columnas y la barra con Actividad acoplada a 1280 y
+      1100, superpuesta a 900, a 900, 550, 450, con el zoom de la vista al 160 % y con
+      `zoom: 1.6`), `atajos-menu` (⌥⌘L, ⌃⌘F para el menú, ⌘+ tomado, las órdenes del menú
+      simuladas) y, en `dialogos`, el foco de Ajustes en su título (también con ⌘,), Esc
+      desde «Límite de subida» y el foco de Renombrar. axe sin violaciones (también la
+      ventana al 160 %).
+
+En `tauri dev`, en el Mac (comprobado por el orquestador el 7 dic con la app real, WKWebView
+en macOS 27):
+
+- [x] La ventana se arrastra desde la franja de arriba de la barra lateral y desde los huecos
+      de la barra de herramientas.
+- [ ] Y desde el título de la vista y la cabecera de Actividad; con un diálogo abierto,
+      desde su fondo; con el visor abierto, desde su fila de arriba.
+- [x] Los botones de la barra (‹ › Subir, Recargar, Actividad, el cajón), la ruta, el
+      buscador y Lista/Mapa responden al clic y no arrastran, también en su parte de arriba.
+- [x] Doble clic en un hueco de la barra: la ventana se amplía, y otro doble clic la
+      devuelve.
+- [x] Pantalla completa con el botón verde: los semáforos se van y, al salir, vuelven a su
+      sitio.
+- [x] ⌘+ hasta que la barra lateral pasa a cajón: el botón de la izquierda lo abre y funciona.
+- [x] ⌘, abre Ajustes; Mayús+F10 en una fila abre su menú con el foco dentro.
+- [ ] Al fallar en esa prueba (⌥⌘0, los semáforos altos, las columnas con zoom, el foco de
+      Ajustes, sin barra de menús, Recargar con Actividad acoplada), arreglado así; por
+      comprobar otra vez (al cambiar `src-tauri`, `tauri dev` vuelve a compilar y abre la
+      ventana de nuevo):
+  - [ ] **Semáforos** (`y` 24 → 28): su centro, a ≈ 26 pt del borde de arriba, a la altura
+        del título de la vista y de ‹ › (antes 21,7). A unos 20 px del borde izquierdo.
+  - [ ] **⌥⌘L** abre y cierra Actividad, sin tocar el zoom, también con el foco en el
+        buscador; ⌥⌘0 ya no hace nada de Actividad. El botón dice «Actividad (⌥⌘L)» y
+        Ajustes › Atajos de teclado, ⌥⌘L.
+  - [ ] **Columnas con zoom**: ventana de 1100×720, ⌘+ hasta 160 % (cajón), «Viajes» o una
+        carpeta con nombres largos: sin «Añadido»; a 200 %, sin «Fecha» tampoco si la lista
+        baja de 520 px; los nombres, enteros o casi. ⌘0 y todo vuelve.
+  - [ ] **Recargar siempre**: con Actividad acoplada a 1100 (y a 1280), a 900 con Actividad
+        superpuesta y con ⌘+ hasta 200 %, el botón ↻ sigue en la barra. Al estrecharse,
+        primero se estrecha el buscador, luego «Subir» se queda en su icono y luego la ruta se
+        pliega en «…».
+  - [ ] **Ajustes y diálogos**: ⌘, abre Ajustes arriba del todo con el foco en su título (no
+        en «Límite de subida»); Tab va a sus controles; Esc lo cierra desde cualquier campo
+        (también con el foco en «Límite de subida») y el foco vuelve a donde estaba. Con
+        un desplegable de Ajustes abierto, Esc cierra solo el desplegable. Nueva carpeta y
+        Renombrar siguen empezando en su campo.
+  - [ ] **Barra de menús en español**: Cúmulo (Acerca de Cúmulo, Ajustes… ⌘,, Servicios,
+        Ocultar Cúmulo ⌘H, Ocultar otros ⌥⌘H, Mostrar todo, Salir de Cúmulo ⌘Q), Edición
+        (Deshacer, Rehacer, Cortar, Copiar, Pegar, Seleccionar todo; y lo que añade el
+        sistema), Visualización (Ocultar barra lateral ⌃⌘S, Mostrar Actividad ⌥⌘L, Ampliar
+        ⌘+, Reducir ⌘-, Tamaño real ⌘0, Entrar en pantalla completa ⌃⌘F), Ventana (Cerrar ⌘W,
+        Minimizar ⌘M, Zoom, Traer todo al frente y la lista de ventanas) y Ayuda (el buscador
+        del sistema y «Cúmulo en GitHub», que abre el repositorio en el navegador). Anotar
+        lo que salga en inglés o con un atajo raro (Ampliar usa la tecla «+» del teclado
+        numérico para mostrar ⌘+).
+  - [ ] Cada orden del menú con el ratón: Ajustes… abre Ajustes (foco en el título);
+        Mostrar Actividad / Ocultar Actividad y Ocultar barra lateral / Mostrar barra lateral
+        cambian de título según estén; en ancho, Ocultar barra lateral la deja en cajón (con
+        su botón en la barra; se recuerda al volver a abrir) y Mostrar la devuelve; en
+        cajón, abre y cierra el cajón. Ampliar, Reducir y Tamaño real cambian el zoom un paso
+        cada vez y siguen el mismo nivel que ⌘+ ⌘− ⌘0.
+  - [ ] Las teclas no hacen las cosas dos veces: ⌘, abre Ajustes una vez, ⌥⌘L abre Actividad
+        (no la abre y la cierra), ⌘+ amplía un solo paso. ⌃⌘F entra y sale de pantalla
+        completa (antes iba al buscador) y ⌃⌘S oculta y muestra la barra lateral.
+  - [ ] ⌘C, ⌘V, ⌘X, ⌘Z y ⌘A en el buscador y en los campos de Ajustes funcionan; ⌘A fuera
+        de un campo selecciona todo de la lista.
+  - [ ] Salir de Cúmulo (⌘Q, o el menú) con una subida en curso: la app se cierra y en la
+        siguiente apertura la cola sigue (el CLI se paró al salir, como antes). ⌘W cierra la
+        ventana y la app, igual.
+  - [ ] Los diálogos nativos (abrir, guardar, confirmar) y lo que añade el sistema a los menús
+        salen en español (`Info.plist`: `CFBundleDevelopmentRegion` y
+        `CFBundleLocalizations` «es»).
+- [ ] ⌘− y ⌘0 vuelven del zoom (el nivel de zoom no se recuerda al volver a abrir); a 200 %
+      la barra de herramientas empieza justo después de los semáforos.
+- [ ] ⌘[ y ⌘] van atrás y adelante.
 - [ ] El nombre de la foto del visor no queda debajo de los semáforos.
 - [ ] En oscuro, la barra y la franja como en `design/diagnostico/capturas/03-raiz-dark.png`.
 
@@ -1463,10 +1519,10 @@ En Windows y Linux, con la release:
 
 - [ ] La barra de título del sistema, con «Cúmulo»; debajo, la barra de herramientas, sin
       semáforos ni hueco a su izquierda; no arrastra la ventana ni la maximiza con doble
-      clic. La barra lateral, sólida.
+      clic. La barra lateral, sólida. Sin barra de menús (como antes).
 - [ ] Ctrl+más, Ctrl+menos y Ctrl+0 amplían y reducen (Windows: el zoom de WebView2;
       Linux: el de Tauri); Ctrl+, abre Ajustes; Alt+← y Alt+→ van atrás y adelante;
-      Ctrl+Alt+0 abre Actividad sin cambiar el zoom.
+      Ctrl+Alt+L abre Actividad sin cambiar el zoom, también desde el buscador.
 
 ## Cómo limpiar después de una prueba
 

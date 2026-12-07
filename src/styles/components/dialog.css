@@ -31,6 +31,12 @@
   font-weight: var(--ui-font-weight-semibold);
 }
 
+/* The heading a long dialog starts on (Ajustes: data-initial-focus, main.ts
+   manageDialogFocus): not a control, so no ring, as Actividad's title. */
+.modal-card h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .modal-head {
   display: flex;
   align-items: center;

@@ -560,6 +560,7 @@
   const callbacks = new Map();
   let nextCallback = 1;
   const listeners = new Map();
+  const viewMenu = { sidebar: "Ocultar barra lateral", activity: "Mostrar Actividad" };
   let nextEventId = 1;
 
   function transformCallback(callback, once = false) {
@@ -629,6 +630,12 @@
     // La app
     get_cli_info: () => F.cli,
     app_copy_status: () => C.appCopy ?? { renamed: false, old_name: false, other_copy: null },
+    // La barra de menús de macOS (app_menu.rs): lo que dirían sus dos opciones.
+    sync_view_menu: ({ sidebar, activity }) => {
+      viewMenu.sidebar = sidebar ? "Ocultar barra lateral" : "Mostrar barra lateral";
+      viewMenu.activity = activity ? "Ocultar Actividad" : "Mostrar Actividad";
+      return null;
+    },
     get_settings: () => settings,
     save_settings: ({ settings: next }) => Object.assign(settings, next),
     photos_access_status: () => ({ available: true, status: C.photosStatus }),
@@ -802,6 +809,8 @@
   };
 
   window.__harness = {
+    /** Los títulos de «Visualización» que la app ha pedido (sync_view_menu). */
+    viewMenu,
     get pending() {
       return state.pending;
     },

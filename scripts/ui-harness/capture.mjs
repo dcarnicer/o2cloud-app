@@ -45,14 +45,25 @@ const PLATFORMS = {
   linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
 };
 
-/** Los semáforos de la ventana en macOS: donde los pone trafficLightPosition. */
+/**
+ * Los semáforos de la ventana en macOS, donde los pone `trafficLightPosition`
+ * (tauri.conf.json): `x` es el borde izquierdo del primero y su centro queda
+ * 2,3 pt por encima de `y` (medido en la app en macOS 27: con `y` 24, a 21,7 pt
+ * del borde de arriba). Con `y` 28, a 25,7: en el centro de la fila de 52 px de
+ * la barra, a la altura del título. Se dibujan de 12 px.
+ */
+const LIGHTS = (() => {
+  const conf = JSON.parse(readFileSync(join(REPO, "src-tauri", "tauri.conf.json"), "utf8"));
+  const { x = 20, y = 28 } = conf.app?.windows?.[0]?.trafficLightPosition ?? {};
+  return { left: x, top: Math.round(y - 2.3 - 6) };
+})();
 const TRAFFIC_LIGHTS = `(() => {
   const draw = () => {
     if (document.documentElement.dataset.platform !== "mac" || document.getElementById("harness-traffic")) return;
     const box = document.createElement("div");
     box.id = "harness-traffic";
     box.setAttribute("aria-hidden", "true");
-    box.style.cssText = "position:fixed;top:20px;left:20px;z-index:2147483647;display:flex;gap:8px;pointer-events:none";
+    box.style.cssText = "position:fixed;top:${LIGHTS.top}px;left:${LIGHTS.left}px;z-index:2147483647;display:flex;gap:8px;pointer-events:none";
     for (const color of ["#ff5f57", "#febc2e", "#28c840"]) {
       const light = document.createElement("span");
       light.style.cssText = \`width:12px;height:12px;border-radius:50%;background:\${color};box-shadow:inset 0 0 0 0.5px rgba(0,0,0,0.18)\`;

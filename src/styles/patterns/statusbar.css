@@ -59,11 +59,9 @@
 
 /* Narrow: the buttons keep their icon; their words go (they stay as their
    names for a screen reader). */
-@container contenido (max-width: 559px) {
-  .statusbar :is(.secondary-btn, .danger-btn).small:has([data-icon]) {
-    width: var(--ui-control-height-sm);
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-  }
+:where(.content[data-below~="560"]) .statusbar :is(.secondary-btn, .danger-btn).small:has([data-icon]) {
+  width: var(--ui-control-height-sm);
+  padding: 0;
+  gap: 0;
+  font-size: 0;
 }

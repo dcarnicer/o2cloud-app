@@ -850,6 +850,8 @@ const checks = [
       await page.waitForSelector("#rename-modal:not(.hidden)");
       const rename = await t.focusedAX();
       t.expect("renombrar-campo-con-nombre", !!rename?.name, `el campo de Renombrar se llama «${rename?.name ?? ""}»`);
+      focus = await t.focused();
+      t.expect("renombrar-foco-en-campo", focus.selector === "#rename-name", `el foco entra en ${focus.selector}`);
       await page.fill("#rename-name", "a/b");
       await t.press("Enter", 300);
       const renameError = await page.evaluate(() => {
@@ -880,7 +882,11 @@ const checks = [
       await page.focus("#settings-btn");
       await t.press("Enter", 300);
       focus = await t.focused();
-      t.info("ajustes-foco-inicial", `el foco entra en ${focus.selector}`);
+      t.expect(
+        "ajustes-foco-inicial",
+        focus.selector === "#settings-title",
+        `el foco entra en ${focus.selector} (su título: el diálogo es largo; no el primer campo de texto, «Límite de subida», muy abajo)`,
+      );
       const settingsFields = await page.evaluate(() =>
         [...document.querySelectorAll("#settings-modal input, #settings-modal select")].map((el) => el.id),
       );
@@ -891,6 +897,21 @@ const checks = [
       await t.press("Escape", 300);
       focus = await t.focused();
       t.expect("ajustes-devuelve-foco", focus.selector === "#settings-btn", `Esc cierra Ajustes y el foco vuelve a ${focus.selector}`);
+
+      // ⌘, desde la lista; Esc con el foco en un campo de más abajo.
+      await page.focus("#table-wrap");
+      await t.press("Meta+Comma", 300);
+      focus = await t.focused();
+      t.expect("ajustes-atajo-foco", focus.selector === "#settings-title", `⌘, abre Ajustes con el foco en ${focus.selector}`);
+      await page.focus("#upload-limit");
+      await t.press("Escape", 300);
+      const settingsClosed = await page.evaluate(() => document.querySelector("#settings-modal").classList.contains("hidden"));
+      focus = await t.focused();
+      t.expect(
+        "ajustes-esc-desde-campo",
+        settingsClosed && focus.selector === "#table-wrap",
+        `Esc con el foco en «Límite de subida»: Ajustes ${settingsClosed ? "se cierra" : "sigue abierto"} y el foco queda en ${focus.selector}`,
+      );
     },
   },
   {
@@ -1338,6 +1359,240 @@ const checks = [
       const spaced = await page.evaluate(() => window.__a11y.clipped(document));
       t.expect("espaciado-texto", spaced.length === 0, `con el espaciado de 1.4.12: ${spaced.length} controles cortados`, spaced.map((c) => `${c.selector} «${c.text}»`));
       await t.shot("espaciado-texto");
+    },
+  },
+  {
+    name: "columnas-y-barra",
+    title: "Columnas de la lista y barra de herramientas al estrecharse: Actividad acoplada, ventanas estrechas y zoom",
+    wcag: ["1.4.4", "1.4.10"],
+    reducedMotion: "reduce",
+    config: scenarioConfig("transferencias"),
+    async run(t) {
+      const { page, cdp } = t;
+      await t.ready();
+      await t.closeToasts();
+      // Con el zoom de WKWebView (⌘+) las container queries leían el ancho del
+      // 100 %: las columnas y la barra van por el ancho que mide main.ts.
+      const containerRules = await page.evaluate(() => {
+        let count = 0;
+        const walk = (rules) => {
+          for (const rule of rules) {
+            if (rule instanceof CSSContainerRule) count++;
+            if (rule.cssRules) walk(rule.cssRules);
+          }
+        };
+        for (const sheet of document.styleSheets) walk(sheet.cssRules);
+        return count;
+      });
+      t.expect("sin-container-queries", containerRules === 0, `${containerRules} reglas @container en el CSS (con el zoom de WKWebView no se aplicaban)`);
+      const measure = () =>
+        page.evaluate(() => {
+          const wrap = document.querySelector("#table-wrap");
+          const style = getComputedStyle(wrap);
+          const list = wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const row = document.querySelector("#file-list tr.row");
+          const shown = (name) => {
+            const cell = row?.querySelector(name);
+            return !!cell && getComputedStyle(cell).display !== "none";
+          };
+          const refresh = document.querySelector("#refresh-btn");
+          const r = refresh.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return {
+            list: Math.round(list),
+            trash: !!row?.classList.contains("trash-row"),
+            added: shown(".col-added"),
+            date: shown(".col-date"),
+            name: Math.round(row?.querySelector(".col-name")?.clientWidth ?? 0),
+            refresh: { shown: window.__a11y.visible(refresh), inView: window.__a11y.visibleFraction(refresh), onTop: !!hit && refresh.contains(hit) },
+            upload: getComputedStyle(document.querySelector("#upload-btn .toolbar-btn-label")).position === "absolute" ? "solo icono" : "con nombre",
+            search: Math.round(document.querySelector(".toolbar .search").offsetWidth),
+            clipped: window.__a11y.clipped(".toolbar").map((c) => c.selector),
+            drawer: document.documentElement.classList.contains("sidebar-drawer"),
+          };
+        });
+      const activityOpen = () => page.evaluate(() => !document.querySelector("#activity").classList.contains("hidden"));
+      const cases = [
+        { id: "1280-acoplada", w: 1280, h: 800, activity: true, why: "Actividad acoplada a 1280" },
+        { id: "1100-acoplada", w: 1100, h: 720, activity: true, why: "la ventana por defecto con Actividad acoplada" },
+        { id: "1100-acoplada-papelera", w: 1100, h: 720, activity: true, place: "Papelera", why: "Papelera con Actividad acoplada" },
+        { id: "900-superpuesta", w: 900, h: 700, activity: true, overlay: true, why: "900 con Actividad superpuesta" },
+        { id: "900", w: 900, h: 700, why: "la ventana mínima" },
+        { id: "550", w: 550, h: 360, why: "la ventana por defecto al 200 % (cajón)" },
+        { id: "450", w: 450, h: 300, why: "la ventana mínima al 200 % (cajón)" },
+        { id: "zoom-160", w: 1100, h: 720, scale: 1.6, why: "la ventana por defecto con ⌘+ al 160 %: como el zoom de WKWebView, la vista mide 688×450 en px de CSS" },
+        { id: "zoom-css-160", w: 1100, h: 720, cssZoom: 1.6, why: "la ventana por defecto con `zoom: 1.6` en <html> (la barra lateral sigue en su sitio)" },
+      ];
+      for (const c of cases) {
+        if (c.scale) {
+          await cdp.send("Emulation.setDeviceMetricsOverride", { width: Math.round(c.w / c.scale), height: Math.round(c.h / c.scale), deviceScaleFactor: c.scale, mobile: false });
+        } else {
+          await page.setViewportSize({ width: c.w, height: c.h });
+        }
+        if (c.cssZoom) await page.evaluate((zoom) => (document.documentElement.style.zoom = String(zoom)), c.cssZoom);
+        await t.wait(200);
+        await t.sidebar(c.place ?? "Viajes");
+        if (c.activity && !(await activityOpen())) await page.click("#activity-btn");
+        await t.wait(300);
+        const m = await measure();
+        const expectAdded = m.trash ? m.list >= 520 : m.list >= 720;
+        const expectDate = m.trash ? m.list >= 720 : m.list >= 520;
+        t.expect(
+          `recargar-${c.id}`,
+          m.refresh.shown && m.refresh.inView >= 0.98 && (c.overlay || m.refresh.onTop),
+          `${c.why}: Recargar ${m.refresh.shown ? "a la vista" : "oculto"} (${Math.round(m.refresh.inView * 100)} % dentro${c.overlay ? ", bajo Actividad superpuesta" : m.refresh.onTop ? "" : ", tapado"}); buscador de ${m.search} px, «Subir» ${m.upload}`,
+        );
+        t.expect(
+          `columnas-${c.id}`,
+          m.added === expectAdded && m.date === expectDate && m.name >= 240,
+          `${c.why}: lista de ${m.list} px${m.drawer ? " (cajón)" : ""}; ${m.trash ? "«Borrado»" : "«Fecha»"} ${m.date ? "visible" : "oculta"}, ${m.trash ? "«Se borra»" : "«Añadido»"} ${m.added ? "visible" : "oculta"} (se esperaba ${expectDate ? "visible" : "oculta"} y ${expectAdded ? "visible" : "oculta"}); nombre de ${m.name} px`,
+        );
+        t.expect(`barra-sin-cortes-${c.id}`, m.clipped.length === 0, `${c.why}: ${m.clipped.length} controles de la barra cortados`, m.clipped);
+        if (["1100-acoplada", "zoom-160", "zoom-css-160", "450"].includes(c.id)) await t.shot(`columnas-${c.id}`);
+        if (c.activity) await page.click("#activity-close");
+        if (c.cssZoom) await page.evaluate(() => (document.documentElement.style.zoom = ""));
+        if (c.scale) await cdp.send("Emulation.clearDeviceMetricsOverride");
+      }
+    },
+  },
+  {
+    name: "atajos-menu",
+    title: "Atajos y la barra de menús de macOS: ⌥⌘L, ⌃⌘ para el sistema, ⌘+ sin repetirse y las órdenes del menú (simuladas)",
+    wcag: ["2.1.1", "2.4.3"],
+    reducedMotion: "reduce",
+    config: scenarioConfig("transferencias"),
+    async run(t) {
+      const { page } = t;
+      await t.ready();
+      await t.closeToasts();
+      // Al final de la cadena: si la app se ha quedado la tecla (preventDefault),
+      // en WKWebView no llega al menú.
+      await page.evaluate(() => {
+        window.__keys = [];
+        window.addEventListener("keydown", (e) =>
+          window.__keys.push({ key: e.key, meta: e.metaKey, trusted: e.isTrusted, taken: e.defaultPrevented }),
+        );
+      });
+      const lastKey = () => page.evaluate(() => window.__keys[window.__keys.length - 1] ?? null);
+      const open = () => page.evaluate(() => !document.querySelector("#activity").classList.contains("hidden"));
+      const viewMenu = () => page.evaluate(() => ({ ...window.__harness.viewMenu }));
+      const fromMenu = async (id, wait = 300) => {
+        await page.evaluate((id) => window.__harness.emit("menu", id), id);
+        await t.wait(wait);
+      };
+
+      const button = await page.evaluate(() => {
+        const b = document.querySelector("#activity-btn");
+        return { keys: b.getAttribute("aria-keyshortcuts"), title: b.title, listed: document.querySelector('[data-shortcut="activity"]').textContent };
+      });
+      t.expect(
+        "actividad-atajo-anunciado",
+        button.keys === "Alt+Meta+L" && button.title.includes("⌥⌘L") && button.listed === "⌥⌘L",
+        `#activity-btn: aria-keyshortcuts «${button.keys}», title «${button.title}»; en Ajustes, «${button.listed}»`,
+      );
+
+      // ⌥⌘L abre y cierra Actividad, también desde el buscador (como ⌘, y ⌘F).
+      await page.focus("#table-wrap");
+      await t.press("Meta+Alt+KeyL", 300);
+      let key = await lastKey();
+      let focus = await t.focused();
+      t.expect(
+        "alt-cmd-l-abre",
+        (await open()) && focus.selector === "#activity-title" && key?.taken,
+        `⌥⌘L: Actividad ${(await open()) ? "abierta" : "cerrada"}, el foco en ${focus.selector}, la tecla ${key?.taken ? "tomada (no llega al menú)" : "sin tomar"}`,
+      );
+      t.expect("menu-ocultar-actividad", (await viewMenu()).activity === "Ocultar Actividad", `el menú dice «${(await viewMenu()).activity}»`);
+      await t.press("Meta+Alt+KeyL", 300);
+      t.expect("alt-cmd-l-cierra", !(await open()), "⌥⌘L otra vez la cierra");
+      await page.focus("#search");
+      await t.press("Meta+Alt+KeyL", 300);
+      t.expect("alt-cmd-l-desde-buscador", await open(), "con el foco en el buscador, ⌥⌘L también la abre");
+      await t.press("Meta+Alt+KeyL", 300);
+      await page.focus("#table-wrap");
+      await t.press("Meta+Alt+Digit0", 300);
+      t.expect("alt-cmd-0-ya-no", !(await open()), "⌥⌘0 ya no es de Actividad (en WKWebView el zoom de Tauri lo toma por «tamaño real»)");
+
+      // ⌃⌘F es del sistema (pantalla completa, en el menú): la página no lo toma.
+      await page.focus("#table-wrap");
+      await t.press("Control+Meta+KeyF", 200);
+      key = await lastKey();
+      focus = await t.focused();
+      t.expect(
+        "ctrl-cmd-f-al-menu",
+        !key?.taken && focus.selector !== "#search",
+        `⌃⌘F: la página ${key?.taken ? "se lo queda" : "lo deja al menú"}; el foco queda en ${focus.selector}`,
+      );
+      await t.press("Meta+KeyF", 200);
+      t.expect("cmd-f-busca", (await t.focused()).selector === "#search", "⌘F sigue llevando al buscador");
+      await t.press("Escape", 150);
+
+      // ⌘+ ⌘− ⌘0 son del script de zoom de Tauri: la página las toma para que
+      // Ampliar, Reducir y Tamaño real del menú no amplíen otra vez.
+      await page.focus("#table-wrap");
+      const zoomKeys = [];
+      for (const press of ["Meta+Equal", "Meta+Minus", "Meta+Digit0"]) {
+        await t.press(press, 80);
+        zoomKeys.push(await lastKey());
+      }
+      t.expect("zoom-teclas-tomadas", zoomKeys.every((k) => k?.taken), "⌘= ⌘− ⌘0 tomadas por la página", zoomKeys.map((k) => `${k?.key}: ${k?.taken ? "tomada" : "sin tomar"}`));
+
+      // La barra de menús, simulada: los eventos «menu» de app_menu.rs.
+      await fromMenu("toggle-activity");
+      t.expect("menu-actividad-abre", (await open()) && (await viewMenu()).activity === "Ocultar Actividad", "Visualización › Mostrar Actividad la abre");
+      await fromMenu("toggle-activity");
+      t.expect("menu-actividad-cierra", !(await open()) && (await viewMenu()).activity === "Mostrar Actividad", "y Ocultar Actividad la cierra");
+      // La tecla y, justo después, el mismo orden del menú (si un día llegara por las dos vías): una vez.
+      await page.focus("#table-wrap");
+      await page.keyboard.press("Meta+Alt+KeyL");
+      await fromMenu("toggle-activity");
+      t.expect("menu-sin-repetir", await open(), "⌥⌘L y el mismo orden del menú justo después: Actividad abierta, una sola vez");
+      await t.press("Meta+Alt+KeyL", 300);
+
+      // Ajustes… desde el menú: el foco en su título; Esc lo cierra y vuelve.
+      await page.focus("#table-wrap");
+      await fromMenu("settings", 400);
+      focus = await t.focused();
+      t.expect("menu-ajustes", focus.selector === "#settings-title", `Cúmulo › Ajustes… abre Ajustes con el foco en ${focus.selector}`);
+      await fromMenu("toggle-activity");
+      t.expect("menu-con-dialogo", !(await open()), "con un diálogo abierto, Mostrar Actividad no hace nada (como su tecla)");
+      await t.press("Escape", 300);
+      focus = await t.focused();
+      t.expect("menu-ajustes-esc", focus.selector === "#table-wrap", `Esc cierra Ajustes y el foco vuelve a ${focus.selector}`);
+
+      // La barra lateral: ancha, se oculta (pasa a cajón) y vuelve; estrecha, abre y cierra el cajón.
+      const sidebar = () =>
+        page.evaluate(() => ({
+          docked: getComputedStyle(document.querySelector("#sidebar")).display !== "none" && !document.documentElement.classList.contains("sidebar-drawer"),
+          toggle: getComputedStyle(document.querySelector("#sidebar-toggle")).display !== "none",
+          drawer: document.documentElement.classList.contains("drawer-open"),
+          menu: window.__harness.viewMenu.sidebar,
+        }));
+      await fromMenu("toggle-sidebar");
+      let side = await sidebar();
+      t.expect("menu-ocultar-lateral", !side.docked && side.toggle && side.menu === "Mostrar barra lateral", `a 1280, Ocultar barra lateral: ${side.docked ? "sigue" : "se va"}, botón del cajón ${side.toggle ? "a la vista" : "oculto"}; el menú dice «${side.menu}»`);
+      await fromMenu("toggle-sidebar");
+      side = await sidebar();
+      t.expect("menu-mostrar-lateral", side.docked && !side.toggle && side.menu === "Ocultar barra lateral", `y Mostrar barra lateral la devuelve (el menú dice «${side.menu}»)`);
+      await page.setViewportSize({ width: 700, height: 600 });
+      await t.wait(300);
+      await fromMenu("toggle-sidebar");
+      side = await sidebar();
+      t.expect("menu-cajon-abre", side.drawer && side.menu === "Ocultar barra lateral", `a 700 (cajón), Mostrar barra lateral lo abre: ${side.drawer}; el menú dice «${side.menu}»`);
+      await fromMenu("toggle-sidebar");
+      side = await sidebar();
+      t.expect("menu-cajon-cierra", !side.drawer && side.menu === "Mostrar barra lateral", `y Ocultar barra lateral lo cierra (el menú dice «${side.menu}»)`);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await t.wait(300);
+
+      // Ampliar desde el menú: pulsa ⌘+ para el script de zoom de Tauri (un solo nivel de zoom).
+      await page.evaluate(() => (window.__keys = []));
+      await fromMenu("zoom-in", 200);
+      const pressed = await page.evaluate(() => window.__keys);
+      t.expect(
+        "menu-ampliar",
+        pressed.length === 1 && pressed[0].key === "+" && pressed[0].meta && !pressed[0].trusted,
+        `Visualización › Ampliar: ${pressed.map((k) => `${k.meta ? "⌘" : ""}${k.key}${k.trusted ? "" : " (de la app)"}`).join(", ") || "ninguna tecla"}`,
+      );
     },
   },
   {

@@ -1366,6 +1366,35 @@ export const scenarios = [
       await h.shot("abierto");
     },
   },
+  {
+    name: "actividad-acoplada",
+    title: "Actividad acoplada junto a «Viajes»: la barra estrecha su buscador y deja «Subir» en icono, pero Recargar sigue",
+    how: "«Viajes» → el botón de Actividad (o ⌥⌘L). Desde 1100 px Actividad va acoplada, no encima.",
+    widths: [1100],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await openActivity(h);
+      await h.settle();
+      await h.shot();
+    },
+  },
+  {
+    name: "ventana-160",
+    title: "La ventana por defecto con ⌘+ al 160 %: cajón, la lista sin «Añadido» y Recargar en la barra",
+    how: "Ventana de 1100×720 con ⌘+ tres veces (160 %: la vista mide 688×450) → «Viajes».",
+    caveat:
+      "Aquí a 1×: en la app, el mismo ancho en px de CSS con más píxeles. Los semáforos, con el sitio de 100 % " +
+      "(en la app, menos: ver «ventana-estrecha»).",
+    size: { width: 688, height: 450 },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
 ];
 
 /** Lo que el arnés no puede dibujar, y por qué. */

@@ -1,3 +1,4 @@
+mod app_menu;
 mod cache;
 mod camera;
 mod cli;
@@ -43,7 +44,15 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     prevent_app_nap();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The menu bar, in Spanish (Tauri's default is in English); Windows and
+    // Linux keep none.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::on_menu_event);
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         // Updates of the app itself, from the GitHub release's latest.json,
         // checked against the public key in tauri.conf.json; and the restart
@@ -113,6 +122,7 @@ pub fn run() {
             commands::sync_plan,
             commands::install_cli_update,
             rename::app_copy_status,
+            app_menu::sync_view_menu,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

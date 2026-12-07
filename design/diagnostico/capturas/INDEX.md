@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 21:16 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-07 22:15 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-114 capturas.
+117 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -135,6 +135,9 @@ idéntico al de la app.
 | [62-seleccion-mas-900.png](62-seleccion-mas-900.png) | La barra de estado con una selección y su ⋯: Renombrar, Compartir enlace y Copiar a (900×700) | «Viajes» → clic en un documento → ⋯ en la barra de estado. |  |
 | [63-camara-teclado.png](63-camara-teclado.png) | Cámara por años con el teclado: ↓ lleva el foco y el cursor a un año; Intro lo abre | Cámara → ↓ ↓ (el foco en el segundo año) → Intro. |  |
 | [63-camara-teclado-abierto.png](63-camara-teclado-abierto.png) | Cámara por años con el teclado: ↓ lleva el foco y el cursor a un año; Intro lo abre — tras Intro: el año abierto | Cámara → ↓ ↓ (el foco en el segundo año) → Intro. |  |
+| [64-actividad-acoplada.png](64-actividad-acoplada.png) | Actividad acoplada junto a «Viajes»: la barra estrecha su buscador y deja «Subir» en icono, pero Recargar sigue | «Viajes» → el botón de Actividad (o ⌥⌘L). Desde 1100 px Actividad va acoplada, no encima. |  |
+| [64-actividad-acoplada-1100.png](64-actividad-acoplada-1100.png) | Actividad acoplada junto a «Viajes»: la barra estrecha su buscador y deja «Subir» en icono, pero Recargar sigue (1100×720) | «Viajes» → el botón de Actividad (o ⌥⌘L). Desde 1100 px Actividad va acoplada, no encima. |  |
+| [65-ventana-160-688.png](65-ventana-160-688.png) | La ventana por defecto con ⌘+ al 160 %: cajón, la lista sin «Añadido» y Recargar en la barra (688×430) | Ventana de 1100×720 con ⌘+ tres veces (160 %: la vista mide 688×450) → «Viajes». | Aquí a 1×: en la app, el mismo ancho en px de CSS con más píxeles. Los semáforos, con el sitio de 100 % (en la app, menos: ver «ventana-estrecha»). |
 
 ## No capturado
 

@@ -5,8 +5,10 @@
  * esta capa, por encima de la tabla (components/data-table.css): así ganan a
  * las celdas sin !important.
  *
- * Prioridad de columnas (critica.md L1/L2): la lista es un contenedor
- * («lista») y el nombre no baja de 240 px. Al estrecharse (ventana, Actividad
+ * Prioridad de columnas (critica.md L1/L2): por el ancho de la lista, que
+ * mide main.ts (`data-below` en #table-wrap, observeWidthSteps: las
+ * container queries no se aplicaban con el zoom de WKWebView), y el nombre
+ * no baja de 240 px. Al estrecharse (ventana, Actividad
  * acoplada) se va primero «Añadido» y después «Fecha»; antes que el nombre
  * encogen lo que va tras él (el recuento, la ruta, «trozos»), y las acciones
  * de fila no tienen columna: aparecen encima del final de la fila. Anchos:
@@ -21,7 +23,6 @@
   overflow: auto;
   /* Edge to edge, the rows inset by 10 px. */
   padding: 0 var(--ui-row-inset) var(--ui-space-2);
-  container: lista / inline-size;
 }
 
 /* Shown while a listing of the folder on screen is being refreshed. */
@@ -169,30 +170,20 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
    too (≥ 248 px); then the name and size share what is left. In Papelera the
    dates are «Borrado» and «Se borra»: «Borrado» goes first, so each row keeps
    when O2 deletes it for good. In Enlaces the path narrows, then goes. */
-@container lista (max-width: 879px) {
-  .col-path {
-    width: 26%;
-  }
+:where(.table-wrap[data-below~="880"]) .col-path {
+  width: 26%;
 }
 
-@container lista (max-width: 719px) {
-  .file-table:not(:has(.trash-row)) .col-added,
-  .file-table:has(.trash-row) .col-date {
-    display: none;
-  }
+:where(.table-wrap[data-below~="720"]) .file-table:not(:has(.trash-row)) .col-added,
+:where(.table-wrap[data-below~="720"]) .file-table:has(.trash-row) .col-date {
+  display: none;
 }
 
-@container lista (max-width: 519px) {
-  .col-date,
-  .col-added,
-  .col-path {
-    display: none;
-  }
+:where(.table-wrap[data-below~="520"]) :is(.col-date, .col-added, .col-path) {
+  display: none;
 }
 
 /* What goes after the name, out before the name is cut short. */
-@container lista (max-width: 399px) {
-  .name-meta {
-    display: none;
-  }
+:where(.table-wrap[data-below~="400"]) .name-meta {
+  display: none;
 }

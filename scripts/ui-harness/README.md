@@ -140,11 +140,12 @@ Y lo que deja en `window.__harness` para el guion:
 
 | Miembro | Para qué |
 | --- | --- |
-| `emit(evento, payload)` | Emite un evento a la app: `transfer-progress`, `queue-changed`, `tauri://drag-enter`, `tauri://drag-drop`… |
+| `emit(evento, payload)` | Emite un evento a la app: `transfer-progress`, `queue-changed`, `tauri://drag-enter`, `tauri://drag-drop`, y `menu` con el id de una opción de la barra de menús de macOS (`settings`, `toggle-sidebar`, `toggle-activity`, `zoom-in`…: `src-tauri/src/app_menu.rs`)… |
 | `progress(item, { to, steps, every })` | Varios `transfer-progress` espaciados en el tiempo, para que la app calcule velocidad y tiempo restante. Cada uno sale con `performance.now()` fijado en su paso exacto (`stable.js`), así que la velocidad es siempre la misma. |
 | `setQueue(view)` | Cambia la cola y emite `queue-changed`. |
 | `pending` | Comandos contestándose ahora (el guion espera a que sea 0). |
 | `calls`, `unknown`, `dialogs` | Registro de llamadas, comandos sin simular y diálogos nativos pedidos. |
+| `viewMenu` | Lo que dirían «Mostrar/Ocultar barra lateral» y «Mostrar/Ocultar Actividad» del menú (lo que la app pide con `sync_view_menu`). |
 
 ## Añadir un escenario
 
@@ -188,8 +189,10 @@ La app mira `navigator.userAgent` para saber en qué sistema está (`IS_MAC`,
 «Macintosh»: por defecto las capturas son las de macOS, donde la barra de herramientas es
 también la de título y los botones de la ventana van sobre la franja de arriba de la barra
 lateral. Como el arnés solo dibuja la vista web, esos tres semáforos los pinta él, donde
-los pone `trafficLightPosition` y como el prototipo (`TRAFFIC_LIGHTS` en `capture.mjs`;
-no son de la app). Para Windows y Linux (`platforms` de un escenario, o `--platform`) el
+los pone `trafficLightPosition` de `tauri.conf.json` (su centro, 2,3 px por encima de la
+`y`, como se midió en la app) y como el prototipo (`TRAFFIC_LIGHTS` en `capture.mjs`; no
+son de la app). La barra de menús de macOS tampoco se dibuja: sus órdenes se simulan con
+`__harness.emit("menu", id)` (`a11y.mjs`, `atajos-menu`). Para Windows y Linux (`platforms` de un escenario, o `--platform`) el
 contexto cambia el agente de usuario: la app deja su barra de título al sistema (que el
 arnés no dibuja), no deja sitio a los semáforos y muestra los atajos con Ctrl. Las fuentes
 siguen siendo las del Mac.
@@ -233,7 +236,8 @@ los hay y 2 si los argumentos están mal.
 Dos ejecuciones seguidas sin cambiar nada dan las mismas capturas, píxel a píxel
 (comprobado el 7 dic 2026: dos ejecuciones completas, 82 de 82 iguales; y otra
 posterior frente a la línea base, 83 de 83; con Actividad, 99 de 99; con la fase 3B, 114
-de 114). Lo que variaba y cómo se fija:
+de 114; con sus arreglos tras la prueba en la app, 117 de 117). Lo que variaba y cómo se
+fija:
 
 | Qué | Por qué variaba | Cómo se fija |
 | --- | --- | --- |
@@ -325,7 +329,7 @@ Qué comprueba:
 | `filas-virtuales` | Si Cámara, Álbumes, Carpetas de música, Personas y Lugares (lista) se abren con el teclado. |
 | `menu-contextual-teclado` | Shift+F10 / tecla de menú y si Renombrar, Mover, Copiar y Compartir tienen otro camino sin ratón. |
 | `menu-subir` | `aria-haspopup`/`aria-expanded`, foco al abrir, ↓, Fin, Tab y Esc (y adónde vuelve el foco). |
-| `dialogos`, `dialogo-login` | Foco al abrir y al cerrar, Tab atrapado, nombres de los campos, errores anunciados (región viva o `aria-describedby`), roles del árbol de «Mover a…». |
+| `dialogos`, `dialogo-login` | Foco al abrir (en Ajustes, su título; también con ⌘,) y al cerrar, Esc desde un campo de Ajustes, Tab atrapado, nombres de los campos, errores anunciados (región viva o `aria-describedby`), roles del árbol de «Mover a…». |
 | `transferencias` | Actividad: nombre del botón de la barra con la cuenta, `aria-expanded`, el foco al abrir, el panel como región `complementary` con nombre, Tab hasta su primer botón, `role=progressbar` con valor y texto, botones que nombran su archivo, los errores enteros (no solo en `title`), la región viva de los hitos (Pausar sí, el progreso no), Esc (acoplado: el foco vuelve al botón; superpuesto a 900 px: además lo cierra) y F6 entre barra lateral, contenido y Actividad. |
 | `avisos` | Región viva, `role=alert` en errores, Tab hasta el botón de un aviso y cuánto duran en pantalla. |
 | `orden-columnas` | `aria-sort` en la cabecera ordenada. |
@@ -334,6 +338,8 @@ Qué comprueba:
 | `contraste-no-texto`, `contraste-no-texto-oscuro` | 1.4.11: bordes de campos y buscador, fila seleccionada, anillo de foco, segmentado, pistas de progreso, separador de la ruta. El fondo de una fila se mide en su celda del nombre (desde la fase 3A lo pintan las celdas, para poder redondear la selección) y el anillo, con el color que toma donde se pinta (dentro de una fila seleccionada, el blanco). |
 | `axe-estados`, `axe-oscuro` | axe en estados que `capture.mjs` no cubre (menú con foco, insignia, arrastrar) y todas las pantallas principales en oscuro. |
 | `zoom` | `zoomHotkeysEnabled` en `tauri.conf.json`, y la interfaz a 640×400, 550×360 y 450×300 (200 % de 1280×800, de la ventana por defecto y de la mínima): controles cortados, textos recortados, barra lateral solo con iconos (con el cajón abierto); espaciado de texto de 1.4.12. |
+| `columnas-y-barra` | Sin `@container` en el CSS; y con Actividad acoplada (1280, 1100, Papelera a 1100), superpuesta a 900, a 900, 550×360, 450×300, con el zoom de la vista a 160 % (como el de WKWebView: 688×450 de vista con `Emulation.setDeviceMetricsOverride`) y con `zoom: 1.6` en `<html>`: Recargar a la vista y sin tapar, las columnas que tocan por el ancho medido de la lista (Añadido por debajo de 720, Fecha de 520; en Papelera, Borrado antes que Se borra) con el nombre ≥ 240 px, y la barra sin controles cortados. |
+| `atajos-menu` | ⌥⌘L (también desde el buscador; ⌥⌘0 ya no), ⌃⌘F sin tomar (es del menú), ⌘F, ⌘= ⌘− ⌘0 tomadas (para que el menú no amplíe otra vez), y las órdenes de la barra de menús simuladas: Actividad, Ajustes… (foco y Esc), la barra lateral en ancho y en cajón (y lo que dice el menú), nada con un diálogo abierto, Ampliar, y la misma orden por tecla y por menú una sola vez. |
 | `colores-forzados` | Con `forced-colors: active` (contraste alto de Windows): foco de los elementos de menú, fila seleccionada, lugar activo y segmentado. |
 | `movimiento-reducido` | Con `prefers-reduced-motion: reduce`, animaciones que siguen (infinitas o no). |
 
