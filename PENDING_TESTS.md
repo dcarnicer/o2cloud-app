@@ -1328,12 +1328,12 @@ Antes de etiquetar, en el Mac:
 
 Borrador de la release:
 
-- [ ] 11 archivos `Cumulo_<v>_…` (ASCII) más `latest.json` y
+- [x] 11 archivos `Cumulo_<v>_…` (ASCII) más `latest.json` y
       `SHA256SUMS.txt`; `shasum -a 256 -c SHA256SUMS.txt` da OK.
-- [ ] `latest.json`: la versión y las 8 plataformas apuntan a esos archivos
+- [x] `latest.json`: la versión y las 8 plataformas apuntan a esos archivos
       (`gh release download vX --pattern latest.json --output - | jq '.version, (.platforms | map_values(.url))'`).
-- [ ] Título de la release «Cúmulo vX».
-- [ ] `.deb`: `dpkg-deb -f Cumulo_<v>_amd64.deb Package Conflicts Replaces Description`
+- [x] Título de la release «Cúmulo vX».
+- [x] `.deb`: `dpkg-deb -f Cumulo_<v>_amd64.deb Package Conflicts Replaces Description`
       → `cumulo`, `o2-cloud`, `o2-cloud`, «Cliente para O2 Cloud y Movistar
       Cloud»; `dpkg-deb -c` contiene `usr/share/applications/Cumulo.desktop`
       (con `Name=Cúmulo`) y `usr/lib/Cumulo/bin/linux-x86_64/o2cloud`.
@@ -1345,26 +1345,34 @@ manteniendo la ruta vieja (`mv "/Applications/O2 Cloud.app" /tmp/backup/ &&
 mv /tmp/x/*.app "/Applications/O2 Cloud.app"`) y abre «O2 Cloud». Después
 de publicar, otra vez con el actualizador de verdad.
 
-- [ ] Queda **una sola** app, `/Applications/Cúmulo.app`; no hay
-      `O2 Cloud.app`. Avisa «O2 Cloud ahora se llama Cúmulo…».
+- [x] Queda **una sola** app, `/Applications/Cúmulo.app`; no hay
+      `O2 Cloud.app`. (8 dic, borrador de la 1.0.0: se renombró sola y volvió a
+      abrirse con `--renamed-from-o2-cloud`.) El aviso «O2 Cloud ahora se llama
+      Cúmulo…» no se vio: duraba 10 s y salía mientras macOS pedía la contraseña
+      del llavero para el CLI nuevo; ahora se queda hasta cerrarlo (por
+      comprobar con el borrador rehecho).
 - [ ] Finder, Dock (también si estaba fijada), Launchpad y Spotlight dicen
       Cúmulo; la barra de menús, «Acerca de Cúmulo», «Ocultar Cúmulo» y
       «Salir de Cúmulo» también.
-- [ ] El icono nuevo se ve en el Dock y en el Finder (si no, `touch` del
-      bundle).
-- [ ] La vista Fotos lista sin volver a pedir permiso; en Ajustes del
+- [x] El icono nuevo se ve en el Dock y en el Finder (si no, `touch` del
+      bundle). (8 dic)
+- [x] La vista Fotos lista sin volver a pedir permiso (8 dic); en Ajustes del
       Sistema › Privacidad › Fotos aparece «Cúmulo».
-- [ ] La sesión sigue sin pedir la contraseña del llavero (`o2cloud` /
-      `o2cloud-cli`).
+- [x] La sesión sigue (8 dic: `status` con el CLI de la release, `active`,
+      `stored: keychain`). macOS pidió **una vez** la contraseña del llavero:
+      el CLI de la release va firmado con el certificado del proyecto, y la
+      sesión la había guardado una copia firmada con otro (la de desarrollo).
+      Quien venga de la 0.5.6 con la sesión aún en `auth.json` no lo verá
+      hasta que el CLI la mueva; las notas ya dicen que puede preguntar una vez.
 - [ ] La cola se reanuda si estaba en marcha al actualizar
       (`o2cloud.resumeQueueAfterUpdate`); Ajustes muestra el CLI incluido en
       `…/Cúmulo.app/Contents/Resources/bin/macos/o2cloud`.
-- [ ] `codesign -d -r- /Applications/Cúmulo.app` → el mismo requisito
+- [x] `codesign -d -r- /Applications/Cúmulo.app` → el mismo requisito (8 dic, igual que la 0.5.6)
       (`identifier "es.dabi.o2cloud" and certificate leaf = H"c3dcfb53…"`).
 - [ ] Copia duplicada: con `O2 Cloud.app` (0.5.6) y `Cúmulo.app` instaladas,
       abrir Cúmulo → aviso «En Aplicaciones queda una copia vieja de la app,
       «O2 Cloud»…» y la misma línea en Ajustes; no toca ninguna de las dos.
-- [ ] Un `.dmg` nuevo montado se llama «Cúmulo» y contiene `Cúmulo.app`.
+- [x] Un `.dmg` nuevo montado se llama «Cúmulo» y contiene `Cúmulo.app`. (8 dic)
 
 Windows NSIS: 0.5.6 instalada con el `-setup.exe` → 1.0.0. Imitando el
 actualizador: `Cumulo_<v>_x64-setup.exe /P /UPDATE /R`; después, con el

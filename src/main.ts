@@ -9922,14 +9922,16 @@ function appCopyLines(): string[] {
 }
 
 /** On start: say the app has a new name, the first time it opens as Cúmulo,
- * and whether a second copy is next to it. */
+ * and whether a second copy is next to it. Both stay until closed: on macOS
+ * the first start of a new CLI asks for the keychain password, and that
+ * dialog sits over the window while a timed notice would come and go. */
 function noticeAppCopy() {
   if (!appCopy) return;
   if (appCopy.renamed) {
-    toast("O2 Cloud ahora se llama Cúmulo. Tus datos, la sesión y la cola siguen igual.", "info", 10000);
+    toast("O2 Cloud ahora se llama Cúmulo. Tus datos, la sesión y la cola siguen igual.", "info", 0);
   }
   const warning = appCopyWarning();
-  if (warning) toast(warning, "info", 20000);
+  if (warning) toast(warning, "info", 0);
 }
 
 /** Whether an operation that isn't a queued transfer (a delete, a library
