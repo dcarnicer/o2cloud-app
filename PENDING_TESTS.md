@@ -1552,17 +1552,18 @@ el destino se queda donde estaba y va a «Necesita tu atención»; nunca se sobr
 
 En el Mac, con la release (o `tauri dev`) y la cuenta real:
 
-- [ ] Mover a otra carpeta la carpeta de 1.160 archivos que dio FOL-1036 el 7 dic:
-      sale el aviso «Moviendo por partes: O2 no mueve más de 1.000 elementos de una
-      vez» y el trabajo en Actividad («Moviendo «…» a «…»», la cuenta y la barra).
-      Al acabar: la carpeta está dentro del destino con sus 1.160 archivos (comparar
-      con `o2cloud ls <id> --json`, `summary.files`), la de origen ya no existe, la
-      papelera no la tiene (`o2cloud trash --json`) y no falta nada (`o2cloud du`
-      antes y después: el mismo total de archivos).
+- [x] Mover a otra carpeta la carpeta de 1.160 archivos que dio FOL-1036 el 7 dic
+      (8 dic, `tauri dev`, CLI 2.2.0): el primer `mv` dio FOL-1036, salió el aviso
+      «Moviendo por partes…» y el trabajo en Actividad; `mkdir -p`, 1.160 `mv` sin un
+      solo error en unos 11 minutos, `rm` de la carpeta vacía y `trash rm` solo de
+      ella. Comprobado con la CLI: el destino tiene los 1.160 archivos con los mismos
+      nombres, tamaños e IDs (movidos, no copiados) y los mismos 18,1 GB; el origen ya
+      no existe ni está en la papelera (que sigue igual); `du` da el mismo total de
+      archivos, carpetas y bytes que antes.
 - [ ] Pausar a mitad y reanudar; cerrar la app a mitad y volver a abrirla: sigue sola
       donde estaba, sin crear otra carpeta ni duplicar archivos.
 - [ ] Si estaba fijada en la barra lateral, la fijación lleva a la carpeta nueva.
-- [ ] Que O2 aguante dos movimientos a la vez sin 408/429 (si no, `PARALLEL_MOVES` a 1).
+- [x] Que O2 aguante dos movimientos a la vez sin 408/429: 1.160 sin un error (8 dic).
 - [ ] Borrar no va por partes todavía. Con una carpeta de prueba de más de 1.000
       archivos sueltos (nombres inventados), «Mover a la papelera»: anotar si O2 la
       acepta o da FOL-1036 (el `rm -r` del CLI lleva antes a la papelera sus
