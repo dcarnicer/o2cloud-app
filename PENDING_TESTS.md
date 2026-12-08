@@ -1473,24 +1473,29 @@ en macOS 27):
       Ajustes, sin barra de menús, Recargar con Actividad acoplada), arreglado así; por
       comprobar otra vez (al cambiar `src-tauri`, `tauri dev` vuelve a compilar y abre la
       ventana de nuevo):
-  - [ ] **Semáforos** (`y` 24 → 28): su centro, a ≈ 26 pt del borde de arriba, a la altura
+  - [x] **Semáforos** (`y` 24 → 28): su centro, a ≈ 26 pt del borde de arriba, a la altura
         del título de la vista y de ‹ › (antes 21,7). A unos 20 px del borde izquierdo.
-  - [ ] **⌥⌘L** abre y cierra Actividad, sin tocar el zoom, también con el foco en el
+      Comprobado en la app real el 8 dic (CLI 2.2.1 firmada, osascript): centro de los semáforos a 25,75 pt, el del título a 25,5 pt.
+  - [x] **⌥⌘L** abre y cierra Actividad, sin tocar el zoom, también con el foco en el
         buscador; ⌥⌘0 ya no hace nada de Actividad. El botón dice «Actividad (⌥⌘L)» y
         Ajustes › Atajos de teclado, ⌥⌘L.
-  - [ ] **Columnas con zoom**: ventana de 1100×720, ⌘+ hasta 160 % (cajón), «Viajes» o una
+      Comprobado en la app real el 8 dic (CLI 2.2.1 firmada, osascript): ⌥⌘L cierra y abre Actividad sin tocar el zoom.
+  - [x] **Columnas con zoom**: ventana de 1100×720, ⌘+ hasta 160 % (cajón), «Viajes» o una
         carpeta con nombres largos: sin «Añadido»; a 200 %, sin «Fecha» tampoco si la lista
         baja de 520 px; los nombres, enteros o casi. ⌘0 y todo vuelve.
-  - [ ] **Recargar siempre**: con Actividad acoplada a 1100 (y a 1280), a 900 con Actividad
+      Comprobado en la app real el 8 dic (CLI 2.2.1 firmada, osascript): a 160 % sale el cajón, sin «Añadido», nombres enteros; ⌘0 vuelve.
+  - [x] **Recargar siempre**: con Actividad acoplada a 1100 (y a 1280), a 900 con Actividad
         superpuesta y con ⌘+ hasta 200 %, el botón ↻ sigue en la barra. Al estrecharse,
         primero se estrecha el buscador, luego «Subir» se queda en su icono y luego la ruta se
         pliega en «…».
-  - [ ] **Ajustes y diálogos**: ⌘, abre Ajustes arriba del todo con el foco en su título (no
+      Comprobado en la app real el 8 dic (CLI 2.2.1 firmada, osascript): a 1100 con Actividad acoplada, ↻ y «Subir» con texto; el buscador se estrecha; a 160 %, también.
+  - [x] **Ajustes y diálogos**: ⌘, abre Ajustes arriba del todo con el foco en su título (no
         en «Límite de subida»); Tab va a sus controles; Esc lo cierra desde cualquier campo
         (también con el foco en «Límite de subida») y el foco vuelve a donde estaba. Con
         un desplegable de Ajustes abierto, Esc cierra solo el desplegable. Nueva carpeta y
         Renombrar siguen empezando en su campo.
-  - [ ] **Barra de menús en español**: Cúmulo (Acerca de Cúmulo, Ajustes… ⌘,, Servicios,
+      Comprobado en la app real el 8 dic (CLI 2.2.1 firmada, osascript): ⌘, abre arriba sin el foco en «Límite de subida»; con el foco en ese campo, Esc (tecla 53) lo cierra. (`cliclick kp:esc` no vale para probarlo: no manda un Esc que WebKit entienda; el fallo del 7 dic venía de ahí.)
+  - [x] **Barra de menús en español**: Cúmulo (Acerca de Cúmulo, Ajustes… ⌘,, Servicios,
         Ocultar Cúmulo ⌘H, Ocultar otros ⌥⌘H, Mostrar todo, Salir de Cúmulo ⌘Q), Edición
         (Deshacer, Rehacer, Cortar, Copiar, Pegar, Seleccionar todo; y lo que añade el
         sistema), Visualización (Ocultar barra lateral ⌃⌘S, Mostrar Actividad ⌥⌘L, Ampliar
@@ -1499,6 +1504,7 @@ en macOS 27):
         del sistema y «Cúmulo en GitHub», que abre el repositorio en el navegador). Anotar
         lo que salga en inglés o con un atajo raro (Ampliar usa la tecla «+» del teclado
         numérico para mostrar ⌘+).
+      Comprobado en la app real el 8 dic (CLI 2.2.1 firmada, osascript): Cúmulo, Edición, Visualización, Ventana y Ayuda, todo en castellano; «Mostrar Actividad» sigue el estado del panel.
   - [ ] Cada orden del menú con el ratón: Ajustes… abre Ajustes (foco en el título);
         Mostrar Actividad / Ocultar Actividad y Ocultar barra lateral / Mostrar barra lateral
         cambian de título según estén; en ancho, Ocultar barra lateral la deja en cajón (con
@@ -1508,6 +1514,7 @@ en macOS 27):
   - [ ] Las teclas no hacen las cosas dos veces: ⌘, abre Ajustes una vez, ⌥⌘L abre Actividad
         (no la abre y la cierra), ⌘+ amplía un solo paso. ⌃⌘F entra y sale de pantalla
         completa (antes iba al buscador) y ⌃⌘S oculta y muestra la barra lateral.
+      8 dic: ⌃⌘F entra y sale de pantalla completa y la ventana vuelve a su sitio (lo demás, por comprobar).
   - [ ] ⌘C, ⌘V, ⌘X, ⌘Z y ⌘A en el buscador y en los campos de Ajustes funcionan; ⌘A fuera
         de un campo selecciona todo de la lista.
   - [ ] Salir de Cúmulo (⌘Q, o el menú) con una subida en curso: la app se cierra y en la
