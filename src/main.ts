@@ -10,6 +10,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
+import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
 const IS_MAC = /Mac/i.test(navigator.userAgent);
@@ -165,6 +166,18 @@ interface VirtualFolder {
   date?: string;
   /** An album's artist, or «Varios artistas». */
   artist?: string;
+  /** Where a person's face is in `preview`, as fractions of its width and
+   * height (CLI 2.1). */
+  face?: FaceBox;
+  /** A label's cover, large (about 1440 px; signed O2 URL). */
+  preview?: string;
+}
+
+interface FaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Track {
@@ -181,6 +194,8 @@ interface Track {
   genre: string | null;
   /** Its album in Música: `media:music-album:<album_key>`. */
   album_key: string;
+  /** Its cover, if O2 has one (signed O2 URL). */
+  thumbnail?: string | null;
 }
 
 interface Slide {
@@ -202,6 +217,8 @@ interface LogicalListing {
   trash?: TrashListing;
   /** Enlaces compartidos' view: the folders with a public link (front only). */
   shares?: FolderLink[];
+  /** Música's songs with their tags (its table's columns, and the player). */
+  tracks?: Track[];
 }
 
 interface CliInfo {
@@ -382,9 +399,12 @@ interface Crumb {
   name: string;
   path: string;
   virtual?: string;
+  /** What a virtual folder opened is (`VirtualFolder.kind`: «label-people»,
+   * «year»…): its Lista/Galería is remembered by that. */
+  group?: string;
 }
 
-type SortKey = "name" | "size" | "date" | "added";
+type SortKey = "name" | "size" | "date" | "added" | "artist" | "album" | "duration";
 
 /** A row of the file list. */
 type VirtualEntry = { kind: "virtual"; key: string; name: string; folder: VirtualFolder };
@@ -433,8 +453,14 @@ const PHOTO_PAGE = 300;
 /** O2's per-file limit; the Photos view can filter to the files that hit it. */
 const LARGE_FILE = 4 * 1024 ** 3;
 const SORT_STORAGE = "o2cloud.sort";
+/** Música's songs: by artist (then album and track), as Music's. */
+const MUSIC_SORT_STORAGE = "o2cloud.musicSort";
 const PLACES_VIEW_STORAGE = "o2cloud.placesView";
 const MUSIC_VIEW_STORAGE = "o2cloud.musicView";
+/** Lista or Galería, per kind of photo view (`layoutKey`). */
+const LAYOUT_STORAGE = "o2cloud.layout";
+/** The photo grid's cell size (the status bar's slider). */
+const GRID_SIZE_STORAGE = "o2cloud.gridSize";
 /** Música's folders open as `media:music-folder:<folder>`. */
 const MUSIC_FOLDER = "media:music-folder:";
 /** Música's albums open as `media:music-album:<key>`. */
@@ -640,20 +666,20 @@ function reportError(error: unknown, timeout = 10000) {
   if (isSessionError(message)) void refreshSession();
 }
 
-function loadSort(): { key: SortKey; dir: 1 | -1 } {
+function loadSort(
+  storage = SORT_STORAGE,
+  keys: readonly SortKey[] = ["name", "size", "date", "added"],
+  fallback: { key: SortKey; dir: 1 | -1 } = { key: "name", dir: 1 },
+): { key: SortKey; dir: 1 | -1 } {
   try {
-    const saved = JSON.parse(localStorage.getItem(SORT_STORAGE) ?? "null");
-    if (
-      saved &&
-      ["name", "size", "date", "added"].includes(saved.key) &&
-      (saved.dir === 1 || saved.dir === -1)
-    ) {
+    const saved = JSON.parse(localStorage.getItem(storage) ?? "null");
+    if (saved && keys.includes(saved.key) && (saved.dir === 1 || saved.dir === -1)) {
       return saved;
     }
   } catch {
     // Storage unavailable: use the default.
   }
-  return { key: "name", dir: 1 };
+  return fallback;
 }
 
 /** A view chosen before (how Lugares or Música are shown), or `fallback`. */
@@ -675,9 +701,9 @@ function saveChoice(key: string, value: string) {
   }
 }
 
-function saveSort() {
+function saveSort(storage = SORT_STORAGE, sort = state.sort) {
   try {
-    localStorage.setItem(SORT_STORAGE, JSON.stringify(state.sort));
+    localStorage.setItem(storage, JSON.stringify(sort));
   } catch {
     // Not remembered this time.
   }
@@ -1490,7 +1516,7 @@ function openFolder(folder: RemoteFolder) {
 function openVirtualFolder(folder: VirtualFolder) {
   navigate([
     ...state.stack,
-    { id: null, name: folderTitle(folder), path: currentCrumb().path, virtual: folder.key },
+    { id: null, name: folderTitle(folder), path: currentCrumb().path, virtual: folder.key, group: folder.kind },
   ]);
 }
 
@@ -1541,29 +1567,73 @@ function viewKind(crumb: Crumb = currentCrumb()): "files" | "trash" | "shares" {
   return "files";
 }
 
-/** Each table's order. Folders remember theirs (SORT_STORAGE); Papelera
- * starts with what was deleted last, Enlaces by name. */
-const viewSorts: Record<"trash" | "shares", { key: SortKey; dir: 1 | -1 }> = {
+/** The columns a view's table has: a folder's, Papelera's, Enlaces', the
+ * songs of Música (by their tags: # · Título · Artista · Álbum · Duración),
+ * an album's (without the album) and Documentos' (with «Ubicación»). */
+type TableKind = "files" | "trash" | "shares" | "music" | "album" | "documents";
+
+function tableKind(crumb: Crumb = currentCrumb()): TableKind {
+  const kind = viewKind(crumb);
+  if (kind !== "files") return kind;
+  const view = crumb.virtual ?? "";
+  if (view.startsWith(MUSIC_ALBUM)) return "album";
+  if (view.startsWith(MUSIC_FOLDER) || (view === MUSIC.virtual && musicView === "songs")) return "music";
+  if (view === DOCUMENTS.virtual) return "documents";
+  return "files";
+}
+
+/** Each table's order. Folders remember theirs (SORT_STORAGE), and Música
+ * its own; Papelera starts with what was deleted last, Enlaces by name. */
+const viewSorts: Record<"trash" | "shares" | "music", { key: SortKey; dir: 1 | -1 }> = {
   trash: { key: "date", dir: -1 },
   shares: { key: "name", dir: 1 },
+  music: loadSort(MUSIC_SORT_STORAGE, ["name", "artist", "album", "duration"], { key: "artist", dir: 1 }),
 };
 
 function activeSort(): { key: SortKey; dir: 1 | -1 } {
-  const kind = viewKind();
-  return kind === "files" ? state.sort : viewSorts[kind];
+  const kind = tableKind();
+  return kind === "trash" || kind === "shares" || kind === "music" ? viewSorts[kind] : state.sort;
 }
 
 function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
-  const kind = viewKind();
-  if (kind === "files") {
+  const kind = tableKind();
+  if (kind === "music") {
+    viewSorts.music = sort;
+    saveSort(MUSIC_SORT_STORAGE, sort);
+  } else if (kind === "trash" || kind === "shares") {
+    viewSorts[kind] = sort;
+  } else {
     state.sort = sort;
     saveSort();
-  } else {
-    viewSorts[kind] = sort;
   }
 }
 
-/** By the chosen column; unknown dates last; then by name. */
+/** The songs of the listing on screen, by file ID (their tags). */
+let songsCache = { listing: null as LogicalListing | null, byId: new Map<number, Track>() };
+
+function songOf(entry: Entry): Track | undefined {
+  if (entry.kind !== "file" || entry.file.normal_id == null) return undefined;
+  const listing = state.listing;
+  if (songsCache.listing !== listing) {
+    songsCache = { listing, byId: new Map((listing?.tracks ?? []).map((track) => [track.id, track])) };
+  }
+  return songsCache.byId.get(entry.file.normal_id);
+}
+
+/** A tag to sort by: the unknown ones last whichever the direction. */
+function compareTags(a: string | null | undefined, b: string | null | undefined, dir: number): number {
+  if (!a !== !b) return a ? -1 : 1;
+  return a && b ? collator.compare(a, b) * dir : 0;
+}
+
+/** A song's title as its row shows it. */
+function songTitle(entry: Entry): string {
+  const song = songOf(entry);
+  return song ? trackTitle(song) : entry.name.replace(/\.[^.]+$/, "");
+}
+
+/** By the chosen column; unknown dates last; then by name. Songs by their
+ * tags: an artist's by album and track, as Music does. */
 function compareEntries(a: Entry, b: Entry): number {
   const { key, dir } = activeSort();
   if (key === "size") {
@@ -1577,6 +1647,29 @@ function compareEntries(a: Entry, b: Entry): number {
       if (tb == null) return -1;
       return (ta - tb) * dir;
     }
+  } else if (key === "artist" || key === "album" || key === "duration") {
+    const sa = songOf(a);
+    const sb = songOf(b);
+    if (key === "duration") {
+      const da = sa?.duration ?? null;
+      const db = sb?.duration ?? null;
+      if (da !== db) {
+        if (da == null) return 1;
+        if (db == null) return -1;
+        return (da - db) * dir;
+      }
+    } else {
+      const order =
+        (key === "artist" ? compareTags(sa?.artist, sb?.artist, dir) : 0) ||
+        compareTags(sa?.album, sb?.album, key === "album" ? dir : 1) ||
+        (sa?.track ?? Infinity) - (sb?.track ?? Infinity);
+      if (order) return order;
+    }
+    return collator.compare(songTitle(a), songTitle(b));
+  } else if (tableKind() === "music") {
+    // Título: the tag, or the file's name.
+    const order = collator.compare(songTitle(a), songTitle(b));
+    if (order) return order * dir;
   }
   return collator.compare(a.name, b.name) * (key === "name" ? dir : 1);
 }
@@ -1594,18 +1687,44 @@ let entriesCache = {
   entries: [] as Entry[],
 };
 
-/** Virtual folders in their own order, then folders, then files. */
+/** Photos and videos as the grid shows them: newest first, «Sin fecha» at
+ * the end; the same day, by name. */
+function sortPhotos(files: FileEntry[]): FileEntry[] {
+  const times = new Map<FileEntry, number>();
+  for (const entry of files) times.set(entry, timeOf(entry.file.date) ?? -Infinity);
+  return files.sort((a, b) => times.get(b)! - times.get(a)! || collator.compare(a.name, b.name));
+}
+
+/** Virtual folders in their own order, then folders, then files. In a
+ * photo grid, the photos by date (and Cámara's years only in its list). */
 function visibleEntries(): Entry[] {
   const listing = state.listing;
   if (!listing) return [];
   const sort = activeSort();
-  const signature = `${sort.key}:${sort.dir}:${state.filter}:${musicView}`;
+  const grid = gridKind();
+  const signature = `${sort.key}:${sort.dir}:${state.filter}:${musicView}:${grid}`;
   if (entriesCache.listing === listing && entriesCache.signature === signature) {
     return entriesCache.entries;
   }
 
   const needle = normalize(state.filter.trim());
   const matches = (name: string) => !needle || normalize(name).includes(needle);
+  const view = currentCrumb().virtual ?? "";
+  if (grid === "photos") {
+    // Cámara's listing has its years too: in the grid, the rail.
+    const photos = listing.files
+      .filter((f) => matches(f.name))
+      .map((file): FileEntry => ({ kind: "file", key: fileKey(file), name: file.name, file }));
+    const entries = sortPhotos(photos);
+    entriesCache = { listing, signature, entries };
+    return entries;
+  }
+  // A song is found by its title, artist and album too.
+  const songMatches = (file: LogicalFile) => {
+    if (matches(file.name)) return true;
+    const song = songOf({ kind: "file", key: "", name: file.name, file });
+    return !!song && [song.title, song.artist, song.album].some((tag) => !!tag && matches(tag));
+  };
   // Papelera and Enlaces have their own rows.
   if (listing.trash) {
     const entries = listing.trash.items
@@ -1636,14 +1755,15 @@ function visibleEntries(): Entry[] {
     .filter((f) => matches(f.name))
     .map((folder): Entry => ({ kind: "folder", key: `folder:${folder.id}`, name: folder.name, folder }))
     .sort(compareEntries);
+  const fileMatches = listing.tracks?.length ? songMatches : (file: LogicalFile) => matches(file.name);
   const files: Entry[] = listing.files
-    .filter((f) => matches(f.name))
+    .filter(fileMatches)
     .map((file): Entry => ({ kind: "file", key: fileKey(file), name: file.name, file }));
   // An album keeps its own order: by track number.
-  const view = currentCrumb().virtual ?? "";
   if (!view.startsWith(MUSIC_ALBUM)) files.sort(compareEntries);
 
-  let entries = [...virtual, ...folders, ...files];
+  // Cámara's list: its years (its photos are the grid's).
+  let entries = view === CAMERA.virtual ? virtual : [...virtual, ...folders, ...files];
   // Música shows its songs, its albums or its folders: one at a time.
   if (view === "media:music") {
     const kind = musicView === "albums" ? "music-album" : "music-folder";
@@ -1660,10 +1780,19 @@ function visibleEntries(): Entry[] {
   return entries;
 }
 
+/** The keys of what can be selected, worked out once per list (a grid can
+ * have tens of thousands, and the arrow keys ask on every press). */
+let selectableCache = { entries: null as Entry[] | null, keys: [] as string[] };
+
 function selectableKeys(): string[] {
-  return visibleEntries()
-    .filter((entry) => entry.kind !== "virtual")
-    .map((entry) => entry.key);
+  const entries = visibleEntries();
+  if (selectableCache.entries !== entries) {
+    selectableCache = {
+      entries,
+      keys: entries.filter((entry) => entry.kind !== "virtual").map((entry) => entry.key),
+    };
+  }
+  return selectableCache.keys;
 }
 
 /** Every row the arrow keys go through: the virtual ones too (Cámara's
@@ -1893,6 +2022,9 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   const nameCell = cell("col-name");
   const wrap = document.createElement("div");
   wrap.className = "name-wrap";
+  const table = tableKind();
+  // A song goes by its title (its tag) and its number, not its file's icon.
+  const song = (table === "music" || table === "album") && entry.kind === "file";
   const kind = entryKind(entry);
   const glyph = document.createElement("span");
   glyph.className = `row-icon${kind.folder ? " is-folder" : ""}`;
@@ -1900,13 +2032,14 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
   const name = document.createElement("span");
   name.className = "name-text";
-  name.textContent = entry.name;
+  name.textContent = song ? songTitle(entry) : entry.name;
   name.title = entry.kind === "virtual" ? entry.folder.name : entry.name;
   // What it is, for a screen reader (the icon is decoration).
   const spoken = document.createElement("span");
   spoken.className = "sr-only";
-  spoken.textContent = `, ${kind.kind}`;
-  wrap.append(glyph, name, spoken);
+  spoken.textContent = `, ${song ? "canción" : kind.kind}`;
+  if (song) wrap.append(name, spoken);
+  else wrap.append(glyph, name, spoken);
   const musicFolderRow = entry.kind === "virtual" && entry.folder.kind === "music-folder";
   const musicAlbumRow = entry.kind === "virtual" && entry.folder.kind === "music-album";
   if (musicFolderRow) {
@@ -1929,7 +2062,8 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.className = "name-meta";
     meta.textContent = parentPath(entry.folder.path);
     wrap.appendChild(meta);
-  } else if (entry.kind === "file" && entry.file.folder_path != null) {
+  } else if (entry.kind === "file" && entry.file.folder_path != null && table !== "documents") {
+    // A search result: where it is (Documentos has a column for it).
     const meta = document.createElement("span");
     meta.className = "name-meta";
     meta.textContent = entry.file.folder_path;
@@ -2016,8 +2150,67 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   }
   actionsCell.appendChild(actions);
 
+  if (table === "music" || table === "album") {
+    // # · Título · Artista · Álbum · Duración, from the tags (critica.md R4).
+    const tags = songOf(entry);
+    const number = cell("col-track");
+    const artist = cell("col-artist");
+    artist.textContent = tags?.artist ?? "—";
+    const album = cell("col-album");
+    album.textContent = tags?.album ?? "—";
+    const duration = cell("col-duration");
+    duration.textContent = tags?.duration ? formatTime(tags.duration) : "—";
+    tr.dataset.song = String(tags?.id ?? "");
+    tr.append(check, number, nameCell, artist);
+    if (table === "music") tr.append(album);
+    tr.append(duration, actionsCell);
+    markPlaying(tr, tags?.track ?? null);
+    return tr;
+  }
+  if (table === "documents") {
+    // «Ubicación»: the folder it is in, as a search's results say it.
+    const where = cell("col-path");
+    const folder = entry.kind === "file" ? (entry.file.folder_path ?? null) : null;
+    where.textContent = folder == null ? "—" : folder === "/" ? "O2 Cloud" : folder.replace(/^\//, "");
+    where.title = folder ?? "";
+    tr.append(check, nameCell, where, sizeCell, dateCell, addedCell, actionsCell);
+    return tr;
+  }
   tr.append(check, nameCell, sizeCell, dateCell, addedCell, actionsCell);
   return tr;
+}
+
+/** The song playing now (its row marked, a speaker in place of its number). */
+function playingSongId(): number | null {
+  return trackIndex >= 0 && playerAudio().getAttribute("src") ? (tracks[trackIndex]?.id ?? null) : null;
+}
+
+/** A song's row: its number, or the speaker when it is the one playing. */
+function markPlaying(tr: HTMLTableRowElement, number: number | null = null) {
+  const cell = tr.querySelector<HTMLElement>(".col-track");
+  if (!cell) return;
+  const playing = tr.dataset.song !== "" && String(playingSongId()) === tr.dataset.song;
+  if (playing) tr.dataset.playing = "";
+  else delete tr.dataset.playing;
+  if (playing) {
+    if (!cell.querySelector(".icon")) {
+      const speaker = icon("volume-2");
+      cell.replaceChildren(speaker);
+      const spoken = document.createElement("span");
+      spoken.className = "sr-only";
+      spoken.textContent = "Sonando";
+      cell.appendChild(spoken);
+    }
+  } else if (cell.querySelector(".icon") || number != null) {
+    const track = number ?? (tr.dataset.number ? Number(tr.dataset.number) : null);
+    cell.textContent = track != null ? String(track) : "";
+  }
+  if (number != null) tr.dataset.number = String(number);
+}
+
+/** The rows of the songs on screen, after the player moves to another song. */
+function markPlayingRows() {
+  for (const tr of rowByKey.values()) if (tr.dataset.song != null) markPlaying(tr);
 }
 
 function renderWarnings() {
@@ -2059,9 +2252,29 @@ function describeListing(entries: Entry[], shown: number): string {
       .filter(Boolean)
       .join(" · ");
   }
+  const view = currentCrumb().virtual ?? "";
+  if (gridKind() === "photos") {
+    // «557 fotos y vídeos», as the grid's months say it.
+    const videos = entries.filter((entry) => VIDEO_NAME.test(entry.name)).length;
+    const parts = [photosText(entries.length, videos)];
+    if (state.filter.trim()) parts.push(`de ${listing.files.length.toLocaleString("es-ES")}`);
+    return parts.join(" · ");
+  }
+  if (view === PEOPLE.virtual && entries.length && !state.filter.trim()) {
+    // «6 personas · 469 fotos».
+    const photos = entries.reduce((sum, entry) => sum + (entry.kind === "virtual" ? entry.folder.files : 0), 0);
+    return `${plural(entries.length, "persona", "personas")} · ${plural(photos, "foto", "fotos")}`;
+  }
+  if (tableKind() === "music" || tableKind() === "album") {
+    // «34 canciones · 2 h 6 min».
+    const seconds = entries.reduce((sum, entry) => sum + (songOf(entry)?.duration ?? 0), 0);
+    const parts = [plural(entries.length, "canción", "canciones")];
+    if (seconds >= 60) parts.push(formatDuration(seconds));
+    if (state.filter.trim()) parts.push(`de ${listing.files.length.toLocaleString("es-ES")}`);
+    return parts.join(" · ");
+  }
   const folders = entries.filter((e) => e.kind !== "file").length;
   const files = entries.length - folders;
-  const view = currentCrumb().virtual ?? "";
   const nouns: Record<string, [string, string]> = {
     "labels:moments": ["momento", "momentos"],
     "labels:places": ["lugar", "lugares"],
@@ -2095,15 +2308,24 @@ function describeListing(entries: Entry[], shown: number): string {
 /** The table's columns, named as each view needs: Papelera's dates are when
  * it was deleted and when O2 deletes it for good; Enlaces has the folder's
  * path and how many times its link was used. */
-const TABLE_HEADS = {
-  files: { name: "Nombre", path: "", size: "Tamaño", date: "Fecha", added: "Añadido" },
-  trash: { name: "Nombre", path: "", size: "Tamaño", date: "Borrado", added: "Se borra" },
-  shares: { name: "Carpeta", path: "Ruta", size: "Usos", date: "", added: "" },
-} as const;
+const NO_COLUMNS = { track: "", artist: "", album: "", duration: "" } as const;
+const TABLE_HEADS: Record<TableKind, Record<"track" | "name" | "artist" | "album" | "path" | "size" | "date" | "added" | "duration", string>> = {
+  files: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Fecha", added: "Añadido" },
+  trash: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Borrado", added: "Se borra" },
+  shares: { ...NO_COLUMNS, name: "Carpeta", path: "Ruta", size: "Usos", date: "", added: "" },
+  // Música by the songs' tags (critica.md R4); an album without its own name.
+  music: { track: "#", name: "Título", artist: "Artista", album: "Álbum", duration: "Duración", path: "", size: "", date: "", added: "" },
+  album: { track: "#", name: "Título", artist: "Artista", album: "", duration: "Duración", path: "", size: "", date: "", added: "" },
+  // Where each document is, as a search says it (critica.md R6).
+  documents: { ...NO_COLUMNS, name: "Nombre", path: "Ubicación", size: "Tamaño", date: "Fecha", added: "Añadido" },
+};
 const COLUMN_TITLES: Record<string, string> = {
   "files:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
+  "documents:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "trash:added": "Cuándo lo borra O2 para siempre",
   "shares:size": "Veces que se ha abierto el enlace",
+  "music:track": "Número de pista en su álbum",
+  "album:track": "Número de pista en su álbum",
 };
 
 /** All the header cells, as index.html has them; each view puts in the row
@@ -2111,8 +2333,9 @@ const COLUMN_TITLES: Record<string, string> = {
 let headCells: HTMLElement[] | null = null;
 
 function renderTableHead() {
-  const kind = viewKind();
+  const kind = tableKind();
   const heads = TABLE_HEADS[kind];
+  $(".file-table").dataset.kind = kind;
   const row = document.querySelector<HTMLTableRowElement>(".file-table thead tr")!;
   headCells ??= [...row.children] as HTMLElement[];
   const cells = headCells.filter((th) => {
@@ -2128,6 +2351,10 @@ function renderTableHead() {
   });
   if (cells.length !== row.children.length || cells.some((th, index) => row.children[index] !== th)) {
     row.replaceChildren(...cells);
+  }
+  if (kind === "music" || kind === "album") {
+    $("#select-all").setAttribute("aria-label", "Seleccionar todas las canciones");
+    return;
   }
   $("#select-all").setAttribute(
     "aria-label",
@@ -2172,19 +2399,26 @@ function renderListing() {
   renderSortHeaders();
 
   const entries = visibleEntries();
-  const shown = entries.slice(0, state.visibleLimit);
-  for (const entry of shown) {
-    const tr = renderRow(entry);
-    rowByKey.set(entry.key, tr);
-    tbody.appendChild(tr);
+  // A grid has them all (it draws only those in view); a list, a page at a time.
+  const grid = gridKind();
+  const shown = grid ? entries : entries.slice(0, state.visibleLimit);
+  if (!grid) {
+    for (const entry of shown) {
+      const tr = renderRow(entry);
+      rowByKey.set(entry.key, tr);
+      tbody.appendChild(tr);
+    }
   }
+  renderGrid(listing ? grid : null, entries);
+  document.querySelector(".file-table")?.classList.toggle("in-grid", !!grid);
+  renderAlbumHeader(entries);
 
   // Without a session and nothing to show: how to start, in the content.
   const signedOut =
     !!state.session && !state.session.logged_in && !state.loading && !entries.length;
   $("#signed-out-state").classList.toggle("hidden", !signedOut);
   document.querySelector(".file-table")?.classList.toggle("signed-out", signedOut);
-  const empty = !!listing && !entries.length && !state.loading && !signedOut;
+  const empty = !!listing && !entries.length && !state.loading && !signedOut && !gridShown;
   $("#empty-state").classList.toggle("hidden", !empty);
   if (empty) {
     const filtering = state.filter.trim();
@@ -2210,6 +2444,29 @@ function renderListing() {
   rules.title = listing?.trash ? "Sus carpetas cuentan para el límite de unas 10.000 carpetas por cuenta." : "";
   updateSelection();
   renderLabelViews();
+}
+
+/** An album's own header, over its songs: its cover, artist and length. */
+function renderAlbumHeader(entries: Entry[]) {
+  const header = $("#album-header");
+  const songs = tableKind() === "album" ? (state.listing?.tracks ?? []) : [];
+  header.classList.toggle("hidden", !songs.length);
+  if (!songs.length) return;
+  const album = songs.find((song) => song.album)?.album ?? "Sin álbum";
+  const artists = new Set(songs.map((song) => song.artist).filter(Boolean));
+  const artist = artists.size > 1 ? "Varios artistas" : ([...artists][0] ?? "");
+  const cover = songs.find((song) => song.thumbnail)?.thumbnail;
+  const seconds = songs.reduce((sum, song) => sum + (song.duration ?? 0), 0);
+  const genres = [...new Set(songs.map((song) => song.genre).filter(Boolean))];
+  $("#album-header-cover").replaceChildren(albumCover(album, currentCrumb().virtual ?? album, cover));
+  setText($("#album-header-title"), album);
+  setText($("#album-header-artist"), artist);
+  setText(
+    $("#album-header-meta"),
+    [plural(entries.length, "canción", "canciones"), seconds >= 60 ? formatDuration(seconds) : "", genres.length === 1 ? genres[0]! : ""]
+      .filter(Boolean)
+      .join(" · "),
+  );
 }
 
 /** What an empty view says: its title and a hint. */
@@ -2265,9 +2522,25 @@ interface FileThumbnail {
 /** Thumbnails asked for, by file ID (null: O2 has none). The links are
  * signed: kept for the session, asked again when one stops opening. */
 const thumbnails = new Map<number, FileThumbnail | null>();
-const thumbnailWaiters = new Map<number, ((thumbnail: FileThumbnail | null) => void)[]>();
-let thumbnailQueue: number[] = [];
+type ThumbnailWaiter = (thumbnail: FileThumbnail | null) => void;
+const thumbnailWaiters = new Map<number, ThumbnailWaiter[]>();
+/** Asked for and not sent yet, in the order asked; a cell that leaves the
+ * page before its batch goes takes its ID out (`requestThumbnail`'s cancel). */
+const thumbnailQueue = new Set<number>();
+/** Sent, waiting for the CLI. */
+const thumbnailsSent = new Set<number>();
 let thumbnailTimer = 0;
+let thumbnailFirstAsk = 0;
+let thumbnailCalls = 0;
+/** IDs in one `thumbnails` call (the backend takes up to 200). */
+const THUMBNAIL_BATCH = 100;
+/** What comes into view together goes together… */
+const THUMBNAIL_WAIT_MS = 80;
+/** …but a long scroll doesn't hold the first batch back for long. */
+const THUMBNAIL_MAX_WAIT_MS = 250;
+/** CLI runs for thumbnails at once; the rest wait their turn, and what
+ * scrolls away meanwhile is never asked for. */
+const THUMBNAIL_CALLS = 2;
 let rowThumbnailObserver: IntersectionObserver | null = null;
 
 /** Whether O2 may have a picture of `file`: photos, videos and PDFs, whole. */
@@ -2282,32 +2555,81 @@ function previewable(file: LogicalFile): boolean {
 /** The thumbnail and preview of file `id`, asked for together with the
  * other rows that come into view at the same moment. */
 function fileThumbnail(id: number): Promise<FileThumbnail | null> {
-  if (thumbnails.has(id)) return Promise.resolve(thumbnails.get(id) ?? null);
-  return new Promise((resolve) => {
-    const waiting = thumbnailWaiters.get(id);
-    if (waiting) {
-      waiting.push(resolve);
-      return;
-    }
-    thumbnailWaiters.set(id, [resolve]);
-    thumbnailQueue.push(id);
-    if (!thumbnailTimer) thumbnailTimer = window.setTimeout(() => void askThumbnails(), 80);
-  });
+  return new Promise((resolve) => void requestThumbnail(id, resolve));
 }
 
-async function askThumbnails() {
+/**
+ * Ask for file `id`'s thumbnail, in a batch with those asked for at about
+ * the same time; `done` gets it (null if O2 has none). The function it
+ * returns takes the ask back (a grid cell scrolled out of view): if no one
+ * else wants it and its batch hasn't gone, it is never sent.
+ */
+function requestThumbnail(id: number, done: ThumbnailWaiter): () => void {
+  if (thumbnails.has(id)) {
+    done(thumbnails.get(id) ?? null);
+    return () => {};
+  }
+  let waiting = thumbnailWaiters.get(id);
+  if (!waiting) {
+    waiting = [];
+    thumbnailWaiters.set(id, waiting);
+  }
+  waiting.push(done);
+  if (!thumbnailsSent.has(id) && !thumbnailQueue.has(id)) {
+    thumbnailQueue.add(id);
+    scheduleThumbnails();
+  }
+  return () => {
+    const list = thumbnailWaiters.get(id);
+    if (!list) return;
+    const at = list.indexOf(done);
+    if (at >= 0) list.splice(at, 1);
+    if (list.length) return;
+    thumbnailWaiters.delete(id);
+    thumbnailQueue.delete(id);
+  };
+}
+
+function scheduleThumbnails() {
+  const now = performance.now();
+  if (!thumbnailFirstAsk) thumbnailFirstAsk = now;
+  window.clearTimeout(thumbnailTimer);
+  const wait = Math.max(0, Math.min(THUMBNAIL_WAIT_MS, thumbnailFirstAsk + THUMBNAIL_MAX_WAIT_MS - now));
+  thumbnailTimer = window.setTimeout(sendThumbnails, wait);
+}
+
+/** What is still wanted, in batches, while there are free CLI runs. */
+function sendThumbnails() {
   thumbnailTimer = 0;
-  const ids = thumbnailQueue.splice(0, 100);
-  if (thumbnailQueue.length) thumbnailTimer = window.setTimeout(() => void askThumbnails(), 0);
+  thumbnailFirstAsk = 0;
+  while (thumbnailQueue.size && thumbnailCalls < THUMBNAIL_CALLS) {
+    const ids: number[] = [];
+    for (const id of thumbnailQueue) {
+      ids.push(id);
+      if (ids.length === THUMBNAIL_BATCH) break;
+    }
+    for (const id of ids) {
+      thumbnailQueue.delete(id);
+      thumbnailsSent.add(id);
+    }
+    void askThumbnails(ids);
+  }
+}
+
+async function askThumbnails(ids: number[]) {
+  thumbnailCalls++;
   let found: FileThumbnail[] | null = null;
   try {
     found = await invoke<FileThumbnail[]>("file_thumbnails", { ids });
   } catch {
     // Offline or the session ended: the icons stay, and they're asked
     // for again when the rows are drawn again.
+  } finally {
+    thumbnailCalls--;
   }
   const byId = new Map((found ?? []).map((thumbnail) => [thumbnail.id, thumbnail]));
   for (const id of ids) {
+    thumbnailsSent.delete(id);
     const thumbnail = byId.get(id) ?? null;
     // Left out by O2 (still processing a fresh upload): not remembered.
     if (byId.has(id)) thumbnails.set(id, thumbnail);
@@ -2315,6 +2637,8 @@ async function askThumbnails() {
     thumbnailWaiters.delete(id);
     for (const resolve of waiting) resolve(thumbnail);
   }
+  // What waited for a free run.
+  if (thumbnailQueue.size && !thumbnailTimer) sendThumbnails();
 }
 
 /** Put the file's thumbnail in place of its icon once the row is in view. */
@@ -2342,7 +2666,9 @@ function watchRowThumbnail(row: HTMLTableRowElement, icon: HTMLElement, file: Lo
 }
 
 function showRowThumbnail(icon: HTMLElement, thumbnail: FileThumbnail | null, id: number) {
-  if (!thumbnail?.thumbnail || !icon.isConnected) return;
+  // One known already (the grid, or the list drawn again) comes while its row
+  // is being made, not yet on the page: whether it still is, once it loads.
+  if (!thumbnail?.thumbnail) return;
   const image = new Image();
   image.className = "row-thumb";
   image.alt = "";
@@ -2520,6 +2846,584 @@ function bindViewer() {
   });
 }
 
+// ---------- The photo grid ----------
+//
+// Cámara, a moment, a place and a person as a grid of photos by month
+// (design/fase4/README.md; Lista/Galería in the toolbar, remembered for each
+// kind of view), Personas as faces and Música's albums as covers: one
+// `PhotoGrid` (photo-grid.ts) in the list's place, with the list's
+// selection, menus, keys and status bar. Only the rows in view are on the
+// page, and only their cells ask for thumbnails (requestThumbnail, in
+// batches; one that scrolls away before its batch goes is never asked for).
+
+type Layout = "list" | "grid";
+type GridKind = "photos" | "people" | "albums";
+
+/** Lista or Galería, per kind of photo view (Cámara and its years, a
+ * moment, a place, a person): Galería unless chosen otherwise. */
+const layouts: Record<string, Layout> = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE) ?? "{}") as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(saved ?? {}).filter(([, value]) => value === "list" || value === "grid"),
+    ) as Record<string, Layout>;
+  } catch {
+    return {};
+  }
+})();
+
+/** Which remembered Lista/Galería a view goes by, or null where there is no choice. */
+function layoutKey(crumb: Crumb = currentCrumb()): string | null {
+  const view = crumb.virtual ?? "";
+  if (view === CAMERA.virtual || view.startsWith("camera/")) return "camera";
+  if (view.startsWith("label:")) return crumb.group ?? "label";
+  return null;
+}
+
+function layoutOf(crumb: Crumb = currentCrumb()): Layout | null {
+  const key = layoutKey(crumb);
+  return key ? (layouts[key] ?? "grid") : null;
+}
+
+function setLayout(layout: Layout) {
+  const key = layoutKey();
+  if (!key || layoutOf() === layout) return;
+  layouts[key] = layout;
+  saveChoice(LAYOUT_STORAGE, JSON.stringify(layouts));
+  $("#table-wrap").scrollTop = 0;
+  renderListing();
+}
+
+/** What the view shows in a grid, if anything. */
+function gridKind(crumb: Crumb = currentCrumb()): GridKind | null {
+  const view = crumb.virtual ?? "";
+  if (view === PEOPLE.virtual) return "people";
+  if (view === MUSIC.virtual && musicView === "albums") return "albums";
+  return layoutOf(crumb) === "grid" ? "photos" : null;
+}
+
+/** An upload on its way to Cámara (a photo or video to the root). */
+interface UploadCell {
+  key: string;
+  job: QueueJob;
+}
+
+type GridItem = { entry: Entry; upload?: undefined } | { entry?: undefined; upload: UploadCell };
+
+let photoGrid: PhotoGrid | null = null;
+/** What the grid shows now: the uploads first, then the view's entries. */
+let gridItems: GridItem[] = [];
+let gridKeys = new Map<string, number>();
+/** The grid on screen, or null. */
+let gridShown: GridKind | null = null;
+/** The uploads it shows, to know when they change. */
+let gridUploadKeys = "";
+/** What a cell asked for (its thumbnail), taken back when it leaves the page. */
+const gridCancels = new WeakMap<HTMLElement, () => void>();
+
+const GRID_SIZES = { min: 72, max: 240, fallback: 112 };
+let gridSize = (() => {
+  let saved = NaN;
+  try {
+    saved = Number(localStorage.getItem(GRID_SIZE_STORAGE) ?? "");
+  } catch {
+    // Storage unavailable: the default.
+  }
+  return saved >= GRID_SIZES.min && saved <= GRID_SIZES.max ? saved : GRID_SIZES.fallback;
+})();
+
+function gridLayout(kind: GridKind): GridLayout {
+  if (kind === "people") return { size: 132, height: 120, gap: 16, caption: 44, stretch: true, grouped: false, selectable: false };
+  if (kind === "albums") return { size: 160, gap: 20, caption: 48, stretch: true, grouped: false, selectable: false };
+  return { size: gridSize, gap: 2, caption: 0, stretch: true, grouped: true, selectable: true };
+}
+
+/** Cámara's uploads on their way (a photo or video to O2 Cloud's root),
+ * shown first with how far they are; with a filter, those that match. */
+function uploadCells(): UploadCell[] {
+  const view = currentCrumb().virtual ?? "";
+  if (view !== CAMERA.virtual && view !== "camera/all") return [];
+  const needle = normalize(state.filter.trim());
+  const cells: UploadCell[] = [];
+  for (const job of queueJobs.values()) {
+    if (!isUploadSpec(job.spec) || !(jobPending(job) || job.state === "waiting")) continue;
+    if (normalPath(job.spec.folder_path) !== "/") continue;
+    if (job.spec.kind === "upload_path" && (job.spec.zip || job.spec.sync)) continue;
+    if (!IMAGE_NAME.test(job.name) && !VIDEO_NAME.test(job.name)) continue;
+    if (needle && !normalize(job.name).includes(needle)) continue;
+    cells.push({ key: `upload:${job.id}`, job });
+  }
+  return cells;
+}
+
+const MONTHS = Array.from({ length: 12 }, (_, month) => {
+  const name = new Date(2026, month, 15).toLocaleDateString("es-ES", { month: "long" });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+});
+
+/** «9 fotos y vídeos», «3 vídeos», «1 foto». */
+function photosText(total: number, videos: number): string {
+  if (!videos) return plural(total, "foto", "fotos");
+  if (videos === total) return plural(total, "vídeo", "vídeos");
+  return `${total.toLocaleString("es-ES")} fotos y vídeos`;
+}
+
+/** The grid's months, newest first and «Sin fecha» last (the entries come
+ * in that order); the first month of each year starts it on the rail. */
+function photoGroups(uploads: UploadCell[], entries: Entry[]): GridGroup[] {
+  const groups: GridGroup[] = [];
+  if (uploads.length) {
+    const videos = uploads.filter((cell) => VIDEO_NAME.test(cell.job.name)).length;
+    groups.push({ key: "uploads", label: "Subiendo a O2 Cloud", meta: photosText(uploads.length, videos), rail: "", count: uploads.length });
+  }
+  const months: { group: GridGroup; videos: number }[] = [];
+  let lastYear = "";
+  for (const entry of entries) {
+    const time = entry.kind === "file" ? timeOf(entry.file.date) : null;
+    const date = time == null ? null : new Date(time);
+    const key = date ? `${date.getFullYear()}-${date.getMonth()}` : "none";
+    let current = months[months.length - 1];
+    if (current?.group.key !== key) {
+      const year = date ? String(date.getFullYear()) : "Sin fecha";
+      current = {
+        group: {
+          key,
+          label: date ? `${MONTHS[date.getMonth()]} de ${year}` : "Sin fecha",
+          meta: "",
+          rail: year !== lastYear ? year : "",
+          count: 0,
+        },
+        videos: 0,
+      };
+      lastYear = year;
+      months.push(current);
+    }
+    current.group.count++;
+    if (VIDEO_NAME.test(entry.name)) current.videos++;
+  }
+  for (const { group, videos } of months) {
+    group.meta = photosText(group.count, videos);
+    groups.push(group);
+  }
+  return groups;
+}
+
+/** The grid's name for a screen reader: the view's, as the list's. */
+function gridLabel(kind: GridKind): string {
+  if (kind === "albums") return "Álbumes";
+  return currentCrumb().name;
+}
+
+/** Show `entries` in the grid (`kind`), or put the grid away (null). */
+function renderGrid(kind: GridKind | null, entries: Entry[]) {
+  const root = $("#photo-grid");
+  const uploads = kind === "photos" ? uploadCells() : [];
+  const shown = !!kind && (entries.length > 0 || uploads.length > 0);
+  root.classList.toggle("hidden", !shown);
+  root.dataset.kind = kind ?? "";
+  gridShown = shown ? kind : null;
+  gridUploadKeys = uploads.map((cell) => cell.key).join("|");
+  // The keyboard's cell keeps the focus through a redraw.
+  const focusedKey = photoGrid ? gridItemKey(photoGrid.indexOf(document.activeElement)) : null;
+  gridItems = [...uploads.map((upload): GridItem => ({ upload })), ...entries.map((entry): GridItem => ({ entry }))];
+  gridKeys = new Map(gridItems.map((item, index) => [item.upload?.key ?? item.entry!.key, index]));
+  const layout = gridLayout(kind ?? "photos");
+  photoGrid ??= new PhotoGrid(root, $("#table-wrap"), gridHost, layout);
+  if (!shown) {
+    photoGrid.set(0, [], "", layout);
+    return;
+  }
+  const groups = kind === "photos" ? photoGroups(uploads, entries) : [];
+  photoGrid.set(gridItems.length, groups, gridLabel(kind!), layout);
+  if (focusedKey != null && gridKeys.has(focusedKey)) photoGrid.cellOf(gridKeys.get(focusedKey)!)?.focus({ preventScroll: true });
+  if (kind === "photos" && entries.some((entry) => VIDEO_NAME.test(entry.name))) void loadVideoDurations();
+}
+
+function gridItemKey(index: number): string | null {
+  const item = gridItems[index];
+  return item ? (item.upload?.key ?? item.entry!.key) : null;
+}
+
+const gridHost: PhotoGridHost = {
+  renderCell(index, cell) {
+    const item = gridItems[index];
+    if (!item) return;
+    if (item.upload) renderUploadCell(cell, item.upload);
+    else if (gridShown === "people" && item.entry.kind === "virtual") renderPersonCell(cell, item.entry);
+    else if (gridShown === "albums" && item.entry.kind === "virtual") renderAlbumCell(cell, item.entry);
+    else if (item.entry.kind === "file") renderPhotoCell(cell, item.entry);
+  },
+  releaseCell(_index, cell) {
+    gridCancels.get(cell)?.();
+    gridCancels.delete(cell);
+  },
+  isSelected(index) {
+    const entry = gridItems[index]?.entry;
+    return !!entry && state.selected.has(entry.key);
+  },
+  cursor() {
+    return state.cursor != null ? (gridKeys.get(state.cursor) ?? -1) : -1;
+  },
+  click: onGridClick,
+  open(index) {
+    const entry = gridItems[index]?.entry;
+    if (entry) openEntry(entry);
+  },
+  menu(index, event) {
+    const entry = gridItems[index]?.entry;
+    if (!entry) return;
+    showMenu(rowMenu(entry), event.clientX, event.clientY);
+    photoGrid?.refreshSelection();
+  },
+};
+
+/** A click in the grid: as on a row of the list (⌘ adds, ⇧ a range). A
+ * face or an album opens, as their rows did. */
+function onGridClick(index: number, event: MouseEvent) {
+  const item = gridItems[index];
+  if (!item) return;
+  photoGrid?.cellOf(index)?.focus({ preventScroll: true });
+  if (item.entry?.kind === "virtual") {
+    openEntry(item.entry);
+    return;
+  }
+  if (!item.entry) {
+    // An upload on its way: the keyboard's cell, nothing to select.
+    state.cursor = item.upload.key;
+    state.selected.clear();
+    state.anchor = null;
+    updateSelection();
+    return;
+  }
+  onRowClick(event, item.entry);
+}
+
+/** The arrows, Inicio, Fin, Re Pág and Av Pág in the grid: the cursor to
+ * another cell, and the selection with it (with ⇧, from the anchor). */
+function moveGridCursor(key: string, extend: boolean) {
+  if (!photoGrid || !gridItems.length) return;
+  const from = gridHost.cursor();
+  const index = photoGrid.target(from, key);
+  const item = gridItems[index];
+  if (!item) return;
+  const itemKey = item.upload?.key ?? item.entry!.key;
+  state.cursor = itemKey;
+  if (!item.entry) {
+    state.selected.clear();
+    state.anchor = null;
+  } else if (extend && state.anchor && item.entry.kind !== "virtual") {
+    selectRange(state.anchor, itemKey, false);
+  } else {
+    state.selected = new Set([itemKey]);
+    state.anchor = item.entry.kind === "virtual" ? null : itemKey;
+  }
+  updateSelection();
+  photoGrid.focus(index);
+}
+
+/** Whether a key pressed at `target` is the grid's: in it, or with the focus nowhere in particular. */
+function gridHasKeys(target: HTMLElement | null): boolean {
+  if (!gridShown || !photoGrid) return false;
+  if (target?.closest(".photo-grid__rail")) return false;
+  // As the list's: also from the toolbar's and the status bar's buttons.
+  return (
+    !target ||
+    target === document.body ||
+    target.id === "table-wrap" ||
+    target.id === "content" ||
+    !!target.closest(".photo-grid__canvas, .toolbar, .statusbar")
+  );
+}
+
+/** How long each video lasts (`media videos`, once): its badge says it. */
+const videoDurations = new Map<number, number>();
+let videoDurationsAsked = false;
+
+async function loadVideoDurations() {
+  if (videoDurationsAsked) return;
+  videoDurationsAsked = true;
+  try {
+    const found = await invoke<{ id: number; duration: number }[]>("video_durations");
+    for (const { id, duration } of found) videoDurations.set(id, duration);
+    if (found.length && gridShown === "photos") photoGrid?.redraw();
+  } catch {
+    // An older CLI, or no session: the badges keep their play icon only,
+    // and the lengths are asked for again a while later (not on every redraw).
+    window.setTimeout(() => (videoDurationsAsked = false), 5 * 60_000);
+  }
+}
+
+/** «14 jun 2024», for a cell's name. */
+function photoDay(value: string | number | null): string {
+  const time = timeOf(value);
+  return time == null ? "sin fecha" : new Date(time).toLocaleDateString("es-ES", { dateStyle: "medium" });
+}
+
+function photoBadge(video: boolean, duration: number | undefined): HTMLElement | null {
+  if (!video) return null;
+  const badge = document.createElement("span");
+  badge.className = "photo-cell__badge";
+  badge.setAttribute("aria-hidden", "true");
+  badge.appendChild(icon("play", "xs"));
+  if (duration) badge.append(formatClipDuration(duration));
+  return badge;
+}
+
+function renderPhotoCell(cell: HTMLElement, entry: FileEntry) {
+  const file = entry.file;
+  const video = VIDEO_NAME.test(file.name);
+  const [glyph, kind] = fileKind(file.name);
+  const duration = video && file.normal_id != null ? videoDurations.get(file.normal_id) : undefined;
+  cell.classList.add("photo-cell");
+  cell.classList.toggle("is-video", video);
+  const spokenDuration = duration ? ` de ${formatClipDuration(duration)}` : "";
+  cell.setAttribute("aria-label", `${file.name}, ${kind}${spokenDuration}, ${photoDay(file.date)}`);
+  const placeholder = document.createElement("span");
+  placeholder.className = "photo-cell__icon";
+  placeholder.appendChild(icon(glyph, "lg"));
+  cell.appendChild(placeholder);
+  if (previewable(file)) {
+    const id = file.normal_id!;
+    // Which thumbnail the cell shows (the harness checks only those in view are asked for).
+    cell.dataset.thumbnailId = String(id);
+    const image = document.createElement("img");
+    image.className = "photo-cell__image";
+    image.alt = "";
+    image.decoding = "async";
+    image.draggable = false;
+    let retried = false;
+    const show = (thumbnail: FileThumbnail | null) => {
+      const url = thumbnail?.thumbnail;
+      if (!url) return;
+      image.onload = () => cell.classList.add("has-image");
+      // The signed link expired: a fresh one, once.
+      image.onerror = () => {
+        thumbnails.delete(id);
+        if (retried || !image.isConnected) return;
+        retried = true;
+        gridCancels.set(cell, requestThumbnail(id, show));
+      };
+      image.src = url;
+    };
+    cell.appendChild(image);
+    gridCancels.set(cell, requestThumbnail(id, show));
+  }
+  const badge = photoBadge(video, duration);
+  if (badge) cell.appendChild(badge);
+  const check = document.createElement("span");
+  check.className = "photo-cell__check";
+  cell.appendChild(check);
+}
+
+/** «Subiendo… 60 %», «En cola», «Esperando»: an upload's cell. */
+function uploadState(job: QueueJob): { text: string; ratio: number | null } {
+  const row = state.queue.get(job.id);
+  if (job.state === "waiting") return { text: "Esperando", ratio: null };
+  if (job.state !== "running") return { text: queuePaused ? "En pausa" : "En cola", ratio: null };
+  const ratio = row ? progressRatio(row) : null;
+  return { text: ratio == null ? "Subiendo…" : `Subiendo… ${Math.round(ratio * 100)} %`, ratio };
+}
+
+const uploadPictures = new Map<string, string>();
+
+function renderUploadCell(cell: HTMLElement, upload: UploadCell) {
+  const job = upload.job;
+  const video = VIDEO_NAME.test(job.name);
+  const [glyph, kind] = fileKind(job.name);
+  cell.classList.add("photo-cell", "is-uploading");
+  cell.classList.toggle("is-video", video);
+  const placeholder = document.createElement("span");
+  placeholder.className = "photo-cell__icon";
+  placeholder.appendChild(icon(glyph, "lg"));
+  cell.appendChild(placeholder);
+  // From Fotos: its own picture, as the Mac has it.
+  if (job.spec.kind === "upload_photo") {
+    const asset = job.spec.asset_id;
+    const image = document.createElement("img");
+    image.className = "photo-cell__image";
+    image.alt = "";
+    image.draggable = false;
+    image.onload = () => cell.classList.add("has-image");
+    const show = (source: string) => {
+      if (image.isConnected) image.src = source;
+    };
+    cell.appendChild(image);
+    const known = uploadPictures.get(asset);
+    if (known) show(known);
+    else
+      void invoke<PhotoThumbnail>("photos_thumbnail", { assetId: asset, size: 256 })
+        .then((thumbnail) => {
+          const source = `data:image/jpeg;base64,${thumbnail.data}`;
+          uploadPictures.set(asset, source);
+          show(source);
+        })
+        .catch(() => image.remove());
+  }
+  const overlay = document.createElement("span");
+  overlay.className = "photo-cell__upload";
+  overlay.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  const track = document.createElement("span");
+  track.className = "photo-cell__progress";
+  const fill = document.createElement("span");
+  track.appendChild(fill);
+  overlay.append(text, track);
+  cell.appendChild(overlay);
+  updateUploadCell(cell, job, kind);
+}
+
+function updateUploadCell(cell: HTMLElement, job: QueueJob, kind = fileKind(job.name)[1]) {
+  const { text, ratio } = uploadState(job);
+  cell.setAttribute("aria-label", `${job.name}, ${kind}, ${text.replace("…", "").toLowerCase()}`);
+  const overlay = cell.querySelector(".photo-cell__upload");
+  const label = overlay?.firstElementChild as HTMLElement | null;
+  if (label && label.textContent !== text) label.textContent = text;
+  const track = overlay?.querySelector<HTMLElement>(".photo-cell__progress");
+  track?.classList.toggle("hidden", ratio == null);
+  const fill = track?.firstElementChild as HTMLElement | null;
+  if (fill) fill.style.transform = `scaleX(${ratio ?? 0})`;
+}
+
+/** The queue changed or moved on: Cámara's uploads, as they are now. */
+function syncGridUploads() {
+  const view = currentCrumb().virtual ?? "";
+  if ((view !== CAMERA.virtual && view !== "camera/all") || layoutOf() !== "grid" || !state.listing) return;
+  if (uploadCells().map((cell) => cell.key).join("|") !== gridUploadKeys) {
+    renderListing();
+    return;
+  }
+  gridItems.forEach((item, index) => {
+    if (!item.upload) return;
+    const cell = photoGrid?.cellOf(index);
+    if (cell) updateUploadCell(cell, item.upload.job);
+  });
+}
+
+/** A person without a name goes by its ID: «Sin nombre». */
+function personName(folder: VirtualFolder): string {
+  return folder.name === folder.key.replace(/^label:/, "") ? "Sin nombre" : folder.name;
+}
+
+/**
+ * Cut the face out of a person's large cover: the picture scaled and moved
+ * so the face, with room for the hair and chin, fills the circle. `box`
+ * is where the face is, as fractions of the picture (`labels --json`).
+ */
+function cutFace(image: HTMLImageElement, box: FaceBox) {
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  if (!width || !height) return;
+  const side = Math.min(width, height, Math.max(box.w * width, box.h * height) * 1.8);
+  const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
+  const left = clamp((box.x + box.w / 2) * width - side / 2, width - side);
+  const top = clamp((box.y + box.h / 2) * height - side / 2, height - side);
+  image.style.width = `${(width / side) * 100}%`;
+  image.style.height = `${(height / side) * 100}%`;
+  image.style.left = `${(-left / side) * 100}%`;
+  image.style.top = `${(-top / side) * 100}%`;
+  image.classList.add("is-cut");
+}
+
+function renderPersonCell(cell: HTMLElement, entry: VirtualEntry) {
+  const folder = entry.folder;
+  const name = personName(folder);
+  cell.classList.add("person-cell");
+  cell.setAttribute("aria-label", `${name}, ${plural(folder.files, "foto", "fotos")}`);
+  const face = document.createElement("span");
+  face.className = "person-cell__face";
+  face.appendChild(icon("user-round", "lg"));
+  // The face cut out of the large cover; without one, the cover as it is.
+  const cut = !!(folder.face && folder.preview);
+  const url = cut ? folder.preview : folder.thumbnail;
+  if (url) {
+    const image = new Image();
+    image.alt = "";
+    image.decoding = "async";
+    image.draggable = false;
+    image.referrerPolicy = "no-referrer";
+    image.onload = () => {
+      if (cut && image.src === folder.preview) cutFace(image, folder.face!);
+      face.classList.add("has-image");
+    };
+    image.onerror = () => {
+      // The large one didn't open (an expired link): the small one, whole.
+      if (cut && image.src === folder.preview && folder.thumbnail) image.src = folder.thumbnail;
+      else image.remove();
+    };
+    image.src = url;
+    face.appendChild(image);
+  }
+  const title = document.createElement("strong");
+  title.className = "grid-caption__title";
+  title.textContent = name;
+  const meta = document.createElement("span");
+  meta.className = "grid-caption__meta";
+  meta.textContent = plural(folder.files, "foto", "fotos");
+  cell.append(face, title, meta);
+}
+
+/** A number from a text, for a generated cover's tint. */
+function tintOf(text: string): number {
+  let hash = 0;
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}
+
+/** An album's cover: O2's picture if it has one, else one made of its name
+ * on a tint (the same album, the same tint). */
+function albumCover(name: string, seed: string, url?: string | null): HTMLElement {
+  const cover = document.createElement("span");
+  cover.className = "album-cover";
+  cover.dataset.tint = String(tintOf(seed));
+  cover.setAttribute("aria-hidden", "true");
+  const title = document.createElement("span");
+  title.className = "album-cover__title";
+  title.textContent = name;
+  cover.appendChild(title);
+  if (url) {
+    const image = new Image();
+    image.alt = "";
+    image.decoding = "async";
+    image.draggable = false;
+    image.referrerPolicy = "no-referrer";
+    image.onload = () => cover.classList.add("has-image");
+    image.onerror = () => image.remove();
+    image.src = url;
+    cover.appendChild(image);
+  }
+  return cover;
+}
+
+function renderAlbumCell(cell: HTMLElement, entry: VirtualEntry) {
+  const folder = entry.folder;
+  const songs = plural(folder.files, "canción", "canciones");
+  cell.classList.add("album-cell");
+  cell.setAttribute("aria-label", [folder.name, folder.artist, songs].filter(Boolean).join(", "));
+  const title = document.createElement("strong");
+  title.className = "grid-caption__title";
+  title.textContent = folder.name;
+  const meta = document.createElement("span");
+  meta.className = "grid-caption__meta";
+  meta.textContent = folder.artist ?? songs;
+  cell.append(albumCover(folder.name, folder.key, folder.thumbnail), title, meta);
+}
+
+/** The status bar's slider: the photos' size, remembered. */
+function bindGridSize() {
+  const input = $("#grid-size-input") as HTMLInputElement;
+  input.min = String(GRID_SIZES.min);
+  input.max = String(GRID_SIZES.max);
+  input.value = String(gridSize);
+  const paint = () => input.style.setProperty("--slider-value", String((gridSize - GRID_SIZES.min) / (GRID_SIZES.max - GRID_SIZES.min)));
+  paint();
+  input.addEventListener("input", () => {
+    gridSize = Number(input.value);
+    paint();
+    if (gridShown === "photos") photoGrid?.setSize(gridSize);
+  });
+  input.addEventListener("change", () => saveChoice(GRID_SIZE_STORAGE, String(gridSize)));
+}
+
 // ---------- Moments, places and their slideshow ----------
 
 /** How places are shown: on the map (by default) or as a list; remembered. */
@@ -2547,6 +3451,14 @@ function renderLabelViews() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("#view-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === placesView));
   }
+  // Lista/Galería where there are photos to see; the size of the photos,
+  // in the status bar, while they are a grid.
+  const layout = layoutOf();
+  $("#layout-toggle").classList.toggle("hidden", !layout);
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.layout === layout));
+  }
+  $("#grid-size").classList.toggle("hidden", gridShown !== "photos");
   // The slideshow shows photos: not offered where O2 grouped only videos
   // (a «Un día como hoy» can be just that).
   const files = state.listing?.files ?? [];
@@ -3129,17 +4041,15 @@ function playTrack(index: number) {
   // The button shows what really happens (playback can be refused).
   void audio.play().catch(() => {}).finally(updatePlayButton);
   $("#player").classList.remove("hidden");
-  // «Bohemian Rhapsody · Queen», and its album and file on hover.
+  // «Azotea», and under it «Banda Sintética — Luces de ciudad», beside its
+  // cover (O2's, or one made of the album's name); the file on hover.
   const line = $("#player-title");
   line.textContent = trackTitle(track);
-  if (track.artist) {
-    const artist = document.createElement("span");
-    artist.className = "player-artist";
-    artist.textContent = ` · ${track.artist}`;
-    line.appendChild(artist);
-  }
-  line.title = [track.album, track.path ?? track.name].filter(Boolean).join(" · ");
+  line.title = track.path ?? track.name;
+  setText($("#player-subtitle"), [track.artist, track.album].filter(Boolean).join(" — "));
+  $("#player-art").replaceChildren(albumCover(track.album ?? trackTitle(track), `${MUSIC_ALBUM}${track.album_key}`, track.thumbnail));
   $("#player-duration").textContent = formatTime(track.duration ?? 0);
+  markPlayingRows();
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: trackTitle(track),
@@ -3163,6 +4073,7 @@ function stopPlayer() {
   trackIndex = -1;
   $("#player").classList.add("hidden");
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  markPlayingRows();
 }
 
 function updatePlayButton() {
@@ -3252,6 +4163,10 @@ function bindPlayer() {
 function bindLabelViews() {
   bindPlayer();
   bindViewer();
+  bindGridSize();
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
+    button.addEventListener("click", () => setLayout(button.dataset.layout === "list" ? "list" : "grid"));
+  }
   $("#slideshow-btn").addEventListener("click", () => void openSlideshow());
   for (const button of document.querySelectorAll<HTMLButtonElement>("#view-toggle button")) {
     button.addEventListener("click", () => setPlacesView(button.dataset.view === "map" ? "map" : "list"));
@@ -3365,6 +4280,7 @@ function updateSelection() {
     const box = tr.querySelector<HTMLInputElement>(".col-check input");
     if (box) box.checked = selected;
   }
+  if (gridShown) photoGrid?.refreshSelection();
 
   const selectable = selectableKeys();
   const chosen = selectable.filter((key) => state.selected.has(key)).length;
@@ -3778,6 +4694,27 @@ function openRowMenu(row: HTMLTableRowElement) {
   const items = rowMenu(entry);
   const name = row.querySelector(".name-text")?.getBoundingClientRect() ?? row.getBoundingClientRect();
   showMenu(items, name.left, name.bottom + 2, row);
+}
+
+/** Mayús+F10 on a cell of the grid: its menu, over its lower part, with the
+ * focus in it (and back on the cell when it closes). */
+function openCellMenu(index: number) {
+  const entry = gridItems[index]?.entry;
+  if (!entry || !photoGrid) return;
+  state.cursor = entry.key;
+  const items = rowMenu(entry);
+  photoGrid.focus(index);
+  const cell = photoGrid.cellOf(index);
+  const rect = cell?.getBoundingClientRect();
+  showMenu(items, (rect?.left ?? 0) + 12, (rect?.top ?? 0) + Math.min(rect?.height ?? 0, 48), cell ?? undefined);
+}
+
+/** The entry of the focused row or cell, if the focus is on one. */
+function focusedEntry(target: HTMLElement | null): Entry | undefined {
+  const row = target?.closest<HTMLTableRowElement>("#file-list tr.row");
+  if (row) return entryOf(row.dataset.key ?? null);
+  const index = photoGrid?.indexOf(target) ?? -1;
+  return index >= 0 ? gridItems[index]?.entry : undefined;
 }
 
 /** Papelera's menu for what is selected. */
@@ -5200,6 +6137,8 @@ function renderQueue() {
   // The row (or the button) that had the focus went (taken out, retried,
   // finished): the focus stays in the panel, not lost on the page.
   if (hadFocus) keepFocusInActivity();
+  // Cámara's cells of what is on its way there.
+  syncGridUploads();
 }
 
 function keepFocusInActivity() {
@@ -6406,6 +7345,9 @@ async function refresh(options: { fresh?: boolean } = {}) {
     if (!stillHere()) return;
     state.listing = applyPendingMutations(view, listing);
     listingView = view;
+    // Every song came with Música's listing: the player has them (with
+    // fresh links) without asking the CLI again.
+    if (crumb.virtual === MUSIC.virtual && listing.tracks?.length) allTracks = listing.tracks;
     if (listing.stale) {
       // Show the saved listing at once; the whole-account `ls` can take a
       // minute, so refresh it without making the window wait.
@@ -9549,6 +10491,14 @@ function onKeyDown(event: KeyboardEvent) {
       openRowMenu(row);
       return;
     }
+    // A cell of the grid: the focused one, or the cursor's.
+    const cell = photoGrid?.indexOf(target) ?? -1;
+    const index = cell >= 0 ? cell : inList && gridShown ? gridHost.cursor() : -1;
+    if (index >= 0 && gridItems[index]?.entry) {
+      event.preventDefault();
+      openCellMenu(index);
+      return;
+    }
   }
   if (mod && key.toLowerCase() === "r") {
     event.preventDefault();
@@ -9580,19 +10530,26 @@ function onKeyDown(event: KeyboardEvent) {
     goForward();
   } else if (key === "Enter" || (mod && key === "ArrowDown")) {
     event.preventDefault();
-    // The focused row opens; with it selected, what is selected.
-    const row = target?.closest<HTMLTableRowElement>("#file-list tr.row");
-    const entry = row ? entryOf(row.dataset.key ?? null) : undefined;
+    // The focused row (or cell) opens; with it selected, what is selected.
+    const entry = focusedEntry(target);
     if (entry && !state.selected.has(entry.key)) openEntry(entry);
     else openSelection();
   } else if (key === "Delete" || (mod && key === "Backspace")) {
     event.preventDefault();
     // Not in Papelera or Enlaces: what's there has its own buttons.
     if (viewKind() === "files") void trashEntries(selectedEntries());
-  } else if (!mod && (key === "ArrowDown" || key === "ArrowUp")) {
+  } else if (
+    !mod &&
+    ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(key) &&
+    gridHasKeys(target)
+  ) {
+    // The grid: in two dimensions.
+    event.preventDefault();
+    moveGridCursor(key, event.shiftKey);
+  } else if (!mod && !gridShown && (key === "ArrowDown" || key === "ArrowUp")) {
     event.preventDefault();
     moveSelection(key === "ArrowDown" ? 1 : -1, event.shiftKey);
-  } else if (!mod && ["Home", "End", "PageUp", "PageDown"].includes(key) && (!target || target === document.body || target.closest("#table-wrap"))) {
+  } else if (!mod && !gridShown && ["Home", "End", "PageUp", "PageDown"].includes(key) && (!target || target === document.body || target.closest("#table-wrap"))) {
     // In the list: to the first or last row, or a page up or down.
     event.preventDefault();
     const page = Math.max(1, Math.floor($("#table-wrap").clientHeight / (rowByKey.values().next().value?.offsetHeight || 28)) - 2);
@@ -9600,8 +10557,8 @@ function onKeyDown(event: KeyboardEvent) {
     moveSelection(steps[key], event.shiftKey);
   } else if (!mod && key === " ") {
     // Space: a preview, as Quick Look; with the list focused, never a scroll.
-    const row = target?.closest<HTMLTableRowElement>("#file-list tr.row");
-    const focused = row ? entryOf(row.dataset.key ?? null) : undefined;
+    const row = target?.closest<HTMLTableRowElement>("#file-list tr.row, .photo-grid__cell");
+    const focused = focusedEntry(target);
     const files =
       focused?.kind === "file" && !state.selected.has(focused.key)
         ? [focused]
@@ -9855,10 +10812,10 @@ async function bootstrap() {
   });
   const tableWrap = $("#table-wrap");
   tableWrap.addEventListener("click", (event) => {
-    if (!(event.target as HTMLElement).closest("tr")) clearSelection();
+    if (!(event.target as HTMLElement).closest("tr, .photo-grid__cell, .photo-grid__rail")) clearSelection();
   });
   tableWrap.addEventListener("contextmenu", (event) => {
-    if ((event.target as HTMLElement).closest("thead")) return;
+    if ((event.target as HTMLElement).closest("thead, .photo-grid__rail")) return;
     event.preventDefault();
     clearSelection();
     showMenu(backgroundMenu(), event.clientX, event.clientY);

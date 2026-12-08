@@ -1,0 +1,46 @@
+/* Deslizador (el tamaño de las fotos en la barra de estado): la pista fina
+   en el acento hasta el pulgar, como el de Finder; 24 px de alto para el
+   ratón aunque la pista sea de 4. main.ts pone `--slider-value` (0–1). */
+
+.slider {
+  --slider-value: 0.5;
+  appearance: none;
+  width: 96px;
+  height: var(--ui-control-height-sm);
+  margin: 0;
+  background: transparent;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--ui-radius-full);
+  background: linear-gradient(
+    90deg,
+    var(--ui-progress-fill) 0 calc(var(--slider-value) * 100%),
+    var(--ui-progress-track) calc(var(--slider-value) * 100%) 100%
+  );
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-control-bg);
+  box-shadow:
+    0 0 0 1px var(--ui-border-control),
+    var(--ui-shadow-control);
+}
+
+.slider:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
+  border-radius: var(--ui-radius-sm);
+}
+
+@media (forced-colors: active) {
+  .slider {
+    appearance: auto;
+  }
+}

@@ -32,6 +32,7 @@
 @import "./components/field.css" layer(components);
 @import "./components/toast.css" layer(components);
 @import "./components/segmented.css" layer(components);
+@import "./components/slider.css" layer(components);
 @import "./components/card.css" layer(components);
 @import "./components/map-marker.css" layer(components);
 @import "./components/slideshow.css" layer(components);
@@ -47,6 +48,7 @@
 @import "./patterns/settings.css" layer(patterns);
 @import "./patterns/login.css" layer(patterns);
 @import "./patterns/photos.css" layer(patterns);
+@import "./patterns/photo-grid.css" layer(patterns);
 @import "./patterns/places.css" layer(patterns);
 @import "./patterns/move-and-shares.css" layer(patterns);
 @import "./patterns/reduced-motion.css" layer(patterns);

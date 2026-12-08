@@ -1,20 +1,79 @@
-/* Reproductor de música: una barra a lo ancho del contenido, al pie, sin
-   sombra; el botón redondo en el acento. */
+/* Reproductor de música (design/prototipo/musica.html): una barra a lo ancho
+   de la ventana, también bajo la barra lateral, sin sombra. A la izquierda la
+   canción con su portada; en medio los controles (el botón redondo en el
+   acento) y por dónde va; a la derecha, cerrarlo. */
 
 .player {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(260px, 1.4fr) minmax(64px, 1fr);
   align-items: center;
   gap: var(--ui-space-4);
   flex: none;
-  padding: var(--ui-space-2) var(--ui-content-padding-x);
+  height: var(--ui-player-height);
+  padding: 0 var(--ui-space-4);
   border-top: 1px solid var(--ui-border-subtle);
   background: var(--ui-surface-toolbar);
+}
+
+.player-now {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.player-art {
+  flex: none;
+  width: var(--ui-player-art);
+  height: var(--ui-player-art);
+}
+
+.player-art .album-cover {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--ui-radius-xs);
+}
+
+/* Too small for the album's name: its tint says which. */
+.player-art .album-cover__title {
+  display: none;
+}
+
+.player-text {
+  display: grid;
+  min-width: 0;
+}
+
+.player-title,
+.player-subtitle {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-title {
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.player-subtitle {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.player-center {
+  display: grid;
+  justify-items: center;
+  gap: var(--ui-space-0-5);
+  min-width: 0;
 }
 
 .player-buttons {
   display: flex;
   align-items: center;
-  gap: var(--ui-space-1-5);
+  gap: var(--ui-space-2);
 }
 
 .player-play {
@@ -39,43 +98,53 @@
   background: var(--ui-accent-solid-hover);
 }
 
-.player-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-0-5);
-}
-
-.player-title {
-  margin: 0;
-  font-weight: var(--ui-font-weight-semibold);
-  font-size: var(--ui-font-size-md);
-  color: var(--ui-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.player-artist {
-  font-weight: var(--ui-font-weight-regular);
-  color: var(--ui-text-secondary);
-}
-
 .player-progress {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--ui-space-2);
+  width: 100%;
 }
 
+/* 24 px tall for the mouse (WCAG 2.5.8), though its track is thin: right
+   under the controls. */
 .player-progress input {
-  flex: 1;
+  width: 100%;
+  height: var(--ui-control-height-sm);
+  margin: 0;
   accent-color: var(--ui-accent-solid);
 }
 
+.player-center {
+  gap: 0;
+}
+
 .player-time {
-  font-size: var(--ui-font-size-sm);
+  min-width: 4ch;
   color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
   font-variant-numeric: tabular-nums;
-  min-width: 3ch;
+}
+
+.player-time:last-child {
+  text-align: right;
+}
+
+.player-end {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* A narrow window (or zoom): the song shrinks before the controls. */
+@media (max-width: 759px) {
+  .player {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 1.2fr) auto;
+    gap: var(--ui-space-3);
+    padding: 0 var(--ui-space-3);
+  }
+
+  .player-art {
+    display: none;
+  }
 }

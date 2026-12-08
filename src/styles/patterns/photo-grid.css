@@ -1,0 +1,556 @@
+/*
+ * La cuadrícula de fotos (src/photo-grid.ts; design/prototipo/camara.html):
+ * Cámara, un momento, un lugar y una persona por meses, con la cabecera del
+ * mes fija arriba y el raíl de años a la derecha; Personas como caras
+ * redondas y los álbumes de Música como portadas. Va en el sitio de la lista
+ * (dentro de #table-wrap, que es lo que se desplaza) y solo tiene en la
+ * página las filas que se ven: las coloca photo-grid.ts con `transform`, y
+ * mide la celda (`--grid-cell`, `--grid-cell-height`), las columnas
+ * (`--grid-cols`) y la separación (`--grid-gap`).
+ */
+
+.photo-grid {
+  position: relative;
+  /* With #table-wrap's 10 px, the cells start where the rows' text does. */
+  padding: 0 var(--ui-row-inset) var(--ui-space-6);
+}
+
+/* Room on the right for the rail of years. */
+.photo-grid--rail {
+  padding-right: calc(var(--ui-grid-rail-width) - var(--ui-row-inset));
+}
+
+/* Faces and covers: some air above the first row. */
+.photo-grid--captions {
+  padding-top: var(--ui-space-5);
+}
+
+.photo-grid__canvas {
+  position: relative;
+}
+
+.photo-grid__row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--grid-cols, 1), var(--grid-cell));
+  gap: var(--grid-gap);
+  height: calc(var(--grid-cell-height) + var(--grid-caption));
+}
+
+.photo-grid__row--header {
+  display: block;
+  height: var(--grid-header);
+}
+
+/* ---- A month's header, and its copy stuck to the top ---- */
+
+.photo-grid__header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-3);
+  height: var(--grid-header);
+  padding-top: var(--ui-space-4);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.photo-grid__title {
+  flex: none;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xl);
+  font-weight: var(--ui-font-weight-semibold);
+  letter-spacing: var(--ui-tracking-tight);
+  line-height: var(--ui-line-height-tight);
+}
+
+.photo-grid__meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The band stuck to the scroller's top: as tall as nothing, with the month's
+   copy and the rail hanging from it. */
+.photo-grid__band {
+  position: sticky;
+  top: 0;
+  z-index: var(--ui-layer-sticky);
+  height: 0;
+}
+
+.photo-grid__current {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: var(--ui-surface-app);
+}
+
+/* At its own header: the header itself shows, not the copy. */
+.photo-grid__current.is-resting {
+  visibility: hidden;
+}
+
+.photo-grid__rail {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: var(--ui-grid-rail-width);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-space-0-5);
+  padding: var(--ui-space-4) 0 var(--ui-space-2);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.photo-grid__year {
+  appearance: none;
+  flex: none;
+  width: calc(var(--ui-grid-rail-width) - var(--ui-space-1));
+  min-height: var(--ui-control-height-sm);
+  margin: 0;
+  padding: var(--ui-space-0-5) 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  font-weight: var(--ui-font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ui-line-height-tight);
+}
+
+.photo-grid__year:hover {
+  background: var(--ui-hover-bg);
+  color: var(--ui-text-primary);
+}
+
+.photo-grid__year[aria-current="true"] {
+  color: var(--ui-accent-text);
+  font-weight: var(--ui-font-weight-bold);
+}
+
+/* ---- Cells ---- */
+
+.photo-grid__cell {
+  position: relative;
+  min-width: 0;
+  outline: none;
+  cursor: default;
+}
+
+/* The selection's ring and the keyboard's, over the picture. */
+.photo-grid__cell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* A photo or video: square, to the edge, 2 px apart (the prototype's). */
+.photo-cell {
+  height: var(--grid-cell-height);
+  overflow: hidden;
+  background: var(--ui-photo-placeholder);
+}
+
+.photo-cell__icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ui-text-secondary);
+}
+
+.photo-cell__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.photo-cell.has-image .photo-cell__image {
+  opacity: 1;
+}
+
+.photo-cell.has-image .photo-cell__icon {
+  display: none;
+}
+
+/* A video: ▶ and how long it lasts, on a shade at its foot. */
+.photo-cell__badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+  padding: var(--ui-space-5) var(--ui-space-1-5) 5px;
+  background: var(--ui-media-scrim);
+  color: var(--ui-text-on-media);
+  font-size: var(--ui-font-size-xs);
+  font-weight: var(--ui-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.photo-cell__badge .icon {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+  stroke-width: 0;
+}
+
+.photo-cell[aria-selected="true"]::before {
+  box-shadow: inset 0 0 0 3px var(--ui-accent-solid);
+}
+
+/* The keyboard's cell: the focus ring, with a white line inside so it shows
+   on any picture; on a selected one, inside the selection's. */
+.photo-cell:focus-visible::before {
+  box-shadow:
+    inset 0 0 0 var(--ui-focus-width) var(--ui-focus-color),
+    inset 0 0 0 calc(var(--ui-focus-width) + 1px) var(--ui-text-on-media);
+}
+
+.photo-cell[aria-selected="true"]:focus-visible::before {
+  box-shadow:
+    inset 0 0 0 3px var(--ui-accent-solid),
+    inset 0 0 0 5px var(--ui-text-on-media);
+}
+
+/* ✓ on what is selected, as in Photos. */
+.photo-cell__check {
+  display: none;
+  position: absolute;
+  right: var(--ui-space-1-5);
+  bottom: var(--ui-space-1-5);
+  z-index: 3;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-accent-solid);
+  box-shadow: 0 0 0 1.5px var(--ui-text-on-media);
+}
+
+.photo-cell__check::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  background: var(--ui-accent-on-solid);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.photo-cell[aria-selected="true"] .photo-cell__check {
+  display: block;
+}
+
+/* The badge moves over for the ✓. */
+.photo-cell[aria-selected="true"] .photo-cell__badge {
+  padding-right: calc(var(--ui-space-1-5) + 24px);
+}
+
+/* On its way to O2: dimmed, with how far it is. */
+.photo-cell.is-uploading .photo-cell__image {
+  opacity: 0.7;
+}
+
+.photo-cell__upload {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  gap: 3px;
+  padding: var(--ui-space-6) var(--ui-space-1-5) var(--ui-space-1-5);
+  background: var(--ui-media-scrim);
+  color: var(--ui-text-on-media);
+  font-size: var(--ui-font-size-xs);
+  font-weight: var(--ui-font-weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.photo-cell__progress {
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-on-media-control-bg-hover);
+}
+
+.photo-cell__progress > span {
+  display: block;
+  height: 100%;
+  background: var(--ui-text-on-media);
+  transform-origin: left;
+}
+
+/* ---- Personas: round faces with their name and count ---- */
+
+.grid-caption__title,
+.grid-caption__meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid-caption__title {
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.grid-caption__meta {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.person-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: var(--ui-space-1);
+  text-align: center;
+}
+
+.person-cell__face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--ui-face-size);
+  height: var(--ui-face-size);
+  margin-bottom: var(--ui-space-2);
+  overflow: hidden;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-photo-placeholder);
+  color: var(--ui-text-secondary);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
+}
+
+.person-cell__face img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+/* The face cut out of the large cover (main.ts, cutFace): the picture
+   bigger than the circle, moved so the face is in it. */
+.person-cell__face img.is-cut {
+  right: auto;
+  bottom: auto;
+  max-width: none;
+  object-fit: fill;
+}
+
+.person-cell__face.has-image img {
+  opacity: 1;
+}
+
+.person-cell__face.has-image > .icon {
+  display: none;
+}
+
+.person-cell:hover .person-cell__face {
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline), 0 0 0 4px var(--ui-hover-bg);
+}
+
+.person-cell:focus-visible .person-cell__face {
+  box-shadow:
+    0 0 0 3px var(--ui-surface-app),
+    0 0 0 calc(3px + var(--ui-focus-width)) var(--ui-focus-color);
+}
+
+/* ---- Música › Álbumes: covers with their name and artist ---- */
+
+.album-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.album-cell .album-cover {
+  width: var(--grid-cell);
+  height: var(--grid-cell-height);
+  margin-bottom: var(--ui-space-1-5);
+}
+
+.album-cell:hover .album-cover {
+  filter: brightness(0.94);
+}
+
+.album-cell:focus-visible .album-cover {
+  box-shadow:
+    0 0 0 2px var(--ui-surface-app),
+    0 0 0 calc(2px + var(--ui-focus-width)) var(--ui-focus-color);
+}
+
+/* An album's cover: O2's picture, or one made of its name on a tint (the
+   same album, the same tint: main.ts, albumCover). Also the player's and an
+   open album's. */
+.album-cover {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: var(--ui-radius-sm);
+  background-color: var(--ui-cover-tint-0);
+  background-image: var(--ui-cover-shade);
+  color: var(--ui-cover-fg);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
+}
+
+.album-cover[data-tint="1"] {
+  background-color: var(--ui-cover-tint-1);
+}
+
+.album-cover[data-tint="2"] {
+  background-color: var(--ui-cover-tint-2);
+}
+
+.album-cover[data-tint="3"] {
+  background-color: var(--ui-cover-tint-3);
+}
+
+.album-cover[data-tint="4"] {
+  background-color: var(--ui-cover-tint-4);
+}
+
+.album-cover[data-tint="5"] {
+  background-color: var(--ui-cover-tint-5);
+}
+
+.album-cover__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin: 10%;
+  overflow: hidden;
+  font-size: var(--ui-font-size-lg);
+  font-weight: var(--ui-font-weight-semibold);
+  line-height: var(--ui-line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.album-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.album-cover.has-image img {
+  opacity: 1;
+}
+
+.album-cover.has-image .album-cover__title {
+  visibility: hidden;
+}
+
+/* ---- An open album: its cover and what it is, over its songs ---- */
+
+.album-header {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--ui-space-4);
+  padding: var(--ui-space-4) var(--ui-row-padding-x) var(--ui-space-4);
+}
+
+.album-header-cover {
+  flex: none;
+  width: var(--ui-album-header-cover);
+  height: var(--ui-album-header-cover);
+}
+
+.album-header-cover .album-cover {
+  width: 100%;
+  height: 100%;
+}
+
+.album-header-cover .album-cover__title {
+  font-size: var(--ui-font-size-md);
+}
+
+.album-header-text {
+  display: grid;
+  gap: var(--ui-space-0-5);
+  min-width: 0;
+}
+
+.album-header-text p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-header-title {
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-xl);
+  font-weight: var(--ui-font-weight-semibold);
+  letter-spacing: var(--ui-tracking-tight);
+}
+
+.album-header-artist {
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-lg);
+}
+
+.album-header-meta {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- The status bar's slider (the photos' size) ---- */
+
+.grid-size {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  flex: none;
+  margin-left: var(--ui-space-2);
+  color: var(--ui-text-secondary);
+}
+
+:where(.content[data-below~="560"]) .grid-size-icon {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .photo-cell[aria-selected="true"]::before {
+    box-shadow: none;
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .photo-cell:focus-visible::before {
+    box-shadow: none;
+    outline: 2px solid CanvasText;
+    outline-offset: -5px;
+  }
+}

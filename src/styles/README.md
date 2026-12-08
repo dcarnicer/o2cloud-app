@@ -175,6 +175,31 @@ Nuevos: `--ui-row-alt-bg`, `--ui-selected-inactive-*`, `--ui-nav-selected-*`,
 - La fila del cursor del teclado: un anillo por dentro que pintan sus celdas (`box-shadow`
   inset; sobre el acento, blanco y a 1 px del borde), y `outline` en colores forzados.
 
+### Lo que cambió en la fase 4
+
+`design/fase4/README.md`: la cuadrícula de fotos, Personas con caras, Música por
+etiquetas y el reproductor a lo ancho de la ventana.
+
+- Nuevos: `patterns/photo-grid.css` (la cuadrícula de `src/photo-grid.ts`: filas
+  colocadas con `transform`, la cabecera del mes fija, el raíl de años, las celdas de
+  foto, cara y portada, la cabecera de un álbum y el deslizador de la barra de estado) y
+  `components/slider.css` (el deslizador, como el de Finder).
+- `photo-grid.ts` mide la celda y pone `--grid-cell`, `--grid-cell-height`,
+  `--grid-cols`, `--grid-gap`, `--grid-caption` y `--grid-header` en la cuadrícula:
+  son de ella, no tokens.
+- Tokens nuevos: `--ui-photo-placeholder` (claro y oscuro), `--ui-cover-tint-0…5`,
+  `--ui-cover-fg` y `--ui-cover-shade` (las portadas hechas con el nombre de un álbum;
+  iguales en los dos temas, el blanco encima ≥ 5,9:1) con sus primitivos
+  `--ui-cover-teal…ochre`, y de componente `--ui-grid-rail-width`, `--ui-face-size`,
+  `--ui-album-header-cover`, `--ui-player-height` y `--ui-player-art`.
+- `components/player.css`: el reproductor sale de `.content` y va a lo ancho de la
+  ventana, debajo de `.layout` (también bajo la barra lateral), en tres zonas; por debajo
+  de 760 px de ventana, sin la portada.
+- `patterns/file-list.css`: las columnas de Música (`.col-track`, `.col-artist`,
+  `.col-album`, `.col-duration`; el álbum se va por debajo de 720 px de lista y el
+  artista de 520) y la de Documentos (`.col-path` con `data-kind="documents"` en la
+  tabla, «Ubicación»); `.file-table.in-grid` la quita cuando la vista es una cuadrícula.
+
 ## Dónde va lo nuevo
 
 - **Una pieza reutilizable** (o una variante de una que ya existe): en su archivo de

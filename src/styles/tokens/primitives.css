@@ -94,6 +94,15 @@
   --ui-white-a78: rgba(255, 255, 255, 0.78);
   --ui-ink-a94: rgba(22, 22, 22, 0.94);
 
+  /* Tintes de las portadas hechas con el nombre de un álbum (sin portada de
+     O2): oscuros, el blanco encima ≥ 4,5:1 en todos */
+  --ui-cover-teal: #2d6a84;
+  --ui-cover-plum: #74468a;
+  --ui-cover-rust: #9a4527;
+  --ui-cover-moss: #3d6f42;
+  --ui-cover-indigo: #4e5596;
+  --ui-cover-ochre: #84551b;
+
   /* ---- Tipografía ---- */
 
   --ui-font-sans:

@@ -82,6 +82,12 @@
               <button type="button" data-view="list" aria-pressed="false" aria-label="Lista" title="Lista" data-icon="list"></button>
               <button type="button" data-view="map" aria-pressed="true" aria-label="Mapa" title="Mapa" data-icon="map"></button>
             </div>
+            <!-- Lista or Galería where there are photos (Cámara, a moment, a
+                 place, a person): remembered for each (main.ts, setLayout). -->
+            <div id="layout-toggle" class="segmented segmented-icons hidden" role="group" aria-label="Ver como">
+              <button type="button" data-layout="list" aria-pressed="false" aria-label="Lista" title="Lista" data-icon="list"></button>
+              <button type="button" data-layout="grid" aria-pressed="true" aria-label="Galería" title="Galería" data-icon="layout-grid"></button>
+            </div>
             <button id="upload-btn" class="toolbar-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Subir archivos o carpetas">
               <span data-icon="upload"></span>
               <span class="toolbar-btn-label">Subir</span>
@@ -165,6 +171,15 @@
 
           <div id="table-wrap" class="table-wrap" tabindex="-1">
             <div id="refresh-line" class="refresh-line hidden"></div>
+            <!-- An album's header, over its songs (renderAlbumHeader). -->
+            <div id="album-header" class="album-header hidden">
+              <span id="album-header-cover" class="album-header-cover"></span>
+              <div class="album-header-text">
+                <p id="album-header-title" class="album-header-title"></p>
+                <p id="album-header-artist" class="album-header-artist"></p>
+                <p id="album-header-meta" class="album-header-meta"></p>
+              </div>
+            </div>
             <!-- A grid, as the prototype's: one Tab stop (the cursor's row), the
                  arrows inside, rows with aria-selected. Named after the view. -->
             <table class="file-table" role="grid" aria-multiselectable="true" aria-label="Lista">
@@ -173,18 +188,25 @@
                   <th class="col-check">
                     <input id="select-all" type="checkbox" aria-label="Seleccionar todo" />
                   </th>
+                  <th class="col-track" data-col="track">#</th>
                   <th class="col-name" data-col="name"><button class="sort" data-sort="name">Nombre</button></th>
+                  <th class="col-artist" data-col="artist"><button class="sort" data-sort="artist">Artista</button></th>
+                  <th class="col-album" data-col="album"><button class="sort" data-sort="album">Álbum</button></th>
                   <th class="col-path hidden" data-col="path">Ruta</th>
                   <th class="col-size" data-col="size"><button class="sort" data-sort="size">Tamaño</button></th>
                   <th class="col-date" data-col="date"><button class="sort" data-sort="date">Fecha</button></th>
                   <th class="col-added" data-col="added">
                     <button class="sort" data-sort="added" title="Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia">Añadido</button>
                   </th>
+                  <th class="col-duration" data-col="duration"><button class="sort" data-sort="duration">Duración</button></th>
                   <th class="col-actions"><span class="sr-only">Acciones</span></th>
                 </tr>
               </thead>
               <tbody id="file-list"></tbody>
             </table>
+            <!-- The grid of photos, faces or album covers, in the list's place
+                 (src/photo-grid.ts): only the rows in view are on the page. -->
+            <div id="photo-grid" class="photo-grid hidden"></div>
             <div id="loading-state" class="empty-state hidden">
               <div class="spinner"></div>
               <p>Cargando…</p>
@@ -243,25 +265,14 @@
                 data-icon="ellipsis"
               ></button>
             </div>
+            <!-- The photos' size, as Finder's slider (remembered). -->
+            <div id="grid-size" class="grid-size hidden">
+              <span class="grid-size-icon" data-icon="image" data-icon-size="xs"></span>
+              <input id="grid-size-input" class="slider" type="range" step="4" aria-label="Tamaño de las miniaturas" />
+              <span class="grid-size-icon" data-icon="image"></span>
+            </div>
           </footer>
 
-          <section id="player" class="player hidden" aria-label="Reproductor de música">
-            <audio id="player-audio" preload="metadata"></audio>
-            <div class="player-buttons">
-              <button id="player-prev" class="icon-btn" aria-label="Canción anterior" title="Anterior" data-icon="skip-back"></button>
-              <button id="player-toggle" class="player-play" aria-label="Pausar" title="Reproducir o pausar" data-icon="pause"></button>
-              <button id="player-next" class="icon-btn" aria-label="Canción siguiente" title="Siguiente" data-icon="skip-forward"></button>
-            </div>
-            <div class="player-info">
-              <p id="player-title" class="player-title" aria-live="polite"></p>
-              <div class="player-progress">
-                <span id="player-time" class="player-time">0:00</span>
-                <input id="player-seek" type="range" min="0" max="0" step="1" value="0" aria-label="Posición en la canción" />
-                <span id="player-duration" class="player-time">0:00</span>
-              </div>
-            </div>
-            <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar" data-icon="x"></button>
-          </section>
         </main>
 
         <!-- Actividad: the transfer queue and the long operations, docked
@@ -299,6 +310,35 @@
         <!-- Behind the sidebar when it is a drawer: a click on it closes it. -->
         <div id="drawer-scrim" class="drawer-scrim"></div>
       </div>
+
+      <!-- The music player, across the window under the sidebar too
+           (design/prototipo/musica.html): the song and its cover, the
+           controls and where it goes, and closing it. -->
+      <section id="player" class="player hidden" aria-label="Reproductor de música">
+        <audio id="player-audio" preload="metadata"></audio>
+        <div class="player-now">
+          <span id="player-art" class="player-art"></span>
+          <div class="player-text">
+            <p id="player-title" class="player-title" aria-live="polite"></p>
+            <p id="player-subtitle" class="player-subtitle"></p>
+          </div>
+        </div>
+        <div class="player-center">
+          <div class="player-buttons">
+            <button id="player-prev" class="icon-btn" aria-label="Canción anterior" title="Anterior" data-icon="skip-back"></button>
+            <button id="player-toggle" class="player-play" aria-label="Pausar" title="Reproducir o pausar" data-icon="pause"></button>
+            <button id="player-next" class="icon-btn" aria-label="Canción siguiente" title="Siguiente" data-icon="skip-forward"></button>
+          </div>
+          <div class="player-progress">
+            <span id="player-time" class="player-time">0:00</span>
+            <input id="player-seek" type="range" min="0" max="0" step="1" value="0" aria-label="Posición en la canción" />
+            <span id="player-duration" class="player-time">0:00</span>
+          </div>
+        </div>
+        <div class="player-end">
+          <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar" data-icon="x"></button>
+        </div>
+      </section>
     </div>
 
     <div id="menu" class="menu hidden" role="menu"></div>

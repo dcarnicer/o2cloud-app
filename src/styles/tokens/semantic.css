@@ -114,6 +114,17 @@
   --ui-media-scrim: linear-gradient(transparent, var(--ui-black-a78));
   --ui-on-media-control-bg: var(--ui-white-a12);
   --ui-on-media-control-bg-hover: var(--ui-white-a22);
+  /* La celda de una foto mientras llega su miniatura (o si no la tiene) */
+  --ui-photo-placeholder: var(--ui-neutral-100);
+  /* Portadas hechas con el nombre del álbum: iguales en los dos temas */
+  --ui-cover-tint-0: var(--ui-cover-teal);
+  --ui-cover-tint-1: var(--ui-cover-plum);
+  --ui-cover-tint-2: var(--ui-cover-rust);
+  --ui-cover-tint-3: var(--ui-cover-moss);
+  --ui-cover-tint-4: var(--ui-cover-indigo);
+  --ui-cover-tint-5: var(--ui-cover-ochre);
+  --ui-cover-fg: var(--ui-neutral-0);
+  --ui-cover-shade: linear-gradient(160deg, transparent 35%, var(--ui-black-a35));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -182,5 +193,6 @@
     --ui-elevation-modal: 0 0 0 0.5px var(--ui-white-a12), 0 20px 60px var(--ui-black-a60);
 
     --ui-media-outline: var(--ui-white-a8);
+    --ui-photo-placeholder: var(--ui-neutral-800);
   }
 }

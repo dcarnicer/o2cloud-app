@@ -42,6 +42,14 @@
   /* El contenido empieza en la misma x que el texto de las filas */
   --ui-content-padding-x: calc(var(--ui-row-inset) + var(--ui-row-padding-x));
 
+  /* Fotos, caras y portadas en cuadrícula (patterns/photo-grid.css): la
+     celda la mide photo-grid.ts; aquí, lo que la rodea */
+  --ui-grid-rail-width: 48px; /* el raíl de años, a la derecha */
+  --ui-face-size: 112px; /* la cara redonda de una persona */
+  --ui-album-header-cover: 120px; /* la portada de un álbum abierto */
+  --ui-player-height: 64px; /* el reproductor, a lo ancho de la ventana */
+  --ui-player-art: 44px; /* su portada */
+
   /* Iconos (components/icon.css), las medidas del prototipo */
   --ui-icon-size-xs: 12px;
   --ui-icon-size-sm: 16px;
