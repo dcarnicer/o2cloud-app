@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-07 22:15 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-08 00:20 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-117 capturas.
+119 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -138,6 +138,8 @@ idéntico al de la app.
 | [64-actividad-acoplada.png](64-actividad-acoplada.png) | Actividad acoplada junto a «Viajes»: la barra estrecha su buscador y deja «Subir» en icono, pero Recargar sigue | «Viajes» → el botón de Actividad (o ⌥⌘L). Desde 1100 px Actividad va acoplada, no encima. |  |
 | [64-actividad-acoplada-1100.png](64-actividad-acoplada-1100.png) | Actividad acoplada junto a «Viajes»: la barra estrecha su buscador y deja «Subir» en icono, pero Recargar sigue (1100×720) | «Viajes» → el botón de Actividad (o ⌥⌘L). Desde 1100 px Actividad va acoplada, no encima. |  |
 | [65-ventana-160-688.png](65-ventana-160-688.png) | La ventana por defecto con ⌘+ al 160 %: cajón, la lista sin «Añadido» y Recargar en la barra (688×430) | Ventana de 1100×720 con ⌘+ tres veces (160 %: la vista mide 688×450) → «Viajes». | Aquí a 1×: en la app, el mismo ancho en px de CSS con más píxeles. Los semáforos, con el sitio de 100 % (en la app, menos: ver «ventana-estrecha»). |
+| [66-mover-por-partes.png](66-mover-por-partes.png) | «Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, con «340 de 1.160» y su barra | «Viajes» → clic derecho en «Roma 2023» → «Mover a…» → «Casa» → «Mover a «Casa»»; el backend no puede moverla entera (FOL-1036) y la deja a un trabajo de la cola. | El mock da a «Roma 2023» 1.160 elementos (`moveItems`) y contesta `move_entries` con el trabajo, como el backend; el progreso lo emite el arnés (nada se mueve). |
+| [66-mover-por-partes-atencion.png](66-mover-por-partes-atencion.png) | «Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, con «340 de 1.160» y su barra — el mismo trabajo terminado con dos nombres que ya estaban en el destino: «Necesita tu atención», el mensaje entero y «Reintentar» | «Viajes» → clic derecho en «Roma 2023» → «Mover a…» → «Casa» → «Mover a «Casa»»; el backend no puede moverla entera (FOL-1036) y la deja a un trabajo de la cola. | El mock da a «Roma 2023» 1.160 elementos (`moveItems`) y contesta `move_entries` con el trabajo, como el backend; el progreso lo emite el arnés (nada se mueve). |
 
 ## No capturado
 
@@ -148,3 +150,4 @@ idéntico al de la app.
 - **Barras de desplazamiento**: Chrome headless las oculta; en macOS suelen ser superpuestas y tampoco se ven hasta desplazar.
 - **Windows y Linux, salvo las variantes -windows y -linux**: Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible). Las variantes con `platforms` cambian el agente de usuario: la ventana sin semáforos, con atajos de Ctrl, pero con las fuentes del Mac.
 - **Permiso de Fotos denegado o restringido**: Solo se captura el estado «sin decidir»; los otros cambian solo el texto del mismo panel.
+

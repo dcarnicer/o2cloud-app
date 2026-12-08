@@ -692,7 +692,34 @@
     // `CreatedFolder`: un `RemoteFolder` (sin ruta) y si se creó.
     create_folder: ({ name }) => ({ folder: { id: 9_001, name, files: 0, size: 0 }, created: true }),
     rename_entry: () => null,
-    move_entries: () => null,
+    // O2 no mueve entera una carpeta de más de 1.000 elementos (FOL-1036):
+    // el backend deja cada una a un trabajo de la cola que la mueve por
+    // partes (src-tauri/src/move_parts.rs) y lo dice en `in_parts`; lo demás
+    // se mueve sin más. `moveItems` da a una carpeta (por su ruta) otro
+    // número de elementos que el de los datos.
+    move_entries: ({ folders: moved = [], to = null }) => {
+      const in_parts = [];
+      const dest = to == null ? null : folders.get(Number(to));
+      for (const id of moved) {
+        const entry = folders.get(Number(id));
+        if (!entry) continue;
+        const items = C.moveItems?.[entry.path] ?? filesOf(entry).length + entry.folders.length;
+        if (items <= 1000) continue;
+        const job = {
+          id: `job-move-${entry.id}`,
+          spec: { kind: "move_folder", id: entry.id, name: entry.name, path: entry.path, to_id: to, to_path: dest?.path ?? "/" },
+          name: entry.name,
+          size: 0,
+          // El carril de los movimientos lo empieza enseguida.
+          state: "running",
+          message: "",
+          partials: [],
+        };
+        changeQueue({ jobs: [...queue.jobs.filter((other) => other.id !== job.id), job] });
+        in_parts.push({ job: job.id, id: entry.id, name: entry.name });
+      }
+      return { in_parts };
+    },
     copy_entries: () => null,
     delete_entries: () => null,
     photos_albums: () => ({ albums: F.photos.albums }),

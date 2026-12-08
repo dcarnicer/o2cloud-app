@@ -1395,6 +1395,73 @@ export const scenarios = [
       await h.axe();
     },
   },
+  {
+    name: "mover-por-partes",
+    title:
+      "«Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, " +
+      "con «340 de 1.160» y su barra",
+    how:
+      "«Viajes» → clic derecho en «Roma 2023» → «Mover a…» → «Casa» → «Mover a «Casa»»; el backend no puede moverla entera " +
+      "(FOL-1036) y la deja a un trabajo de la cola.",
+    caveat:
+      "El mock da a «Roma 2023» 1.160 elementos (`moveItems`) y contesta `move_entries` con el trabajo, como el backend; el " +
+      "progreso lo emite el arnés (nada se mueve).",
+    parts: {
+      atencion:
+        "el mismo trabajo terminado con dos nombres que ya estaban en el destino: «Necesita tu atención», el mensaje entero y «Reintentar»",
+    },
+    config: { moveItems: { "/Viajes/Roma 2023": 1160 } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await contextMenu(h, "Roma 2023");
+      await menuItem(h, "Mover a…");
+      await h.page.waitForSelector("#move-list .move-item");
+      await h.page.locator("#move-list .move-item", { hasText: "Casa" }).click();
+      await h.page.waitForFunction(() => document.querySelector("#move-ok").textContent.includes("Casa"));
+      await h.page.click("#move-ok");
+      await waitToast(h, "info");
+      const job = "job-move-" + folderAt("/Viajes/Roma 2023").id;
+      await h.emit("transfer-progress", {
+        id: job,
+        kind: "move",
+        name: "Roma 2023",
+        phase: "move",
+        current: 340,
+        total: 1160,
+        bytes_done: 0,
+        bytes_total: 0,
+        message: "Moviendo «Roma 2023» a «Casa» · 340 de 1.160",
+      });
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#activity");
+      const row = h.page.locator("#activity li", { hasText: "Moviendo «Roma 2023» a «Casa»" });
+      if (!(await row.filter({ hasText: "340 de 1.160" }).count()) || !(await row.locator("[role=progressbar]").count())) {
+        throw new Error("Actividad no enseña el movimiento por partes en curso, con «340 de 1.160» y su barra");
+      }
+      if (h.base) {
+        await closeToasts(h);
+        const view = await h.page.evaluate(() => window.__TAURI_INTERNALS__.invoke("queue_view"));
+        const failed = view.jobs.map((each) =>
+          each.id === job
+            ? {
+                ...each,
+                state: "failed",
+                message:
+                  "2 elementos no se han movido: en «/Casa/Roma 2023» ya hay otros con su nombre. Siguen en «Roma 2023»: " +
+                  "cámbiales el nombre y pulsa «Reintentar». (Roma 2023/IMG_3060.jpg, Roma 2023/IMG_3071.jpg)\n" +
+                  "Lo demás ya está en «/Casa/Roma 2023».",
+              }
+            : each,
+        );
+        await h.page.evaluate((queue) => window.__harness.setQueue(queue), { ...view, jobs: failed });
+        await h.settle(300);
+        await h.shot("atencion");
+        await h.axe("#activity", "atencion");
+      }
+    },
+  },
 ];
 
 /** Lo que el arnés no puede dibujar, y por qué. */

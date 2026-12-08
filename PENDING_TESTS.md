@@ -1524,6 +1524,52 @@ En Windows y Linux, con la release:
       Linux: el de Tauri); Ctrl+, abre Ajustes; Alt+← y Alt+→ van atrás y adelante;
       Ctrl+Alt+L abre Actividad sin cambiar el zoom, también desde el buscador.
 
+#### Mover por partes (FOL-1036)
+
+O2 no mueve de una vez una carpeta con más de 1.000 elementos (`quota`:
+`folder_move_items: 1000`; el 7 dic una carpeta con 1.160 archivos sueltos dio
+FOL-1036 y otra con 1.034 en subcarpetas se movió). «Mover a…» ya no falla: si O2
+rechaza la carpeta entera (por su `sapi_code`), la app la mueve por partes sin
+preguntar, como un trabajo de la cola en un carril propio (`move_parts.rs`): crea
+«Destino/Carpeta», mueve sus subcarpetas una a una (una también demasiado grande,
+igual, por partes) y sus archivos de dos en dos, y cuando un listado nuevo la ve
+vacía la lleva a la papelera (`rm` sin `-r`, que se niega si queda algo) y la borra
+para siempre de ella (`trash rm folder:<id>`), solo a ella, para que no cuente en las
+10.000 carpetas. Se reanuda tras pausa, cierre, sesión caducada o «Reintentar»: vuelve
+a listar origen y destino y sigue con lo que quede. Un archivo cuyo nombre ya está en
+el destino se queda donde estaba y va a «Necesita tu atención»; nunca se sobrescribe.
+
+- [x] `cargo test` (209, 10 en vivo ignorados): el algoritmo contra un O2 simulado que
+      contesta como las salidas reales de la 2.2.0 (`ls`, `mv`, `mkdir`, `rm`,
+      `trash rm`): carpeta entera, por partes con una subcarpeta también grande,
+      reanudar tras cortarse (archivos ya en el destino), nombre ocupado, sesión
+      caducada a mitad, una carpeta con ese nombre que no hizo el trabajo, borrar para
+      siempre solo lo vaciado, reintentos (504, 408) y esperar a las subidas pendientes
+      a esa carpeta. Una `queue.json` de la 0.5.6 se sigue leyendo y un trabajo de
+      mover guardado vuelve igual.
+- [x] Arnés: escenario `mover-por-partes` (aviso, «340 de 1.160» con su barra en «En
+      curso» y el fallo en «Necesita tu atención» con «Reintentar»).
+
+En el Mac, con la release (o `tauri dev`) y la cuenta real:
+
+- [ ] Mover a otra carpeta la carpeta de 1.160 archivos que dio FOL-1036 el 7 dic:
+      sale el aviso «Moviendo por partes: O2 no mueve más de 1.000 elementos de una
+      vez» y el trabajo en Actividad («Moviendo «…» a «…»», la cuenta y la barra).
+      Al acabar: la carpeta está dentro del destino con sus 1.160 archivos (comparar
+      con `o2cloud ls <id> --json`, `summary.files`), la de origen ya no existe, la
+      papelera no la tiene (`o2cloud trash --json`) y no falta nada (`o2cloud du`
+      antes y después: el mismo total de archivos).
+- [ ] Pausar a mitad y reanudar; cerrar la app a mitad y volver a abrirla: sigue sola
+      donde estaba, sin crear otra carpeta ni duplicar archivos.
+- [ ] Si estaba fijada en la barra lateral, la fijación lleva a la carpeta nueva.
+- [ ] Que O2 aguante dos movimientos a la vez sin 408/429 (si no, `PARALLEL_MOVES` a 1).
+- [ ] Borrar no va por partes todavía. Con una carpeta de prueba de más de 1.000
+      archivos sueltos (nombres inventados), «Mover a la papelera»: anotar si O2 la
+      acepta o da FOL-1036 (el `rm -r` del CLI lleva antes a la papelera sus
+      subcarpetas y sus archivos, en tandas de hasta 1.000, y al final la carpeta), qué
+      queda en la papelera (una entrada o muchas) y si restaurarla la trae entera.
+      Decide cuál de las opciones de borrar por partes hace falta.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 22:15",
+  "generated": "2026-12-08 00:20",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -620,6 +620,18 @@
     "65-ventana-160": {
       "title": "La ventana por defecto con ⌘+ al 160 %: cajón, la lista sin «Añadido» y Recargar en la barra",
       "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "66-mover-por-partes": {
+      "title": "«Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, con «340 de 1.160» y su barra",
+      "scope": "#activity",
+      "violations": [],
+      "incomplete": []
+    },
+    "66-mover-por-partes-atencion": {
+      "title": "«Mover a…» con una carpeta de más de 1.000 elementos: aviso «Moviendo por partes» y el trabajo en curso en Actividad, con «340 de 1.160» y su barra (atencion)",
+      "scope": "#activity",
       "violations": [],
       "incomplete": []
     }
