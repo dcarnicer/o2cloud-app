@@ -1564,12 +1564,15 @@ En el Mac, con la release (o `tauri dev`) y la cuenta real:
       donde estaba, sin crear otra carpeta ni duplicar archivos.
 - [ ] Si estaba fijada en la barra lateral, la fijación lleva a la carpeta nueva.
 - [x] Que O2 aguante dos movimientos a la vez sin 408/429: 1.160 sin un error (8 dic).
-- [ ] Borrar no va por partes todavía. Con una carpeta de prueba de más de 1.000
-      archivos sueltos (nombres inventados), «Mover a la papelera»: anotar si O2 la
-      acepta o da FOL-1036 (el `rm -r` del CLI lleva antes a la papelera sus
-      subcarpetas y sus archivos, en tandas de hasta 1.000, y al final la carpeta), qué
-      queda en la papelera (una entrada o muchas) y si restaurarla la trae entera.
-      Decide cuál de las opciones de borrar por partes hace falta.
+- [x] Borrar no necesita ir por partes, al menos con 1.001 archivos sueltos (8 dic):
+      una carpeta de prueba con 1.001 archivos de texto, `rm <id> -r -y` (lo que hace
+      «Mover a la papelera»): O2 la aceptó entera (8 peticiones, sin FOL-1036), la
+      papelera la mostró como **una sola entrada** (una carpeta; los archivos sueltos de
+      la papelera, igual), y `trash restore folder:<id>` la trajo de vuelta con sus
+      1.001 archivos. Mover una carpeta de 1.160 archivos sí da FOL-1036: el límite de
+      O2 afecta a mover, no a llevar a la papelera. Después se borró para siempre solo
+      esa carpeta; la cuenta y la papelera quedaron como antes. Si alguna vez llegara
+      FOL-1036 al borrar (carpetas mucho mayores), la app lo explica en castellano.
 
 #### Rediseño, fase 4: Fotos y Biblioteca
 
