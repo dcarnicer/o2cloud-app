@@ -102,7 +102,13 @@ un .zip, un archivo en partes y otro incompleto), Cámara con 557 fotos y vídeo
 fijadas (Viajes, Facturas 2025 y Trabajo; `config.settings` lo cambia). El
 teléfono es +34600000000 y las rutas locales, `/Users/usuario/…` y
 `/Volumes/Externo/…`. Las miniaturas son degradados SVG (filas, vista previa,
-momentos, pase) y PNG (Fotos) generados aquí.
+momentos, pase) y PNG (Fotos) generados aquí. Desde la fase 4, cada persona trae
+además su portada grande (`preview`, una escena de 1440×1080 con un retrato abstracto,
+sin rasgos, en un sitio distinto) y dónde está su cara (`face`), como la CLI 2.1; los
+listados de Música traen las etiquetas de sus canciones (`tracks`), «Mareas» y «Norte»
+traen portada, los documentos su carpeta (`folder_path`) y `video_durations` la duración
+de cada vídeo. Con `config.cameraCount` Cámara tiene esa cantidad de fotos y vídeos
+(de 2012 a 2026 y 60 «Sin fecha»): el escenario `camara-50000` usa 50.000.
 
 No pongas nombres reales (de personas, carpetas o archivos de nadie) en los datos.
 
@@ -135,6 +141,7 @@ Lo que un escenario puede configurar (`config`):
 | `libraryCheck` | Lo que devuelve `library_check_paths` (por defecto, un archivo de cada dos ya está en `/Viajes`). |
 | `latency` | Milisegundos de cada respuesta (25 por defecto). |
 | `appCopy` | Lo que devuelve `app_copy_status` en macOS (`{ renamed, old_name, other_copy }`): el aviso de «O2 Cloud ahora se llama Cúmulo» o el de una segunda copia de la app. Por defecto, nada que decir. |
+| `cameraCount` | Cuántas fotos y vídeos tiene Cámara (por defecto, las 557 de `fixture.mjs`): para medir la cuadrícula con una cuenta como la de verdad. |
 | `moveItems` | `{ ruta: n }`: los elementos que tiene esa carpeta al moverla. `move_entries` deja la de más de 1.000 a un trabajo `move_folder` de la cola (en curso), como el backend cuando O2 contesta FOL-1036, y la nombra en `in_parts`; las demás se mueven sin más. |
 
 Y lo que deja en `window.__harness` para el guion:
@@ -146,6 +153,7 @@ Y lo que deja en `window.__harness` para el guion:
 | `setQueue(view)` | Cambia la cola y emite `queue-changed`. |
 | `pending` | Comandos contestándose ahora (el guion espera a que sea 0). |
 | `calls`, `unknown`, `dialogs` | Registro de llamadas, comandos sin simular y diálogos nativos pedidos. |
+| `thumbnailIds` | Cada ID pedido con `file_thumbnails`, en orden: `camara-50000` comprueba que la cuadrícula solo pide las miniaturas de lo que se ve. |
 | `viewMenu` | Lo que dirían «Mostrar/Ocultar barra lateral» y «Mostrar/Ocultar Actividad» del menú (lo que la app pide con `sync_view_menu`). |
 
 ## Añadir un escenario
@@ -237,7 +245,7 @@ los hay y 2 si los argumentos están mal.
 Dos ejecuciones seguidas sin cambiar nada dan las mismas capturas, píxel a píxel
 (comprobado el 7 dic 2026: dos ejecuciones completas, 82 de 82 iguales; y otra
 posterior frente a la línea base, 83 de 83; con Actividad, 99 de 99; con la fase 3B, 114
-de 114; con sus arreglos tras la prueba en la app, 117 de 117). Lo que variaba y cómo se
+de 114; con sus arreglos tras la prueba en la app, 117 de 117; con la fase 4, 138 de 138). Lo que variaba y cómo se
 fija:
 
 | Qué | Por qué variaba | Cómo se fija |
@@ -327,7 +335,8 @@ Qué comprueba:
 | `tab-raiz` | Orden de Tab en la raíz, paradas hasta la lista y el indicador de foco de cada parada, medido en píxeles (con foco frente a sin foco: cuántos píxeles cambian con contraste ≥ 3:1 frente al perímetro). Deja recortes del foco (`foco-*.png`). |
 | `tab-lista` | Cuántos Tab cuesta atravesar la lista de «Viajes» (se espera una sola parada con flechas dentro). |
 | `lista-teclado` | Barra lateral con Intro, ↓/↑, Intro, ⌘↑, Espacio (vista previa), el visor (Tab, Espacio en un botón, Esc) y dónde queda el foco tras cada paso. |
-| `filas-virtuales` | Si Cámara, Álbumes, Carpetas de música, Personas y Lugares (lista) se abren con el teclado. |
+| `filas-virtuales` | Si Cámara (en lista), Álbumes, Carpetas de música, Personas y Lugares (lista) se abren con el teclado. |
+| `cuadricula-fotos` | La cuadrícula de Cámara: `grid` con nombre, multiselección y tamaño (`aria-rowcount`, `aria-colcount`), una sola parada de Tab, ← → ↑ ↓ y ⇧ con el foco y la selección, el nombre de cada celda («IMG_….jpg, foto, 7 nov 2026»), Espacio (vista previa) y Mayús+F10 (menú) con el foco de vuelta en la celda, Tab fuera, el raíl, Lista/Galería y el deslizador con nombre; y las caras de Personas, que se abren con ↓ e Intro. |
 | `menu-contextual-teclado` | Shift+F10 / tecla de menú y si Renombrar, Mover, Copiar y Compartir tienen otro camino sin ratón. |
 | `menu-subir` | `aria-haspopup`/`aria-expanded`, foco al abrir, ↓, Fin, Tab y Esc (y adónde vuelve el foco). |
 | `dialogos`, `dialogo-login` | Foco al abrir (en Ajustes, su título; también con ⌘,) y al cerrar, Esc desde un campo de Ajustes, Tab atrapado, nombres de los campos, errores anunciados (región viva o `aria-describedby`), roles del árbol de «Mover a…». |

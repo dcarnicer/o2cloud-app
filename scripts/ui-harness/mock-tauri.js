@@ -30,6 +30,7 @@
       appCopy: null,
       settings: null,
       latency: 25,
+      cameraCount: null,
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -118,6 +119,60 @@
     );
   }
 
+  /**
+   * La portada grande de una persona (`preview`): una escena con un retrato
+   * abstracto (pelo, cara, cuello, ropa; sin rasgos) en un sitio que depende
+   * de `seed`, y dónde está su cara (`face`, en fracciones), como la CLI 2.1
+   * da `labels --json`. La app la recorta en un círculo.
+   */
+  function portrait(seed, w, h) {
+    const r = rng(seed * 7 + 3);
+    const hue = Math.floor(r() * 360);
+    const skin = [`hsl(28 52% ${68 + Math.floor(r() * 12)}%)`, "hsl(24 42% 52%)", "hsl(20 38% 38%)", "hsl(30 48% 60%)"][Math.floor(r() * 4)];
+    const hair = [`hsl(${Math.floor(r() * 40)} 35% 22%)`, "hsl(40 20% 15%)", "hsl(30 45% 35%)", "hsl(0 0% 70%)"][Math.floor(r() * 4)];
+    const shirt = `hsl(${Math.floor(r() * 360)} 45% 45%)`;
+    const radius = h * (0.11 + r() * 0.05);
+    const cx = w * (0.25 + r() * 0.5);
+    const cy = h * (0.3 + r() * 0.15);
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+      `<defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 45% 82%)"/>` +
+      `<stop offset="1" stop-color="hsl(${(hue + 50) % 360} 40% 62%)"/></linearGradient></defs>` +
+      `<rect width="${w}" height="${h}" fill="url(#b)"/>` +
+      `<path d="${hills(r, w, h, 0.82, 0.04, 6)}" fill="hsl(${(hue + 160) % 360} 30% 45%)" opacity="0.6"/>` +
+      `<ellipse cx="${cx}" cy="${cy + radius * 3.1}" rx="${radius * 2.1}" ry="${radius * 1.5}" fill="${shirt}"/>` +
+      `<rect x="${cx - radius * 0.38}" y="${cy + radius * 0.6}" width="${radius * 0.76}" height="${radius * 1.2}" rx="${radius * 0.3}" fill="${skin}"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${skin}"/>` +
+      `<path d="M${cx - radius * 1.02} ${cy - radius * 0.05} A${radius * 1.02} ${radius * 1.1} 0 0 1 ${cx + radius * 1.02} ${cy - radius * 0.05} ` +
+      `L${cx + radius * 0.92} ${cy - radius * 0.35} Q${cx} ${cy - radius * 0.62} ${cx - radius * 0.92} ${cy - radius * 0.35} Z" fill="${hair}"/>` +
+      `</svg>`;
+    return {
+      url: svgUrl(svg),
+      face: {
+        x: +((cx - radius) / w).toFixed(4),
+        y: +((cy - radius * 1.1) / h).toFixed(4),
+        w: +((radius * 2) / w).toFixed(4),
+        h: +((radius * 2.1) / h).toFixed(4),
+      },
+    };
+  }
+
+  /** Una portada de disco (O2 la da de algunos): formas sobre un color. */
+  function coverSvg(seed, size) {
+    const r = rng(seed);
+    const hue = Math.floor(r() * 360);
+    let shapes = "";
+    for (let i = 0; i < 4; i++) {
+      const x = (r() * size).toFixed(1);
+      const y = (r() * size).toFixed(1);
+      shapes += `<circle cx="${x}" cy="${y}" r="${(size * (0.12 + r() * 0.25)).toFixed(1)}" fill="hsl(${(hue + 40 * i) % 360} 60% ${50 + i * 8}%)" opacity="0.8"/>`;
+    }
+    return svgUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
+        `<rect width="${size}" height="${size}" fill="hsl(${hue} 35% 22%)"/>${shapes}</svg>`,
+    );
+  }
+
   // ---------- Árbol de carpetas y archivos ----------
 
   const VIDEO = /\.(mov|mp4|m4v|3gp|avi|mkv|webm)$/i;
@@ -203,12 +258,31 @@
 
   // ---------- Cámara ----------
 
+  /** Los años de Cámara: los de fixture.mjs o, con `cameraCount`, una
+   * cuenta grande (como la de verdad, decenas de miles) repartida de 2012 a 2026. */
+  function cameraPlan() {
+    const total = Number(C.cameraCount) || 0;
+    if (!total) return F.cameraYears;
+    const years = [];
+    const weights = [];
+    for (let year = 2026; year >= 2012; year--) {
+      years.push(String(year));
+      weights.push(year >= 2020 ? 3 : year >= 2016 ? 2 : 1);
+    }
+    const sum = weights.reduce((a, b) => a + b, 0);
+    const undated = 60;
+    const plan = years.map((year, i) => ({ year, count: Math.floor(((total - undated) * weights[i]) / sum) }));
+    plan[0].count += total - undated - plan.reduce((a, b) => a + b.count, 0);
+    plan.push({ year: "Sin fecha", count: undated });
+    return plan;
+  }
+
   let cameraFiles = null;
   function camera() {
     if (cameraFiles) return cameraFiles;
     cameraFiles = [];
     const r = rng(2026);
-    for (const { year, count } of F.cameraYears) {
+    for (const { year, count } of cameraPlan()) {
       for (let i = 0; i < count; i++) {
         const known = year !== "Sin fecha";
         const ms = known ? Date.UTC(Number(year), 0, 1) + Math.floor(r() * 330) * 86_400_000 + Math.floor(r() * 86_400_000) : 0;
@@ -236,7 +310,7 @@
     });
     return [
       folder("camera/all", "Todo", all, "all"),
-      ...F.cameraYears.map(({ year }) =>
+      ...cameraPlan().map(({ year }) =>
         folder(year === "Sin fecha" ? "camera/unknown" : `camera/${year}`, year, all.filter((c) => c.year === year), "year"),
       ),
     ];
@@ -300,6 +374,7 @@
         size: a.size,
         kind: "music-album",
         ...(a.album ? { artist: a.artist === "varios artistas" ? "Varios artistas" : a.artistTag ?? undefined } : {}),
+        ...(a.name && COVERED.has(a.name) ? { thumbnail: coverSvg(a.name.length * 97 + 11, 320) } : {}),
       }));
   }
 
@@ -323,6 +398,10 @@
       }));
   }
 
+  // Dos álbumes con portada de O2; el resto, sin ella (la app hace una).
+  const COVERED = new Set(["Mareas", "Norte"]);
+  const coverOf = (song) => (song.album && COVERED.has(song.album) ? coverSvg(song.album.length * 97 + 11, 320) : null);
+
   const streamUrl = (id) => `https://media.harness.invalid/stream/${id}.wav`;
   function tracks() {
     return F.songs.map((song, index) => ({
@@ -337,6 +416,7 @@
       track: song.track,
       genre: song.genre,
       album_key: songKeys[index],
+      ...(coverOf(song) ? { thumbnail: coverOf(song) } : {}),
     }));
   }
 
@@ -352,6 +432,12 @@
       kind: `label-${kind}`,
     };
     folder.thumbnail = kind === "people" ? personSvg(label.id, 320, 320) : sceneSvg(label.id, 480, 320);
+    if (kind === "people") {
+      // CLI 2.1: the cover, large, and where the face is in it.
+      const picture = portrait(label.id, 1440, 1080);
+      folder.preview = picture.url;
+      folder.face = picture.face;
+    }
     if (label.location) folder.location = label.location;
     if (kind === "moments" && label.date) folder.date = `${label.date}T12:00:00Z`;
     return folder;
@@ -396,25 +482,30 @@
       return listing({ virtual_folders: labels.map((label) => labelFolder(kind, label)) });
     }
     if (v?.startsWith("label:")) return listing({ files: labelFiles(v.slice("label:".length)) });
+    // Música's listings come with their songs' tags (`tracks`), as the backend's.
     if (v?.startsWith("media:music-folder:")) {
       const folder = v.slice("media:music-folder:".length);
-      return listing({ files: F.songs.filter((s) => folderOf(s.path) === folder).map((s) => s.file) });
+      const inFolder = F.songs.filter((s) => folderOf(s.path) === folder);
+      const ids = new Set(inFolder.map((s) => s.file.normal_id));
+      return listing({ files: inFolder.map((s) => s.file), tracks: tracks().filter((t) => ids.has(t.id)) });
     }
     if (v?.startsWith("media:music-album:")) {
       const key = v.slice("media:music-album:".length);
       const inAlbum = F.songs.filter((_, i) => songKeys[i] === key);
       inAlbum.sort((a, b) => (a.track ?? 1e9) - (b.track ?? 1e9) || fold(a.file.name).localeCompare(fold(b.file.name)));
-      return listing({ files: inAlbum.map((s) => s.file) });
+      return listing({ files: inAlbum.map((s) => s.file), tracks: tracks().filter((t) => t.album_key === key) });
     }
     if (v === "media:music") {
-      return listing({ files: F.songs.map((s) => s.file), virtual_folders: [...musicAlbums(), ...musicFolders()] });
+      return listing({ files: F.songs.map((s) => s.file), virtual_folders: [...musicAlbums(), ...musicFolders()], tracks: tracks() });
     }
     if (v === "media:documents") {
+      // Each with the folder it is in (Documentos' «Ubicación»).
       const docs = [];
-      for (const { file } of files.values()) if (DOC.test(file.name)) docs.push(file);
+      for (const { file, folderPath } of files.values()) if (DOC.test(file.name)) docs.push({ ...file, folder_path: folderPath });
       return listing({ files: docs });
     }
-    if (v === "camera") return listing({ virtual_folders: cameraYears() });
+    // Cámara: its years (the list) and all its photos (the grid).
+    if (v === "camera") return listing({ virtual_folders: cameraYears(), files: camera().map((c) => c.file) });
     if (v?.startsWith("camera/")) {
       const year = v.slice("camera/".length);
       const all = camera();
@@ -466,7 +557,10 @@
     return found;
   }
 
+  /** Every ID asked for with `file_thumbnails`, in order (for the harness). */
+  const thumbnailIds = [];
   function fileThumbnails({ ids }) {
+    thumbnailIds.push(...ids);
     const out = [];
     for (const id of ids) {
       const known = files.get(id);
@@ -674,6 +768,14 @@
         .slice(0, 40)
         .map((f) => ({ id: f.normal_id, name: f.name, date: f.date, preview: sceneSvg(f.normal_id, 1440, 1080) })),
     music_tracks: tracks,
+    // `media videos --json`: how long each video lasts (from its ID).
+    video_durations: () => {
+      const out = [];
+      for (const [id, { file }] of files.entries()) {
+        if (VIDEO.test(file.name)) out.push({ id, duration: 6 + ((id * 37) % 600) + ((id * 13) % 10) / 10 });
+      }
+      return out;
+    },
     list_shares: () => (C.emptyShares ? [] : F.shares),
     share_entry: ({ id }) => {
       const folder = folders.get(Number(id));
@@ -845,6 +947,7 @@
     calls,
     unknown,
     dialogs,
+    thumbnailIds,
     emit,
     events: () => [...listeners.entries()].filter(([, l]) => l.length).map(([e]) => e),
     /** El backend cambia la cola: queue_view la devuelve y se avisa. */

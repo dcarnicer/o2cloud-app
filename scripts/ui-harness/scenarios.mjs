@@ -207,6 +207,34 @@ async function viewer(h, name) {
   await h.settle(300);
 }
 
+/** Lista/Galería en la barra: «Lista» (se recuerda para esa clase de vista). */
+async function asList(h) {
+  await h.page.click('#layout-toggle button[data-layout="list"]');
+  await h.listed();
+}
+
+/** La celda de la cuadrícula cuyo nombre (para el lector) empieza por `name`. */
+function cell(h, name) {
+  return h.page.locator(`.photo-grid__cell[aria-label^="${name},"]`).first();
+}
+
+/** Subidas desde Fotos a la raíz (Cámara): una en curso y dos en cola. */
+const CAMERA_UPLOADS = {
+  paused: null,
+  jobs: [1, 4, 7].map((index, n) => {
+    const asset = FIXTURE.photos.assets[index];
+    return {
+      id: `job-photo-${index}`,
+      spec: { kind: "upload_photo", asset_id: asset.id, folder_id: null, folder_path: "/" },
+      name: asset.name,
+      size: asset.size,
+      state: n === 0 ? "running" : "queued",
+      message: "",
+      partials: [],
+    };
+  }),
+};
+
 /** «Nueva carpeta…», en el menú de Subir (ya no tiene botón propio). */
 async function newFolder(h) {
   await h.page.click("#upload-btn");
@@ -445,22 +473,24 @@ export const scenarios = [
   },
   {
     name: "camara-anos",
-    title: "Cámara agrupada por año (vista virtual)",
-    how: "Barra lateral → «Cámara».",
+    title: "Cámara como lista: sus años (la alternativa a la cuadrícula, que es lo de serie)",
+    how: "Barra lateral → «Cámara» → «Lista» en la barra (se recuerda).",
     async run(h) {
       await h.ready();
       await h.sidebar("Cámara", "photos");
+      await asList(h);
       await h.shot();
       await h.axe();
     },
   },
   {
     name: "camara-2025",
-    title: "Cámara › 2025: 212 fotos y vídeos con miniatura",
-    how: "Barra lateral → «Cámara» → fila «2025».",
+    title: "Cámara › 2025 como lista: 212 fotos y vídeos con miniatura",
+    how: "Barra lateral → «Cámara» → «Lista» → fila «2025».",
     async run(h) {
       await h.ready();
       await h.sidebar("Cámara", "photos");
+      await asList(h);
       await h.row("2025").click();
       await h.listed();
       await h.shot();
@@ -545,9 +575,12 @@ export const scenarios = [
   },
   {
     name: "personas",
-    title: "Fotos › Personas (6)",
+    title: "Fotos › Personas (6): caras redondas, recortadas de la portada grande donde O2 dice que está la cara",
     how: "Barra lateral → «Personas».",
-    caveat: "Nombres «Persona 1…6» y caras abstractas del arnés. La lista no muestra las portadas (solo Momentos usa tarjetas).",
+    caveat:
+      "Nombres «Persona 1…6» y retratos abstractos del arnés (sin rasgos), cada uno en otro sitio de una escena de 1440×1080; " +
+      "la app recorta la cara con el `face` que da `labels --json` (CLI 2.1).",
+    dark: true,
     async run(h) {
       await h.ready();
       await h.sidebar("Personas", "photos");
@@ -557,7 +590,7 @@ export const scenarios = [
   },
   {
     name: "momento-abierto",
-    title: "Un momento abierto como carpeta virtual («Lisboa», 96 fotos)",
+    title: "Un momento abierto («Lisboa», 96 fotos y vídeos): la misma cuadrícula que Cámara, con su mes y «Ver como pase»",
     how: "Barra lateral → «Momentos» → tarjeta «Lisboa».",
     async run(h) {
       await h.ready();
@@ -587,8 +620,9 @@ export const scenarios = [
   },
   {
     name: "musica-canciones",
-    title: "Biblioteca › Música: canciones (34)",
+    title: "Biblioteca › Música: canciones (34) por sus etiquetas: # · Título · Artista · Álbum · Duración",
     how: "Barra lateral → «Música» (Biblioteca).",
+    dark: true,
     async run(h) {
       await h.ready();
       await h.sidebar("Música", "library");
@@ -598,8 +632,10 @@ export const scenarios = [
   },
   {
     name: "musica-albumes",
-    title: "Biblioteca › Música: álbumes",
+    title: "Biblioteca › Música: álbumes como portadas (las de O2 o una hecha con su nombre)",
     how: "Música → «Álbumes».",
+    caveat: "«Mareas» y «Norte» traen portada (dibujos del arnés); los demás, la que hace la app.",
+    dark: true,
     async run(h) {
       await h.ready();
       await h.sidebar("Música", "library");
@@ -623,21 +659,23 @@ export const scenarios = [
   },
   {
     name: "musica-album",
-    title: "Un álbum abierto («Mareas · Los Ejemplos»), por número de pista",
+    title: "Un álbum abierto («Mareas · Los Ejemplos»): su portada y duración, las canciones por número de pista",
     how: "Música → «Álbumes» → «Mareas».",
     async run(h) {
       await h.ready();
       await h.sidebar("Música", "library");
       await h.page.click('#music-toggle button[data-view="albums"]');
       await h.settle();
-      await h.row("Mareas").click();
+      await h.page.locator(".album-cell", { hasText: "Mareas" }).first().click();
       await h.listed();
       await h.shot();
     },
   },
   {
     name: "reproductor",
-    title: "Reproductor de música sonando (barra inferior)",
+    title: "Reproductor de música sonando: a lo ancho de la ventana, con la portada; la canción, marcada en la lista",
+    dark: true,
+    widths: [900],
     how: "Música → «▶ Reproducir»; el arnés adelanta la canción a 1:04.",
     caveat:
       "El audio es un WAV de silencio de 3:50 servido por el arnés; su duración sustituye a la de la canción. " +
@@ -665,7 +703,7 @@ export const scenarios = [
   },
   {
     name: "documentos",
-    title: "Biblioteca › Documentos",
+    title: "Biblioteca › Documentos, con «Ubicación» (la carpeta de cada uno)",
     how: "Barra lateral → «Documentos».",
     async run(h) {
       await h.ready();
@@ -1351,11 +1389,12 @@ export const scenarios = [
   {
     name: "camara-teclado",
     title: "Cámara por años con el teclado: ↓ lleva el foco y el cursor a un año; Intro lo abre",
-    how: "Cámara → ↓ ↓ (el foco en el segundo año) → Intro.",
+    how: "Cámara → «Lista» → ↓ ↓ (el foco en el segundo año) → Intro.",
     parts: { abierto: "tras Intro: el año abierto" },
     async run(h) {
       await h.ready();
       await h.sidebar("Cámara", "photos");
+      await asList(h);
       await h.page.focus("#table-wrap");
       await h.page.keyboard.press("ArrowDown");
       await h.page.keyboard.press("ArrowDown");
@@ -1462,7 +1501,235 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "camara-cuadricula",
+    title:
+      "Fotos › Cámara como cuadrícula (lo de serie): por meses con la cabecera fija, el raíl de años, los vídeos con su duración, " +
+      "lo que se está subiendo desde Fotos y el tamaño en la barra de estado",
+    how: "Barra lateral → «Cámara». Tres fotos de Fotos van camino de O2 Cloud (una al 60 %).",
+    caveat:
+      "Fotos: degradados del arnés; las de «Subiendo a O2 Cloud», las miniaturas de Fotos del arnés. Las duraciones salen de " +
+      "`media videos` (una vez por sesión).",
+    widths: [1100, 1440],
+    dark: true,
+    config: { queue: CAMERA_UPLOADS },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      const asset = FIXTURE.photos.assets[1];
+      await h.emit("transfer-progress", {
+        id: "job-photo-1",
+        kind: "upload",
+        name: asset.name,
+        phase: "upload",
+        current: 0,
+        total: 0,
+        bytes_done: Math.round(asset.size * 0.6),
+        bytes_total: asset.size,
+        message: "",
+      });
+      // «Retomando la cola…» (the queue carries on by itself at start): seen, closed.
+      await closeToasts(h);
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      if (!(await h.page.locator(".photo-cell.is-uploading").count())) throw new Error("Cámara no enseña lo que se está subiendo");
+      if (!(await h.page.locator(".photo-cell__badge", { hasText: ":" }).count())) throw new Error("Los vídeos no dicen cuánto duran");
+    },
+  },
+  {
+    name: "camara-tamano",
+    title: "Cámara con las fotos más grandes y más pequeñas: el deslizador de la barra de estado (se recuerda)",
+    how: "Cámara → el deslizador de la barra de estado a la derecha (más grandes) o a la izquierda (más pequeñas).",
+    parts: { pequenas: "el deslizador al mínimo: 72 px" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      const slider = h.page.locator("#grid-size-input");
+      await slider.focus();
+      for (let i = 0; i < 22; i++) await h.page.keyboard.press("ArrowRight");
+      await h.settle();
+      await h.shot();
+      await h.page.keyboard.press("Home");
+      await h.settle();
+      await h.shot("pequenas");
+      const saved = await h.page.evaluate(() => localStorage.getItem("o2cloud.gridSize"));
+      if (saved !== "72") throw new Error(`El tamaño no se recuerda (${saved})`);
+    },
+  },
+  {
+    name: "camara-seleccion",
+    title: "Varias fotos elegidas en la cuadrícula (clic, ⇧-clic, ⌘-clic): ✓ y anillo, y sus acciones en la barra de estado",
+    how: "Cámara → clic en una foto → ⇧-clic tres más allá → ⌘-clic en otra; después, clic derecho en una elegida.",
+    parts: { menu: "el menú de lo elegido (clic derecho)" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      const cells = h.page.locator(".photo-grid__cell.photo-cell");
+      await cells.nth(1).click();
+      await cells.nth(4).click({ modifiers: ["Shift"] });
+      await cells.nth(9).click({ modifiers: ["Meta"] });
+      await h.settle();
+      await h.shot();
+      await h.axe("#content");
+      const text = await h.page.locator("#status-text").textContent();
+      if (!/5 seleccionados de 557/.test(text ?? "")) throw new Error(`La barra de estado dice «${text}»`);
+      await cells.nth(4).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot("menu");
+    },
+  },
+  {
+    name: "camara-teclado-cuadricula",
+    title: "La cuadrícula con el teclado: ← → ↑ ↓ en dos dimensiones (de un mes a otro), ⇧ amplía, Espacio abre la vista previa",
+    how: "Cámara → Tab hasta la cuadrícula (una parada) → → → ↓ → ⇧→ ⇧→; después, Espacio; Esc; Mayús+F10.",
+    parts: {
+      "vista-previa": "Espacio sobre la foto del cursor: la vista previa",
+      menu: "Mayús+F10: el menú de la foto, con el foco en su primera orden",
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      await h.page.focus("#table-wrap");
+      for (const key of ["ArrowRight", "ArrowRight", "ArrowDown", "Shift+ArrowRight", "Shift+ArrowRight"]) {
+        await h.page.keyboard.press(key);
+      }
+      await h.settle();
+      await h.shot();
+      const focused = await h.page.evaluate(() => document.activeElement?.getAttribute("role"));
+      if (focused !== "gridcell") throw new Error(`El foco no está en una celda (${focused})`);
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer:not(.hidden)");
+      await h.page.waitForFunction(() => !document.querySelector("#viewer-image").classList.contains("hidden"));
+      await h.settle(300);
+      await h.shot("vista-previa");
+      await h.page.keyboard.press("Escape");
+      await h.wait(150);
+      await h.page.keyboard.press("Shift+F10");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot("menu");
+      await h.axe("#menu", "menu");
+    },
+  },
+  {
+    name: "camara-50000",
+    title:
+      "Cámara con 50.000 fotos y vídeos: la cuadrícula solo tiene en la página las filas que se ven y solo pide sus miniaturas; " +
+      "el raíl salta a 2019",
+    how: "Una cuenta como la de verdad (decenas de miles en Cámara) → «Cámara» → se desplaza de arriba abajo → «2019» en el raíl.",
+    caveat:
+      "Mide (y falla si no se cumple): celdas en la página, miniaturas pedidas frente a las que se ven, y el tiempo de cada " +
+      "fotograma al desplazar. Los números de tiempo salen por la consola, no en INDEX.md (cambian de una vez a otra).",
+    config: { cameraCount: 50_000 },
+    async run(h) {
+      await h.ready();
+      // What the root's rows asked for before doesn't count.
+      const before = await h.page.evaluate(() => window.__harness.thumbnailIds.length);
+      await h.sidebar("Cámara", "photos");
+      await h.settle();
+      const start = await gridStats(h, before);
+      // Scroll down the whole of it, a step per frame, timing each frame.
+      const frames = await h.page.evaluate(async () => {
+        const scroller = document.querySelector("#table-wrap");
+        const times = [];
+        const steps = 240;
+        const height = scroller.scrollHeight - scroller.clientHeight;
+        let last = performance.now();
+        for (let i = 1; i <= steps; i++) {
+          scroller.scrollTop = Math.round((height * i) / steps);
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const now = performance.now();
+          times.push(now - last);
+          last = now;
+        }
+        times.sort((a, b) => a - b);
+        const mean = times.reduce((a, b) => a + b, 0) / times.length;
+        return { mean, p95: times[Math.floor(times.length * 0.95)], max: times[times.length - 1], steps };
+      });
+      await h.settle();
+      const end = await gridStats(h, start.total);
+      await h.page.locator(".photo-grid__year", { hasText: "2019" }).click();
+      await h.settle();
+      await h.shot();
+      const jump = await gridStats(h, end.total);
+      console.log(
+        `    50.000: ${start.cells} celdas y ${start.nodes} elementos en la cuadrícula (${start.rows} filas en la página); ` +
+          `fotograma medio ${frames.mean.toFixed(1)} ms, p95 ${frames.p95.toFixed(1)} ms, máx. ${frames.max.toFixed(1)} ms ` +
+          `(${frames.steps} pasos); miniaturas pedidas: ${start.asked} al abrir (${start.inView} celdas a la vista), ` +
+          `${end.asked} al recorrerla entera, ${jump.asked} tras saltar a 2019 (${jump.inView} a la vista)`,
+      );
+      h.note(
+        `Al abrir: ${start.cells} celdas en la página (${start.rows} filas) de 50.000; miniaturas pedidas: las ${start.asked} de ` +
+          "lo que se ve (más una fila arriba y otra abajo).",
+      );
+      if (start.nodes > 1500) throw new Error(`La cuadrícula tiene ${start.nodes} elementos en la página`);
+      if (start.outside.length) throw new Error(`Pidió miniaturas de lo que no se ve: ${start.outside.slice(0, 5).join(", ")}…`);
+      if (jump.outside.length) throw new Error(`Tras saltar, pidió miniaturas de lo que no se ve: ${jump.outside.slice(0, 5).join(", ")}…`);
+      if (end.asked > 4000) throw new Error(`Recorrerla entera pidió ${end.asked} miniaturas: debería pedir solo las que se paran a la vista`);
+    },
+  },
+  {
+    name: "lugar-abierto",
+    title: "Un lugar abierto («Lisboa»): su cuadrícula; Lista/Galería se recuerda aparte para lugares",
+    how: "Lugares → «Lista» → «Lisboa».",
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Lugares", "photos");
+      await h.page.click('#view-toggle button[data-view="list"]');
+      await h.settle();
+      await h.row("Lisboa").click();
+      await h.listed();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "persona-abierta",
+    title: "Una persona abierta («Persona 2»): sus fotos en la cuadrícula",
+    how: "Personas → «Persona 2».",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "photos");
+      await h.page.locator(".person-cell", { hasText: "Persona 2" }).click();
+      await h.listed();
+      await h.shot();
+    },
+  },
 ];
+
+/** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas
+ * desde `since` (su número en `__harness.thumbnailIds`) y, de esas, las de
+ * celdas que no se ven (ni en la fila de arriba o de abajo, que también dibuja). */
+async function gridStats(h, since = 0) {
+  return h.page.evaluate((since) => {
+    const root = document.querySelector("#photo-grid");
+    const view = document.querySelector("#table-wrap").getBoundingClientRect();
+    const cells = [...root.querySelectorAll(".photo-grid__cell")];
+    const near = new Set();
+    let inView = 0;
+    for (const cell of cells) {
+      const r = cell.getBoundingClientRect();
+      if (r.bottom > view.top && r.top < view.bottom) inView++;
+      if (r.bottom > view.top - r.height - 4 && r.top < view.bottom + r.height + 4 && cell.dataset.thumbnailId) {
+        near.add(cell.dataset.thumbnailId);
+      }
+    }
+    const asked = window.__harness.thumbnailIds.slice(since);
+    return {
+      cells: cells.length,
+      inView,
+      rows: root.querySelectorAll(".photo-grid__row").length,
+      nodes: root.getElementsByTagName("*").length,
+      total: window.__harness.thumbnailIds.length,
+      asked: asked.length,
+      outside: [...new Set(asked.filter((id) => !near.has(String(id))))],
+    };
+  }, since);
+}
 
 /** Lo que el arnés no puede dibujar, y por qué. */
 export const NOT_CAPTURED = [

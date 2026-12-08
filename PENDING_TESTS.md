@@ -1570,6 +1570,54 @@ En el Mac, con la release (o `tauri dev`) y la cuenta real:
       queda en la papelera (una entrada o muchas) y si restaurarla la trae entera.
       Decide cuál de las opciones de borrar por partes hace falta.
 
+#### Rediseño, fase 4: Fotos y Biblioteca
+
+Cámara, un momento, un lugar y una persona como cuadrícula de fotos por meses (con
+Lista/Galería en la barra), Personas con caras, Música por sus etiquetas con álbumes en
+portadas y el reproductor a lo ancho de la ventana, Documentos con «Ubicación»
+(`design/fase4/README.md`).
+
+- [x] `cargo test` (217, 10 en vivo ignorados): Cámara con sus fotos y sus años, las
+      personas con `face` y `preview` de `labels-people.json` (solo enlaces de O2 y solo
+      una cara dentro de su foto), las etiquetas y portadas en los listados de Música, la
+      carpeta de cada documento de `media-documents.json` y la duración de los vídeos de
+      `media videos`.
+- [x] Arnés: 19 capturas nuevas y 11 rehechas (solo las vistas rediseñadas, más 5 con las
+      miniaturas que ahora sí salen al volver a dibujar la lista); `camara-50000` mide la
+      cuadrícula con 50.000 fotos (celdas en la página, tiempo por fotograma y miniaturas
+      pedidas solo de lo que se ve) y la comprobación `cuadricula-fotos` el teclado y los
+      nombres.
+
+En el Mac, con `tauri dev` y la cuenta real (~46.800 archivos en Cámara):
+
+- [ ] Abrir Cámara: cuánto tarda en salir la cuadrícula (el listado entero llega de una
+      vez por IPC, unos 10 MB; antes «Todo» hacía lo mismo) y que la ventana no se queda
+      sin responder mientras. Si WKWebView pierde la respuesta (como ya pasó con dos
+      listados grandes seguidos), anotarlo.
+- [ ] Desplazar de arriba abajo con el trackpad y arrastrando la barra: que vaya suave y
+      que las miniaturas salgan al parar (en el registro del CLI, `thumbnails` con como
+      mucho 100 ID cada vez y dos a la vez; ninguna tanda mientras se arrastra rápido).
+- [ ] Dejar Cámara abierta más de una hora y volver a desplazar: las miniaturas con el
+      enlace caducado se vuelven a pedir solas (si no, salen grises).
+- [ ] El raíl de años y «Sin fecha»; el deslizador de tamaño (se recuerda al volver a
+      abrir la app); Lista/Galería (se recuerda por Cámara, momentos, lugares y personas).
+- [ ] Teclado en la cuadrícula: ← → ↑ ↓ (de un mes a otro), ⇧ para ampliar, Espacio para
+      la vista previa, Intro, Mayús+F10, ⌘A, ⌘⌫; y que el foco no se pierde al desplazar.
+- [ ] VoiceOver en la cuadrícula: dice el nombre de la foto, si es vídeo y su duración, y
+      la fecha; «seleccionado»; y el mes (la cabecera de columna) al cambiar de mes.
+- [ ] Los vídeos dicen su duración (de `media videos --json`; si esa orden no existe en
+      la CLI, salen con ▶ solo y conviene pedirla).
+- [ ] Subir desde Fotos con Cámara abierta: las fotos salen arriba en «Subiendo a O2
+      Cloud» con su miniatura y su porcentaje, y pasan a su mes al terminar.
+- [ ] Personas: las caras recortadas de la portada grande caen en la cara (no en un
+      hombro); sin `face`, la portada pequeña entera.
+- [ ] Música: Canciones con # · Título · Artista · Álbum · Duración y orden por artista;
+      Álbumes con portada si O2 la da (anotar si alguna canción trae `thumbnail`); un
+      álbum con su cabecera; el reproductor a lo ancho con su portada, y la canción que
+      suena marcada en la lista.
+- [ ] Documentos: «Ubicación» de cada uno (y Renombrar o Compartir un PDF en partes ya no
+      dice «Ábrelo desde su carpeta»).
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

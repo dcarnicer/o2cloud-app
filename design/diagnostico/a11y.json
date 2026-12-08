@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07 22:22",
+  "generated": "2026-12-08 17:02",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
@@ -20,6 +20,11 @@
     },
     "filas-virtuales": {
       "ok": 5,
+      "fallos": 0,
+      "error": null
+    },
+    "cuadricula-fotos": {
+      "ok": 9,
       "fallos": 0,
       "error": null
     },
@@ -342,7 +347,7 @@
         {
           "id": "abrir-Música › Álbumes",
           "ok": true,
-          "text": "Música › Álbumes: 6 filas; ↓ + Intro abre «Luces de ciudad · Banda Sintética»; controles dentro de las filas: Luces de ciudad, álbum6 canciones · Banda Sintética53,8 MB, Reproducir Luces de ciudad, Mareas, álbum7 canciones · Los Ejemplos60,9 MB, Reproducir Mareas, Norte, álbum6 canciones · Cuarteto Ficticio50,9 MB, Reproducir Norte, Sinfonía en gris, álbum4 canciones · Orquesta de Prueba42,9 MB, Reproducir Sinfonía en gris, Verano 2025, álbum4 canciones · Varios artistas32,3 MB, Reproducir Verano 2025, Sin álbum, álbum7 canciones36,0 MB, Reproducir Sin álbum"
+          "text": "Música › Álbumes: 0 filas; ↓ + Intro abre «Luces de ciudad · Banda Sintética»; controles dentro de las filas: ninguno"
         },
         {
           "id": "abrir-Música › Carpetas",
@@ -352,12 +357,71 @@
         {
           "id": "abrir-Personas",
           "ok": true,
-          "text": "Personas: 6 filas; ↓ + Intro abre «Persona 1»; controles dentro de las filas: Persona 1, persona184 archivos—, Persona 2, persona132 archivos—, Persona 3, persona77 archivos—, Persona 4, persona41 archivos—, Persona 5, persona26 archivos—, Persona 6, persona9 archivos—"
+          "text": "Personas: 0 filas; ↓ + Intro abre «Persona 1»; controles dentro de las filas: ninguno"
         },
         {
           "id": "abrir-Lugares › Lista",
           "ok": true,
           "text": "Lugares › Lista: 15 filas; ↓ + Intro abre «Madrid»; controles dentro de las filas: Madrid, lugar412 archivos—, Barcelona, lugar96 archivos—, Valencia, lugar58 archivos—, Sevilla, lugar33 archivos—, Granada, lugar27 archivos—, Bilbao, lugar41 archivos—, Zaragoza, lugar12 archivos—, Santander, lugar64 archivos—, Málaga, lugar75 archivos—, Salamanca, lugar9 archivos—, Toledo, lugar22 archivos—, Lisboa, lugar96 archivos—, Oporto, lugar38 archivos—, Roma, lugar103 archivos—, París, lugar1240 archivos—"
+        }
+      ],
+      "shots": [],
+      "error": null
+    },
+    "cuadricula-fotos": {
+      "title": "La cuadrícula de fotos (Cámara), las caras (Personas) y los álbumes con el teclado y para un lector de pantalla",
+      "wcag": [
+        "2.1.1",
+        "2.4.3",
+        "2.4.7",
+        "4.1.2"
+      ],
+      "theme": "claro",
+      "items": [
+        {
+          "id": "cuadricula-rol-y-nombre",
+          "ok": true,
+          "text": "Cámara: grid «Cámara», 137 filas × 8 columnas (en la página, 23 celdas), multiselección true"
+        },
+        {
+          "id": "cuadricula-flechas",
+          "ok": true,
+          "text": "→ → ↓: el foco en «IMG_260108.jpg, foto, 7 nov 2026» (gridcell, fila 3, columna 2, seleccionada true)"
+        },
+        {
+          "id": "cuadricula-una-parada",
+          "ok": true,
+          "text": "1 celda(s) con tabindex 0 (una sola parada de Tab)"
+        },
+        {
+          "id": "cuadricula-amplia",
+          "ok": true,
+          "text": "⇧→ amplía la selección: la barra de estado dice «2 seleccionados de 557 · 5,2 MB»"
+        },
+        {
+          "id": "cuadricula-vista-previa",
+          "ok": true,
+          "text": "Espacio abre la vista previa; Esc la cierra y el foco vuelve a «IMG_260108.jpg, foto, 7 nov 2026» (gridcell)"
+        },
+        {
+          "id": "cuadricula-menu",
+          "ok": true,
+          "text": "Mayús+F10: el foco en «Vista previa» (menuitem); Esc: de vuelta en «IMG_260108.jpg, foto, 7 nov 2026» (gridcell)"
+        },
+        {
+          "id": "cuadricula-sale-con-tab",
+          "ok": true,
+          "text": "Tab sale de la cuadrícula a «Descargar» (button); raíl de años: 2026 (actual), 2025, 2024, 2023, Sin fecha"
+        },
+        {
+          "id": "cuadricula-controles",
+          "ok": true,
+          "text": "Lista/Galería: Lista=false, Galería=true; tamaño: slider «Tamaño de las miniaturas»"
+        },
+        {
+          "id": "caras-con-nombre",
+          "ok": true,
+          "text": "Personas: ↓ en «Persona 1, 184 fotos» (gridcell); Intro abre «Persona 1»"
         }
       ],
       "shots": [],
@@ -749,7 +813,7 @@
         {
           "id": "tiempo-suficiente",
           "ok": false,
-          "text": "un aviso de éxito dura 5.3 s y uno de error 5.3 s, sin pausa al pasar el ratón ni al enfocarlo"
+          "text": "un aviso de éxito dura 5.2 s y uno de error 5.3 s, sin pausa al pasar el ratón ni al enfocarlo"
         }
       ],
       "shots": [],
@@ -934,7 +998,7 @@
         {
           "id": "objetivos-reproductor",
           "ok": true,
-          "text": "reproductor: 5 objetivos, 1 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "reproductor: 5 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -1026,11 +1090,9 @@
             {
               "name": "reproductor",
               "total": 5,
-              "undersized": 1,
+              "undersized": 0,
               "failing": 0,
-              "small": [
-                "#player-seek «Posición en la canción» 803.5×16"
-              ]
+              "small": []
             }
           ]
         }
@@ -1341,7 +1403,7 @@
           "data": {
             "11px": 4,
             "13px": 85,
-            "12px": 86,
+            "12px": 90,
             "20px": 1,
             "15px": 11
           }

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-08 00:20",
+  "generated": "2026-12-08 16:59",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -89,7 +89,7 @@
           "nodes": [
             {
               "target": "table",
-              "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"Escaneos\">",
+              "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"Escaneos\" data-kind=\"files\">",
               "failure": "Fix all of the following: Table data cells are missing or empty"
             }
           ]
@@ -97,7 +97,7 @@
       ]
     },
     "13-camara-anos": {
-      "title": "Cámara agrupada por año (vista virtual)",
+      "title": "Cámara como lista: sus años (la alternativa a la cuadrícula, que es lo de serie)",
       "scope": "document",
       "violations": [],
       "incomplete": []
@@ -312,16 +312,110 @@
       "incomplete": []
     },
     "21-personas": {
-      "title": "Fotos › Personas (6)",
+      "title": "Fotos › Personas (6): caras redondas, recortadas de la portada grande donde O2 dice que está la cara",
       "scope": "document",
       "violations": [],
       "incomplete": []
     },
     "22-momento-abierto": {
-      "title": "Un momento abierto como carpeta virtual («Lisboa», 96 fotos)",
+      "title": "Un momento abierto («Lisboa», 96 fotos y vídeos): la misma cuadrícula que Cámara, con su mes y «Ver como pase»",
       "scope": "document",
       "violations": [],
-      "incomplete": []
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 5,
+          "targets": [
+            "div[data-index=\"8\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"18\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"28\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"38\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"48\"] > .photo-cell__badge[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "div[data-index=\"8\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>2:54</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"18\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:44</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"28\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>0:34</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"38\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>4:24</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"48\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>8:14</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        },
+        {
+          "id": "scrollable-region-focusable",
+          "impact": "serious",
+          "help": "Scrollable region must have keyboard access",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/scrollable-region-focusable?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#table-wrap"
+          ],
+          "nodes": [
+            {
+              "target": "#table-wrap",
+              "html": "<div id=\"table-wrap\" class=\"table-wrap\" tabindex=\"-1\" data-below=\"\">",
+              "failure": "Fix any of the following: Check that elements with a negative tabindex can receive keyboard focus so the region can be scrolled"
+            }
+          ]
+        }
+      ]
     },
     "23-pase-de-fotos": {
       "title": "Pase de fotos de un momento",
@@ -330,25 +424,89 @@
       "incomplete": []
     },
     "24-musica-canciones": {
-      "title": "Biblioteca › Música: canciones (34)",
+      "title": "Biblioteca › Música: canciones (34) por sus etiquetas: # · Título · Artista · Álbum · Duración",
       "scope": "document",
       "violations": [],
       "incomplete": []
     },
     "25-musica-albumes": {
-      "title": "Biblioteca › Música: álbumes",
+      "title": "Biblioteca › Música: álbumes como portadas (las de O2 o una hecha con su nombre)",
       "scope": "document",
       "violations": [],
-      "incomplete": []
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            "span[data-tint=\"3\"] > .album-cover__title",
+            "div[aria-colindex=\"4\"] > .album-cover[data-tint=\"5\"][aria-hidden=\"true\"] > .album-cover__title",
+            "span[data-tint=\"1\"] > .album-cover__title",
+            "span[data-tint=\"2\"] > .album-cover__title"
+          ],
+          "nodes": [
+            {
+              "target": "span[data-tint=\"3\"] > .album-cover__title",
+              "html": "<span class=\"album-cover__title\">Luces de ciudad</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "11.3pt (15px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[aria-colindex=\"4\"] > .album-cover[data-tint=\"5\"][aria-hidden=\"true\"] > .album-cover__title",
+              "html": "<span class=\"album-cover__title\">Sinfonía en gris</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "11.3pt (15px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "span[data-tint=\"1\"] > .album-cover__title",
+              "html": "<span class=\"album-cover__title\">Verano 2025</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "11.3pt (15px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "span[data-tint=\"2\"] > .album-cover__title",
+              "html": "<span class=\"album-cover__title\">Sin álbum</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "11.3pt (15px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        }
+      ]
     },
     "28-reproductor": {
-      "title": "Reproductor de música sonando (barra inferior)",
+      "title": "Reproductor de música sonando: a lo ancho de la ventana, con la portada; la canción, marcada en la lista",
       "scope": "document",
       "violations": [],
       "incomplete": []
     },
     "29-documentos": {
-      "title": "Biblioteca › Documentos",
+      "title": "Biblioteca › Documentos, con «Ubicación» (la carpeta de cada uno)",
       "scope": "document",
       "violations": [],
       "incomplete": []
@@ -490,7 +648,7 @@
           "nodes": [
             {
               "target": "table",
-              "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"O2 Cloud\">",
+              "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"O2 Cloud\" data-kind=\"files\">",
               "failure": "Fix all of the following: Table data cells are missing or empty"
             }
           ]
@@ -634,6 +792,260 @@
       "scope": "#activity",
       "violations": [],
       "incomplete": []
+    },
+    "67-camara-cuadricula": {
+      "title": "Fotos › Cámara como cuadrícula (lo de serie): por meses con la cabecera fija, el raíl de años, los vídeos con su duración, lo que se está subiendo desde Fotos y el tamaño en la barra de estado",
+      "scope": "document",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 5,
+          "targets": [
+            "div[data-index=\"0\"] > .photo-cell__upload[aria-hidden=\"true\"] > span:nth-child(1)",
+            "div[data-index=\"1\"] > .photo-cell__upload[aria-hidden=\"true\"] > span:nth-child(1)",
+            "div[data-index=\"2\"] > .photo-cell__upload[aria-hidden=\"true\"] > span:nth-child(1)",
+            "div[data-index=\"14\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"16\"] > .photo-cell__badge[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "div[data-index=\"0\"] > .photo-cell__upload[aria-hidden=\"true\"] > span:nth-child(1)",
+              "html": "<span>Subiendo… 60 %</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"1\"] > .photo-cell__upload[aria-hidden=\"true\"] > span:nth-child(1)",
+              "html": "<span>En cola</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"2\"] > .photo-cell__upload[aria-hidden=\"true\"] > span:nth-child(1)",
+              "html": "<span>En cola</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"14\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:53</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"16\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:30</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "69-camara-seleccion": {
+      "title": "Varias fotos elegidas en la cuadrícula (clic, ⇧-clic, ⌘-clic): ✓ y anillo, y sus acciones en la barra de estado",
+      "scope": "#content",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "div[data-index=\"11\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"13\"] > .photo-cell__badge[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "div[data-index=\"11\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:53</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"13\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:30</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "70-camara-teclado-cuadricula-menu": {
+      "title": "La cuadrícula con el teclado: ← → ↑ ↓ en dos dimensiones (de un mes a otro), ⇧ amplía, Espacio abre la vista previa (menu)",
+      "scope": "#menu",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".danger > .menu-hint[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": ".danger > .menu-hint[aria-hidden=\"true\"]",
+              "html": "<span class=\"menu-hint\" aria-hidden=\"true\">⌘⌫</span>",
+              "failure": "Fix any of the following: Element content contains only non-text characters",
+              "contrast": {
+                "messageKey": "nonBmp"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "72-lugar-abierto": {
+      "title": "Un lugar abierto («Lisboa»): su cuadrícula; Lista/Galería se recuerda aparte para lugares",
+      "scope": "document",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 5,
+          "targets": [
+            "div[data-index=\"8\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"18\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"28\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"38\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"48\"] > .photo-cell__badge[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "div[data-index=\"8\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>2:54</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"18\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:44</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"28\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>0:34</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"38\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>4:24</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"48\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>8:14</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        },
+        {
+          "id": "scrollable-region-focusable",
+          "impact": "serious",
+          "help": "Scrollable region must have keyboard access",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/scrollable-region-focusable?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#table-wrap"
+          ],
+          "nodes": [
+            {
+              "target": "#table-wrap",
+              "html": "<div id=\"table-wrap\" class=\"table-wrap\" tabindex=\"-1\" data-below=\"\">",
+              "failure": "Fix any of the following: Check that elements with a negative tabindex can receive keyboard focus so the region can be scrolled"
+            }
+          ]
+        }
+      ]
     }
   }
 }

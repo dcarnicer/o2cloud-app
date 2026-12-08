@@ -653,7 +653,15 @@ const checks = [
       await t.ready();
       await t.closeToasts();
       const views = [
-        { name: "Cámara (por años)", go: () => t.sidebar("Cámara") },
+        {
+          // Cámara is a grid of photos by default (fase 4); its years are its list.
+          name: "Cámara (por años)",
+          go: async () => {
+            await t.sidebar("Cámara");
+            await page.click("#layout-toggle [data-layout=list]");
+            await t.listed();
+          },
+        },
         {
           name: "Música › Álbumes",
           go: async () => {
@@ -701,6 +709,109 @@ const checks = [
         );
         await t.sidebar("O2 Cloud");
       }
+    },
+  },
+  {
+    name: "cuadricula-fotos",
+    title: "La cuadrícula de fotos (Cámara), las caras (Personas) y los álbumes con el teclado y para un lector de pantalla",
+    wcag: ["2.1.1", "2.4.3", "2.4.7", "4.1.2"],
+    reducedMotion: "reduce",
+    async run(t) {
+      const { page } = t;
+      await t.ready();
+      await t.closeToasts();
+      await t.sidebar("Cámara");
+      const grid = await t.axOf('document.querySelector("#photo-grid [role=grid]")');
+      const meta = await page.evaluate(() => {
+        const g = document.querySelector("#photo-grid [role=grid]");
+        return {
+          rows: g?.getAttribute("aria-rowcount"),
+          cols: g?.getAttribute("aria-colcount"),
+          multi: g?.getAttribute("aria-multiselectable"),
+          cells: document.querySelectorAll("#photo-grid [role=gridcell]").length,
+        };
+      });
+      t.expect(
+        "cuadricula-rol-y-nombre",
+        grid?.role === "grid" && !!grid.name && meta.multi === "true" && !!meta.rows,
+        `Cámara: ${grid?.role} «${grid?.name}», ${meta.rows} filas × ${meta.cols} columnas (en la página, ${meta.cells} celdas), multiselección ${meta.multi}`,
+      );
+      // Into the grid with the keyboard: one Tab stop, the arrows inside.
+      await page.focus("#table-wrap");
+      await t.press("ArrowRight");
+      await t.press("ArrowRight");
+      await t.press("ArrowDown");
+      const cell = await t.focusedAX();
+      const where = await page.evaluate(() => ({
+        row: document.activeElement?.closest("[role=row]")?.getAttribute("aria-rowindex"),
+        col: document.activeElement?.getAttribute("aria-colindex"),
+        selected: document.activeElement?.getAttribute("aria-selected"),
+        stops: [...document.querySelectorAll("#photo-grid [role=gridcell]")].filter((c) => c.tabIndex === 0).length,
+      }));
+      t.expect(
+        "cuadricula-flechas",
+        cell?.role === "gridcell" && /, (foto|vídeo)/.test(cell.name) && where.selected === "true",
+        `→ → ↓: el foco en «${cell?.name}» (${cell?.role}, fila ${where.row}, columna ${where.col}, seleccionada ${where.selected})`,
+      );
+      t.expect("cuadricula-una-parada", where.stops === 1, `${where.stops} celda(s) con tabindex 0 (una sola parada de Tab)`);
+      await t.press("Shift+ArrowRight");
+      const status = await page.evaluate(() => document.querySelector("#status-text")?.textContent ?? "");
+      t.expect("cuadricula-amplia", /2 seleccionados/.test(status), `⇧→ amplía la selección: la barra de estado dice «${status}»`);
+      // Space: the preview; Esc: back to the cell.
+      await t.press("ArrowLeft");
+      await t.press("Space", 400);
+      const viewer = await page.evaluate(() => !document.querySelector("#viewer").classList.contains("hidden"));
+      await t.press("Escape", 250);
+      const back = await t.focusedAX();
+      t.expect(
+        "cuadricula-vista-previa",
+        viewer && back?.role === "gridcell",
+        `Espacio ${viewer ? "abre" : "no abre"} la vista previa; Esc la cierra y el foco vuelve a «${back?.name}» (${back?.role})`,
+      );
+      // Mayús+F10: the cell's menu, the focus in it, and back.
+      await t.press("Shift+F10", 250);
+      const item = await t.focusedAX();
+      await t.press("Escape", 250);
+      const after = await t.focusedAX();
+      t.expect(
+        "cuadricula-menu",
+        item?.role === "menuitem" && after?.role === "gridcell",
+        `Mayús+F10: el foco en «${item?.name}» (${item?.role}); Esc: de vuelta en «${after?.name}» (${after?.role})`,
+      );
+      // Tab leaves the grid (one stop), to the rail of years.
+      await t.press("Tab");
+      const next = await t.focusedAX();
+      const rail = await page.evaluate(() =>
+        [...document.querySelectorAll(".photo-grid__rail button")].map((b) => `${b.textContent}${b.getAttribute("aria-current") ? " (actual)" : ""}`),
+      );
+      t.expect(
+        "cuadricula-sale-con-tab",
+        next?.role !== "gridcell",
+        `Tab sale de la cuadrícula a «${next?.name}» (${next?.role}); raíl de años: ${rail.join(", ")}`,
+      );
+      // Lista/Galería and the slider, named.
+      const toggle = await page.evaluate(() =>
+        [...document.querySelectorAll("#layout-toggle button")].map((b) => `${b.getAttribute("aria-label")}=${b.getAttribute("aria-pressed")}`),
+      );
+      const slider = await t.axOf('document.querySelector("#grid-size-input")');
+      t.expect(
+        "cuadricula-controles",
+        toggle.length === 2 && slider?.role === "slider" && !!slider.name,
+        `Lista/Galería: ${toggle.join(", ")}; tamaño: ${slider?.role} «${slider?.name}»`,
+      );
+      // Personas: faces named with their count; ↓ and Intro open one.
+      await t.sidebar("Personas");
+      await page.evaluate(() => document.activeElement?.blur());
+      await t.press("ArrowDown");
+      const face = await t.focusedAX();
+      await t.press("Enter", 400);
+      await t.listed();
+      const opened = await t.crumb();
+      t.expect(
+        "caras-con-nombre",
+        face?.role === "gridcell" && /fotos?$/.test(face.name) && opened !== "Personas",
+        `Personas: ↓ en «${face?.name}» (${face?.role}); Intro abre «${opened}»`,
+      );
     },
   },
   {
