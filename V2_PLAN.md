@@ -213,9 +213,10 @@ eventos.
   dependencias (serde_json 1.0.157 por RUSTSEC-2026-0650, sha2 0.11.3, zip
   9.9.0); el esquema, los comandos y `capabilities` son los mismos, así que
   las salidas grabadas con la 2.2.0 siguen valiendo.
-- **Hasta la fase 7** la app de esta rama no arranca con el CLI incluido
-  (sigue siendo la 1.9.1): para probarla hace falta `O2CLOUD_CLI` apuntando a
-  una 2.2.0.
+- **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
+  él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
+  macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una
+  copia firmada con la misma identidad e identificador `es.dabi.o2cloud.cli`.
 
 Las funciones nuevas (`du`, filtros de `find`, espejo al disco, edición de
 etiquetas, enlaces a archivos) no entran en estas fases: se exponen desde el
