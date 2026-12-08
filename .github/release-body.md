@@ -30,32 +30,72 @@ this version over the old one:
 Search for «Cúmulo», not «O2», in Spotlight, the Start menu or your
 launcher. Downloads are now named `Cumulo_<version>_…`.
 
-## Changes
+## What's new in 1.0
 
-- **CLI 2.2.1.** Bundled and required; CLI 1.x is no longer supported.
-  The app reads the CLI's new JSON (schema 2). Nothing changes on screen,
-  but retries and O2's refusals are now told by O2's own status and error
-  codes rather than by the text of a message.
+**A new window.** Cúmulo looks and works like a Mac app now («Finder de hoy»):
+system font, line icons instead of emoji, a list edge to edge with more rows
+in view, and light and dark themes measured for contrast.
+
+- **A sidebar by task:** Archivos («O2 Cloud» and the folders you pin with
+  right-click › «Añadir a la barra lateral»), Fotos (Cámara, Momentos,
+  Lugares, Personas), Biblioteca (Música, Documentos), Enlaces compartidos and
+  Papelera, always in view; its footer shows what is going on and the space
+  used. Papelera and Enlaces are views now, not dialogs.
+- **Actividad**, a panel on the right that replaces the transfers popover
+  (⌥⌘L): what needs you first, with the whole message and one action
+  («Elegir…», «Reparar…», «Reintentar»), then what is running with real
+  progress, the queue and what finished. Pause and an expired session are
+  said once, at the top.
+- **Photos as photos:** Cámara, a moment, a place or a person open as a grid
+  by month with a year rail and a size slider (Lista/Galería to switch);
+  Personas shows faces. It stays smooth on accounts with tens of thousands of
+  photos.
+- **Música by its tags:** title, artist, album and length, albums with their
+  covers, and the player across the window. Documentos shows where each file
+  is.
+- **One toolbar** on macOS, in the title bar: back and forward, the path,
+  «Subir», reload, search that says where it looks (and offers the whole
+  account), and Actividad. The selection's actions are in a bar at the bottom.
+  A Spanish menu bar (full screen with ⌃⌘F, zoom, Ajustes with ⌘,). In narrow
+  or zoomed windows the sidebar becomes a drawer and dates give way to names.
+- **Everything by keyboard:** rename, move, copy and share from the selection
+  bar or the row's menu (Shift+F10), arrows in lists and grids, F6 between
+  sidebar, content and Actividad. Screen readers get names, states and
+  announcements of what finishes or needs attention.
+
+**Moving big folders.** O2 won't move a folder with more than 1,000 items at
+once. «Mover a…» now does it in parts on its own, as a job in Actividad that
+carries on after a pause, a restart or a new login, and never overwrites a
+file with the same name.
+
+## Under the hood
+
+- **CLI 2.2.1.** Bundled and required; CLI 1.x is no longer supported. The
+  app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
+  told by O2's own status and error codes rather than by a message's text.
+  On macOS the CLI is updated with the app (Settings no longer installs
+  one); Windows and Linux keep the update in Settings.
 - **The session moves to the system's keychain.** The first time this
-  version runs, the CLI moves the session's secrets from its `auth.json` into the
-  macOS Keychain, the Windows Credential Manager or the Secret Service on
+  version runs, the CLI moves the session's secrets from its `auth.json` into
+  the macOS Keychain, the Windows Credential Manager or the Secret Service on
   Linux (GNOME Keyring, KWallet); no new login is needed. After that,
-  **0.5.x can't read the session**: going back to it means logging in
-  again. On macOS the bundled CLI is now signed with the app's
-  certificate, so the keychain lets it in across updates: macOS may ask
-  once for your password («Permitir siempre»), not after every update. To
-  keep the session in `auth.json` instead (a NAS, a
-  server, jobs with no desktop), set `O2CLOUD_KEYCHAIN=0`.
-- **Stopping transfers cleanly.** Pausing, removing a job or quitting
-  asks the CLI to stop (it ends its output as cancelled) and only kills
-  it after 3 seconds.
-- **«Sincronizar carpeta…» respects the upload speed limit**, which it
-  had been left without.
-- **Fixes.** A session that expired, or a conflict that showed up, after
-  a retry marked the job as failed instead of waiting for the login or
-  asking; the Papelera failed to list when O2 didn't say its size.
-- **Linux:** the bundled CLI is now the official build, which runs on
-  Ubuntu 22.04 and later.
+  **0.5.x can't read the session**: going back to it means logging in again.
+  On macOS the bundled CLI is signed with the app's certificate, so the
+  keychain lets it in across updates: macOS may ask once for your password
+  («Permitir siempre»), not after every update. To keep the session in
+  `auth.json` instead (a NAS, a server, jobs with no desktop), set
+  `O2CLOUD_KEYCHAIN=0`.
+- **macOS 11 or later** (was 10.15).
+- **Stopping transfers cleanly.** Pausing, removing a job or quitting asks
+  the CLI to stop and only kills it after 3 seconds.
+- **«Sincronizar carpeta…» respects the upload speed limit**, which it had
+  been left without.
+- **Fixes.** A session that expired, or a conflict that showed up, after a
+  retry marked the job as failed instead of waiting for the login or asking;
+  the Papelera failed to list when O2 didn't say its size; the Lugares map
+  drew over dialogs.
+- **Linux:** the bundled CLI is now the official build, which runs on Ubuntu
+  22.04 and later.
 
 ## Downloads
 
@@ -66,7 +106,8 @@ launcher. Downloads are now named `Cumulo_<version>_…`.
 
 The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.1 CLI is
 included with every installer, so the app works without a separate CLI install.
-The app still accepts a newer 2.x CLI from Settings or `O2CLOUD_CLI`.
+On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
+`O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.
 
 Verify the downloads against the attached `SHA256SUMS.txt`:
 
