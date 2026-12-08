@@ -4,7 +4,8 @@ Rama `cli-v2-ux`, creada el 7 dic 2026 desde `main` en `b876d9b` (0.5.6,
 CLI 1.9.1). `main` sigue en 1.9.1 y recibe los arreglos urgentes mientras
 dure la migración.
 
-CLI objetivo: **2.2.0** (2.0.0 y 2.0.1 del 6 dic, 2.1.0 y 2.2.0 del 7 dic).
+CLI objetivo: **2.2.1** (2.0.0 y 2.0.1 del 6 dic; 2.1.0, 2.2.0 y 2.2.1 del 7
+dic; la 2.2.1 solo actualiza dependencias).
 
 ## Objetivo
 
@@ -16,7 +17,7 @@ CLI objetivo: **2.2.0** (2.0.0 y 2.0.1 del 6 dic, 2.1.0 y 2.2.0 del 7 dic).
 
 ## Decisiones tomadas
 
-- **Solo 2.x** (7 dic): la rama exige la 2.2.0 (`MIN_VERSION = "2.2.0"`,
+- **Solo 2.x** (7 dic): la rama exige la 2.2.1 (`MIN_VERSION = "2.2.1"`,
   `SUPPORTED_MAJOR = 2`) y lee solo el esquema 2. Sin adaptador 1.x: la 2.x
   mueve la sesión al llavero y una 1.x ya no la lee, así que volver a 1.9.1
   no sería gratis de todos modos. Un arreglo urgente se hace en `main`.
@@ -208,6 +209,10 @@ eventos.
   del MSI fijado (CI lo comprueba), `Conflicts`/`Replaces: o2-cloud` del
   `.deb` y nombres ASCII en la release (`Cumulo_<versión>_…`). Falta probarlo
   con instaladores reales: `PENDING_TESTS.md` §38.
+- **CLI 2.2.1** (8 dic): exigida e incluida en lugar de la 2.2.0. Solo cambian
+  dependencias (serde_json 1.0.157 por RUSTSEC-2026-0650, sha2 0.11.3, zip
+  9.9.0); el esquema, los comandos y `capabilities` son los mismos, así que
+  las salidas grabadas con la 2.2.0 siguen valiendo.
 - **Hasta la fase 7** la app de esta rama no arranca con el CLI incluido
   (sigue siendo la 1.9.1): para probarla hace falta `O2CLOUD_CLI` apuntando a
   una 2.2.0.

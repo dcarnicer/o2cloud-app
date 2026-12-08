@@ -22,7 +22,9 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 2.2.0 is the first the app reads: 2.0 gave every command
+/// with the app. 2.2.1 reads O2's answers with a serde_json that a JSON
+/// nested deep enough no longer overflows (RUSTSEC-2026-0650); nothing the
+/// app reads changed. 2.2.0 is the first the app reads: 2.0 gave every command
 /// one JSON output, schema 2 (`cli_schema`), and keeps the session where a
 /// 1.x can't read it, so no 1.x is used any more (V2_PLAN.md); 2.1 and 2.2
 /// edit labels and list links to files. It has everything 1.x brought:
@@ -60,7 +62,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "2.2.0";
+pub const MIN_VERSION: &str = "2.2.1";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -1403,19 +1405,19 @@ mod tests {
         let found = [cli("managed", "2.3.0"), cli("bundled", "2.3.0")];
         assert_eq!(chosen(&found), some("managed 2.3.0"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "2.2.0"), cli("bundled", "2.3.0")];
-        assert_eq!(chosen(&found), some("env 2.2.0"));
+        let found = [cli("env", "2.2.1"), cli("bundled", "2.3.0")];
+        assert_eq!(chosen(&found), some("env 2.2.1"));
         let found = [cli("env", "1.9.1"), cli("bundled", "2.3.0")];
         assert_eq!(chosen(&found), some("bundled 2.3.0"));
         // Unsupported ones (too old, another major) are skipped: a 1.x
         // left managed from an older app, or a 3.x.
-        let found = [cli("managed", "1.9.1"), cli("bundled", "2.2.0")];
-        assert_eq!(chosen(&found), some("bundled 2.2.0"));
-        let found = [cli("managed", "3.0.0"), cli("bundled", "2.2.0")];
-        assert_eq!(chosen(&found), some("bundled 2.2.0"));
+        let found = [cli("managed", "1.9.1"), cli("bundled", "2.2.1")];
+        assert_eq!(chosen(&found), some("bundled 2.2.1"));
+        let found = [cli("managed", "3.0.0"), cli("bundled", "2.2.1")];
+        assert_eq!(chosen(&found), some("bundled 2.2.1"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "2.2.0"), cli("system", "2.3.0")];
-        assert_eq!(chosen(&found), some("bundled 2.2.0"));
+        let found = [cli("bundled", "2.2.1"), cli("system", "2.3.0")];
+        assert_eq!(chosen(&found), some("bundled 2.2.1"));
         let found = [cli("system", "2.2.1")];
         assert_eq!(chosen(&found), some("system 2.2.1"));
         // An old one only if nothing is supported, to say what to update.
@@ -1628,19 +1630,20 @@ mod tests {
     }
 
     #[test]
-    fn requires_cli_2_2() {
+    fn requires_cli_2_2_1() {
         assert!(!version_supported("0.12.0"));
         assert!(!version_supported("not-a-version"));
         // 1.x writes schema 1, and can't read a session a 2.x moved.
         assert!(!version_supported("1.9.0"));
         assert!(!version_supported("1.9.1"));
         // Always the latest CLI, the one bundled: 2.0 brought schema 2,
-        // 2.1 label editing, 2.2 links to files.
+        // 2.1 label editing, 2.2 links to files, 2.2.1 the serde_json fix.
         assert!(!version_supported("2.0.0"));
         assert!(!version_supported("2.0.1"));
         assert!(!version_supported("2.1.0"));
-        assert!(version_supported("2.2.0"));
+        assert!(!version_supported("2.2.0"));
         assert!(version_supported("2.2.1"));
+        assert!(version_supported("2.2.2"));
         assert!(version_supported("2.10.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("3.0.0"));
@@ -1648,8 +1651,8 @@ mod tests {
 
     #[test]
     fn says_why_a_cli_is_not_used() {
-        let old = unsupported_version("El CLI", "2.1.0");
-        assert_eq!(old, "El CLI (2.1.0) es anterior a la versión mínima 2.2.0.");
+        let old = unsupported_version("El CLI", "2.2.0");
+        assert_eq!(old, "El CLI (2.2.0) es anterior a la versión mínima 2.2.1.");
         assert!(unsupported_version("El CLI", "1.9.1").contains("anterior"));
         let newer = unsupported_version("El CLI", "3.0.0");
         assert!(newer.contains("todavía no admite"), "{newer}");
@@ -1660,11 +1663,11 @@ mod tests {
     fn offers_updates_within_the_major_version() {
         assert!(update_offered("2.2.0", "2.2.1"));
         // From a 1.x left over, to the 2.x the app reads.
-        assert!(update_offered("1.9.1", "2.2.0"));
-        assert!(!update_offered("2.2.0", "2.2.0"));
+        assert!(update_offered("1.9.1", "2.2.1"));
+        assert!(!update_offered("2.2.1", "2.2.1"));
         assert!(!update_offered("2.3.0", "3.0.0"));
         assert!(!update_offered("1.9.1", "1.9.2"));
-        assert!(update_offered("unknown", "2.2.0"));
+        assert!(update_offered("unknown", "2.2.1"));
     }
 
     #[test]

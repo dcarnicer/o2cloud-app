@@ -12,7 +12,7 @@
 
 ## En curso: CLI 2.x y remozado de la app
 
-La migración al **esquema 2** del CLI (objetivo: 2.2.0) y la revisión de
+La migración al **esquema 2** del CLI (objetivo: 2.2.1) y la revisión de
 UX/UI van juntas, en la rama `cli-v2-ux` (desde el 7 dic 2026). `main`
 sigue en 1.9.x para los arreglos y rechaza 2.x a propósito
 (`SUPPORTED_MAJOR = 1`), así que Ajustes no ofrecerá la 2.x.
@@ -20,7 +20,7 @@ sigue en 1.9.x para los arreglos y rechaza 2.x a propósito
 En la rama:
 
 - solo esquema 2, sin compatibilidad con 1.x: la app exige e incluye la
-  **2.2.0** en las tres plataformas (en Linux, ahora el binario oficial, que
+  **2.2.1** en las tres plataformas (en Linux, ahora el binario oficial, que
   funciona desde Ubuntu 22.04);
 - la sesión pasa al llavero del sistema (Llavero de macOS, Administrador de
   credenciales de Windows, Secret Service en Linux) en la primera ejecución;

@@ -103,7 +103,7 @@ Tested on macOS 27 (Apple Silicon) against a real O2 Spain account:
 - Upload library: a snapshot was uploaded to, listed in, downloaded from and deleted from the real `/.o2cloud-gui/library/` folder; merge, fingerprint and prune unit tests pass. Syncing between two physical devices still needs an end-to-end run.
 - macOS bundle: the debug `.app` carries `NSPhotoLibraryUsageDescription` and `LSMinimumSystemVersion` (10.15 when this was checked; 11.0 since the minimum was raised for the redesign), so the Photos permission is declared where TCC looks for it.
 
-The bundled CLI is now **2.2.0** (JSON schema 2), and the app requires 2.2.0 or
+The bundled CLI is now **2.2.1** (JSON schema 2), and the app requires 2.2.1 or
 later within 2.x; 1.x is no longer supported. The session's secrets now live
 in the system's keychain (see [Session and keychain](#session-and-keychain)).
 The 0.2.1 macOS bundle was smoke-tested (app 0.2.1, CLI 1.3.1 in both slices);
@@ -155,7 +155,7 @@ Pending validation tests are tracked in [`PENDING_TESTS.md`](PENDING_TESTS.md). 
 - macOS 11 (Big Sur) or later, Windows 10/11 or Linux.
 - Rust 1.85+ and Node 22+ to build.
 - An O2 Cloud / Movistar Cloud account.
-- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 2.2.0 on macOS, Windows and Linux, and the app needs 2.2.0 or later within 2.x (Settings only offers updates within 2.x; 1.x is no longer supported); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
+- The `o2cloud` CLI from [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). Release installers bundle 2.2.1 on macOS, Windows and Linux, and the app needs 2.2.1 or later within 2.x (Settings only offers updates within 2.x; 1.x is no longer supported); local builds use `src-tauri/bin/<platform>/` when present, and the app can download the CLI from its GitHub release on first run.
 - A system keychain for the session (macOS Keychain, Windows Credential Manager, or a Secret Service such as GNOME Keyring or KWallet on Linux); without one the CLI keeps it in its `auth.json`.
 - On Windows: Microsoft Edge WebView2 Runtime (included in Windows 10/11; the installer can bootstrap it) and the Visual Studio 2022 Build Tools with the «Desktop development with C++» workload for the MSVC Rust target.
 - On Linux: WebKitGTK 4.1 and GTK 3 development packages; the full `apt` command is in [`LINUX.md`](LINUX.md).
@@ -251,7 +251,7 @@ git push origin v0.2.0
 
 CI verifies that the tag matches every version file, creates a draft release,
 builds macOS universal, Windows x64 and Linux x64, bundles the pinned `o2cloud`
-2.2.0 CLI, and uploads `SHA256SUMS.txt`. Review the draft, verify the
+2.2.1 CLI, and uploads `SHA256SUMS.txt`. Review the draft, verify the
 checksums and smoke-test the installers before publishing it.
 
 These artifacts are **not code-signed** with Apple or Windows certificates:
@@ -273,8 +273,8 @@ install 0.2.5 by hand once. The key and the release steps are in
 
 ## CLI management
 
-The app requires `o2cloud` **2.2.0 or newer within 2.x**; release builds bundle
-**2.2.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads
+The app requires `o2cloud` **2.2.1 or newer within 2.x**; release builds bundle
+**2.2.1**. 1.x is no longer supported: 2.0 changed the JSON the app reads
 (schema 2: one object per run, or events ending in `end`, with typed errors
 that carry O2's HTTP status and SAPI code; cancelling ends with exit 130)
 and moved the session's secrets to the system's keychain (see
@@ -343,7 +343,7 @@ row and doesn't take the wait for a stall, and if it didn't show up waits
 at least 10 minutes before trying again. 1.8.2 matches local names with O2's however their accents are encoded ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84)) in `upload`, `upload-dir` and its `--delete`, and cloud paths too, and no longer garbles a file renamed to a name with accents or «ñ» (`maÃ±ana`; none on the account). 1.9.0 adds `added` to `ls` and `find --json` (when a file was added to the account, unchanged by a rename or move; the app shows it as «Añadido» and sorts by it) and has `upload-dir --update` list what it changed (the app already shows its own dry run and counts). 1.9.1 fixes a Windows stack overflow and a run that waited for the session lock.
 Settings only offers updates within the supported major version (2.x),
 looking for the newest 2.x release rather than GitHub's «Latest» (a later
-1.x fix could become that); a 1.x CLI, or a 2.x older than 2.2.0, is
+1.x fix could become that); a 1.x CLI, or a 2.x older than 2.2.1, is
 detected but not used. On startup the app asks GitHub for the
 latest CLI; if it's newer, a notification links to Settings with
 «Actualizar CLI» ready (not when `O2CLOUD_CLI` is set, and nothing is said
@@ -399,11 +399,11 @@ This Windows build does not bundle the CLI. On first run Settings opens and
 `o2cloud-x86_64-pc-windows-msvc.zip` release published by `o2cloud-cli`, tests
 it against the account when there is an active session and makes it current.
 
-On Linux, the official 2.2.0 binary (`o2cloud-x86_64-unknown-linux-gnu`)
+On Linux, the official 2.2.1 binary (`o2cloud-x86_64-unknown-linux-gnu`)
 needs GLIBC 2.34 or later, so it runs on Ubuntu 22.04 and later. It is built
 on Ubuntu 24.04, and its only GLIBC 2.39 references are weak ones that the
 loader skips when they're missing. Earlier notes gave GLIBC 2.39 for 0.13
-and later; on 1.9.1 and 2.2.0 that figure comes only from those weak
+and later; on 1.9.1, 2.2.0 and 2.2.1 that figure comes only from those weak
 references. The published 0.9.0–0.12.0 binaries did need GLIBC 2.43. To
 build it from source instead, and place it at
 `src-tauri/bin/linux-x86_64/o2cloud`, see [`LINUX.md`](LINUX.md).
@@ -446,7 +446,7 @@ doesn't choose where the session goes; the CLI does.
 
 ### Bundled CLI
 
-Release builds bundle `o2cloud` **2.2.0** on every platform, the official
+Release builds bundle `o2cloud` **2.2.1** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -465,10 +465,12 @@ Each release build passes a platform-specific config
 (`src-tauri/tauri.{macos,windows,linux}.release.conf.json`) so an installer only
 contains its own CLI binary.
 
-The 2.2.0 CLI brings schema 2, the session in the keychain, the new
+The 2.2.1 CLI brings schema 2, the session in the keychain, the new
 commands above and 2.0.1's fixes (a file uploaded moments ago found after a
-link change, a renewal meanwhile no longer failing a run). Before that, it
-includes the fix for accounts with negative `creationdate`
+link change, a renewal meanwhile no longer failing a run); 2.2.1 itself only
+updates dependencies, among them serde_json for RUSTSEC-2026-0650 (a JSON
+nested deep enough could overflow the stack while O2's answers were read).
+Before that, it includes the fix for accounts with negative `creationdate`
 values ([o2cloud-cli#8](https://github.com/danielperez9430/o2cloud-cli/pull/8)),
 the download/ID/SAPI fixes from 0.9.0, the by-ID/path fast path from 0.10.0,
 the linear `ls` from 0.11.0, the file-list cache from 0.12.0, the pre-1970
@@ -486,7 +488,7 @@ With `--json` (`--format json`), each run prints one compact object on
 stdout, `{"schema":2,"command",…,"items":[…],"summary":{…},"error"?}`, with
 new IDs in each item's `ids`; with `--json-lines` (`--format jsonl`), one
 event per line, the last always `end`. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.2.0/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.2.1/docs/SCHEMA.md)).
 
 ## Known limitations
 
@@ -517,9 +519,9 @@ event per line, the last always `end`. The app reads schema 2 only
 - Syncing the library between two physical Macs has not been tested end to end yet.
 - The macOS build is not notarized. Local `app.sh` builds are ad-hoc signed; release builds use the project's self-signed certificate. Either way Gatekeeper warns on other Macs; notarization would need an Apple Developer ID.
 - The Windows installers are not code-signed. SmartScreen may warn; for personal use, build from source or use the unsigned installer. Release builds are unsigned as well.
-- Linux release packages are unsigned. They bundle the official 2.2.0 Linux CLI, which runs on Ubuntu 22.04 and later (GLIBC 2.34).
+- Linux release packages are unsigned. They bundle the official 2.2.1 Linux CLI, which runs on Ubuntu 22.04 and later (GLIBC 2.34).
 - macOS ARM64 is the main tested target. Windows x86_64 builds, its unit tests pass and the main flows were tested against a real O2 account; very large chunked transfers, cancellation/resume and session expiry still need a Windows run. Linux x86_64 builds and runs under WSL2, but uploads/downloads, the CLI login window and native desktop packaging still need a Linux run. The CLI publishes macOS, Linux x86_64 and Windows x86_64 binaries, plus static Linux x86_64 and ARM64 `-musl` builds without the login window or the keychain (for a NAS or a server); the app doesn't ship Linux ARM64.
-- The published `o2cloud-cli` Linux 0.8.0–0.12.0 binaries need GLIBC 2.43; 2.2.0 needs 2.34, and the release workflow checks it before bundling. Under WSLg, the CLI's login window fails; use a native Linux desktop, or copy a session made elsewhere with `O2CLOUD_KEYCHAIN=0` so that its `auth.json` holds all of it.
+- The published `o2cloud-cli` Linux 0.8.0–0.12.0 binaries need GLIBC 2.43; 2.2.1 needs 2.34, and the release workflow checks it before bundling. Under WSLg, the CLI's login window fails; use a native Linux desktop, or copy a session made elsewhere with `O2CLOUD_KEYCHAIN=0` so that its `auth.json` holds all of it.
 - The session lives in the system's keychain since CLI 2.0. Going back to a 0.5.x app (CLI 1.x) means logging in again, and on macOS the CLI is updated only with the app, so that the keychain doesn't ask for the password with each version (see [Session and keychain](#session-and-keychain)).
 - On Windows, upload progress comes from the CLI's `--json-lines` events, the same as on macOS; the old per-process I/O counters are gone.
 - Windows rejects some names that O2 accepts (`<>:"/\|?*`, `CON`, `PRN`, trailing dots/spaces, very long names). Downloads replace those characters and the saved file may have a slightly different name than the one shown in O2. Chunk temporary files use app-controlled names, so a remote part name cannot escape the download folder.
@@ -634,7 +636,7 @@ binary (the repo tracks the result as `src-tauri/bin/macos/o2cloud`):
 
 ```bash
 work="$(mktemp -d)"
-gh release download v2.2.0 --repo danielperez9430/o2cloud-cli --dir "$work" \
+gh release download v2.2.1 --repo danielperez9430/o2cloud-cli --dir "$work" \
   --pattern 'o2cloud-*-apple-darwin.tar.gz' --pattern SHA256SUMS
 (cd "$work" && shasum -a 256 --ignore-missing -c SHA256SUMS)
 for f in "$work"/o2cloud-*-apple-darwin.tar.gz; do
@@ -645,7 +647,7 @@ tar -xzf "$work/o2cloud-aarch64-apple-darwin.tar.gz" -C "$work/arm"
 tar -xzf "$work/o2cloud-x86_64-apple-darwin.tar.gz" -C "$work/intel"
 lipo -create "$work/arm/o2cloud" "$work/intel/o2cloud" \
   -output src-tauri/bin/macos/o2cloud
-src-tauri/bin/macos/o2cloud --version   # o2cloud 2.2.0
+src-tauri/bin/macos/o2cloud --version   # o2cloud 2.2.1
 ```
 
 Or build both architectures from source and combine them:
@@ -653,7 +655,7 @@ Or build both architectures from source and combine them:
 ```bash
 git clone https://github.com/danielperez9430/o2cloud-cli.git
 cd o2cloud-cli
-git checkout v2.2.0
+git checkout v2.2.1
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 cargo build --release --target aarch64-apple-darwin
 cargo build --release --target x86_64-apple-darwin

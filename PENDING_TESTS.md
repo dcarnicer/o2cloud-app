@@ -1217,6 +1217,13 @@ para un NAS, un servidor o tareas sin escritorio). La rama sale entera como
       la biblioteca de la 0.5.6, entra sola con las cookies de su ventana de
       acceso (la 2.2.0 guarda la sesión en el llavero, sin diálogos) y se usa
       con normalidad.
+- [x] CLI 2.2.1 (8 dic), exigida e incluida: solo dependencias (serde_json
+      1.0.157 por RUSTSEC-2026-0650, sha2, zip), mismo esquema y comandos.
+      Los cuatro archivos, comprobados con `SHA256SUMS`, los digest de la
+      API de GitHub y `gh attestation verify` (`v2.2.1`, `0e844e3`); cada
+      rebanada de la universal idéntica a la oficial, `--version` 2.2.1,
+      `capabilities` con el esquema 2 y Linux hasta `GLIBC_2.34`. No cambia
+      nada de comportamiento: lo probado arriba con la 2.2.0 sigue valiendo.
 - [ ] Llavero con la release: la app publicada (CLI firmado en CI con el
       certificado propio) al actualizar desde la 0.5.6 mueve la sesión sin
       volver a entrar y sin preguntar; tras una segunda release con otro CLI,
@@ -1226,7 +1233,7 @@ para un NAS, un servidor o tareas sin escritorio). La rama sale entera como
       Linux, Ajustes sigue ofreciendo e instalando la 2.x más nueva.
 - [ ] Volver a la 0.5.6 después: pide entrar de nuevo, y la 2.x vuelve a
       mover la sesión al llavero.
-- [ ] Windows: la 2.2.0 incluida, la sesión en el Administrador de
+- [ ] Windows: la 2.2.1 incluida, la sesión en el Administrador de
       credenciales, una subida y una descarga.
 - [ ] Linux: el binario oficial en Ubuntu 22.04 y 24.04 (`.deb` y AppImage),
       con Secret Service y sin él (todo en `auth.json`).

@@ -14,7 +14,7 @@ abre y funciona fuera de macOS/Windows.
 - WebKitGTK 4.1 y GTK 3.
 - CLI `o2cloud 0.8.0` de [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli)
   compilado desde el código fuente (ver más abajo). Las pruebas de este
-  documento se hicieron con 0.8.0. Ahora la app exige e incluye la **2.2.0**
+  documento se hicieron con 0.8.0. Ahora la app exige e incluye la **2.2.1**
   (esquema 2 del JSON); la 1.x ya no sirve. Las releases llevan el binario
   oficial `x86_64-unknown-linux-gnu`, que pide GLIBC 2.34 y funciona desde
   Ubuntu 22.04 (ver [CLI de Linux](#cli-de-linux)).
@@ -95,7 +95,7 @@ al crear la ventana.
 
 ## CLI de Linux
 
-Las releases incluyen el binario oficial de la 2.2.0
+Las releases incluyen el binario oficial de la 2.2.1
 (`o2cloud-x86_64-unknown-linux-gnu.tar.gz`), comprobado con el SHA-256 de su
 `SHA256SUMS`. Se compila en Ubuntu 24.04, pero lo que exige de glibc acaba en
 `GLIBC_2.34`: sus dos referencias a `GLIBC_2.39` (`pidfd_spawnp` y
@@ -108,9 +108,10 @@ objdump -p o2cloud | awk '$4 ~ /^GLIBC_/ && $2 != "0x02" {print $4}' | sort -uV 
 # GLIBC_2.34   (0x02 marca una referencia débil)
 ```
 
-Las notas anteriores decían que desde la 0.13 pedía `GLIBC_2.39`; en la 1.9.1
-y la 2.2.0 esa cifra sale solo de esas referencias débiles. Hasta la 0.5.x la
-app compilaba el CLI desde el código fuente en Ubuntu 22.04 por eso.
+Las notas anteriores decían que desde la 0.13 pedía `GLIBC_2.39`; en la
+1.9.1, la 2.2.0 y la 2.2.1 esa cifra sale solo de esas referencias débiles.
+Hasta la 0.5.x la app compilaba el CLI desde el código fuente en Ubuntu 22.04
+por eso.
 
 Los binarios `-musl` (x86_64 y aarch64) son estáticos y no piden glibc, pero
 no tienen ventana de login ni llavero: son para un NAS o un servidor, no para
@@ -127,10 +128,10 @@ Para compilar el CLI desde el código fuente (en un sistema más antiguo, o
 para no depender del binario publicado):
 
 ```bash
-git clone --depth 1 --branch v2.2.0 \
+git clone --depth 1 --branch v2.2.1 \
   https://github.com/danielperez9430/o2cloud-cli.git ~/o2cloud-cli
 cd ~/o2cloud-cli
-git rev-parse HEAD   # 634f0cc83065ff05b1bbe8a779fab745f9c907ab
+git rev-parse HEAD   # 0e844e3d899daf2913fc81b7d88a87af83807aa4
 source "$HOME/.cargo/env"
 cargo build --release --locked
 
@@ -227,6 +228,6 @@ la app.
 - Probar subida, descarga, borrado y troceado en Linux.
 - Generar bundles `.deb`/AppImage y revisar iconos/recursos (y la
   actualización de `o2-cloud` 0.5.6 a `cumulo`, `PENDING_TESTS.md` §38).
-- Probar el binario oficial 2.2.0 que llevan las releases en Ubuntu 22.04 y
+- Probar el binario oficial 2.2.1 que llevan las releases en Ubuntu 22.04 y
   24.04: login, la sesión en el Secret Service (GNOME Keyring, KWallet) y sin
   él (todo en `auth.json`).

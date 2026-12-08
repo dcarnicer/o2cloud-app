@@ -32,7 +32,7 @@ launcher. Downloads are now named `Cumulo_<version>_…`.
 
 ## Changes
 
-- **CLI 2.2.0.** Bundled and required; CLI 1.x is no longer supported.
+- **CLI 2.2.1.** Bundled and required; CLI 1.x is no longer supported.
   The app reads the CLI's new JSON (schema 2). Nothing changes on screen,
   but retries and O2's refusals are now told by O2's own status and error
   codes rather than by the text of a message.
@@ -64,7 +64,7 @@ launcher. Downloads are now named `Cumulo_<version>_…`.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.1 CLI is
 included with every installer, so the app works without a separate CLI install.
 The app still accepts a newer 2.x CLI from Settings or `O2CLOUD_CLI`.
 
