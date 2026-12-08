@@ -154,6 +154,10 @@ pub struct LogicalFile {
     pub parts: Vec<PartRef>,
     /// True when chunks exist but the manifest is missing.
     pub incomplete: bool,
+    /// The folder it is in, where a view gathers files from all over the
+    /// account (Documentos); none in a folder's own listing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -176,6 +180,23 @@ pub struct VirtualFolder {
     /// An album's artist, or «Varios artistas».
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist: Option<String>,
+    /// Where a person's face is in `preview` (CLI 2.1): the page cuts a
+    /// round face out of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<FaceBox>,
+    /// A label's cover, large (about 1440 px; CLI 2.1), a signed O2 URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+}
+
+/// Where a face is in a picture, as fractions of its width (`x`, `w`) and
+/// height (`y`, `h`) from its top left corner (`labels --json`'s `face`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct FaceBox {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 /// A point on the map.
@@ -202,6 +223,9 @@ pub struct Track {
     /// Its album in Música: it opens as `media:music-album:<album_key>`.
     #[serde(default, skip_deserializing)]
     pub album_key: String,
+    /// Its cover, if O2 has one (a signed O2 URL).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
 }
 
 /// A song's tags, as `o2cloud media music --json` gives them (from CLI
@@ -243,6 +267,10 @@ pub struct LogicalListing {
     /// background after showing it.
     #[serde(default)]
     pub stale: bool,
+    /// Música's songs with their tags, durations and links: the columns of
+    /// its table and the player, without asking the CLI again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

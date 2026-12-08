@@ -1262,6 +1262,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             normal_id: None,
             parts: refs,
             incomplete: false,
+            folder_path: None,
         });
     }
 
@@ -1277,6 +1278,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             normal_id: Some(file.id),
             parts: Vec::new(),
             incomplete: false,
+            folder_path: None,
         });
     }
 
@@ -1311,6 +1313,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             normal_id: None,
             parts: refs,
             incomplete: manifest.is_none(),
+            folder_path: None,
         });
     }
 
@@ -1329,6 +1332,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             normal_id: None,
             parts: Vec::new(),
             incomplete: true,
+            folder_path: None,
         });
     }
 
@@ -1347,6 +1351,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             normal_id: None,
             parts: Vec::new(),
             incomplete: true,
+            folder_path: None,
         });
     }
 

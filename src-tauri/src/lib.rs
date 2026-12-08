@@ -81,6 +81,7 @@ pub fn run() {
             commands::list_dir,
             commands::label_slides,
             commands::music_tracks,
+            commands::video_durations,
             commands::create_folder,
             commands::photos_access_status,
             commands::photos_request_access,

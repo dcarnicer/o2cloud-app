@@ -17,7 +17,7 @@ use crate::library::{self, NewUpload, UploadLibrary};
 use crate::photos;
 use crate::transfer::{self, ExistingFiles, UploadOutcome};
 use crate::types::{
-    AccountItem, AppSettings, CliInfo, CliRelease, CliStorage, ListedItem, ListingSummary,
+    AccountItem, AppSettings, CliInfo, CliRelease, CliStorage, FaceBox, ListedItem, ListingSummary,
     Location, LogicalFile, LogicalListing, LsResponse, MkdirOutput, RemoteFile, RemoteFolder,
     SessionStatus, Slide, SongTags, StatusSummary, StorageSpace, Track, TransferProgress,
     VirtualFolder,
@@ -1276,6 +1276,8 @@ fn year_folders(files: &[LogicalFile]) -> Vec<VirtualFolder> {
         location: None,
         date: None,
         artist: None,
+        face: None,
+        preview: None,
     });
     for (year, count, size) in years {
         let key = if year == "Sin fecha" {
@@ -1293,6 +1295,8 @@ fn year_folders(files: &[LogicalFile]) -> Vec<VirtualFolder> {
             location: None,
             date: None,
             artist: None,
+            face: None,
+            preview: None,
         });
     }
     folders
@@ -1313,15 +1317,28 @@ async fn media_files(
         let media: Envelope<Item, serde_json::Value> =
             cli::run_envelope_ok(app, cli_path, &args).await?;
         let files = media.items.into_iter().filter_map(RemoteFile::from_item);
-        return Ok(media_listing(files.collect()));
+        return Ok(located_listing(files.collect()));
     }
     let songs = shown_songs(cli_songs(app, cli_path).await?);
+    Ok(music_listing(songs))
+}
+
+/// Música's listing: every song (with its tags, for its table and the
+/// player), its albums and its folders.
+fn music_listing(songs: Vec<CliSong>) -> LogicalListing {
+    let tracks = tracks_of(songs.clone());
     let mut folders = music_albums(&songs);
     let files: Vec<RemoteFile> = songs.into_iter().map(|song| song.file).collect();
     folders.extend(music_folders(&files));
     let mut listing = media_listing(files);
     listing.virtual_folders = folders;
-    Ok(listing)
+    listing.tracks = tracks;
+    listing
+}
+
+/// Only O2's own HTTPS links reach the page.
+fn o2_link(url: Option<String>) -> Option<String> {
+    url.filter(|u| u.starts_with("https://cloud.o2online.es/"))
 }
 
 /// A file as `o2cloud media <kind> --json` lists it (schema 2): what the
@@ -1336,6 +1353,9 @@ struct MediaItem {
     /// Seconds.
     #[serde(default)]
     duration: Option<f64>,
+    /// A signed O2 URL of its picture (a song's cover, if O2 has one).
+    #[serde(default)]
+    thumbnail: Option<String>,
     #[serde(flatten)]
     tags: SongTags,
 }
@@ -1347,6 +1367,8 @@ struct CliSong {
     tags: SongTags,
     url: Option<String>,
     duration: Option<f64>,
+    /// Its cover, an O2 link.
+    thumbnail: Option<String>,
 }
 
 impl CliSong {
@@ -1357,6 +1379,7 @@ impl CliSong {
             tags: media.tags,
             url: media.url,
             duration: media.duration,
+            thumbnail: o2_link(media.thumbnail),
         })
     }
 }
@@ -1451,6 +1474,8 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
         key: &'a str,
         name: Option<&'a str>,
         artist: Option<&'a str>,
+        /// The first cover O2 has of its songs.
+        cover: Option<&'a str>,
         files: u64,
         size: u64,
     }
@@ -1464,6 +1489,7 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
                 key,
                 name: None,
                 artist: None,
+                cover: None,
                 files: 0,
                 size: 0,
             });
@@ -1471,6 +1497,7 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
         entry.size += song.file.size.unwrap_or(0);
         entry.name = entry.name.or(song.tags.album.as_deref());
         entry.artist = entry.artist.or(song.tags.artist.as_deref());
+        entry.cover = entry.cover.or(song.thumbnail.as_deref());
     }
     albums
         .into_iter()
@@ -1480,7 +1507,8 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
             files: album.files,
             size: album.size,
             kind: "music-album".into(),
-            thumbnail: None,
+            // «Sin álbum» is no album: no cover of one of its songs.
+            thumbnail: album.cover.filter(|_| !no_album).map(String::from),
             location: None,
             date: None,
             artist: if no_album {
@@ -1490,6 +1518,8 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
             } else {
                 album.artist.map(String::from)
             },
+            face: None,
+            preview: None,
         })
         .collect()
 }
@@ -1505,8 +1535,12 @@ async fn music_album_files(
 }
 
 /// `music_album_files`' listing: by track number, then by name; those
-/// without a number last.
+/// without a number last. With the songs' tags, for its table.
 fn album_listing(songs: Vec<CliSong>, key: &str) -> LogicalListing {
+    let album_tracks: Vec<Track> = tracks_of(songs.clone())
+        .into_iter()
+        .filter(|track| track.album_key == key)
+        .collect();
     let keys = album_keys(&songs);
     let mut tracks = HashMap::new();
     let in_album: Vec<RemoteFile> = songs
@@ -1527,6 +1561,7 @@ fn album_listing(songs: Vec<CliSong>, key: &str) -> LogicalListing {
             .and_then(|id| tracks.get(&id).copied())
             .unwrap_or(u32::MAX)
     });
+    listing.tracks = album_tracks;
     listing
 }
 
@@ -1538,12 +1573,24 @@ async fn music_folder_files(
     folder: &str,
 ) -> Result<LogicalListing, String> {
     let songs = cli_songs(app, cli_path).await?;
-    let in_folder = songs
+    Ok(music_folder_listing(songs, folder))
+}
+
+/// `music_folder_files`' listing, with the songs' tags.
+fn music_folder_listing(songs: Vec<CliSong>, folder: &str) -> LogicalListing {
+    let in_folder = |path: Option<&str>| folder_of(path.unwrap_or("/")) == folder;
+    let tracks = tracks_of(songs.clone())
+        .into_iter()
+        .filter(|track| in_folder(track.path.as_deref()))
+        .collect();
+    let files = songs
         .into_iter()
         .map(|song| song.file)
-        .filter(|f| folder_of(f.path.as_deref().unwrap_or("/")) == folder)
+        .filter(|f| in_folder(f.path.as_deref()))
         .collect();
-    Ok(media_listing(in_folder))
+    let mut listing = media_listing(files);
+    listing.tracks = tracks;
+    listing
 }
 
 /// The folder a file is in, from its path: `/a/b/x.mp3` → `/a/b`,
@@ -1582,6 +1629,8 @@ fn music_folders(files: &[RemoteFile]) -> Vec<VirtualFolder> {
             location: None,
             date: None,
             artist: None,
+            face: None,
+            preview: None,
         })
         .collect()
 }
@@ -1597,7 +1646,31 @@ fn media_listing(files: Vec<RemoteFile>) -> LogicalListing {
         warnings,
         virtual_folders: Vec::new(),
         stale: false,
+        tracks: Vec::new(),
     }
+}
+
+/// As `media_listing`, each file with the folder it is in (Documentos'
+/// «Ubicación»): grouped folder by folder, as a search's.
+fn located_listing(files: Vec<RemoteFile>) -> LogicalListing {
+    let mut by_folder: std::collections::BTreeMap<String, Vec<RemoteFile>> = Default::default();
+    for file in shown_media(files) {
+        let folder = folder_of(file.path.as_deref().unwrap_or("/")).to_string();
+        by_folder.entry(folder).or_default().push(file);
+    }
+    let mut listing = media_listing(Vec::new());
+    for (folder, files) in by_folder {
+        let (logical, warnings) = transfer::group_logical_files(files);
+        listing.warnings.extend(warnings);
+        listing
+            .files
+            .extend(logical.into_iter().map(|file| LogicalFile {
+                folder_path: Some(folder.clone()),
+                ..file
+            }));
+    }
+    listing.files.sort_by_key(|file| file.name.to_lowercase());
+    listing
 }
 
 /// The media files to show: not those in hidden folders.
@@ -1656,6 +1729,7 @@ fn tracks_of(songs: Vec<CliSong>) -> Vec<Track> {
                 duration: song.duration,
                 url,
                 tags: song.tags,
+                thumbnail: song.thumbnail,
             })
         })
         .collect()
@@ -1719,6 +1793,12 @@ struct CliLabel {
     count: Option<u64>,
     #[serde(default)]
     thumbnail: Option<String>,
+    /// The cover, large (about 1440 px; CLI 2.1).
+    #[serde(default)]
+    preview: Option<String>,
+    /// Where a person's face is in the cover (CLI 2.1).
+    #[serde(default)]
+    face: Option<FaceBox>,
     #[serde(default)]
     location: Option<Location>,
 }
@@ -1766,12 +1846,23 @@ fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
                 // The page shows a moment's day next to its name.
                 date: label.item.date.filter(|_| kind == "moments"),
                 // Only O2's own HTTPS URLs reach the page.
-                thumbnail: label
-                    .thumbnail
-                    .filter(|u| u.starts_with("https://cloud.o2online.es/")),
+                thumbnail: o2_link(label.thumbnail),
                 location: label.location,
                 artist: None,
+                // A face is only of use with the picture it is in, and
+                // only a sensible box (fractions of it) is drawn.
+                face: label
+                    .face
+                    .filter(|_| kind == "people")
+                    .filter(face_in_picture),
+                preview: o2_link(label.preview),
             })
+        })
+        .map(|mut folder| {
+            if folder.preview.is_none() {
+                folder.face = None;
+            }
+            folder
         })
         .collect();
     LogicalListing {
@@ -1781,7 +1872,16 @@ fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
         warnings,
         virtual_folders,
         stale: false,
+        tracks: Vec::new(),
     }
+}
+
+/// A face box inside its picture, with some size: what the page can cut.
+fn face_in_picture(face: &FaceBox) -> bool {
+    let inside = |at: f64, size: f64| {
+        at.is_finite() && size.is_finite() && at >= 0.0 && size > 0.0 && at + size <= 1.0 + 1e-6
+    };
+    inside(face.x, face.w) && inside(face.y, face.h)
 }
 
 /// The photos and videos of the label `id`, as files of their own (they
@@ -1799,7 +1899,51 @@ async fn label_files(app: &AppHandle, cli_path: &Path, id: &str) -> Result<Logic
         warnings,
         virtual_folders: Vec::new(),
         stale: false,
+        tracks: Vec::new(),
     })
+}
+
+/// How long a video lasts, for the badge on its thumbnail in the photo grid.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct VideoDuration {
+    pub id: u64,
+    /// Seconds.
+    pub duration: f64,
+}
+
+/// What the grid reads of `media videos --json`: each video's ID and how
+/// long it is; those O2 doesn't say leave no badge text.
+fn video_durations_of(items: Vec<MediaItem>) -> Vec<VideoDuration> {
+    items
+        .into_iter()
+        .filter_map(|media| {
+            let duration = media.duration.filter(|d| d.is_finite() && *d > 0.0)?;
+            Some(VideoDuration {
+                id: media.item.id()?,
+                duration,
+            })
+        })
+        .collect()
+}
+
+/// The length of every video of the account (`o2cloud media videos
+/// --json`), asked for once when a photo grid with videos opens: `ls`
+/// doesn't say it, and the badge of a video in the grid does.
+#[tauri::command]
+pub async fn video_durations(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<VideoDuration>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args = vec![
+        "media".to_string(),
+        "videos".to_string(),
+        "--json".to_string(),
+    ];
+    let videos: Envelope<MediaItem, serde_json::Value> =
+        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    Ok(video_durations_of(videos.items))
 }
 
 /// A label's files (`labels <id> --json`), those with a name.
@@ -1920,9 +2064,10 @@ pub async fn list_dir(
 
     match virtual_path.as_deref() {
         Some("camera") => {
+            // Its years (the list) and all its photos and videos (the
+            // grid, by month): the page shows one or the other.
             files.retain(is_camera);
             virtual_folders = year_folders(&files);
-            files.clear();
         }
         Some(key) if key.starts_with("camera/") => {
             files.retain(is_camera);
@@ -1951,6 +2096,8 @@ pub async fn list_dir(
                         location: None,
                         date: None,
                         artist: None,
+                        face: None,
+                        preview: None,
                     });
                 }
                 files = other;
@@ -1977,6 +2124,7 @@ pub async fn list_dir(
         warnings,
         virtual_folders,
         stale,
+        tracks: Vec::new(),
     })
 }
 
@@ -5571,6 +5719,132 @@ mod tests {
     }
 
     #[test]
+    fn documents_say_where_each_file_is() {
+        let media: Envelope<Item, serde_json::Value> = cli2_envelope("media-documents.json");
+        let files = media
+            .items
+            .into_iter()
+            .filter_map(RemoteFile::from_item)
+            .collect();
+        let listing = located_listing(files);
+        let shown: Vec<_> = listing
+            .files
+            .iter()
+            .map(|f| (f.name.as_str(), f.folder_path.as_deref()))
+            .collect();
+        // By name, the hidden library left out, a file in parts whole.
+        assert_eq!(
+            shown,
+            [
+                ("factura 2024.pdf", Some("/Documentos")),
+                ("notas.txt", Some("/")),
+                ("vacaciones.mov", Some("/Fotos")),
+            ]
+        );
+        let json = serde_json::to_value(&listing).unwrap();
+        assert_eq!(json["files"][0]["folder_path"], "/Documentos");
+        // A folder's own listing says nothing of it, as before.
+        assert!(serde_json::to_value(media_listing(Vec::new())).unwrap().get("tracks").is_none());
+        let plain = serde_json::to_value(&listing.files[0]).unwrap();
+        assert_eq!(plain["name"], "factura 2024.pdf");
+    }
+
+    #[test]
+    fn people_come_with_their_face() {
+        let people = label_listing("people", cli2_items("labels-people.json"));
+        let first = &people.virtual_folders[0];
+        assert_eq!(
+            first.face,
+            Some(FaceBox {
+                x: 0.4,
+                y: 0.2,
+                w: 0.15,
+                h: 0.225
+            })
+        );
+        assert_eq!(
+            first.preview.as_deref(),
+            Some("https://cloud.o2online.es/sapi/download/picture?action=get&k=thumb-101-l")
+        );
+        let json = serde_json::to_value(first).unwrap();
+        assert_eq!(json["face"]["w"], 0.15);
+        // A moment has a large cover but no face.
+        let moment = &label_listing("moments", cli2_items("labels-moments.json")).virtual_folders[0];
+        assert!(moment.face.is_none());
+        assert!(moment.preview.is_some());
+        assert!(serde_json::to_value(moment).unwrap().get("face").is_none());
+        // No face without its picture, nor one outside it; nor someone else's link.
+        let labels: Vec<CliLabel> = serde_json::from_str(
+            r#"[{"kind":"label","ids":[1],"name":"A","count":1,"face":{"x":0.1,"y":0.1,"w":0.2,"h":0.2},"preview":null},
+                {"kind":"label","ids":[2],"name":"B","count":1,"face":{"x":0.9,"y":0.1,"w":0.3,"h":0.2},"preview":"https://cloud.o2online.es/p"},
+                {"kind":"label","ids":[3],"name":"C","count":1,"face":{"x":0.1,"y":0.1,"w":0.2,"h":0.2},"preview":"https://evil.example/p"},
+                {"kind":"label","ids":[4],"name":"D","count":1,"face":{"x":0.1,"y":0.1,"w":0.2,"h":0.2},"preview":"https://cloud.o2online.es/q"}]"#,
+        )
+        .unwrap();
+        let folders = label_listing("people", labels).virtual_folders;
+        let faces: Vec<_> = folders.iter().map(|f| (f.face.is_some(), f.preview.is_some())).collect();
+        assert_eq!(faces, [(false, false), (false, true), (false, false), (true, true)]);
+    }
+
+    #[test]
+    fn music_listing_has_the_tags_and_covers() {
+        let songs = music_items(
+            r#"[{"kind":"file","ids":[1],"name":"a.mp3","path":"/Mix/a.mp3","duration":200,"url":"https://cloud.o2online.es/a","thumbnail":"https://cloud.o2online.es/cover-a","title":"A","artist":"X","album":"Mix","track":2},
+                {"kind":"file","ids":[2],"name":"b.mp3","path":"/Mix/b.mp3","duration":100,"url":"https://cloud.o2online.es/b","thumbnail":"https://evil.example/cover","title":"B","artist":"X","album":"Mix","track":1},
+                {"kind":"file","ids":[3],"name":"c.mp3","path":"/Sueltas/c.mp3","duration":50,"url":"https://cloud.o2online.es/c","thumbnail":"https://cloud.o2online.es/cover-c"}]"#,
+        );
+        let listing = music_listing(songs.clone());
+        // Every song's tags for the table (and the player).
+        let tracks: Vec<_> = listing.tracks.iter().map(|t| (t.id, t.tags.title.as_deref())).collect();
+        assert_eq!(tracks, [(1, Some("A")), (2, Some("B")), (3, None)]);
+        assert_eq!(listing.tracks[0].thumbnail.as_deref(), Some("https://cloud.o2online.es/cover-a"));
+        // Not someone else's link.
+        assert_eq!(listing.tracks[1].thumbnail, None);
+        // An album's cover is its first song's; «Sin álbum» has none.
+        let albums: Vec<_> = listing
+            .virtual_folders
+            .iter()
+            .filter(|f| f.kind == "music-album")
+            .map(|f| (f.name.as_str(), f.thumbnail.as_deref()))
+            .collect();
+        assert_eq!(
+            albums,
+            [("Mix", Some("https://cloud.o2online.es/cover-a")), ("Sin álbum", None)]
+        );
+        // An album and a folder, with their own songs' tags.
+        let album = album_listing(songs.clone(), "x\u{1f}mix");
+        let order: Vec<_> = album.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(order, ["b.mp3", "a.mp3"]);
+        assert_eq!(album.tracks.iter().map(|t| t.id).collect::<Vec<_>>(), [1, 2]);
+        let folder = music_folder_listing(songs, "/Sueltas");
+        assert_eq!(folder.files.len(), 1);
+        assert_eq!(folder.tracks.iter().map(|t| t.id).collect::<Vec<_>>(), [3]);
+        let json = serde_json::to_value(&folder).unwrap();
+        assert_eq!(json["tracks"][0]["thumbnail"], "https://cloud.o2online.es/cover-c");
+    }
+
+    #[test]
+    fn video_lengths_for_the_grid() {
+        let items: Vec<MediaItem> = serde_json::from_str(
+            r#"[{"kind":"file","ids":[104],"name":"video.mp4","type":"video","duration":42.5},
+                {"kind":"file","ids":[105],"name":"sin.mp4","type":"video","duration":null},
+                {"kind":"file","ids":[106],"name":"cero.mp4","type":"video","duration":0},
+                {"kind":"file","ids":[],"name":"sin-id.mp4","type":"video","duration":10}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            video_durations_of(items),
+            [VideoDuration {
+                id: 104,
+                duration: 42.5
+            }]
+        );
+        // `media photos` lists its items in the same shape.
+        let photos: Envelope<MediaItem, serde_json::Value> = cli2_envelope("media-photos.json");
+        assert!(video_durations_of(photos.items).is_empty());
+    }
+
+    #[test]
     fn indexes_files_in_parts_whole() {
         // As in /Videos: IMG_0002.MOV in two of the app's parts.
         let files: Vec<RemoteFile> = serde_json::from_str(
@@ -6875,6 +7149,7 @@ mod tests {
             normal_id: Some(id),
             parts: vec![],
             incomplete: false,
+            folder_path: None,
         };
         // The root folder has 10–13; 10 and 13 were uploaded from Photos.
         let filter = CameraFilter {
@@ -7064,6 +7339,7 @@ mod tests {
             normal_id: Some(1),
             parts: vec![],
             incomplete: false,
+            folder_path: None,
         }
     }
 

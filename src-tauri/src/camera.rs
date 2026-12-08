@@ -102,6 +102,7 @@ mod tests {
             normal_id: Some(1),
             parts: vec![],
             incomplete: false,
+            folder_path: None,
         }
     }
 
