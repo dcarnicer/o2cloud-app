@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +15,13 @@ const MAX_DISK_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Keep the disk cache small: the root listing alone can be several MB.
 const MAX_DISK_ENTRIES: usize = 8;
 const MAX_DISK_BYTES: usize = 32 * 1024 * 1024;
+/// How long an account-wide read (`labels`, `media <kind>`) is answered
+/// from what it printed: going back to Personas, or into a Música album,
+/// doesn't ask the service again.
+pub const READ_TTL: Duration = Duration::from_secs(90);
+/// At most this many reads are kept (each moment, place or person opened
+/// is one): the oldest go first.
+const MAX_READS: usize = 32;
 
 #[derive(Debug, Clone)]
 pub struct CachedListing {
@@ -40,10 +47,15 @@ struct Inner {
     entries: HashMap<String, StoredEntry>,
 }
 
+/// The folder listings (kept on disk too) and the account-wide reads
+/// (`ReadCache`, in memory only). What makes a listing stale or gone
+/// (`mark_all_stale`, `remove_entries`, `clear`: something in the account
+/// changed) forgets the reads too.
 pub struct ListingCache {
     inner: Mutex<Inner>,
     path: Option<PathBuf>,
     save_lock: Mutex<()>,
+    reads: ReadCache,
 }
 
 impl Default for ListingCache {
@@ -62,6 +74,7 @@ impl ListingCache {
             inner: Mutex::new(Inner::default()),
             path,
             save_lock: Mutex::new(()),
+            reads: ReadCache::default(),
         };
         let Some(stored) = stored else {
             return cache;
@@ -116,6 +129,7 @@ impl ListingCache {
     /// many places, but deleting the cache would make the next root open wait
     /// for the whole-account `ls` again.
     pub fn mark_all_stale(&self) {
+        self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
         let stale_at = now_ms().saturating_sub(TTL.as_millis() as u64);
         for entry in inner.entries.values_mut() {
@@ -159,6 +173,7 @@ impl ListingCache {
         folder_ids: &HashSet<u64>,
         service: Service,
     ) {
+        self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
         for entry in inner
             .entries
@@ -191,8 +206,30 @@ impl ListingCache {
     /// Forget every listing. Called after anything that can affect the
     /// account, such as login or logout.
     pub fn clear(&self) {
+        self.reads.clear();
         self.inner.lock().unwrap().entries.clear();
         self.save();
+    }
+
+    /// What the account-wide read `args` printed in `service`'s account,
+    /// less than `READ_TTL` ago; else when the read starts, for
+    /// `keep_read` (`ReadCache::cleared`).
+    pub fn read(&self, service: Service, args: &[String]) -> Result<String, u64> {
+        self.reads.get(service, args, Instant::now())
+    }
+
+    /// Keep what the read `args` printed in `service`'s account, unless the
+    /// reads were forgotten since it started (`read`'s `Err`): it may say
+    /// what was before the change.
+    pub fn keep_read(&self, service: Service, args: &[String], stdout: String, started: u64) {
+        self.reads.put(service, args, stdout, started, Instant::now());
+    }
+
+    /// Forget the account-wide reads, and only them: something changed in
+    /// the account that the folder listings already show, or don't have
+    /// (a folder made, the trash emptied, «Recargar» in Personas).
+    pub fn forget_reads(&self) {
+        self.reads.clear();
     }
 
     fn save(&self) {
@@ -245,6 +282,64 @@ impl ListingCache {
             }
             let _ = std::fs::rename(&tmp, path);
         }
+    }
+}
+
+/// What account-wide reads (`labels`, `media <kind>`) printed, by service
+/// and arguments, and when: the moments, places and people, a label's
+/// photos, the songs and the documents. Kept `READ_TTL`, at most
+/// `MAX_READS`; never on disk (the CLI's output has signed links).
+#[derive(Default)]
+struct ReadCache {
+    reads: Mutex<Reads>,
+}
+
+#[derive(Default)]
+struct Reads {
+    /// By the service's word for it (`Service::id`) and the arguments.
+    kept: HashMap<(&'static str, Vec<String>), (Instant, String)>,
+    /// How many times they were forgotten: a read that started before
+    /// isn't kept.
+    cleared: u64,
+}
+
+impl ReadCache {
+    /// The read, or (`Err`) how many times the reads were forgotten so far.
+    fn get(&self, service: Service, args: &[String], now: Instant) -> Result<String, u64> {
+        let reads = self.reads.lock().unwrap();
+        reads
+            .kept
+            .get(&(service.id(), args.to_vec()))
+            .filter(|(at, _)| now.saturating_duration_since(*at) < READ_TTL)
+            .map(|(_, stdout)| stdout.clone())
+            .ok_or(reads.cleared)
+    }
+
+    fn put(&self, service: Service, args: &[String], stdout: String, started: u64, now: Instant) {
+        let key = (service.id(), args.to_vec());
+        let mut reads = self.reads.lock().unwrap();
+        if reads.cleared != started {
+            return;
+        }
+        let reads = &mut reads.kept;
+        reads.retain(|_, (at, _)| now.saturating_duration_since(*at) < READ_TTL);
+        while !reads.contains_key(&key) && reads.len() >= MAX_READS {
+            let Some(oldest) = reads
+                .iter()
+                .min_by_key(|(_, (at, _))| *at)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            reads.remove(&oldest);
+        }
+        reads.insert(key, (now, stdout));
+    }
+
+    fn clear(&self) {
+        let mut reads = self.reads.lock().unwrap();
+        reads.kept.clear();
+        reads.cleared += 1;
     }
 }
 
@@ -459,6 +554,115 @@ mod tests {
         let root = loaded.get("path:/", Service::Movistar).unwrap().listing;
         assert!(root.folders.is_empty() && root.files.is_empty());
         assert!(loaded.get("id:7", Service::Movistar).is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn keeps_a_read_for_its_service_and_arguments_for_a_while() {
+        let reads = ReadCache::default();
+        let now = Instant::now();
+        let get = |service, args: &[String], at| reads.get(service, args, at).ok();
+        let people = args(&["labels", "--kind", "people", "--json"]);
+        reads.put(Service::O2, &people, "personas".into(), 0, now);
+        assert_eq!(get(Service::O2, &people, now).as_deref(), Some("personas"));
+        let almost = now + READ_TTL - Duration::from_millis(1);
+        assert_eq!(get(Service::O2, &people, almost).as_deref(), Some("personas"));
+        // Asked again after 90 s.
+        assert_eq!(READ_TTL, Duration::from_secs(90));
+        assert!(get(Service::O2, &people, now + READ_TTL).is_none());
+        // Never the other service's account's, nor another read's.
+        assert!(get(Service::Movistar, &people, now).is_none());
+        let places = args(&["labels", "--kind", "places", "--json"]);
+        assert!(get(Service::O2, &places, now).is_none());
+        reads.put(Service::Movistar, &people, "otras".into(), 0, now);
+        assert_eq!(get(Service::O2, &people, now).as_deref(), Some("personas"));
+        assert_eq!(get(Service::Movistar, &people, now).as_deref(), Some("otras"));
+        reads.clear();
+        assert!(get(Service::O2, &people, now).is_none());
+        assert!(get(Service::Movistar, &people, now).is_none());
+    }
+
+    #[test]
+    fn keeps_no_read_that_started_before_they_were_forgotten() {
+        let reads = ReadCache::default();
+        let now = Instant::now();
+        let songs = args(&["media", "music", "--json"]);
+        // A read starts; an upload ends meanwhile; the read comes back.
+        let started = reads.get(Service::O2, &songs, now).unwrap_err();
+        reads.clear();
+        reads.put(Service::O2, &songs, "antes".into(), started, now);
+        let again = reads.get(Service::O2, &songs, now).unwrap_err();
+        assert_ne!(again, started);
+        reads.put(Service::O2, &songs, "ahora".into(), again, now);
+        assert_eq!(reads.get(Service::O2, &songs, now).as_deref(), Ok("ahora"));
+    }
+
+    #[test]
+    fn keeps_a_bounded_number_of_reads() {
+        let reads = ReadCache::default();
+        let now = Instant::now();
+        let get = |args: &[String], at| reads.get(Service::O2, args, at).ok();
+        let kept = || reads.reads.lock().unwrap().kept.len();
+        let label = |id: usize| args(&["labels", &id.to_string(), "--json"]);
+        for id in 0..MAX_READS + 5 {
+            let at = now + Duration::from_millis(id as u64);
+            reads.put(Service::O2, &label(id), id.to_string(), 0, at);
+        }
+        let later = now + Duration::from_secs(1);
+        assert_eq!(kept(), MAX_READS);
+        // The oldest went first.
+        assert!(get(&label(4), later).is_none());
+        assert_eq!(get(&label(5), later).as_deref(), Some("5"));
+        // The same read again takes no other's place.
+        reads.put(Service::O2, &label(5), "5 again".into(), 0, later);
+        assert_eq!(get(&label(6), later).as_deref(), Some("6"));
+        // Expired reads go when another is kept: all but the one kept again.
+        let expired = later + READ_TTL - Duration::from_millis(1);
+        reads.put(Service::O2, &label(99), "99".into(), 0, expired);
+        assert_eq!(kept(), 2);
+        assert_eq!(get(&label(5), expired).as_deref(), Some("5 again"));
+    }
+
+    #[test]
+    fn whatever_changes_the_listings_forgets_the_reads() {
+        let songs = args(&["media", "music", "--json"]);
+        let keep = |cache: &ListingCache| {
+            let started = cache.read(Service::O2, &songs).unwrap_err();
+            cache.keep_read(Service::O2, &songs, "canciones".into(), started);
+            assert!(cache.read(Service::O2, &songs).is_ok());
+        };
+        let kept = |cache: &ListingCache| cache.read(Service::O2, &songs).is_ok();
+        let cache = ListingCache::default();
+        // An upload, a rename, a move, a copy, a restore.
+        keep(&cache);
+        cache.mark_all_stale();
+        assert!(!kept(&cache));
+        // A delete.
+        keep(&cache);
+        cache.remove_entries(&HashSet::from([1]), &HashSet::new(), Service::O2);
+        assert!(!kept(&cache));
+        // A login, a logout, a change of service, faces turned on or off.
+        keep(&cache);
+        cache.clear();
+        assert!(!kept(&cache));
+        // A folder made, the trash emptied, «Recargar».
+        keep(&cache);
+        cache.forget_reads();
+        assert!(!kept(&cache));
+        // Never on disk.
+        let path = std::env::temp_dir().join(format!(
+            "o2cloud-listings-reads-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let cache = ListingCache::load(Some(path.clone()));
+        keep(&cache);
+        cache.put("path:/".into(), listing("/"), Service::O2);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("canciones"));
+        assert!(!kept(&ListingCache::load(Some(path.clone()))));
         let _ = std::fs::remove_file(path);
     }
 

@@ -341,6 +341,28 @@ pub struct AppSettings {
     /// the settings of 0.5.6 and before: then none.
     #[serde(default)]
     pub pinned_folders: Vec<PinnedFolder>,
+    /// The look chosen in Ajustes: "auto" (the system's), "light" or
+    /// "dark". The window's title bar and the page follow it.
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+impl AppSettings {
+    /// The theme as it is kept: one the app doesn't know is the system's.
+    pub fn normalize_theme(&mut self) {
+        if !matches!(self.theme.as_str(), "auto" | "light" | "dark") {
+            self.theme = default_theme();
+        }
+    }
+
+    /// The theme the windows are forced to; None, the system's.
+    pub fn window_theme(&self) -> Option<tauri::Theme> {
+        match self.theme.as_str() {
+            "light" => Some(tauri::Theme::Light),
+            "dark" => Some(tauri::Theme::Dark),
+            _ => None,
+        }
+    }
 }
 
 /// A folder pinned to the sidebar: O2's ID, which stays when it's renamed
@@ -366,6 +388,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_theme() -> String {
+    "auto".to_string()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -376,6 +402,7 @@ impl Default for AppSettings {
             download_limit: None,
             skip_empty_folders: true,
             pinned_folders: Vec::new(),
+            theme: default_theme(),
         }
     }
 }
@@ -926,6 +953,34 @@ mod tests {
         // An even older one, with only the first setting.
         let oldest: AppSettings = serde_json::from_str(r#"{"group_camera":true}"#).unwrap();
         assert!(oldest.pinned_folders.is_empty() && oldest.skip_empty_folders);
+    }
+
+    #[test]
+    fn the_theme_is_the_systems_unless_one_was_chosen() {
+        assert_eq!(AppSettings::default().theme, "auto");
+        assert_eq!(AppSettings::default().window_theme(), None);
+        // Settings from before the theme: the system's.
+        let old: AppSettings = serde_json::from_str(r#"{"group_camera":true}"#).unwrap();
+        assert_eq!((old.theme.as_str(), old.window_theme()), ("auto", None));
+        for (theme, window) in [
+            ("light", Some(tauri::Theme::Light)),
+            ("dark", Some(tauri::Theme::Dark)),
+            ("auto", None),
+        ] {
+            let mut settings: AppSettings =
+                serde_json::from_str(&format!(r#"{{"theme":"{theme}"}}"#)).unwrap();
+            settings.normalize_theme();
+            assert_eq!(settings.theme, theme);
+            assert_eq!(settings.window_theme(), window, "{theme}");
+        }
+        // One the app doesn't know: the system's, and kept as such.
+        let mut odd = AppSettings {
+            theme: "Dark".into(),
+            ..AppSettings::default()
+        };
+        assert_eq!(odd.window_theme(), None);
+        odd.normalize_theme();
+        assert_eq!(odd.theme, "auto");
     }
 
     #[test]

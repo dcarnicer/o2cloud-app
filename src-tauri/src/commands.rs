@@ -101,12 +101,32 @@ impl AppState {
         cli::run_service().or_else(|| self.service())
     }
 
+    /// Something in the account changed: a file or folder made, renamed,
+    /// moved, copied, deleted or restored, an upload done, people changed.
+    /// The listings kept stay, stale (the window shows them and asks again);
+    /// the whole account's listing, the root's files and the account-wide
+    /// reads (`labels`, `media`) go. What changes the account calls this
+    /// (or forgets more).
+    pub(crate) fn account_changed(&self) {
+        // Forgets the reads too.
+        self.listings.mark_all_stale();
+        self.all_files.write().unwrap().at = None;
+        *self.root_folder_files.write().unwrap() = None;
+    }
+
     /// Forget what the app keeps of the account's listings: after a login
-    /// or a logout (it may be another account, of another service, next).
-    fn forget_listings(&self) {
+    /// or a logout (it may be another account, of another service, next),
+    /// and with «Vaciar caché».
+    pub(crate) fn forget_listings(&self) {
         self.listings.clear();
         *self.all_files.write().unwrap() = AllFilesCache::default();
         *self.root_folder_files.write().unwrap() = None;
+    }
+
+    /// While kept, no library sync nor manifest indexing starts; None if
+    /// one runs (local_cache: their files are theirs meanwhile).
+    pub(crate) fn library_idle(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.library_sync_lock.try_lock().ok()
     }
 }
 
@@ -143,6 +163,10 @@ fn note_service(app: &AppHandle, service: Service) {
     if before == Some(service) {
         return;
     }
+    // What was trusted was of the other service's session (the `status`
+    // that said this one trusts it again, if it is usable).
+    cli::forget_session_trust();
+    state.listings.forget_reads();
     *state.all_files.write().unwrap() = AllFilesCache::default();
     *state.root_folder_files.write().unwrap() = None;
     if before.is_some() {
@@ -274,12 +298,19 @@ pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
     state.settings.read().unwrap().clone()
 }
 
+/// The windows as the theme chosen in Ajustes: their title bar, and the
+/// system's look as the page sees it. App-wide; None, the system's.
+pub fn apply_theme(app: &AppHandle, settings: &AppSettings) {
+    app.set_theme(settings.window_theme());
+}
+
 #[tauri::command]
 pub fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    settings.normalize_theme();
     for limit in [settings.upload_limit, settings.download_limit]
         .into_iter()
         .flatten()
@@ -294,6 +325,7 @@ pub fn save_settings(
     let raw = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(settings_path(&app)?, raw).map_err(|e| e.to_string())?;
     cli::set_speed_limits(settings.upload_limit, settings.download_limit);
+    apply_theme(&app, &settings);
     *state.settings.write().unwrap() = settings.clone();
     Ok(settings)
 }
@@ -313,7 +345,18 @@ async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionSta
     if let Some(service) = status.service {
         note_service(app, service);
     }
+    note_session_trust(&status);
     Ok(status)
+}
+
+/// A session a `status` found usable, and whose it is known: the next
+/// commands for that service's account go ahead without asking again
+/// (`ensure_session`). Any other answer is asked again next time.
+fn note_session_trust(status: &SessionStatus) {
+    match status.service {
+        Some(service) if status.logged_in => cli::trust_session(service),
+        _ => cli::forget_session_trust(),
+    }
 }
 
 /// What `status --json` says: one `account` item, and the storage in its
@@ -393,7 +436,20 @@ async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String
 /// `cli::for_service`) with a session of the other stops here too, and
 /// waits for its service: the `status` has also told the queue, which
 /// stops the jobs of the other service.
+///
+/// A session a `status` found usable moments ago, for the service this
+/// work is for, isn't asked about again (`cli::SESSION_TRUSTED_FOR`).
 pub(crate) async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    if state.work_service().is_some_and(cli::session_trusted) {
+        return Ok(());
+    }
+    checked_session(app, cli_path).await.map(|_| ())
+}
+
+/// `status`, with what `ensure_session` refuses refused: the session of
+/// another service than the work's, or one that has ended.
+async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStatus, String> {
     let status = fetch_session_status(app, cli_path).await?;
     if let (Some(run), Some(session)) = (cli::run_service(), status.service)
         && run != session
@@ -401,7 +457,7 @@ pub(crate) async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(
         return Err(session_of_another_service());
     }
     if status.logged_in {
-        Ok(())
+        Ok(status)
     } else {
         Err(SESSION_EXPIRED.into())
     }
@@ -428,9 +484,13 @@ pub async fn login(
         ("O2CLOUD_JSESSIONID", jsessionid.as_str()),
         ("O2CLOUD_VALIDATIONKEY", validationkey.as_str()),
     ];
+    // The session is about to be another: nothing goes ahead on what was
+    // trusted of the one there was, during the login nor after it.
+    cli::forget_session_trust();
     let logged_in = cli::run_with_env(&app, &path, &service.login_args(), &env)
         .await
         .and_then(|exit| login_result(&exit));
+    cli::forget_session_trust();
     if let Err(error) = logged_in {
         return Err(login_error(service, error));
     }
@@ -604,7 +664,10 @@ async fn wait_for_cookies(
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let path = state.cli.path_or_err()?;
     let args = ["logout".to_string(), "--json".to_string()];
-    cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await?;
+    cli::forget_session_trust();
+    let logged_out = cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await;
+    cli::forget_session_trust();
+    logged_out?;
     state.forget_listings();
     Ok(())
 }
@@ -718,6 +781,38 @@ async fn run_ls(app: &AppHandle, cli_path: &Path, args: &[String]) -> Result<LsR
     let envelope: Envelope<ListedItem, ListingSummary> =
         cli::run_envelope_ok(app, cli_path, args).await?;
     Ok(LsResponse::from_envelope(envelope))
+}
+
+/// `cli::run_envelope_ok` for an account-wide read (`labels`, `media
+/// <kind>`): answered from what the same read printed less than
+/// `cache::READ_TTL` ago, in the same service's account. What comes back
+/// is kept only if the session is still that service's, and nothing
+/// changed in the account meanwhile.
+async fn read_kept<I, S>(
+    app: &AppHandle,
+    cli_path: &Path,
+    args: &[String],
+) -> Result<Envelope<I, S>, String>
+where
+    I: serde::de::DeserializeOwned,
+    S: serde::de::DeserializeOwned + Default,
+{
+    let state = app.state::<AppState>();
+    let Some(service) = state.work_service() else {
+        return cli::run_envelope_ok(app, cli_path, args).await;
+    };
+    let started = match state.listings.read(service, args) {
+        Ok(stdout) => return crate::cli_schema::parse_envelope(&stdout),
+        Err(started) => started,
+    };
+    let exit = cli::run_exit(app, cli_path, args).await?;
+    let envelope = cli::envelope_of::<I, S>(&exit)?.into_result()?;
+    if state.service() == Some(service) {
+        state
+            .listings
+            .keep_read(service, args, exit.output.stdout, started);
+    }
+    Ok(envelope)
 }
 
 /// How long a library sync is reused before checking O2 for new snapshots.
@@ -1773,8 +1868,7 @@ async fn media_files(
     }
     if kind == "documents" {
         let args = vec!["media".to_string(), kind.to_string(), "--json".to_string()];
-        let media: Envelope<Item, serde_json::Value> =
-            cli::run_envelope_ok(app, cli_path, &args).await?;
+        let media: Envelope<Item, serde_json::Value> = read_kept(app, cli_path, &args).await?;
         let files = media.items.into_iter().filter_map(RemoteFile::from_item);
         return Ok(located_listing(files.collect()));
     }
@@ -1851,8 +1945,7 @@ async fn cli_songs(app: &AppHandle, cli_path: &Path) -> Result<Vec<CliSong>, Str
         "music".to_string(),
         "--json".to_string(),
     ];
-    let music: Envelope<MediaItem, serde_json::Value> =
-        cli::run_envelope_ok(app, cli_path, &args).await?;
+    let music: Envelope<MediaItem, serde_json::Value> = read_kept(app, cli_path, &args).await?;
     Ok(music
         .items
         .into_iter()
@@ -2206,8 +2299,7 @@ pub async fn label_slides(
     }
     let cli_path = state.cli.path_or_err()?;
     let args = vec!["labels".to_string(), id, "--json".to_string()];
-    let label: Envelope<SlideFile, serde_json::Value> =
-        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    let label: Envelope<SlideFile, serde_json::Value> = read_kept(&app, &cli_path, &args).await?;
     Ok(slides_of(label.items))
 }
 
@@ -2272,8 +2364,7 @@ async fn label_folders(
         kind.to_string(),
         "--json".to_string(),
     ];
-    let labels: Envelope<CliLabel, serde_json::Value> =
-        cli::run_envelope_ok(app, cli_path, &args).await?;
+    let labels: Envelope<CliLabel, serde_json::Value> = read_kept(app, cli_path, &args).await?;
     Ok(label_listing(kind, labels.items))
 }
 
@@ -2343,8 +2434,7 @@ fn face_in_picture(face: &FaceBox) -> bool {
 /// stay where they are in O2's folders).
 async fn label_files(app: &AppHandle, cli_path: &Path, id: &str) -> Result<LogicalListing, String> {
     let args = vec!["labels".to_string(), id.to_string(), "--json".to_string()];
-    let label: Envelope<Item, serde_json::Value> =
-        cli::run_envelope_ok(app, cli_path, &args).await?;
+    let label: Envelope<Item, serde_json::Value> = read_kept(app, cli_path, &args).await?;
     let named = label_files_of(label.items);
     let (files, warnings) = transfer::group_logical_files(named);
     Ok(LogicalListing {
@@ -2396,8 +2486,7 @@ pub async fn video_durations(
         "videos".to_string(),
         "--json".to_string(),
     ];
-    let videos: Envelope<MediaItem, serde_json::Value> =
-        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    let videos: Envelope<MediaItem, serde_json::Value> = read_kept(&app, &cli_path, &args).await?;
     Ok(video_durations_of(videos.items))
 }
 
@@ -2430,6 +2519,11 @@ pub async fn list_dir(
         .is_some_and(|v| v.starts_with("label") || v.starts_with("media:"))
     {
         ensure_session(&app, &cli_path).await?;
+        // «Recargar»: asked to the service again, not answered from what
+        // was kept.
+        if fresh == Some(true) {
+            state.listings.forget_reads();
+        }
     }
     if let Some(kind) = virtual_path
         .as_deref()
@@ -2684,6 +2778,8 @@ pub async fn create_folder(
     ensure_session(&app, &cli_path).await?;
     let (folder, created) = create_folder_inner(&app, &cli_path, &parent_path, &name).await?;
     let parent_path = normalize_path(&parent_path);
+    // Música's folders, and what the other reads say, as they are now.
+    state.listings.forget_reads();
 
     // A folder created by this command is empty, so opening it does not need
     // another whole-account `ls` (up to a minute on a large account).
@@ -3116,9 +3212,7 @@ impl UploadTarget {
 /// again. Keep the saved listings and mark them stale: the UI shows them at
 /// once and refreshes in the background.
 fn invalidate_after_upload(state: &AppState) {
-    state.listings.mark_all_stale();
-    state.all_files.write().unwrap().at = None;
-    *state.root_folder_files.write().unwrap() = None;
+    state.account_changed();
 }
 
 /// How long the root folder's file IDs are taken as they were.
@@ -3700,7 +3794,7 @@ pub fn photos_cancel_export(transfer_id: String) -> bool {
     photos::cancel_export(&transfer_id)
 }
 
-fn safe_component(value: &str) -> String {
+pub(crate) fn safe_component(value: &str) -> String {
     let component: String = value
         .chars()
         .map(|character| {
@@ -4301,8 +4395,12 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
 /// per local folder, so a retry, or the job asking to overwrite after a
 /// conflict, finds it.
 fn zip_work_dir(app: &AppHandle, dir: &Path) -> Result<PathBuf, String> {
-    let key = hex::encode(&sha2::Sha256::digest(dir.to_string_lossy().as_bytes())[..8]);
-    Ok(transfer::app_cache_dir(app)?.join("zips").join(key))
+    Ok(transfer::app_cache_dir(app)?.join("zips").join(zip_key(dir)))
+}
+
+/// The name of the folder in `zips/` where `dir`'s zip is made.
+pub(crate) fn zip_key(dir: &Path) -> String {
+    hex::encode(&sha2::Sha256::digest(dir.to_string_lossy().as_bytes())[..8])
 }
 
 /// Stops a zip being made when its job stops (the future is dropped), and
@@ -4486,34 +4584,6 @@ fn forget_zip(app: &AppHandle, job: &crate::queue::Job) {
         && let Ok(work) = zip_work_dir(app, Path::new(path))
     {
         let _ = std::fs::remove_dir_all(work);
-    }
-}
-
-/// On start: zips no job of the queue will upload any more go.
-pub fn prune_zip_cache(app: &AppHandle) {
-    let Ok(root) = transfer::app_cache_dir(app).map(|dir| dir.join("zips")) else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return;
-    };
-    let state = app.state::<AppState>();
-    let wanted: HashSet<PathBuf> = state
-        .queue
-        .view()
-        .jobs
-        .iter()
-        .filter_map(|job| match &job.spec {
-            crate::queue::JobSpec::UploadPath {
-                path, zip: true, ..
-            } => zip_work_dir(app, Path::new(path)).ok(),
-            _ => None,
-        })
-        .collect();
-    for entry in entries.flatten() {
-        if !wanted.contains(&entry.path()) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
     }
 }
 
@@ -5770,7 +5840,9 @@ pub async fn trash_delete(
     let mut args = vec!["trash".to_string(), "rm".to_string()];
     args.extend(trash_targets(&items)?);
     args.extend(["-y".to_string(), "--json".to_string()]);
-    trash_run(&app, &cli_path, &args).await
+    let outcome = trash_run(&app, &cli_path, &args).await;
+    state.listings.forget_reads();
+    outcome
 }
 
 /// `trash restore` or `trash rm`.
@@ -5869,7 +5941,9 @@ pub async fn trash_empty(
         "-y".to_string(),
         "--json".to_string(),
     ];
-    trash_emptied(cli::run_envelope(&app, &cli_path, &args).await?)
+    let run = cli::run_envelope(&app, &cli_path, &args).await;
+    state.listings.forget_reads();
+    trash_emptied(run?)
 }
 
 /// What `trash empty` did: its counts, and what it couldn't delete (exit 6);
@@ -5899,7 +5973,11 @@ fn trash_emptied(run: Envelope<Item, EmptySummary>) -> Result<TrashEmptied, Stri
 #[tauri::command]
 pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<StorageSpace, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
+    // `status` checks the session and says the space too: one command, not
+    // two. Only if it couldn't say the space, `quota`.
+    if let Some(storage) = checked_session(&app, &cli_path).await?.storage {
+        return Ok(storage);
+    }
     let args = vec!["quota".to_string(), "--json".to_string()];
     let quota: Envelope<serde_json::Value, CliStorage> =
         cli::run_envelope_ok(&app, &cli_path, &args).await?;
@@ -8082,6 +8160,33 @@ mod tests {
             login_error(Service::Movistar, SESSION_EXPIRED.into()),
             "Movistar Cloud no ha aceptado el inicio de sesión. Vuelve a intentarlo."
         );
+    }
+
+    #[test]
+    fn a_status_trusts_the_session_it_found_usable_for_its_service() {
+        let status = |name: &str, renewal_failed: bool| {
+            session_status(cli2_envelope(name), cli2_fixture(name), renewal_failed)
+        };
+        let trusted = || [Service::O2, Service::Movistar].map(cli::session_trusted);
+        note_session_trust(&status("status-o2.json", false));
+        assert_eq!(trusted(), [true, false]);
+        // A session of the other service: only its work goes ahead.
+        note_session_trust(&status("status-movistar.json", false));
+        assert_eq!(trusted(), [false, true]);
+        // Expired, or none: asked again next time.
+        note_session_trust(&status("status-movistar-expired.json", false));
+        assert_eq!(trusted(), [false, false]);
+        note_session_trust(&status("status-o2.json", false));
+        note_session_trust(&status("status-logged-out.json", false));
+        assert_eq!(trusted(), [false, false]);
+        // One that renews itself is usable, until its renewal fails.
+        note_session_trust(&status("status-app-expired.json", false));
+        assert_eq!(trusted(), [true, false]);
+        note_session_trust(&status("status-app-expired.json", true));
+        assert_eq!(trusted(), [false, false]);
+        // A 2.2 `status`, which doesn't say whose: never trusted.
+        note_session_trust(&status("status.json", false));
+        assert_eq!(trusted(), [false, false]);
     }
 
     #[test]

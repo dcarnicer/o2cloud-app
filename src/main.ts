@@ -10,6 +10,8 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
+import { cleanSpeedCaret, cleanSpeedText } from "./speed";
+import { noticeText, noticesToClose } from "./notices";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -285,6 +287,22 @@ interface Settings {
   download_limit?: number | null;
   /** The sidebar's pinned folders, in their order (none before 1.0). */
   pinned_folders?: PinnedFolder[];
+  /** "auto" (the system's), "light" or "dark"; none from an older backend. */
+  theme?: Theme;
+}
+
+type Theme = "auto" | "light" | "dark";
+
+/** What the app keeps on disk, in bytes (local_cache::CacheUsage). */
+interface CacheUsage {
+  listings: number;
+  transfers: number;
+  photos: number;
+  zips: number;
+  library: number;
+  /** Of the transfers, photos and zips, what the queue's jobs need. */
+  pending: number;
+  webview: number;
 }
 
 interface CliRelease {
@@ -524,6 +542,37 @@ function namesServices(text: string): boolean {
  * session of another service then loads it again (`noteService`). */
 let accountShown = false;
 
+/** The phone of the account shown (as the session said when its things
+ * were first asked for): a login to another account of the same service
+ * loads the window again too (`startLogin`). */
+let shownPhone: string | null = null;
+
+/** What to say once the window has loaded again (`reloadSaying`). */
+const AFTER_RELOAD_STORAGE = "o2cloud.afterReload";
+
+/** Load the window again, with nothing of the account it had (listings,
+ * thumbnails, songs, what was selected or searched), and say `notice`
+ * once it has. */
+function reloadSaying(notice: string) {
+  try {
+    sessionStorage.setItem(AFTER_RELOAD_STORAGE, notice);
+  } catch {
+    // Not said this time.
+  }
+  window.location.reload();
+}
+
+/** What `reloadSaying` left to say, said once. */
+function noticeAfterReload() {
+  try {
+    const notice = sessionStorage.getItem(AFTER_RELOAD_STORAGE);
+    sessionStorage.removeItem(AFTER_RELOAD_STORAGE);
+    if (notice) toast(notice, "success");
+  } catch {
+    // Storage unavailable: nothing to say.
+  }
+}
+
 /** The texts name `service` from now on. */
 function setService(service: ServiceId) {
   saveChoice(SERVICE_STORAGE, service);
@@ -728,11 +777,24 @@ interface ToastAction {
   run: () => void;
 }
 
+/** What `toast` can do with a notice on screen. */
+const shownToasts = new WeakMap<
+  HTMLElement,
+  { dismiss: () => void; restart: () => void; stays: () => boolean }
+>();
+let toastsMade = 0;
+
 /**
  * Show a notification, with a button to close it (and `action`'s, if
  * given). `timeout` 0 keeps it until it's closed: one with a button mustn't
  * vanish before it can be reached, nor one that may come while a system
  * dialog covers the window.
+ *
+ * From PR #4: a bar shows the time it has left; a long error shows its
+ * first line and the rest behind «Ver detalles» (`noticeText`); the same
+ * notice again starts the one shown over; and past `NOTICES_SHOWN` the
+ * oldest goes, but never one with a button, one kept until closed, nor
+ * one being read (`noticesToClose`).
  */
 function toast(
   message: string,
@@ -743,8 +805,19 @@ function toast(
   // An error is often the backend's or the CLI's, which name O2.
   if (type === "error") message = forService(message);
   const container = $("#toast-container");
+  if (!action) {
+    const same = [...container.querySelectorAll<HTMLElement>(".toast:not(.leaving):not(.actionable)")].find(
+      (shown) => shown.classList.contains(type) && shown.dataset.message === message,
+    );
+    const again = same && shownToasts.get(same);
+    if (again) {
+      again.restart();
+      return again.dismiss;
+    }
+  }
   const el = document.createElement("div");
   el.className = `toast ${type}`;
+  el.dataset.message = message;
   // The kind, as an icon in its colour (decoration: the message says it,
   // and errors are alerts).
   const glyph = icon(type === "error" ? "circle-alert" : type === "success" ? "circle-check" : "info", "md");
@@ -754,18 +827,47 @@ function toast(
   // container is a polite live region).
   if (type === "error") el.setAttribute("role", "alert");
   let leaving = false;
+  let timer: number | undefined;
   const dismiss = () => {
     if (leaving) return;
     leaving = true;
+    window.clearTimeout(timer);
     el.classList.add("leaving");
     window.setTimeout(() => el.remove(), 250);
   };
+  const body = document.createElement("div");
+  body.className = "toast-body";
+  const { summary, details } = type === "error" ? noticeText(message) : { summary: message, details: null };
+  const text = document.createElement("div");
+  text.className = "toast-text";
+  text.textContent = summary;
+  body.appendChild(text);
+  // Open, the details keep the notice on screen until they are closed.
+  let reading = false;
+  if (details) {
+    const more = document.createElement("pre");
+    more.id = `toast-details-${++toastsMade}`;
+    more.className = "toast-details";
+    more.textContent = details;
+    more.hidden = true;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "link-btn toast-more";
+    toggle.textContent = "Ver detalles";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", more.id);
+    toggle.addEventListener("click", () => {
+      reading = !reading;
+      more.hidden = !reading;
+      toggle.textContent = reading ? "Ocultar detalles" : "Ver detalles";
+      toggle.setAttribute("aria-expanded", String(reading));
+      if (reading) hold();
+      else release();
+    });
+    body.append(toggle, more);
+  }
   if (action) {
     el.classList.add("actionable");
-    const body = document.createElement("div");
-    body.className = "toast-body";
-    const text = document.createElement("div");
-    text.textContent = message;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary-btn";
@@ -774,14 +876,9 @@ function toast(
       dismiss();
       action.run();
     });
-    body.append(text, button);
-    el.appendChild(body);
-  } else {
-    const text = document.createElement("div");
-    text.className = "toast-body";
-    text.textContent = message;
-    el.appendChild(text);
+    body.appendChild(button);
   }
+  el.appendChild(body);
   // Every notification can be closed, not only those with a button.
   const close = document.createElement("button");
   close.type = "button";
@@ -790,22 +887,54 @@ function toast(
   close.appendChild(icon("x"));
   close.addEventListener("click", dismiss);
   el.appendChild(close);
-  container.appendChild(el);
+  // The time it has left, as a bar that empties (decoration: it goes on
+  // its own, and stays while it's pointed at, focused or read).
   if (timeout > 0) {
-    // It doesn't go while the pointer or the focus is on it: it starts
-    // over when they leave.
-    let timer = window.setTimeout(dismiss, timeout);
-    const hold = () => window.clearTimeout(timer);
-    const release = () => {
-      if (el.matches(":hover") || el.contains(document.activeElement)) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(dismiss, timeout);
-    };
-    el.addEventListener("pointerenter", hold);
-    el.addEventListener("focusin", hold);
-    el.addEventListener("pointerleave", release);
-    el.addEventListener("focusout", () => window.setTimeout(release));
+    const bar = document.createElement("div");
+    bar.className = "toast-timer";
+    bar.setAttribute("aria-hidden", "true");
+    bar.style.animationDuration = `${timeout}ms`;
+    el.appendChild(bar);
   }
+  // It doesn't go while the pointer or the focus is on it, nor while its
+  // details are open: it starts over when they leave.
+  const held = () => reading || el.matches(":hover") || el.contains(document.activeElement);
+  function hold() {
+    window.clearTimeout(timer);
+    el.classList.add("held");
+  }
+  function release() {
+    if (leaving || held()) return;
+    restart();
+  }
+  function restart() {
+    window.clearTimeout(timer);
+    el.classList.remove("held");
+    if (timeout <= 0) return;
+    // The bar fills again (its animation starts over).
+    const bar = el.querySelector<HTMLElement>(".toast-timer");
+    if (bar) {
+      bar.style.animationName = "none";
+      void bar.offsetWidth;
+      bar.style.animationName = "";
+    }
+    timer = window.setTimeout(dismiss, timeout);
+  }
+  shownToasts.set(el, {
+    dismiss,
+    restart: () => (held() ? hold() : restart()),
+    stays: () => !!action || timeout <= 0 || held(),
+  });
+  container.appendChild(el);
+  if (timeout > 0) timer = window.setTimeout(dismiss, timeout);
+  el.addEventListener("pointerenter", hold);
+  el.addEventListener("focusin", hold);
+  el.addEventListener("pointerleave", release);
+  el.addEventListener("focusout", () => window.setTimeout(release));
+  // Too many: the oldest that needn't stay go.
+  const shown = [...container.querySelectorAll<HTMLElement>(".toast:not(.leaving)")];
+  const stay = shown.map((notice) => shownToasts.get(notice)?.stays() ?? true);
+  for (const index of noticesToClose(stay)) shownToasts.get(shown[index])?.dismiss();
   return dismiss;
 }
 
@@ -852,6 +981,36 @@ function saveChoice(key: string, value: string) {
     localStorage.setItem(key, value);
   } catch {
     // Not remembered this time.
+  }
+}
+
+/** The theme last applied, for public/theme.js to apply it before the
+ * page first paints at the next start. */
+const THEME_STORAGE = "o2cloud.theme";
+const THEMES = ["auto", "light", "dark"] as const;
+
+/** The page as `theme` (semantic.css's `data-theme`); the backend does
+ * the window (commands::apply_theme). */
+function applyTheme(theme: string | undefined) {
+  const chosen = THEMES.find((known) => known === theme) ?? "auto";
+  const root = document.documentElement;
+  if (chosen === "auto") delete root.dataset.theme;
+  else root.dataset.theme = chosen;
+  saveChoice(THEME_STORAGE, chosen);
+}
+
+/** A theme chosen in Ajustes: shown and kept at once, with no «Guardar». */
+async function changeTheme(theme: Theme) {
+  const before = state.settings.theme ?? "auto";
+  applyTheme(theme);
+  try {
+    state.settings = await invoke<Settings>("save_settings", {
+      settings: { ...state.settings, theme, pinned_folders: allPins() },
+    });
+  } catch (error) {
+    applyTheme(before);
+    ($("#theme") as HTMLSelectElement).value = before;
+    reportError(error);
   }
 }
 
@@ -916,10 +1075,161 @@ function showSettings() {
   $("#settings-modal").classList.remove("hidden");
   // Face recognition as it is now: it may have changed on the website.
   void loadFaces();
+  void loadCacheUsage();
+}
+
+// ---------- Ajustes: the cache ----------
+
+/** The cache's figures shown last (what «Vaciar caché» frees is told from
+ * them), and which measuring is the latest. */
+let cacheUsage: CacheUsage | null = null;
+let cacheAsked = 0;
+
+/** Measure the cache again (each time Ajustes opens). */
+async function loadCacheUsage() {
+  const asked = ++cacheAsked;
+  const box = $("#settings-cache");
+  if (!cacheUsage) box.textContent = "Midiendo…";
+  try {
+    const usage = await invoke<CacheUsage>("cache_usage");
+    if (asked === cacheAsked) renderCacheUsage(usage);
+  } catch (error) {
+    if (asked === cacheAsked) box.textContent = `No se ha podido medir: ${error}`;
+  }
+}
+
+/** Ajustes › Caché: what the app keeps, by kind. */
+function renderCacheUsage(usage: CacheUsage) {
+  cacheUsage = usage;
+  const lines = [
+    `Listados de carpetas: ${formatSize(usage.listings)}`,
+    `Fragmentos de subidas y descargas: ${formatSize(usage.transfers)}`,
+    // Photos' items are only uploaded on macOS.
+    IS_MAC || usage.photos ? `Fotos exportadas para subir: ${formatSize(usage.photos)}` : "",
+    `Carpetas comprimidas para subir: ${formatSize(usage.zips)}`,
+    `Biblioteca de subidas (temporal): ${formatSize(usage.library)}`,
+    `Miniaturas y vistas previas (del sistema): ${formatSize(usage.webview)}`,
+    usage.pending ? `Lo necesita la cola y se queda: ${formatSize(usage.pending)}` : "",
+  ].filter(Boolean);
+  $("#settings-cache").replaceChildren(
+    ...lines.map((line) => {
+      const div = document.createElement("div");
+      div.textContent = line;
+      return div;
+    }),
+  );
+}
+
+/** The app's own part of the cache, which «Vaciar caché» can free. */
+function cacheOwnBytes(usage: CacheUsage): number {
+  return usage.listings + usage.transfers + usage.photos + usage.zips + usage.library;
+}
+
+/** «Vaciar caché»: what the queue needs stays (local_cache::clear_cache). */
+async function clearCache() {
+  const button = $("#settings-clear-cache") as HTMLButtonElement;
+  const before = cacheUsage;
+  button.disabled = true;
+  cacheAsked++;
+  try {
+    const left = await invoke<CacheUsage>("clear_cache");
+    renderCacheUsage(left);
+    const freed = before ? cacheOwnBytes(before) - cacheOwnBytes(left) : 0;
+    toast(freed > 0 ? `Caché vaciada: ${formatSize(freed)} liberados` : "Caché vaciada", "success");
+  } catch (error) {
+    reportError(error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function hideSettings() {
   $("#settings-modal").classList.add("hidden");
+  stopMusicPreview();
+}
+
+// ---------- Ajustes: listening to the slideshow's music ----------
+
+/** The slideshow's music, played from Ajustes to choose it (from PR #4). */
+let musicPreview: HTMLAudioElement | null = null;
+/** The preview paused Música's player: it goes on when the preview stops. */
+let previewPausedPlayer = false;
+
+function musicPreviewPlaying(): boolean {
+  return !!musicPreview && !musicPreview.paused;
+}
+
+/** The preview's button: «Escuchar» or «Pausar», and off with no music. */
+function renderMusicPreview() {
+  const button = $("#slideshow-music-preview") as HTMLButtonElement;
+  const none = ($("#slideshow-music") as HTMLSelectElement).value === "none";
+  const playing = musicPreviewPlaying();
+  const glyph = playing ? "pause" : "play";
+  button.disabled = none;
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.replaceChildren(icon(glyph));
+  }
+  const label = none ? "Sin música" : playing ? "Pausar la música" : "Escuchar la música";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+/** Play the chosen music from its start, or stop it. */
+function toggleMusicPreview() {
+  const track = ($("#slideshow-music") as HTMLSelectElement).value;
+  if (musicPreviewPlaying() || track === "none") {
+    stopMusicPreview();
+    return;
+  }
+  stopMusicPreview(false);
+  // One music at a time: Música's song waits (as in the slideshow).
+  const player = playerAudio();
+  if (!player.paused) {
+    player.pause();
+    previewPausedPlayer = true;
+  }
+  const audio = new Audio(`/music/${track}.mp3`);
+  // As loud as the slideshow plays it.
+  audio.volume = 0.6;
+  audio.addEventListener("play", renderMusicPreview);
+  audio.addEventListener("pause", renderMusicPreview);
+  audio.addEventListener("ended", () => {
+    if (musicPreview === audio) stopMusicPreview();
+  });
+  musicPreview = audio;
+  audio.play().catch(() => {
+    if (musicPreview === audio) stopMusicPreview();
+  });
+  renderMusicPreview();
+}
+
+/** Another music chosen: it plays instead, if one was playing. */
+function changeMusicPreview() {
+  if (!musicPreviewPlaying()) {
+    renderMusicPreview();
+    return;
+  }
+  stopMusicPreview(false);
+  toggleMusicPreview();
+}
+
+/** Stop the preview (Ajustes closed, the button, its end), and let the
+ * song it paused go on (unless another music plays instead). */
+function stopMusicPreview(resumePlayer = true) {
+  const audio = musicPreview;
+  musicPreview = null;
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  if (resumePlayer && previewPausedPlayer) {
+    previewPausedPlayer = false;
+    const player = playerAudio();
+    if (player.getAttribute("src")) void player.play().catch(() => updatePlayButton());
+  }
+  renderMusicPreview();
 }
 
 function anyModalOpen(): boolean {
@@ -1669,6 +1979,7 @@ function navigate(stack: Crumb[], how: "visit" | "history" = "visit") {
   state.selected.clear();
   state.anchor = null;
   state.cursor = null;
+  cancelFilter();
   state.filter = "";
   ($("#search") as HTMLInputElement).value = "";
   hideMenu();
@@ -2601,6 +2912,30 @@ function renderSortHeaders() {
   }
 }
 
+/** The columns that may have nothing to say in a view: the name, the
+ * checkbox, the track (where the song playing is marked) and the actions
+ * always stay. */
+const OPTIONAL_COLUMNS = ["path", "size", "date", "added", "artist", "album", "duration"] as const;
+
+/** Hide, with their headers, the columns no row on show uses (all blank
+ * or «—»; from PR #4): Cámara's years or Música's folders have no dates.
+ * With no rows, all of them show. */
+function markEmptyColumns(rows: readonly HTMLTableRowElement[]) {
+  const table = $(".file-table");
+  // Of the view's own columns (renderTableHead).
+  const heads = new Set([...table.querySelectorAll<HTMLElement>("thead th[data-col]")].map((th) => th.dataset.col));
+  const unused = (cell: Element | null) => !cell || (!cell.children.length && ["", "—"].includes(cell.textContent?.trim() ?? ""));
+  const empty = rows.length
+    ? OPTIONAL_COLUMNS.filter(
+        (column) => heads.has(column) && rows.every((row) => unused(row.querySelector(`.col-${column}`))),
+      )
+    : [];
+  const value = empty.join(" ");
+  if ((table.dataset.empty ?? "") === value) return;
+  if (value) table.dataset.empty = value;
+  else delete table.dataset.empty;
+}
+
 function renderListing() {
   const listing = state.listing;
   const tbody = $("#file-list");
@@ -2624,6 +2959,7 @@ function renderListing() {
       tbody.appendChild(tr);
     }
   }
+  markEmptyColumns(grid ? [] : [...(tbody as HTMLTableSectionElement).rows]);
   renderGrid(listing ? grid : null, entries);
   document.querySelector(".file-table")?.classList.toggle("in-grid", !!grid);
   renderAlbumHeader(entries);
@@ -7829,6 +8165,30 @@ function renderSearchScope() {
     : `Buscar «${text}» en todo ${serviceName()}`;
 }
 
+/** How long typing pauses before the view is filtered (from PR #4): a
+ * big folder isn't filtered again for every letter. Emptying the box
+ * shows everything at once. */
+const FILTER_PAUSE = 150;
+let filterTimer: number | undefined;
+
+/** Filter the view by what the search box says, now. */
+function applyFilter() {
+  cancelFilter();
+  const value = ($("#search") as HTMLInputElement).value;
+  if (value === state.filter) return;
+  state.filter = value;
+  state.visibleLimit = PAGE;
+  state.selected.clear();
+  renderListing();
+}
+
+/** Forget a filter waiting for typing to pause (the box was emptied, or
+ * the view changed, which empties it). */
+function cancelFilter() {
+  window.clearTimeout(filterTimer);
+  filterTimer = undefined;
+}
+
 /** Search the whole account for names with `text` (`o2cloud find`). */
 function searchAccount(text: string) {
   const query = text.trim();
@@ -7911,6 +8271,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
   // From now on what comes is this account's: a session of another service
   // loads the window again, even before the first listing arrives.
   accountShown = true;
+  shownPhone ??= state.session?.phone ?? null;
   state.loading = true;
   renderPathbar();
   renderPlaces();
@@ -10125,6 +10486,12 @@ async function startLogin() {
     // Another service's account than the one on screen: the window starts
     // again, with this one.
     if (noteService(status)) return;
+    // So it does for another account of the same service (a login after
+    // the session expired, with another phone).
+    if (status.logged_in && accountShown && shownPhone && status.phone && status.phone !== shownPhone) {
+      reloadSaying("Sesión iniciada");
+      return;
+    }
     renderSession();
     if (!status.logged_in) {
       setLoginStatus(
@@ -10748,7 +11115,9 @@ async function setPersonCover(file: FileEntry) {
 
 function populateSettings() {
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
+  ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  renderMusicPreview();
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
   ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -10839,12 +11208,29 @@ function populateSettings() {
   } else {
     sessionDetails.textContent = "No hay sesión iniciada.";
   }
+  // One or the other (from PR #4): another account's login goes through
+  // «Cerrar sesión» first.
+  $("#settings-login").classList.toggle("hidden", !!state.session?.logged_in);
+  $("#settings-logout").classList.toggle("hidden", !state.session?.logged_in);
 }
 
 /** A speed limit (bytes a second) as Settings shows it, in MB/s. */
 function formatSpeedLimit(limit?: number | null): string {
   if (!limit) return "";
   return (limit / 1e6).toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: false });
+}
+
+/** A speed limit's box takes only a number of MB/s (`cleanSpeedText`),
+ * the caret staying where it was. */
+function numericSpeedInput(input: HTMLInputElement) {
+  input.addEventListener("input", () => {
+    const text = input.value;
+    const clean = cleanSpeedText(text);
+    if (clean === text) return;
+    const caret = cleanSpeedCaret(text, input.selectionStart ?? text.length);
+    input.value = clean;
+    input.setSelectionRange(caret, caret);
+  });
 }
 
 /** A speed limit typed in MB/s ("2,5" or "2.5"), in bytes a second; null
@@ -10875,8 +11261,9 @@ async function saveSettings() {
         slideshow_music: slideshowMusic,
         upload_limit: uploadLimit,
         download_limit: downloadLimit,
-        // Not in this dialog: kept as they are.
+        // Not in this dialog, or kept when chosen: as they are.
         pinned_folders: allPins(),
+        theme: state.settings.theme ?? "auto",
       },
     });
     ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -11315,30 +11702,16 @@ async function installCliUpdate() {
 async function logout() {
   try {
     await invoke("logout");
-    // Signed links play without a session: nothing goes on after logout.
-    if (slideshowOpen()) closeSlideshow();
-    stopPlayer();
-    tracks = [];
-    allTracks = [];
-    state.session = {
-      logged_in: false,
-      raw: "",
-      phone: null,
-      since: null,
-      session: null,
-      renews_silently: false,
-      storage: null,
-      // The CLI can still log in to the same services.
-      services: state.session?.services,
-    };
-    faces = null;
-    renderSession();
-    populateSettings();
-    toast("Sesión cerrada", "success");
-    showLoginModal();
   } catch (error) {
     toast(String(error), "error");
+    return;
   }
+  // Signed links play without a session: nothing goes on after logout.
+  if (slideshowOpen()) closeSlideshow();
+  stopPlayer();
+  // Nothing of the account stays, on screen or kept by the window: it
+  // loads again, signed out (and asks for a login, as at the start).
+  reloadSaying("Sesión cerrada");
 }
 
 // ---------- The window's chrome and the sidebar as a drawer ----------
@@ -11644,6 +12017,7 @@ function onKeyDown(event: KeyboardEvent) {
     else if (activityOpen() && (activityOverlays() || $("#activity").contains(document.activeElement))) {
       leaveActivity();
     } else if (event.target === search && search.value) {
+      cancelFilter();
       search.value = "";
       state.filter = "";
       renderListing();
@@ -11856,6 +12230,8 @@ async function bootstrap() {
   }
   syncActivityOpeners();
   renderQueue();
+  // «Sesión cerrada», after a logout loaded the window again.
+  noticeAfterReload();
 
   try {
     state.cli = await invoke<CliInfo>("get_cli_info");
@@ -11878,6 +12254,9 @@ async function bootstrap() {
 
   try {
     state.settings = await invoke<Settings>("get_settings");
+    // The theme the backend keeps, kept here too for the next start
+    // (without it, the one public/theme.js applied stays).
+    applyTheme(state.settings.theme);
   } catch {
     // defaults
   }
@@ -11967,11 +12346,11 @@ async function bootstrap() {
   $("#loading-retry").addEventListener("click", () => window.location.reload());
   $("#refresh-btn").addEventListener("click", () => void refresh({ fresh: true }));
   $("#search").addEventListener("input", (event) => {
-    state.filter = (event.target as HTMLInputElement).value;
-    state.visibleLimit = PAGE;
-    state.selected.clear();
-    renderListing();
+    // What Intro would search shows at once; the view, once typing pauses.
     renderSearchScope();
+    cancelFilter();
+    if (!(event.target as HTMLInputElement).value.trim()) applyFilter();
+    else filterTimer = window.setTimeout(applyFilter, FILTER_PAUSE);
   });
   $("#search").addEventListener("focus", renderSearchScope);
   $("#search").addEventListener("blur", renderSearchScope);
@@ -12105,6 +12484,13 @@ async function bootstrap() {
   });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
+  $("#theme").addEventListener("change", (event) =>
+    void changeTheme((event.target as HTMLSelectElement).value as Theme),
+  );
+  $("#slideshow-music-preview").addEventListener("click", toggleMusicPreview);
+  $("#slideshow-music").addEventListener("change", changeMusicPreview);
+  numericSpeedInput($("#upload-limit") as HTMLInputElement);
+  numericSpeedInput($("#download-limit") as HTMLInputElement);
   $("#settings-library-sync").addEventListener("click", () => void syncUploadLibrary(false));
   $("#settings-library-reconcile").addEventListener("click", () =>
     void syncUploadLibrary(true),
@@ -12121,6 +12507,7 @@ async function bootstrap() {
     showLoginModal();
   });
   $("#settings-logout").addEventListener("click", () => void logout());
+  $("#settings-clear-cache").addEventListener("click", () => void clearCache());
 
   // Photos
   $("#photos-close").addEventListener("click", hidePhotos);

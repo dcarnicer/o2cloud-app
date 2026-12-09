@@ -2,6 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/src/styles/index.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cúmulo</title>
@@ -501,6 +502,19 @@
         </div>
 
         <section class="settings-section">
+          <h3>Apariencia</h3>
+          <label class="field">
+            <span>Tema</span>
+            <select id="theme">
+              <option value="auto">Automático</option>
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+            </select>
+          </label>
+          <p class="help">Automático sigue el del sistema. Se aplica al momento.</p>
+        </section>
+
+        <section class="settings-section">
           <h3>Subidas y vista</h3>
           <label class="field checkbox-field">
             <span>Agrupar fotos y vídeos en «Cámara»</span>
@@ -532,14 +546,17 @@
             tamaño; si no, se comparan por nombre y tamaño, y su hash se guarda
             al terminar la subida.
           </p>
-          <label class="field">
-            <span>Música del pase de fotos</span>
-            <select id="slideshow-music">
-              <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
-              <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
-              <option value="none">Sin música</option>
-            </select>
-          </label>
+          <div class="field">
+            <label for="slideshow-music">Música del pase de fotos</label>
+            <span class="field-controls">
+              <select id="slideshow-music">
+                <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
+                <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
+                <option value="none">Sin música</option>
+              </select>
+              <button id="slideshow-music-preview" class="icon-btn" type="button" aria-label="Escuchar la música" title="Escuchar la música" data-icon="play"></button>
+            </span>
+          </div>
           <p class="help">Piezas de Kistol en dominio público (CC0), incluidas en la app.</p>
           <div class="modal-actions left">
             <button id="save-settings" class="primary-btn">Guardar</button>
@@ -653,6 +670,22 @@
             O2 Cloud agrupa tus fotos por persona en
             «Personas». Si lo desactivas, borra las personas que encontró y los nombres
             que les diste; al activarlo de nuevo, tiene que volver a buscarlas.
+          </p>
+        </section>
+
+        <section class="settings-section">
+          <h3>Caché</h3>
+          <div id="settings-cache" class="cli-details" aria-live="polite"></div>
+          <div class="modal-actions left">
+            <button id="settings-clear-cache" class="secondary-btn">Vaciar caché</button>
+          </div>
+          <p class="help">
+            Lo que Cúmulo guarda en este equipo para ir más rápido o seguir una
+            transferencia a medias. Vaciar caché borra los listados guardados y
+            lo que dejaron transferencias que ya no están en la cola; lo que
+            necesita la cola, también en pausa o esperando, se queda. Al abrir
+            Cúmulo se borra solo lo que ya no hace falta. Las miniaturas y vistas
+            previas las guarda y limita el sistema.
           </p>
         </section>
 

@@ -4,9 +4,11 @@
 //   node scripts/ui-harness/capture.mjs [--only nombre[,nombre…]] [--width 1100]
 //        [--height 750] [--platform mac|windows|linux] [--scale 2] [--out carpeta]
 //        [--scenarios archivo.mjs] [--no-build] [--no-axe] [--osm-tiles] [--list] [--headed]
+//        [--port 5199]
 //
 // Compila el front (`npm run build`), lo sirve con `vite preview` en el
-// puerto 5199, abre el Chrome del sistema en headless con stable.js y
+// puerto 5199 (u otro con --port: dos copias del repo capturando a la vez no
+// comparten servidor), abre el Chrome del sistema en headless con stable.js y
 // mock-tauri.js inyectados y recorre los escenarios de scenarios.mjs. Deja los
 // PNG y su INDEX.md en design/diagnostico/capturas/ (o en --out) y el resultado
 // de axe-core en design/diagnostico/axe.json (o en --out). Nunca abre la app
@@ -24,8 +26,6 @@ import { placeholderTile, silentWav } from "./media.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
-const PORT = 5199;
-const BASE_URL = `http://127.0.0.1:${PORT}/`;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
 const HEIGHTS = { 550: 360, 900: 700, 1100: 720, 1280: 800, 1440: 900 }; // 1100×720: la ventana por defecto; 550×360, la misma al 200 %
 
@@ -79,7 +79,7 @@ const TRAFFIC_LIGHTS = `(() => {
 // ---------- Argumentos ----------
 
 function parseArgs(argv) {
-  const args = { only: null, width: null, height: null, platform: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false, scenarios: null };
+  const args = { only: null, width: null, height: null, platform: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false, scenarios: null, port: 5199 };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -99,6 +99,7 @@ function parseArgs(argv) {
     else if (arg === "--out") args.out = value();
     else if (arg === "--osm-tiles") args.osmTiles = true;
     else if (arg === "--scenarios") args.scenarios = value();
+    else if (arg === "--port") args.port = Number(value());
     else if (arg === "--help" || arg === "-h") {
       console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 7).join("\n"));
       process.exit(0);
@@ -110,6 +111,9 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+
+const PORT = args.port;
+const BASE_URL = `http://127.0.0.1:${PORT}/`;
 
 // Los escenarios: los de scenarios.mjs o, con --scenarios, los de otro módulo
 // con la misma forma (docs-scenarios.mjs: las capturas de la documentación).

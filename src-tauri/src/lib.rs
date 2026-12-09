@@ -6,6 +6,7 @@ mod cli_schema;
 mod commands;
 mod download_dir;
 mod library;
+mod local_cache;
 mod move_parts;
 mod people;
 mod photos;
@@ -64,9 +65,15 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
+            // The theme chosen in Ajustes, as the window first shows: a
+            // light one doesn't start dark (nor a dark one light).
+            if state.settings.read().unwrap().window_theme().is_some() {
+                commands::apply_theme(app.handle(), &state.settings.read().unwrap());
+            }
             app.manage(state);
-            // Zips of folders no job will upload any more go.
-            commands::prune_zip_cache(app.handle());
+            // What no job will need any more goes: zips of folders, parts
+            // and photos left by a transfer (the app closed halfway).
+            local_cache::prune_on_start(app.handle());
             // The transfer queue carries on where it was, by itself.
             for lane in queue::Lane::ALL {
                 tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));
@@ -132,6 +139,8 @@ pub fn run() {
             commands::check_local_files,
             commands::sync_plan,
             commands::install_cli_update,
+            local_cache::cache_usage,
+            local_cache::clear_cache,
             rename::app_copy_status,
             app_menu::sync_view_menu,
         ])

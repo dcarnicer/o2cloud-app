@@ -195,6 +195,9 @@ async fn run_changes(
         Ok(())
     })
     .await;
+    // People and their photos changed, or may have on an error: the kept
+    // `labels` and `media` reads go (`AppState::account_changed`).
+    state.account_changed();
     result.map_err(|error| (done.load(Ordering::SeqCst), error))
 }
 

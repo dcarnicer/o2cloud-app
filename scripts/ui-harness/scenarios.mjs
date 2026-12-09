@@ -192,6 +192,23 @@ async function contextMenu(h, name) {
   await h.wait(150);
 }
 
+/** El tema de la página: el elegido (`data-theme`), el guardado para el
+ * próximo arranque (public/theme.js) y el que resulta. */
+function themeNow(h) {
+  return h.page.evaluate(() => ({
+    chosen: document.documentElement.dataset.theme ?? null,
+    kept: localStorage.getItem("o2cloud.theme"),
+    scheme: getComputedStyle(document.documentElement).colorScheme,
+    surface: getComputedStyle(document.documentElement).getPropertyValue("--ui-surface-app").trim(),
+  }));
+}
+
+function expectTheme(now, chosen, scheme, when) {
+  if (now.chosen !== chosen || now.scheme !== scheme) {
+    throw new Error(`${when}: tema ${JSON.stringify(now)}, se esperaba ${chosen} (${scheme})`);
+  }
+}
+
 async function search(h, text) {
   await h.page.click("#search");
   await h.page.keyboard.type(text, { delay: 20 });
@@ -1139,12 +1156,20 @@ export const scenarios = [
   {
     name: "modal-login",
     title: "Diálogo de login abierto desde Ajustes",
-    how: "⚙ → «Iniciar sesión» (sección Sesión).",
+    how: "Sin sesión, «Ahora no» → ⚙ → «Iniciar sesión» (sección Sesión).",
+    caveat: "Ajustes ofrece «Iniciar sesión» solo sin sesión (con sesión, «Cerrar sesión»).",
     parts: { abriendo: "tras pulsar «Iniciar sesión»: esperando la ventana de O2" },
-    config: { delays: { login: "never" } },
+    config: { session: "out", delays: { login: "never" } },
     async run(h) {
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
       await h.ready();
+      await h.page.click("#login-cancel");
       await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const shown = await h.page.evaluate(() =>
+        ["#settings-login", "#settings-logout"].map((id) => !document.querySelector(id).classList.contains("hidden")),
+      );
+      if (shown.join() !== "true,false") throw new Error(`Sin sesión, Ajustes ofrece (login, logout) = ${shown}`);
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
       await h.page.click("#settings-login");
       await h.page.waitForSelector("#login-modal:not(.hidden)");
@@ -2123,6 +2148,341 @@ export const scenarios = [
       await h.page.waitForSelector("#map .place-card:not(.is-list)");
       await h.settle(300);
       await h.shot("puerto");
+    },
+  },
+  {
+    name: "sesion-cerrada",
+    title: "Tras «Cerrar sesión»: la ventana vuelve a cargar sin nada de la cuenta, con el login y el aviso «Sesión cerrada»",
+    how: "«Viajes» con «IMG» en el buscador → ⚙ → «Cerrar sesión» (sección Sesión).",
+    caveat: "La ventana vuelve a cargar de verdad: el arnés recuerda la sesión cerrada (sessionStorage) hasta un login, como el CLI.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.page.fill("#search", "IMG");
+      await h.settle(200);
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const shown = await h.page.evaluate(() =>
+        ["#settings-login", "#settings-logout"].map((id) => !document.querySelector(id).classList.contains("hidden")),
+      );
+      if (shown.join() !== "false,true") throw new Error(`Con sesión, Ajustes ofrece (login, logout) = ${shown}`);
+      await Promise.all([h.page.waitForEvent("load"), h.page.click("#settings-logout")]);
+      await h.ready();
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      await h.page.waitForSelector(".toast");
+      const left = await h.page.evaluate(() => ({
+        rows: document.querySelectorAll("#file-list tr").length,
+        search: document.querySelector("#search").value,
+        path: document.querySelector("#breadcrumbs")?.textContent ?? "",
+        quota: document.querySelector("#quota").classList.contains("hidden"),
+        toast: document.querySelector(".toast")?.textContent ?? "",
+      }));
+      if (left.rows || left.search || left.path.includes("Viajes") || !left.quota) {
+        throw new Error(`Queda algo de la cuenta tras cerrar sesión: ${JSON.stringify(left)}`);
+      }
+      if (!left.toast.includes("Sesión cerrada")) throw new Error(`Falta el aviso «Sesión cerrada»: ${left.toast}`);
+      await h.settle(200);
+      await h.shot();
+    },
+  },
+  {
+    name: "filtro-pausa",
+    title: "El filtro espera a que dejes de escribir; Intro sigue buscando en toda la cuenta y Esc sigue vaciando",
+    how: "«Viajes» → escribir «lista» deprisa; Esc; escribir «img» e Intro enseguida.",
+    caveat: "Comprueba tiempos (150 ms de pausa): la captura es la búsqueda que deja Intro.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      const rows = () => h.page.evaluate(() => document.querySelectorAll("#file-list tr").length);
+      const all = await rows();
+      await h.page.click("#search");
+      await h.page.keyboard.type("lista", { delay: 20 });
+      const typing = await rows();
+      if (typing !== all) throw new Error(`Filtra antes de la pausa: ${typing} de ${all} filas`);
+      await h.page.waitForFunction((all) => document.querySelectorAll("#file-list tr").length < all, all);
+      await h.page.keyboard.press("Escape");
+      const cleared = await rows();
+      const box = await h.page.inputValue("#search");
+      if (cleared !== all || box) throw new Error(`Esc no vacía al momento: ${cleared} de ${all} filas, «${box}»`);
+      await h.page.keyboard.type("img", { delay: 20 });
+      await h.page.keyboard.press("Enter");
+      await h.listed();
+      await h.wait(400);
+      const after = await h.page.evaluate(() => ({
+        box: document.querySelector("#search").value,
+        path: document.querySelector("#breadcrumbs").textContent,
+        rows: document.querySelectorAll("#file-list tr").length,
+      }));
+      if (after.box || !after.path.includes("img") || !after.rows) {
+        throw new Error(`Intro no deja la búsqueda en toda la cuenta: ${JSON.stringify(after)}`);
+      }
+      await h.settle();
+      await h.shot();
+    },
+  },
+  {
+    name: "ajustes-velocidad-numeros",
+    title: "Ajustes › Velocidad: los límites solo aceptan un número de MB/s, con coma",
+    how: "⚙ → «Límite de subida»: escribir «2.5 MB/s»; «Límite de descarga»: pegar «velocidad: 1234567,891» y escribir una «x» en medio.",
+    caveat: "El punto pasa a coma; letras, espacios y signos no entran; cinco cifras antes de la coma y dos después.",
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.evaluate(() => document.querySelector("#upload-limit").scrollIntoView({ block: "center" }));
+      await h.page.click("#upload-limit");
+      await h.page.keyboard.type("2.5 MB/s", { delay: 10 });
+      await h.page.click("#download-limit");
+      await h.page.keyboard.insertText("velocidad: 1234567,891");
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.keyboard.type("x");
+      const got = await h.page.evaluate(() => {
+        const download = document.querySelector("#download-limit");
+        return {
+          upload: document.querySelector("#upload-limit").value,
+          download: download.value,
+          caret: download.selectionStart,
+        };
+      });
+      if (got.upload !== "2,5" || got.download !== "12345,89" || got.caret !== 6) {
+        throw new Error(`Los límites dejan pasar otra cosa: ${JSON.stringify(got)}`);
+      }
+      await h.settle(200);
+      await h.shot();
+    },
+  },
+  {
+    name: "ajustes-musica-escuchar",
+    title: "Ajustes › Música del pase de fotos: «Escuchar la música» suena y pasa a «Pausar la música»",
+    how: "⚙ → botón ▶ junto a «Música del pase de fotos»; luego «Sin música»; luego cerrar Ajustes.",
+    caveat: "Chrome sin cabeza la reproduce de verdad (sin altavoces). Con «Sin música» el botón queda apagado; al cerrar Ajustes se calla.",
+    parts: { "sin-musica": "con «Sin música» elegida: el botón apagado" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const button = "#slideshow-music-preview";
+      const label = () => h.page.getAttribute(button, "aria-label");
+      if ((await label()) !== "Escuchar la música") throw new Error(`Al abrir: ${await label()}`);
+      await h.page.click(button);
+      await h.page.waitForFunction((b) => document.querySelector(b).getAttribute("aria-label") === "Pausar la música", button);
+      await h.page.hover(button);
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#settings-modal");
+      await h.page.selectOption("#slideshow-music", "none");
+      const off = await h.page.evaluate((b) => {
+        const node = document.querySelector(b);
+        return { disabled: node.disabled, label: node.getAttribute("aria-label") };
+      }, button);
+      if (!off.disabled || off.label !== "Sin música") throw new Error(`Con «Sin música»: ${JSON.stringify(off)}`);
+      await h.page.mouse.move(0, 0);
+      await h.wait(150);
+      await h.shot("sin-musica");
+      await h.page.selectOption("#slideshow-music", "bluebonnet");
+      await h.page.click(button);
+      await h.page.waitForFunction((b) => document.querySelector(b).getAttribute("aria-label") === "Pausar la música", button);
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#settings-modal.hidden", { state: "attached" });
+      const after = await label();
+      if (after !== "Escuchar la música") throw new Error(`Sigue sonando al cerrar Ajustes: ${after}`);
+    },
+  },
+  {
+    name: "tema-oscuro-elegido",
+    title: "Ajustes › Apariencia: «Oscuro» elegido con el sistema en claro, también desde el arranque",
+    how: "Ajustes con «Oscuro» y el sistema en claro; recargar (con los ajustes lentos en llegar); ⚙ → «Apariencia» → «Automático».",
+    caveat:
+      "La barra de título y los diálogos nativos los pone el backend (set_theme): aquí solo se ve la página. " +
+      "Al recargar, public/theme.js aplica el tema guardado antes de que lleguen los ajustes (get_settings tarda 600 ms).",
+    parts: { ajustes: "⚙ → «Apariencia»: «Oscuro» elegido" },
+    config: { settings: { theme: "dark" }, delays: { get_settings: 600 } },
+    async run(h) {
+      await h.ready();
+      const dark = await themeNow(h);
+      expectTheme(dark, "dark", "dark", "Con «Oscuro»");
+      if (dark.kept !== "dark") throw new Error(`No queda guardado para el próximo arranque: ${dark.kept}`);
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      await h.page.reload({ waitUntil: "domcontentloaded" });
+      expectTheme(await themeNow(h), "dark", "dark", "Al arrancar otra vez, antes de los ajustes");
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const shown = await h.page.inputValue("#theme");
+      if (shown !== "dark") throw new Error(`Ajustes muestra el tema «${shown}»`);
+      await h.settle(200);
+      await h.shot("ajustes");
+      await h.axe("#settings-modal");
+      await h.page.selectOption("#theme", "auto");
+      await h.wait(100);
+      const auto = await themeNow(h);
+      expectTheme(auto, null, "light dark", "Con «Automático» y el sistema en claro");
+      if (auto.kept !== "auto" || auto.surface === dark.surface) throw new Error(`«Automático» no vuelve al claro: ${JSON.stringify(auto)}`);
+    },
+  },
+  {
+    name: "tema-claro-elegido",
+    title: "Ajustes › Apariencia: «Claro» elegido con el sistema en oscuro; luego «Oscuro»",
+    how: "Ajustes con «Claro» y el sistema en oscuro; ⚙ → «Apariencia» → «Oscuro».",
+    caveat: "Solo con el sistema en oscuro: el claro elegido manda, también en los controles nativos (color-scheme: light).",
+    parts: { oscuro: "tras elegir «Oscuro» en Ajustes" },
+    variant: { dark: true },
+    config: { settings: { theme: "light" } },
+    async run(h) {
+      await h.ready();
+      const light = await themeNow(h);
+      expectTheme(light, "light", "light", "Con «Claro» y el sistema en oscuro");
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.selectOption("#theme", "dark");
+      await h.wait(100);
+      const dark = await themeNow(h);
+      expectTheme(dark, "dark", "dark", "Tras elegir «Oscuro»");
+      if (dark.kept !== "dark" || dark.surface === light.surface) throw new Error(`«Oscuro» no cambia la página: ${JSON.stringify(dark)}`);
+      await h.settle(200);
+      await h.shot("oscuro");
+    },
+  },
+  {
+    name: "ajustes-cache",
+    title: "Ajustes › Caché: lo que la app guarda por tipo, y «Vaciar caché», que deja lo que necesita la cola",
+    how: "⚙ → «Caché» (cifras inventadas del arnés: 412 MB de fragmentos, 380 MB de ellos de la cola) → «Vaciar caché».",
+    caveat: "El backend mide y borra de verdad (local_cache.rs, con sus pruebas); el arnés deja lo de la cola, como él.",
+    parts: { vaciada: "tras «Vaciar caché»: quedan los fragmentos de la cola y la caché del sistema" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.waitForFunction(() => document.querySelector("#settings-cache").children.length > 3);
+      await h.page.evaluate(() => document.querySelector("#settings-clear-cache").scrollIntoView({ block: "center" }));
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#settings-modal");
+      await h.page.click("#settings-clear-cache");
+      await h.page.waitForSelector(".toast");
+      const after = await h.page.evaluate(() => ({
+        lines: [...document.querySelectorAll("#settings-cache div")].map((line) => line.textContent),
+        toast: document.querySelector(".toast").textContent,
+      }));
+      if (!after.toast.includes("liberados") || !after.lines.some((line) => line.startsWith("Listados de carpetas: 0 B"))) {
+        throw new Error(`«Vaciar caché» no dice lo liberado: ${JSON.stringify(after)}`);
+      }
+      if (!after.lines.some((line) => line.startsWith("Lo necesita la cola"))) {
+        throw new Error(`Tras vaciar, falta lo que necesita la cola: ${JSON.stringify(after.lines)}`);
+      }
+      await h.settle(200);
+      await h.shot("vaciada");
+    },
+  },
+  {
+    name: "aviso-detalles",
+    title: "Aviso de error largo: su primera línea, el resto tras «Ver detalles»; abierto, no se va",
+    how: "Raíz → menú contextual de «Léeme.pdf» → «Compartir enlace…» (share_entry falla con un error de varias líneas).",
+    caveat: "Mientras se lee el detalle, el aviso no caduca: la línea del tiempo que le queda está llena y quieta.",
+    parts: { abierto: "tras «Ver detalles»" },
+    dark: true,
+    config: {
+      fail: {
+        share_entry:
+          "No se ha podido crear el enlace de «Léeme.pdf».\n" +
+          "El CLI respondió: HTTP 500 (Internal Server Error)\n" +
+          "POST /sapi/link/create\nrequest-id: 4c1f-90ab-77e2",
+      },
+    },
+    async run(h) {
+      await h.ready();
+      await contextMenu(h, "Léeme.pdf");
+      await menuItem(h, "Compartir enlace…");
+      await waitToast(h, "error");
+      const closed = await h.page.evaluate(() => {
+        const notice = document.querySelector(".toast.error");
+        return {
+          text: notice.querySelector(".toast-text").textContent,
+          details: notice.querySelector(".toast-details").hidden,
+          timer: !!notice.querySelector(".toast-timer"),
+        };
+      });
+      if (closed.text !== "No se ha podido crear el enlace de «Léeme.pdf»." || !closed.details || !closed.timer) {
+        throw new Error(`El aviso no resume el error: ${JSON.stringify(closed)}`);
+      }
+      await h.shot();
+      await h.axe("#toast-container");
+      await h.page.click(".toast.error .toast-more");
+      await h.page.mouse.move(120, 30);
+      await h.wait(200);
+      const open = await h.page.evaluate(() => {
+        const notice = document.querySelector(".toast.error");
+        return {
+          expanded: notice.querySelector(".toast-more").getAttribute("aria-expanded"),
+          shown: !notice.querySelector(".toast-details").hidden,
+          held: notice.classList.contains("held"),
+        };
+      });
+      if (open.expanded !== "true" || !open.shown || !open.held) throw new Error(`«Ver detalles» no abre ni retiene: ${JSON.stringify(open)}`);
+      await h.page.evaluate(() => document.activeElement.blur());
+      await h.wait(200);
+      await h.shot("abierto");
+      await h.axe("#toast-container");
+    },
+  },
+  {
+    name: "avisos-limite",
+    title: "Muchos avisos: cuatro a la vez, sin echar nunca el que pide una respuesta",
+    how: "Arranque con una versión nueva de la app (aviso con botón) → crear cuatro carpetas seguidas (cuatro avisos de éxito).",
+    caveat: "El quinto echa al más antiguo de los que no piden nada; el de la actualización se queda arriba.",
+    config: { appUpdate: "0.5.7" },
+    async run(h) {
+      await h.ready();
+      await h.page.waitForSelector(".toast.actionable");
+      for (const name of ["Notas", "Facturas 2026", "Escaneos viejos", "Para imprimir"]) {
+        await newFolder(h);
+        await h.page.keyboard.type(name);
+        await h.page.keyboard.press("Enter");
+        await h.page.waitForFunction((n) => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(n)), name);
+      }
+      await h.wait(400);
+      const shown = await h.page.evaluate(() =>
+        [...document.querySelectorAll(".toast:not(.leaving)")].map((t) => ({
+          actionable: t.classList.contains("actionable"),
+          text: t.querySelector(".toast-text")?.textContent ?? t.className,
+        })),
+      );
+      if (shown.length !== 4 || !shown[0].actionable || shown.some((t) => t.text.includes("«Notas»"))) {
+        throw new Error(`Avisos a la vez: ${JSON.stringify(shown)}`);
+      }
+      await h.settle(200);
+      await h.shot();
+    },
+  },
+  {
+    name: "columnas-sin-datos",
+    title: "Columnas que ninguna fila usa, fuera: Cámara (años) sin «Fecha» ni «Añadido»; la raíz, con todas",
+    how: "Barra lateral → «Cámara» (vista de años); luego «O2 Cloud» y «Música».",
+    caveat: "Cuentan las filas a la vista; sin filas (carpeta vacía) se ven todas. «#», la casilla y las acciones no se quitan nunca.",
+    async run(h) {
+      await h.ready();
+      const empty = () => h.page.evaluate(() => document.querySelector(".file-table").dataset.empty ?? "");
+      const heads = () => h.page.evaluate(() => [...document.querySelectorAll(".file-table thead th")].filter((th) => getComputedStyle(th).display !== "none").map((th) => th.dataset.col ?? th.className));
+      const root = await empty();
+      if (root) throw new Error(`En la raíz se quitan columnas: «${root}»`);
+      await h.sidebar("Cámara", "photos");
+      await asList(h);
+      const camera = await empty();
+      const shown = await heads();
+      if (camera !== "date added" || shown.includes("date") || shown.includes("added") || !shown.includes("size")) {
+        throw new Error(`Cámara: se quitan «${camera}», se ven ${JSON.stringify(shown)}`);
+      }
+      await h.settle();
+      await h.shot();
+      await h.sidebar("Música", "library");
+      const music = await empty();
+      if (music) throw new Error(`Música (canciones) quita columnas: «${music}»`);
     },
   },
 ];
