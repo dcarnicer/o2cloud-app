@@ -1,0 +1,1 @@
+{"schema":2,"command":"faces","run":"00000000","items":[],"summary":{},"error":{"code":"invalid","message":"refusing to turn face recognition off (O2 Cloud deletes the people it found, and the names given to them) without a terminal to ask at; re-run with --yes (-y) to confirm","retryable":false,"status":null,"sapi_code":null,"exit_code":2,"run":"00000000"}}

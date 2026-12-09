@@ -213,6 +213,10 @@ eventos.
   dependencias (serde_json 1.0.157 por RUSTSEC-2026-0650, sha2 0.11.3, zip
   9.9.0); el esquema, los comandos y `capabilities` son los mismos, así que
   las salidas grabadas con la 2.2.0 siguen valiendo.
+- **CLI 2.3.0** (9 dic, ya en `main`, para Cúmulo 1.1.0): exigida e incluida.
+  Trae Movistar Cloud (experimental, `--service`) y `faces`; `status` y
+  `login` dicen `service`. Sus salidas nuevas se grabaron con su propio arnés
+  (`scripts/cli2-fixtures/services.rs`); las de la 2.2.0 siguen valiendo.
 - **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
   él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
   macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una

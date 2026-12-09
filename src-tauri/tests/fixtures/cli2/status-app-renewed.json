@@ -1,0 +1,1 @@
+{"schema":2,"command":"status","run":"00000000","items":[{"kind":"account","logged_in":true,"phone":"+34600000000","since":"2026-12-09T10:00:00Z","renews_silently":true,"login":"app","stored":"file","profile":null,"service":"o2","session":"active"}],"summary":{"storage":{"quota":1099511627776,"used":5002269872,"free":1094509357904,"trash":2650000,"nolimit":false}}}

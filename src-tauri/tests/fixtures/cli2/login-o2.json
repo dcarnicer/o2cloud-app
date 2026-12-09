@@ -1,0 +1,1 @@
+{"schema":2,"command":"login","run":"00000000","items":[{"kind":"account","action":"logged_in","logged_in":true,"phone":"+34600000000","since":"2026-12-09T10:00:00Z","renews_silently":false,"login":"web","stored":"file","profile":null,"service":"o2"}],"summary":{}}
