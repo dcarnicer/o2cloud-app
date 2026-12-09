@@ -3485,6 +3485,10 @@ const viewer = {
   /** The music was playing when a video started: it goes on once the
    * viewer closes. */
   resumePlayer: false,
+  /** The focus is where the user put it (Tab, a click where that
+   * focuses), not on Cerrar, where opening puts it: Space presses a
+   * button then (`viewerSpace`). */
+  focusChosen: false,
 };
 
 function viewerOpen(): boolean {
@@ -3506,6 +3510,8 @@ function openViewer(file: LogicalFile) {
   hideMenu();
   $("#viewer").classList.remove("hidden");
   ($("#viewer-close") as HTMLElement).focus();
+  // Put there, not chosen (its `focusin` has just said otherwise).
+  viewer.focusChosen = false;
   void showViewerFile();
 }
 
@@ -3733,8 +3739,9 @@ function viewerKey(event: KeyboardEvent) {
   const player = $("#viewer-video") as HTMLVideoElement;
   switch (event.key) {
     case " ": {
-      // A focused control first: the video's own controls take it, and a
-      // button presses (Descargar, Cerrar, ◀, ▶), but the video's ▶.
+      // A control the user focused first: the video's own controls take
+      // it, and a button presses (Descargar, Cerrar, ◀, ▶), but the
+      // video's ▶.
       const target = event.target as HTMLElement | null;
       const on: SpaceTarget =
         target === player
@@ -3744,7 +3751,8 @@ function viewerKey(event: KeyboardEvent) {
             : target?.closest("button")
               ? "button"
               : "other";
-      const action = viewerSpace(on, viewerVideoShown(), !$("#viewer-play").classList.contains("hidden"));
+      const offered = !$("#viewer-play").classList.contains("hidden");
+      const action = viewerSpace(on, viewer.focusChosen, viewerVideoShown(), offered);
       if (action === "own") return;
       event.preventDefault();
       if (action === "toggle") {
@@ -3797,6 +3805,11 @@ function viewerKey(event: KeyboardEvent) {
 }
 
 function bindViewer() {
+  // Moved from another control (Tab, a click where that focuses), not
+  // given back with the window.
+  $("#viewer").addEventListener("focusin", (event) => {
+    if (event.relatedTarget) viewer.focusChosen = true;
+  });
   $("#viewer-close").addEventListener("click", closeViewer);
   $("#viewer-play").addEventListener("click", () => void playViewerVideo());
   $("#viewer-prev").addEventListener("click", () => viewerStep(-1));

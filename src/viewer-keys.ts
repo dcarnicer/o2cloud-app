@@ -12,11 +12,18 @@ export type SpaceTarget = "video" | "play" | "button" | "other";
 export type SpaceAction = "own" | "toggle" | "start" | "close";
 
 /** What Space does, pressed on `target`, while a video is shown (being
- * played) or offered (its ▶ on show). A focused control comes first: the
+ * played) or offered (its ▶ on show). A control the user put the focus on
+ * (`chosen`: by Tab, or a click where that focuses) comes first: the
  * video's controls take it, and a button presses, as everywhere; only ▶
- * does what Space does anyway. */
-export function viewerSpace(target: SpaceTarget, videoShown: boolean, playOffered: boolean): SpaceAction {
-  if (target === "video" || target === "button") return "own";
+ * does what Space does anyway. Cerrar, where the viewer puts the focus
+ * when it opens, is not chosen: Space there plays, pauses or closes. */
+export function viewerSpace(
+  target: SpaceTarget,
+  chosen: boolean,
+  videoShown: boolean,
+  playOffered: boolean,
+): SpaceAction {
+  if (target === "video" || (target === "button" && chosen)) return "own";
   if (videoShown) return "toggle";
   if (playOffered) return "start";
   return "close";
