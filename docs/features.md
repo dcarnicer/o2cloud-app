@@ -102,7 +102,7 @@ design; each of those commits credits him.
   emptied, and the bar turns amber from 90 %); the trash; the 8 files added
   last, with «Ver todos»; and what takes the space by kind (photos, videos,
   music, documents). Each card opens what it describes, and grey shapes stand
-  in while each part loads. The app still opens on the account's root.
+  in while each part loads. The app opens on it.
 - **Recientes** (1.2) lists the 300 files added last, wherever they are,
   newest first, with their «Ubicación». It reads the same listing as Cámara, so
   it asks the CLI for nothing more. «Mostrar en su carpeta» opens a file's
