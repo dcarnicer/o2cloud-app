@@ -209,6 +209,26 @@ async fn for_library_service<T>(
     }
 }
 
+/// Run the front's `work` for the account on show: the session's service
+/// as the last `status` said (`cli::for_service`). A session that has
+/// become the other service's since (a login to it in a terminal, before
+/// the window loaded again) is refused and said so: this account's IDs are
+/// never sent to the other one. Without a `status` yet, as it is.
+pub(crate) async fn for_shown_service<T>(
+    state: &AppState,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let Some(service) = state.service() else {
+        return work.await;
+    };
+    let (result, other_service) = cli::for_service(service, work).await;
+    if other_service {
+        Err(session_of_another_service())
+    } else {
+        result
+    }
+}
+
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -373,7 +393,7 @@ async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String
 /// `cli::for_service`) with a session of the other stops here too, and
 /// waits for its service: the `status` has also told the queue, which
 /// stops the jobs of the other service.
-async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
+pub(crate) async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
     let status = fetch_session_status(app, cli_path).await?;
     if let (Some(run), Some(session)) = (cli::run_service(), status.service)
         && run != session
@@ -2261,9 +2281,14 @@ async fn label_folders(
 fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
     // Why Personas is empty (face recognition off, or still going through
     // the photos) the front says, from `get_faces`, with a way to turn it on.
+    // O2 keeps a moment, a place or a person after its photos are gone:
+    // empty, with no cover and nothing to open, so it isn't shown (from
+    // danielperez9430's PR #4). An empty album is the user's own: it stays.
+    let grouped_by_o2 = matches!(kind, "moments" | "places" | "people");
     let virtual_folders = labels
         .into_iter()
         .filter(|label| label.item.kind == Some(Kind::Label))
+        .filter(|label| !(grouped_by_o2 && label.count == Some(0)))
         .filter_map(|label| {
             let id = label.item.id()?;
             let name = label.item.name.unwrap_or_else(|| id.to_string());
@@ -6146,6 +6171,35 @@ mod tests {
         // No people yet: the front says why, from `faces` (no warning).
         let empty = label_listing("people", Vec::new());
         assert!(empty.warnings.is_empty());
+    }
+
+    #[test]
+    fn leaves_out_what_o2_keeps_empty() {
+        let labels = || -> Vec<CliLabel> {
+            serde_json::from_str(
+                r#"[{"kind":"label","ids":[10],"name":"Vigo","count":0},
+                    {"kind":"label","ids":[11],"name":"Baiona","count":1},
+                    {"kind":"label","ids":[12],"name":"Lugo"}]"#,
+            )
+            .unwrap()
+        };
+        let names = |listing: LogicalListing| -> Vec<String> {
+            listing.virtual_folders.into_iter().map(|f| f.name).collect()
+        };
+        // Moments, places and people with no photos left don't show; one
+        // whose count the CLI didn't say does.
+        for kind in ["moments", "places", "people"] {
+            assert_eq!(
+                names(label_listing(kind, labels())),
+                ["Baiona", "Lugo"],
+                "{kind}"
+            );
+        }
+        // An empty album stays: the user made it, and may fill it.
+        assert_eq!(
+            names(label_listing("albums", labels())),
+            ["Vigo", "Baiona", "Lugo"]
+        );
     }
 
     #[test]

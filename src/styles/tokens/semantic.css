@@ -114,6 +114,13 @@
   --ui-media-scrim: linear-gradient(transparent, var(--ui-black-a78));
   --ui-on-media-control-bg: var(--ui-white-a12);
   --ui-on-media-control-bg-hover: var(--ui-white-a22);
+  /* A button over a photo of any brightness (a place's card): white on a
+     dark disc, ≥ 3:1 even over white. The same in both themes. */
+  --ui-on-photo-control-bg: var(--ui-black-a50);
+  --ui-on-photo-control-bg-hover: var(--ui-black-a60);
+  /* OpenStreetMap's tiles: as they are in the light theme, darkened in the
+     dark one (they are made for a light page). */
+  --ui-map-tiles-filter: none;
   /* La celda de una foto mientras llega su miniatura (o si no la tiene) */
   --ui-photo-placeholder: var(--ui-neutral-100);
   /* Portadas hechas con el nombre del álbum: iguales en los dos temas */
@@ -194,5 +201,6 @@
 
     --ui-media-outline: var(--ui-white-a8);
     --ui-photo-placeholder: var(--ui-neutral-800);
+    --ui-map-tiles-filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.7);
   }
 }

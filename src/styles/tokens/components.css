@@ -46,6 +46,7 @@
      celda la mide photo-grid.ts; aquí, lo que la rodea */
   --ui-grid-rail-width: 48px; /* el raíl de años, a la derecha */
   --ui-face-size: 112px; /* la cara redonda de una persona */
+  --ui-face-size-sm: 32px; /* la de la lista para elegir a una persona */
   --ui-album-header-cover: 120px; /* la portada de un álbum abierto */
   --ui-player-height: 64px; /* el reproductor, a lo ancho de la ventana */
   --ui-player-art: 44px; /* su portada */
@@ -70,4 +71,10 @@
   --ui-map-marker-fg: var(--ui-neutral-0);
   --ui-map-marker-border: var(--ui-neutral-0);
   --ui-map-marker-focus: var(--ui-neutral-1000);
+  --ui-map-marker-size: 44px; /* PLACE_MARKER_PX en main.ts: la portada redonda */
+  --ui-map-marker-count-height: 18px; /* el número de fotos, en su esquina */
+  --ui-map-marker-stack: 4px; /* cuánto asoma el segundo de varios lugares juntos */
+  /* La tarjeta de un lugar sobre el mapa */
+  --ui-place-card-width: 264px; /* PLACE_CARD_PX en main.ts */
+  --ui-place-card-cover-height: 132px;
 }

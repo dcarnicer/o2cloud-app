@@ -1,0 +1,114 @@
+/*
+ * Personas: «Es la misma persona que…» y «Es otra persona…» (main.ts,
+ * openPersonPicker). La lista de personas es un grupo de radios ocultos: cada
+ * fila, su cara, su nombre y sus fotos; la elegida, en el acento, como una
+ * fila seleccionada de la lista. La cara es la de la cuadrícula de Personas,
+ * más pequeña (patterns/photo-grid.css).
+ */
+
+.person-filter {
+  margin-bottom: var(--ui-space-2);
+}
+
+.person-pick {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.person-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: var(--ui-space-1);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface-sunken);
+}
+
+.person-list:empty::after {
+  content: attr(data-empty);
+  padding: var(--ui-space-2);
+  color: var(--ui-text-secondary);
+}
+
+.person-option {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-height: calc(var(--ui-face-size-sm) + var(--ui-space-2));
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-primary);
+  cursor: pointer;
+}
+
+.person-option:hover {
+  background: var(--ui-hover-bg);
+}
+
+.person-option.is-chosen {
+  --ui-focus-color: var(--ui-selected-fg);
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-fg);
+}
+
+.person-option:has(:focus-visible) {
+  box-shadow: inset 0 0 0 var(--ui-focus-width) var(--ui-focus-color);
+}
+
+/* On the accent, the white ring goes 1 px in, as a selected row's. */
+.person-option.is-chosen:has(:focus-visible) {
+  box-shadow:
+    inset 0 0 0 1px var(--ui-selected-bg),
+    inset 0 0 0 calc(var(--ui-focus-width) + 1px) var(--ui-focus-color);
+}
+
+.person-pick:disabled .person-option {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.person-option__face {
+  width: var(--ui-face-size-sm);
+  height: var(--ui-face-size-sm);
+}
+
+.person-option__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-option__count {
+  flex: none;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.person-option.is-chosen .person-option__count {
+  color: var(--ui-selected-fg);
+}
+
+.modal-card .person-outcome {
+  min-height: calc(var(--ui-font-size-md) * var(--ui-line-height-normal));
+  margin: var(--ui-space-2) 0 0;
+  color: var(--ui-text-secondary);
+}
+
+@media (forced-colors: active) {
+  .person-option.is-chosen {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .person-option:has(:focus-visible) {
+    outline: var(--ui-focus-width) solid Highlight;
+    outline-offset: calc(-1 * var(--ui-focus-width));
+  }
+}

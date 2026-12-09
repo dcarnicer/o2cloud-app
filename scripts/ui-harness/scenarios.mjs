@@ -1845,7 +1845,314 @@ export const scenarios = [
       if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
     },
   },
+  // ---------- People changed in the service (from danielperez9430's PR #4) ----------
+  {
+    name: "persona-menu",
+    title: "El menú de una persona en Personas: «Cambiar el nombre…» y «Es la misma persona que…»; el nombre se guarda en O2",
+    how: "Personas → clic derecho en «Persona 3» → «Cambiar el nombre…» → «Ana» → Intro.",
+    parts: {
+      nombre: "el diálogo de Renombrar, para la persona: dice que se guarda en O2 y que vacío se queda sin nombre",
+      nombrada: "tras Intro: «Ana» en la cuadrícula, y el aviso",
+    },
+    config: { delays: { rename_person: 400 } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "photos");
+      await h.page.locator(".person-cell", { hasText: "Persona 3" }).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot();
+      await h.axe("#menu", "menu");
+      await menuItem(h, "Cambiar el nombre…");
+      await h.page.waitForSelector("#rename-modal:not(.hidden)");
+      await h.page.fill("#rename-name", "  Ana  ");
+      await h.settle(150);
+      await h.shot("nombre");
+      await h.axe("#rename-modal", "nombre");
+      await h.page.keyboard.press("Enter");
+      await h.page.keyboard.press("Enter");
+      await waitToast(h, "success");
+      await h.settle();
+      await h.shot("nombrada");
+      const id = FIXTURE.labels.people.find((p) => p.name === "Persona 3").id;
+      const sent = await peopleCalls(h, "rename_person");
+      if (sent.length !== 1 || String(sent[0].id) !== String(id) || sent[0].name !== "Ana") {
+        throw new Error(`rename_person: ${JSON.stringify(sent)}`);
+      }
+      if (!(await h.page.locator(".person-cell", { hasText: "Ana" }).count())) throw new Error("La cuadrícula no dice «Ana»");
+    },
+  },
+  {
+    name: "persona-fusionar",
+    title: "«Es la misma persona que…»: elegir a quién, con el teclado; lo que quedará; una confirmación; y una sola fusión",
+    how:
+      "Personas → clic derecho en «Persona 5» → «Es la misma persona que…» → ↓ (el foco entra en la lista) → Intro, Intro y clic en «Fusionar…» " +
+      "(el arnés contesta «Fusionar» a la confirmación nativa y tarda en fusionar).",
+    caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el guion comprueba que se pidió una vez y que se fusionó una vez.",
+    parts: {
+      elegida: "con «Persona 2» elegida: lo que quedará, y que O2 no permite deshacerlo",
+      fusionando: "mientras fusiona: «Fusionando…», nada se puede pulsar",
+      fusionada: "tras fusionar: cinco personas, «Persona 2» con las fotos de las dos",
+    },
+    dark: true,
+    config: { dialogAnswer: "Fusionar", delays: { merge_people: 900 } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "photos");
+      await h.page.locator(".person-cell", { hasText: "Persona 5" }).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await menuItem(h, "Es la misma persona que…");
+      await h.page.waitForSelector("#person-list .person-option");
+      await h.settle(150);
+      await h.shot();
+      await h.axe("#person-modal");
+      const focus = await h.page.evaluate(() => document.activeElement?.closest(".person-option")?.textContent ?? document.activeElement?.id);
+      if (!focus?.startsWith("Persona 1")) throw new Error(`El foco no entra en la lista: ${focus}`);
+      await h.page.keyboard.press("ArrowDown");
+      await h.settle(150);
+      await h.shot("elegida");
+      const outcome = await h.page.locator("#person-outcome").innerText();
+      if (!outcome.includes("«Persona 2»") || !outcome.includes("no permite deshacerlo")) throw new Error(`Bajo la lista: «${outcome}»`);
+      await h.page.keyboard.press("Enter");
+      await h.page.keyboard.press("Enter");
+      await h.page.locator("#person-ok").click({ force: true, timeout: 1000 }).catch(() => {});
+      await h.page.waitForFunction(() => document.querySelector("#person-ok").textContent.includes("Fusionando"));
+      await h.shot("fusionando");
+      await waitToast(h, "success");
+      await h.listed();
+      await h.shot("fusionada");
+      const people = FIXTURE.labels.people;
+      const from = people.find((p) => p.name === "Persona 5").id;
+      const into = people.find((p) => p.name === "Persona 2").id;
+      const sent = await peopleCalls(h, "merge_people");
+      if (sent.length !== 1 || String(sent[0].ids) !== String(from) || String(sent[0].into) !== String(into)) {
+        throw new Error(`merge_people: ${JSON.stringify(sent)}`);
+      }
+      const asked = await h.page.evaluate(() => window.__harness.dialogs.length);
+      if (asked !== 1) throw new Error(`Se pidió confirmación ${asked} veces`);
+      if ((await h.page.locator(".person-cell").count()) !== 5) throw new Error("Personas no se quedó con cinco");
+      const merged = await h.page.locator(".person-cell", { hasText: "Persona 2" }).innerText();
+      if (!merged.includes("158 fotos")) throw new Error(`«Persona 2» dice «${merged}»`);
+    },
+  },
+  {
+    name: "persona-fotos",
+    title: "Dentro de una persona, con fotos elegidas: «Es otra persona…» y «No es esta persona» en la barra de estado; la de una foto, en su menú",
+    how:
+      "Personas → «Persona 2» → clic en una foto → ⌘-clic en otra; luego «Es otra persona…» → «Persona 4» → «Mover»; " +
+      "después, clic derecho en una foto → «No es esta persona».",
+    parts: {
+      elegir: "«Es otra persona»: a quién pasan las dos fotos",
+      movidas: "tras moverlas: dos fotos menos en «Persona 2», y el aviso",
+      menu: "el menú de una sola foto: «Usar como foto principal», «Es otra persona…», «No es esta persona»",
+    },
+    dark: true,
+    widths: [900],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "photos");
+      await h.page.locator(".person-cell", { hasText: "Persona 2" }).click();
+      await h.listed();
+      const cells = h.page.locator(".photo-grid__cell.photo-cell");
+      await cells.nth(1).click();
+      await cells.nth(3).click({ modifiers: ["Meta"] });
+      await h.settle();
+      await h.shot();
+      await h.axe("#statusbar", "barra");
+      await h.page.click("#selection-other-person");
+      await h.page.waitForSelector("#person-list .person-option");
+      await h.page.locator("#person-list .person-option", { hasText: "Persona 4" }).click();
+      await h.settle(150);
+      await h.shot("elegir");
+      await h.page.click("#person-ok");
+      await waitToast(h, "success");
+      await h.listed();
+      await h.shot("movidas");
+      const people = FIXTURE.labels.people;
+      const from = people.find((p) => p.name === "Persona 2").id;
+      const to = people.find((p) => p.name === "Persona 4").id;
+      const moved = await peopleCalls(h, "move_to_person");
+      if (moved.length !== 1 || String(moved[0].from) !== String(from) || String(moved[0].to) !== String(to) || moved[0].files.length !== 2) {
+        throw new Error(`move_to_person: ${JSON.stringify(moved)}`);
+      }
+      const text = await h.page.locator("#status-text").textContent();
+      if (!/130/.test(text ?? "")) throw new Error(`Tras mover, la barra de estado dice «${text}»`);
+      if (!h.base) return;
+      await closeToasts(h);
+      await cells.nth(0).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot("menu");
+      await menuItem(h, "No es esta persona");
+      await waitToast(h, "success");
+      await h.listed();
+      const removed = await peopleCalls(h, "remove_from_person");
+      if (removed.length !== 1 || String(removed[0].id) !== String(from) || removed[0].files.length !== 1) {
+        throw new Error(`remove_from_person: ${JSON.stringify(removed)}`);
+      }
+    },
+  },
+  {
+    name: "persona-mover-falla",
+    title: "«Es otra persona…» cuando O2 no las quita de esta: el diálogo lo dice y las fotos vuelven a la vista",
+    how: "Personas → «Persona 2» → clic en una foto → «Es otra persona…» → «Persona 4» → «Mover» (el arnés hace fallar el cambio).",
+    caveat: "El error es el que da people.rs cuando la foto ya está en la otra persona pero no se ha podido quitar de esta.",
+    config: {
+      fail: { move_to_person: "Lo elegido ya está también en la otra persona, pero no se ha podido quitar de esta: No se ha podido conectar con O2." },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "photos");
+      await h.page.locator(".person-cell", { hasText: "Persona 2" }).click();
+      await h.listed();
+      await h.page.locator(".photo-grid__cell.photo-cell").nth(2).click();
+      await h.page.click("#selection-other-person");
+      await h.page.waitForSelector("#person-list .person-option");
+      await h.page.locator("#person-list .person-option", { hasText: "Persona 4" }).click();
+      await h.page.click("#person-ok");
+      await h.page.waitForFunction(() => document.querySelector("#person-error").textContent.length > 0);
+      await h.listed();
+      await h.shot();
+      await h.axe("#person-modal");
+      const text = await h.page.locator("#status-text").textContent();
+      if (!/1 seleccionado de 132/.test(text ?? "")) throw new Error(`Tras fallar, la barra de estado dice «${text}»: la foto no volvió elegida`);
+    },
+  },
+  // ---------- The map of places (from danielperez9430's PR #4) ----------
+  {
+    name: "lugares-mapa-tarjeta",
+    title: "Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás",
+    how:
+      "Lugares (mapa) → clic en «Lisboa»; luego, con el teclado: Esc (el foco vuelve a su marcador), Intro (la tarjeta, con el foco en «Ver fotos»), " +
+      "Tab e Intro en «Ver como pase».",
+    caveat: "Teselas de relleno del arnés; en oscuro, oscurecidas con el mismo filtro que las de OpenStreetMap.",
+    parts: { pase: "«Ver como pase» desde la tarjeta: el pase de «Lisboa» sin entrar en el lugar" },
+    dark: true,
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await openMap(h);
+      const lisboa = placeMarker(h, "Lisboa");
+      await lisboa.click();
+      await h.page.waitForSelector("#map .place-card");
+      const tipShown = await h.page.evaluate(() =>
+        [...document.querySelectorAll(".leaflet-tooltip")].some((tip) => getComputedStyle(tip).display !== "none"),
+      );
+      if (tipShown) throw new Error("El nombre del lugar asoma detrás de su tarjeta");
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#map .place-card", "tarjeta");
+      if (!h.base) return;
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#map .place-card", { state: "detached" });
+      if (!(await focusedPlaces(h)).includes(placeKey("Lisboa"))) throw new Error("Esc no devuelve el foco al marcador de «Lisboa»");
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForSelector("#map .place-card");
+      const first = await h.page.evaluate(() => document.activeElement?.textContent);
+      if (first !== "Ver fotos") throw new Error(`Al abrir la tarjeta con Intro el foco está en «${first}»`);
+      await h.page.keyboard.press("Tab");
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForSelector("#slideshow:not(.hidden) .slide.shown", { timeout: 10000 });
+      await h.settle(300);
+      await h.shot("pase");
+      const asked = await peopleCalls(h, "label_slides");
+      if (asked.length !== 1 || String(asked[0].id) !== String(placeId("Lisboa"))) throw new Error(`label_slides: ${JSON.stringify(asked)}`);
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#slideshow.hidden", { state: "attached" });
+      if (!(await focusedPlaces(h)).includes(placeKey("Lisboa"))) throw new Error("Al cerrar el pase el foco no vuelve al marcador de «Lisboa»");
+    },
+  },
+  {
+    name: "lugares-mapa-grupo",
+    title: "Lugares cercanos juntos en un marcador (Madrid, Toledo y Salamanca: 443 fotos); Intro acerca el mapa y se separan; «Ver todos» los junta otra vez",
+    how: "Lugares (mapa) → el foco en el marcador de 443 fotos → Intro; luego «Ver todos».",
+    parts: { cerca: "tras Intro: el mapa más cerca, cada lugar con su marcador y el foco en el de Madrid" },
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await openMap(h);
+      const madrid = placeKey("Madrid");
+      const together = await placeMarker(h, "Madrid").getAttribute("data-places");
+      if (!together.includes(placeKey("Toledo")) || !together.includes(placeKey("Salamanca"))) {
+        throw new Error(`Madrid no está con Toledo y Salamanca: ${together}`);
+      }
+      await placeMarker(h, "Madrid").focus();
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForFunction(
+        ([madrid, toledo]) => {
+          const marker = document.querySelector(`#map .place-marker[data-places~="${madrid}"]`);
+          return marker && !marker.dataset.places.includes(toledo);
+        },
+        [madrid, placeKey("Toledo")],
+        { timeout: 10000 },
+      );
+      await h.settle(800);
+      if ((await focusedPlaces(h))[0] !== madrid) throw new Error("Tras acercar, el foco no está en el marcador de Madrid");
+      await h.shot("cerca", { keepMouse: true });
+      await h.page.click("#map .map-fit-all");
+      await h.page.waitForFunction(
+        ([madrid, toledo]) => document.querySelector(`#map .place-marker[data-places~="${madrid}"]`)?.dataset.places.includes(toledo),
+        [madrid, placeKey("Toledo")],
+        { timeout: 10000 },
+      );
+      await h.settle(800);
+      await h.shot();
+    },
+  },
+  {
+    name: "lugares-mapa-mismo-sitio",
+    title: "Dos lugares en el mismo sitio: el mapa no puede separarlos, así que su marcador abre la lista de los dos",
+    how: "Lugares (mapa) con dos lugares más en el mismo punto («Centro» y «Puerto») → clic en su marcador; luego «Puerto».",
+    caveat: "Los dos lugares los añade el escenario (`extraPlaces`), en A Coruña.",
+    parts: { puerto: "tras elegir «Puerto»: su tarjeta" },
+    config: {
+      extraPlaces: [
+        { name: "Centro", lat: 43.3623, lon: -8.4115, files: 14 },
+        { name: "Puerto", lat: 43.3623, lon: -8.4115, files: 6 },
+      ],
+    },
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await openMap(h);
+      await placeMarker(h, "Centro").click();
+      await h.page.waitForSelector("#map .place-card.is-list");
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#map .place-card", "lista");
+      const items = await h.page.locator("#map .place-card__item").allInnerTexts();
+      if (items.length !== 2) throw new Error(`La lista tiene ${items.length} lugares`);
+      await h.page.locator("#map .place-card__item", { hasText: "Puerto" }).click();
+      await h.page.waitForSelector("#map .place-card:not(.is-list)");
+      await h.settle(300);
+      await h.shot("puerto");
+    },
+  },
 ];
+
+/** What the app asked of `cmd` (people.rs's commands), in order. */
+async function peopleCalls(h, cmd) {
+  return h.page.evaluate((cmd) => window.__harness.calls.filter((call) => call.cmd === cmd).map((call) => call.args), cmd);
+}
+
+/** Lugares, on the map, with its tiles. */
+async function openMap(h) {
+  await h.ready();
+  await closeToasts(h);
+  await h.sidebar("Lugares", "photos");
+  await h.page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length >= 4, null, { timeout: 15000 });
+  await h.settle(400);
+}
+
+const placeId = (name) => FIXTURE.labels.places.find((place) => place.name === name)?.id ?? 780_000 + ["Centro", "Puerto"].indexOf(name);
+const placeKey = (name) => `label:${placeId(name)}`;
+
+/** The marker on the map that has the place `name`. */
+function placeMarker(h, name) {
+  return h.page.locator(`#map .place-marker[data-places~="${placeKey(name)}"]`);
+}
+
+/** The places of the marker with the focus. */
+async function focusedPlaces(h) {
+  return h.page.evaluate(() => document.activeElement?.dataset?.places?.split(" ") ?? []);
+}
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas
  * desde `since` (su número en `__harness.thumbnailIds`) y, de esas, las de
@@ -1883,7 +2190,7 @@ export const NOT_CAPTURED = [
     what: "Diálogos nativos (plugin-dialog)",
     why:
       "«Mover a la papelera», «Vaciar papelera», «Borrar para siempre», «Olvidar biblioteca», «Limpiar terminadas» con partes, " +
-      "«Cancelar transferencia» / «Quitar de la cola», «Antes de subir» (reparar), «Reparar», el resumen de «Sincronizar carpeta» y los " +
+      "«Cancelar transferencia» / «Quitar de la cola», «Antes de subir» (reparar), «Reparar», «Es la misma persona» (fusionar), el resumen de «Sincronizar carpeta» y los " +
       "selectores de archivos y carpetas son hojas nativas de macOS, no HTML. El arnés registra la llamada (`__harness.dialogs`) y contesta «Cancelar».",
   },
   {

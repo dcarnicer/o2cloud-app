@@ -333,14 +333,13 @@
   text-align: center;
 }
 
-.person-cell__face {
+/* A person's round face (main.ts, personFace): here, and smaller in the
+   list of people to pick (patterns/people.css). */
+:is(.person-cell__face, .person-option__face) {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
-  width: var(--ui-face-size);
-  height: var(--ui-face-size);
-  margin-bottom: var(--ui-space-2);
   overflow: hidden;
   border-radius: var(--ui-radius-full);
   background: var(--ui-photo-placeholder);
@@ -348,7 +347,13 @@
   box-shadow: 0 0 0 0.5px var(--ui-media-outline);
 }
 
-.person-cell__face img {
+.person-cell__face {
+  width: var(--ui-face-size);
+  height: var(--ui-face-size);
+  margin-bottom: var(--ui-space-2);
+}
+
+:is(.person-cell__face, .person-option__face) img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -359,18 +364,18 @@
 
 /* The face cut out of the large cover (main.ts, cutFace): the picture
    bigger than the circle, moved so the face is in it. */
-.person-cell__face img.is-cut {
+:is(.person-cell__face, .person-option__face) img.is-cut {
   right: auto;
   bottom: auto;
   max-width: none;
   object-fit: fill;
 }
 
-.person-cell__face.has-image img {
+:is(.person-cell__face, .person-option__face).has-image img {
   opacity: 1;
 }
 
-.person-cell__face.has-image > .icon {
+:is(.person-cell__face, .person-option__face).has-image > .icon {
   display: none;
 }
 

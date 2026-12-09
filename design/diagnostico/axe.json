@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 15:37",
+  "generated": "2026-12-09 18:21",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -293,12 +293,12 @@
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
           "count": 1,
           "targets": [
-            "div[title=\"Madrid: 412 fotos\"] > span[aria-hidden=\"true\"]"
+            "div[data-places=\"label:700034\"] > .place-marker__pin > .place-marker__count"
           ],
           "nodes": [
             {
-              "target": "div[title=\"Madrid: 412 fotos\"] > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">412</span>",
+              "target": "div[data-places=\"label:700034\"] > .place-marker__pin > .place-marker__count",
+              "html": "<span class=\"place-marker__count\">999+</span>",
               "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
             }
           ]
@@ -1101,6 +1101,84 @@
       "scope": "#activity",
       "violations": [],
       "incomplete": []
+    },
+    "80-persona-menu-menu": {
+      "title": "El menú de una persona en Personas: «Cambiar el nombre…» y «Es la misma persona que…»; el nombre se guarda en O2 (menu)",
+      "scope": "#menu",
+      "violations": [],
+      "incomplete": []
+    },
+    "80-persona-menu-nombre": {
+      "title": "El menú de una persona en Personas: «Cambiar el nombre…» y «Es la misma persona que…»; el nombre se guarda en O2 (nombre)",
+      "scope": "#rename-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "81-persona-fusionar": {
+      "title": "«Es la misma persona que…»: elegir a quién, con el teclado; lo que quedará; una confirmación; y una sola fusión",
+      "scope": "#person-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "82-persona-fotos-barra": {
+      "title": "Dentro de una persona, con fotos elegidas: «Es otra persona…» y «No es esta persona» en la barra de estado; la de una foto, en su menú (barra)",
+      "scope": "#statusbar",
+      "violations": [],
+      "incomplete": []
+    },
+    "83-persona-mover-falla": {
+      "title": "«Es otra persona…» cuando O2 no las quita de esta: el diálogo lo dice y las fotos vuelven a la vista",
+      "scope": "#person-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "84-lugares-mapa-tarjeta-tarjeta": {
+      "title": "Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás (tarjeta)",
+      "scope": "#map .place-card",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".place-card__name"
+          ],
+          "nodes": [
+            {
+              "target": ".place-card__name",
+              "html": "<strong class=\"place-card__name\">Lisboa</strong>",
+              "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
+            }
+          ]
+        }
+      ]
+    },
+    "86-lugares-mapa-mismo-sitio-lista": {
+      "title": "Dos lugares en el mismo sitio: el mapa no puede separarlos, así que su marcador abre la lista de los dos (lista)",
+      "scope": "#map .place-card",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".place-card__name"
+          ],
+          "nodes": [
+            {
+              "target": ".place-card__name",
+              "html": "<strong class=\"place-card__name\">2 lugares aquí</strong>",
+              "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
+            }
+          ]
+        }
+      ]
     }
   }
 }
