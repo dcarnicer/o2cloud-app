@@ -1344,3 +1344,44 @@ async fn phase5_fix_report() {
         std::fs::write(dir.join("debug-report.json"), fixed).unwrap();
     }
 }
+
+// ---------------------------------------------------------------------
+// Since CLI 2.3.0 (generated from tag v2.3.0, whose `rm`, `media` and
+// mock are those of 2.2.0): files to the trash in batches, and the
+// videos' links for the viewer
+// ---------------------------------------------------------------------
+
+/// O2 trashing a file as usual, and the session ending right after: the
+/// next request of the run gets a 401.
+struct DeleteThenExpire(Fake);
+
+impl Respond for DeleteThenExpire {
+    fn respond(&self, req: &Request) -> ResponseTemplate {
+        let answer = self.0.respond(req);
+        self.0 .0.lock().unwrap().session = false;
+        answer
+    }
+}
+
+#[tokio::test]
+async fn cli23_rm_batches_and_videos() {
+    if skip() {
+        return;
+    }
+    let env = Env::new(account()).await;
+    run(&env, fx("media-videos.json", "videos, newest first, each with its signed link, which the viewer streams"), &["media", "videos", "--json"]);
+    run(&env, fx("rm-batch.json", "several files by ID in one run, as the app sends them to the trash"), &["rm", "101", "102", "103", "--json"]);
+    // 100 is no file nor folder, and older than the newest file: not found
+    // at once (a newer ID would be waited for as a fresh upload).
+    run(&env, fx("rm-batch-partial.json", "several by ID, one not there: the others go (exit 6)"), &["rm", "105", "100", "112", "--json"]);
+
+    let env = Env::new(account()).await;
+    Mock::given(method("POST"))
+        .and(path("/sapi/media/file"))
+        .and(query_param("action", "delete"))
+        .respond_with(DeleteThenExpire(env.fake.clone()))
+        .with_priority(1)
+        .mount(&env.o2.server)
+        .await;
+    run(&env, fx("rm-batch-session-expired.json", "several by ID, the session ending after the first: the run stops there (exit 4)"), &["rm", "101", "102", "103", "--json"]);
+}
