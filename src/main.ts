@@ -11038,8 +11038,8 @@ async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
 }
 
 /** The link on show in «Enlace para compartir», to remove it: a folder's
- * or one to files, `unshare` takes either. */
-let sharedLink: { id: number; name: string } | null = null;
+ * or one to files (`folder`), `unshare` takes either. */
+let sharedLink: { id: number; name: string; folder: boolean } | null = null;
 
 async function shareEntry(entry: FolderEntry | FileEntry) {
   if (cantAddress(entry)) return;
@@ -11048,7 +11048,7 @@ async function shareEntry(entry: FolderEntry | FileEntry) {
   try {
     const link = await invoke<SharedLink>("share_entry", { id, splitPath });
     finishOperation(operation, "Enlace creado");
-    sharedLink = { id: link.id, name: entry.name };
+    sharedLink = { id: link.id, name: entry.name, folder: link.folder };
     $("#share-what").textContent = `«${entry.name}»`;
     ($("#share-url") as HTMLInputElement).value = link.url;
     $("#share-error").textContent = "";
@@ -11076,14 +11076,19 @@ async function copyFrom(input: HTMLInputElement) {
   }
 }
 
-async function removeSharedLink(linkId: number): Promise<boolean> {
+/** What the backend says of a link that isn't there any more (unshare_link):
+ * nothing was removed. */
+const LINK_GONE = "Ese enlace ya no existe.";
+
+/** Remove `link`; whether it's gone now (one that already was, says so). */
+async function removeSharedLink(link: { id: number; folder: boolean }): Promise<boolean> {
   try {
-    await invoke("unshare_link", { linkId });
+    await invoke("unshare_link", { linkId: link.id, folder: link.folder });
     toast("El enlace ya no funciona", "success");
     return true;
   } catch (error) {
     reportError(error);
-    return false;
+    return String(error).startsWith(LINK_GONE);
   }
 }
 
@@ -11134,15 +11139,18 @@ async function unshareEntries(entries: ShareEntry[]) {
   renderListing();
   const gone = new Set<string>();
   const failed: { name: string; error: string }[] = [];
+  // A link already gone (removed elsewhere): the list is read again after.
+  let stale = false;
   try {
     for (const entry of entries) {
       try {
-        await invoke("unshare_link", { linkId: entry.link.id });
+        await invoke("unshare_link", { linkId: entry.link.id, folder: entry.link.folder });
         gone.add(entry.key);
       } catch (error) {
         const message = String(error);
         failed.push({ name: entry.name, error: message });
         state.rowErrors.set(entry.key, message);
+        stale ||= message.startsWith(LINK_GONE);
         if (isSessionError(message)) break;
       } finally {
         state.working.delete(entry.key);
@@ -11164,14 +11172,26 @@ async function unshareEntries(entries: ShareEntry[]) {
   if (gone.size) {
     toast(gone.size === 1 ? "El enlace ya no funciona" : `${gone.size} enlaces ya no funcionan`, "success");
   }
-  if (failed.length) {
-    const why = failed[0].error.split("\n")[0];
-    reportError(
-      failed.length === 1
-        ? `«${failed[0].name}» sigue compartido: ${why}`
-        : `${plural(failed.length, "enlace sigue", "enlaces siguen")} compartidos. ${why}`,
+  const missing = failed.filter((failure) => failure.error.startsWith(LINK_GONE));
+  const kept = failed.filter((failure) => !failure.error.startsWith(LINK_GONE));
+  if (missing.length) {
+    toast(
+      missing.length === 1
+        ? `El enlace de «${missing[0].name}» ya no existía.`
+        : `${plural(missing.length, "enlace ya no existía", "enlaces ya no existían")}.`,
+      "info",
     );
   }
+  if (kept.length) {
+    const why = kept[0].error.split("\n")[0];
+    reportError(
+      kept.length === 1
+        ? `«${kept[0].name}» sigue compartido: ${why}`
+        : `${plural(kept.length, "enlace sigue", "enlaces siguen")} compartidos. ${why}`,
+    );
+  }
+  // As they are now: the ones gone elsewhere leave the list.
+  if (stale && currentCrumb().virtual === SHARES_VIEW) void refresh({ fresh: true });
 }
 
 // ---------- Papelera ----------
@@ -13429,7 +13449,7 @@ async function bootstrap() {
   $("#share-remove").addEventListener("click", async () => {
     const link = sharedLink;
     if (!link || !(await confirmUnshare([link.name]))) return;
-    if (await removeSharedLink(link.id)) hideShare();
+    if (await removeSharedLink(link)) hideShare();
   });
   // Sidebar
   $("#sidebar-nav").addEventListener("keydown", onSidebarKey);

@@ -6020,6 +6020,10 @@ struct LinkItem {
     /// A signed link to the picture of a link to files' first file.
     #[serde(default)]
     thumbnail: Option<String>,
+    /// `unshare` of a folder (not of a link's ID): the folder whose link
+    /// this was.
+    #[serde(default, deserialize_with = "crate::types::null_as_default")]
+    target_ids: Vec<u64>,
 }
 
 impl LinkItem {
@@ -6137,25 +6141,114 @@ pub async fn list_shares(
     ))
 }
 
-/// Remove a public link, a folder's or one to files, by the link's ID
-/// (`o2cloud unshare`). What it pointed to stays.
+/// What `unshare_link` says of a link `shares` no longer lists (the front
+/// lists them again on it).
+const LINK_GONE: &str = "Ese enlace ya no existe.";
+
+/// The link `link_id` as `shares` lists it now, of the kind the window
+/// showed (`folder`: a folder's link; else one to files), if it is still
+/// there. A link of the other kind with that ID is not it.
+fn listed_link(links: &[ListedLink], link_id: u64, folder: Option<bool>) -> Option<&ListedLink> {
+    links
+        .iter()
+        .find(|link| link.id == link_id && folder.is_none_or(|folder| link.folder == folder))
+}
+
+/// The links an `unshare` removed, named as the user knows them.
+fn removed_links(links: &[&LinkItem]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for link in links {
+        let id = link.item.ids.first().copied().unwrap_or_default();
+        let name = match (link.is_folder_link(), link.item.path.as_deref()) {
+            (true, Some(path)) => format!("el enlace de la carpeta «{path}»"),
+            (true, None) => format!("el enlace {id}, a una carpeta"),
+            (false, _) => format!("el enlace {id}, a archivos"),
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
+}
+
+/// What `unshare <link_id>` did: removed that link (of the kind `folder`
+/// says), or an error that says what it did instead. CLI 2.3.0 takes an ID
+/// that no link has (any more) for a shared folder's ID, or a folder's, and
+/// removes that folder's links: its items then have the folder's `path`
+/// and `target_ids`, and other `ids`.
+fn unshared(
+    run: Envelope<LinkItem, serde_json::Value>,
+    link_id: u64,
+    folder: bool,
+) -> Result<(), String> {
+    if let Some(error) = &run.error {
+        let text = cli_error_text(error);
+        if error
+            .message
+            .contains("is the ID of a link to files and of")
+        {
+            return Err(format!(
+                "Ese número es a la vez el de un enlace a archivos y el de una carpeta \
+                 compartida, y el CLI no sabe cuál quitar: quítalo desde la web de O2.\n{text}"
+            ));
+        }
+        return Err(explain_organize_error(&text));
+    }
+    let removed: Vec<&LinkItem> = run
+        .items
+        .iter()
+        .filter(|link| {
+            link.item.kind == Some(Kind::Link) && link.item.action == Some(Action::Unshared)
+        })
+        .collect();
+    let asked = |link: &LinkItem| {
+        link.item.ids == [link_id] && link.target_ids.is_empty() && link.is_folder_link() == folder
+    };
+    match removed.as_slice() {
+        [link] if asked(link) => Ok(()),
+        [] => Err(
+            "El CLI no dijo qué enlace ha quitado: vuelve a abrir Enlaces compartidos para \
+             comprobarlo."
+                .into(),
+        ),
+        others => Err(format!(
+            "Ese enlace ya no existía, y el CLI ha quitado en su lugar {}: quien lo tenga ya no \
+             podrá abrirlo. Si hacía falta, vuelve a compartir lo que enlazaba.",
+            removed_links(others)
+        )),
+    }
+}
+
+/// Remove a public link, a folder's or one to files (`folder`, as the
+/// window showed it), by the link's ID (`o2cloud unshare`). What it
+/// pointed to stays. Only a link `shares` still lists is sent: CLI 2.3.0
+/// takes an ID that no link has for a folder's, and would remove that
+/// folder's links (`unshared` checks what it did all the same).
 #[tauri::command]
 pub async fn unshare_link(
     app: AppHandle,
     state: State<'_, AppState>,
     link_id: u64,
+    folder: Option<bool>,
 ) -> Result<(), String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
+    let shares = vec!["shares".to_string(), "--json".to_string()];
+    let links = listed_links(cli::run_envelope_ok(&app, &cli_path, &shares).await?);
+    let Some(link) = listed_link(&links, link_id, folder) else {
+        return Err(LINK_GONE.into());
+    };
+    let folder = link.folder;
     let args = vec![
         "unshare".to_string(),
         link_id.to_string(),
         "--json".to_string(),
     ];
-    run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
-        .await
-        .map(|_| ())
-        .map_err(|err| explain_organize_error(&err))
+    unshared(
+        cli::run_envelope(&app, &cli_path, &args).await?,
+        link_id,
+        folder,
+    )
 }
 
 /// Something in O2's trash (`o2cloud trash --json`), as the front reads
@@ -8322,6 +8415,62 @@ mod tests {
         let gone: Envelope<Item, serde_json::Value> = cli2_envelope("unshare-not-found.json");
         let err = explain_organize_error(&action_ok(gone).unwrap_err());
         assert!(err.starts_with("Not found: '999'"), "{err}");
+    }
+
+    #[test]
+    fn removes_only_the_link_asked_for() {
+        // Sent only while `shares` lists it, as the kind the window showed.
+        let links = listed_links(cli2_envelope("shares.json"));
+        assert_eq!(listed_link(&links, 401, Some(true)).unwrap().id, 401);
+        assert_eq!(listed_link(&links, 402, Some(false)).unwrap().id, 402);
+        assert!(listed_link(&links, 401, Some(false)).is_none());
+        assert!(listed_link(&links, 402, Some(true)).is_none());
+        assert!(listed_link(&links, 999, None).is_none());
+        assert!(listed_link(&[], 401, Some(true)).is_none());
+
+        // Done: that link, of that kind.
+        assert_eq!(
+            unshared(cli2_envelope("unshare-folder-link.json"), 401, true),
+            Ok(())
+        );
+        assert_eq!(
+            unshared(cli2_envelope("unshare-file-link.json"), 402, false),
+            Ok(())
+        );
+        // The link to files 402 gone meanwhile: the CLI took 402 for the
+        // shared folder of that ID and removed its link, 404. Said so.
+        let instead = unshared(
+            cli2_envelope("unshare-gone-link-folder-id.json"),
+            402,
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            instead.starts_with(
+                "Ese enlace ya no existía, y el CLI ha quitado en su lugar el enlace de la \
+                 carpeta «/Compartida»"
+            ),
+            "{instead}"
+        );
+        // Another kind's link of that ID: not the one asked for either.
+        let other = unshared(cli2_envelope("unshare-folder-link.json"), 401, false).unwrap_err();
+        assert!(other.contains("el enlace 401, a una carpeta"), "{other}");
+        // Nothing said: not taken for done.
+        let none = crate::cli_schema::parse_envelope(
+            r#"{"schema":2,"command":"unshare","run":"r","items":[],"summary":{}}"#,
+        )
+        .unwrap();
+        assert!(unshared(none, 401, true).is_err());
+        // Refused, and not there.
+        let both =
+            unshared(cli2_envelope("unshare-link-and-folder-id.json"), 402, false).unwrap_err();
+        assert!(both.starts_with("Ese número es a la vez"), "{both}");
+        assert!(
+            both.ends_with("remove it from the O2 Cloud website"),
+            "{both}"
+        );
+        let gone = unshared(cli2_envelope("unshare-not-found.json"), 999, true).unwrap_err();
+        assert!(gone.starts_with("Not found: '999'"), "{gone}");
     }
 
     #[test]
