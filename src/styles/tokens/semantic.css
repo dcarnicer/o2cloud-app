@@ -127,8 +127,13 @@
   --ui-cover-shade: linear-gradient(160deg, transparent 35%, var(--ui-black-a35));
 }
 
+/* Dark: the system's (unless Ajustes chose «Claro»), or chosen in Ajustes
+   (<html data-theme>, main.ts applyTheme and public/theme.js). The two
+   blocks are the same; tests/web/theme.test.ts checks it. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
     --ui-surface-app: var(--ui-neutral-900);
     --ui-surface-toolbar: var(--ui-neutral-825);
     --ui-surface-sidebar: var(--ui-neutral-800);
@@ -195,4 +200,80 @@
     --ui-media-outline: var(--ui-white-a8);
     --ui-photo-placeholder: var(--ui-neutral-800);
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ui-surface-app: var(--ui-neutral-900);
+  --ui-surface-toolbar: var(--ui-neutral-825);
+  --ui-surface-sidebar: var(--ui-neutral-800);
+  --ui-surface-inspector: var(--ui-neutral-875);
+  --ui-surface-raised: var(--ui-neutral-800);
+  --ui-surface-sunken: var(--ui-neutral-950);
+  --ui-backdrop: var(--ui-black-a55);
+  --ui-row-alt-bg: var(--ui-neutral-850);
+
+  --ui-text-primary: var(--ui-neutral-100);
+  --ui-text-secondary: var(--ui-neutral-350);
+  --ui-text-link: var(--ui-blue-400);
+
+  --ui-border-subtle: var(--ui-neutral-750);
+  --ui-border-default: var(--ui-neutral-650);
+  --ui-border-strong: var(--ui-neutral-500);
+  --ui-border-control: var(--ui-neutral-450);
+
+  /* Relleno 500 (blanco encima 4,7:1; frente a una fila normal 3,6:1) y
+     texto 400 (≥ 5,5:1 sobre las superficies) */
+  --ui-accent-solid: var(--ui-blue-500);
+  --ui-accent-solid-hover: var(--ui-blue-550);
+  --ui-accent-text: var(--ui-blue-400);
+  --ui-accent-subtle-bg: var(--ui-blue-950);
+  --ui-accent-subtle-fg: var(--ui-blue-300);
+
+  --ui-hover-bg: var(--ui-white-a6);
+  --ui-pressed-bg: var(--ui-white-a10);
+  --ui-selected-inactive-bg: var(--ui-neutral-700);
+  --ui-selected-inactive-fg-secondary: var(--ui-neutral-150);
+  --ui-nav-selected-bg: var(--ui-white-a10);
+  --ui-nav-selected-fg-secondary: var(--ui-neutral-150);
+
+  --ui-control-bg: var(--ui-neutral-650);
+  --ui-control-bg-hover: var(--ui-neutral-600);
+  --ui-control-bg-active: var(--ui-neutral-500);
+  --ui-control-track: var(--ui-neutral-900);
+  --ui-field-bg: var(--ui-neutral-900);
+
+  --ui-progress-track: var(--ui-neutral-700);
+  --ui-progress-fill: var(--ui-blue-400);
+
+  --ui-success-solid: var(--ui-green-400);
+
+  --ui-warning-fg: var(--ui-amber-400);
+  --ui-warning-bg: var(--ui-amber-950);
+  --ui-warning-border: var(--ui-amber-900);
+
+  --ui-danger-fg: var(--ui-red-400);
+  --ui-danger-bg: var(--ui-red-950);
+  --ui-danger-bg-hover: var(--ui-red-925);
+  --ui-danger-border: var(--ui-red-900);
+  --ui-danger-solid: var(--ui-red-650);
+
+  --ui-focus-color: var(--ui-blue-400);
+
+  --ui-shadow-control: 0 0.5px 1px var(--ui-black-a40);
+  --ui-elevation-menu: 0 0 0 0.5px var(--ui-white-a12), 0 8px 24px var(--ui-black-a50);
+  --ui-elevation-overlay: -1px 0 0 var(--ui-black-a60), -12px 0 32px var(--ui-black-a45);
+  --ui-elevation-drawer: 1px 0 0 var(--ui-black-a60), 12px 0 32px var(--ui-black-a45);
+  --ui-scrim: var(--ui-black-a35);
+  --ui-elevation-modal: 0 0 0 0.5px var(--ui-white-a12), 0 20px 60px var(--ui-black-a60);
+
+  --ui-media-outline: var(--ui-white-a8);
+  --ui-photo-placeholder: var(--ui-neutral-800);
+}
+
+/* Light chosen in Ajustes with the system in dark: the native controls
+   (scroll bars, selects, checkboxes) light too. */
+:root[data-theme="light"] {
+  color-scheme: light;
 }

@@ -271,12 +271,19 @@ pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
     state.settings.read().unwrap().clone()
 }
 
+/// The windows as the theme chosen in Ajustes: their title bar, and the
+/// system's look as the page sees it. App-wide; None, the system's.
+pub fn apply_theme(app: &AppHandle, settings: &AppSettings) {
+    app.set_theme(settings.window_theme());
+}
+
 #[tauri::command]
 pub fn save_settings(
     app: AppHandle,
     state: State<'_, AppState>,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    settings.normalize_theme();
     for limit in [settings.upload_limit, settings.download_limit]
         .into_iter()
         .flatten()
@@ -291,6 +298,7 @@ pub fn save_settings(
     let raw = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(settings_path(&app)?, raw).map_err(|e| e.to_string())?;
     cli::set_speed_limits(settings.upload_limit, settings.download_limit);
+    apply_theme(&app, &settings);
     *state.settings.write().unwrap() = settings.clone();
     Ok(settings)
 }

@@ -192,6 +192,23 @@ async function contextMenu(h, name) {
   await h.wait(150);
 }
 
+/** El tema de la página: el elegido (`data-theme`), el guardado para el
+ * próximo arranque (public/theme.js) y el que resulta. */
+function themeNow(h) {
+  return h.page.evaluate(() => ({
+    chosen: document.documentElement.dataset.theme ?? null,
+    kept: localStorage.getItem("o2cloud.theme"),
+    scheme: getComputedStyle(document.documentElement).colorScheme,
+    surface: getComputedStyle(document.documentElement).getPropertyValue("--ui-surface-app").trim(),
+  }));
+}
+
+function expectTheme(now, chosen, scheme, when) {
+  if (now.chosen !== chosen || now.scheme !== scheme) {
+    throw new Error(`${when}: tema ${JSON.stringify(now)}, se esperaba ${chosen} (${scheme})`);
+  }
+}
+
 async function search(h, text) {
   await h.page.click("#search");
   await h.page.keyboard.type(text, { delay: 20 });
@@ -1990,6 +2007,66 @@ export const scenarios = [
       await h.page.waitForSelector("#settings-modal.hidden", { state: "attached" });
       const after = await label();
       if (after !== "Escuchar la música") throw new Error(`Sigue sonando al cerrar Ajustes: ${after}`);
+    },
+  },
+  {
+    name: "tema-oscuro-elegido",
+    title: "Ajustes › Apariencia: «Oscuro» elegido con el sistema en claro, también desde el arranque",
+    how: "Ajustes con «Oscuro» y el sistema en claro; recargar (con los ajustes lentos en llegar); ⚙ → «Apariencia» → «Automático».",
+    caveat:
+      "La barra de título y los diálogos nativos los pone el backend (set_theme): aquí solo se ve la página. " +
+      "Al recargar, public/theme.js aplica el tema guardado antes de que lleguen los ajustes (get_settings tarda 600 ms).",
+    parts: { ajustes: "⚙ → «Apariencia»: «Oscuro» elegido" },
+    config: { settings: { theme: "dark" }, delays: { get_settings: 600 } },
+    async run(h) {
+      await h.ready();
+      const dark = await themeNow(h);
+      expectTheme(dark, "dark", "dark", "Con «Oscuro»");
+      if (dark.kept !== "dark") throw new Error(`No queda guardado para el próximo arranque: ${dark.kept}`);
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      await h.page.reload({ waitUntil: "domcontentloaded" });
+      expectTheme(await themeNow(h), "dark", "dark", "Al arrancar otra vez, antes de los ajustes");
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const shown = await h.page.inputValue("#theme");
+      if (shown !== "dark") throw new Error(`Ajustes muestra el tema «${shown}»`);
+      await h.settle(200);
+      await h.shot("ajustes");
+      await h.axe("#settings-modal");
+      await h.page.selectOption("#theme", "auto");
+      await h.wait(100);
+      const auto = await themeNow(h);
+      expectTheme(auto, null, "light dark", "Con «Automático» y el sistema en claro");
+      if (auto.kept !== "auto" || auto.surface === dark.surface) throw new Error(`«Automático» no vuelve al claro: ${JSON.stringify(auto)}`);
+    },
+  },
+  {
+    name: "tema-claro-elegido",
+    title: "Ajustes › Apariencia: «Claro» elegido con el sistema en oscuro; luego «Oscuro»",
+    how: "Ajustes con «Claro» y el sistema en oscuro; ⚙ → «Apariencia» → «Oscuro».",
+    caveat: "Solo con el sistema en oscuro: el claro elegido manda, también en los controles nativos (color-scheme: light).",
+    parts: { oscuro: "tras elegir «Oscuro» en Ajustes" },
+    variant: { dark: true },
+    config: { settings: { theme: "light" } },
+    async run(h) {
+      await h.ready();
+      const light = await themeNow(h);
+      expectTheme(light, "light", "light", "Con «Claro» y el sistema en oscuro");
+      await h.settle();
+      await h.shot();
+      await h.axe();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.selectOption("#theme", "dark");
+      await h.wait(100);
+      const dark = await themeNow(h);
+      expectTheme(dark, "dark", "dark", "Tras elegir «Oscuro»");
+      if (dark.kept !== "dark" || dark.surface === light.surface) throw new Error(`«Oscuro» no cambia la página: ${JSON.stringify(dark)}`);
+      await h.settle(200);
+      await h.shot("oscuro");
     },
   },
 ];

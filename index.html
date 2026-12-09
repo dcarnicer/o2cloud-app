@@ -2,6 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
+    <script src="/theme.js"></script>
     <link rel="stylesheet" href="/src/styles/index.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cúmulo</title>
@@ -470,6 +471,19 @@
           <h2 id="settings-title" tabindex="-1" data-initial-focus>Ajustes</h2>
           <button id="settings-close" class="icon-btn" type="button" aria-label="Cerrar" title="Cerrar (Esc)" data-icon="x"></button>
         </div>
+
+        <section class="settings-section">
+          <h3>Apariencia</h3>
+          <label class="field">
+            <span>Tema</span>
+            <select id="theme">
+              <option value="auto">Automático</option>
+              <option value="light">Claro</option>
+              <option value="dark">Oscuro</option>
+            </select>
+          </label>
+          <p class="help">Automático sigue el del sistema. Se aplica al momento.</p>
+        </section>
 
         <section class="settings-section">
           <h3>Subidas y vista</h3>

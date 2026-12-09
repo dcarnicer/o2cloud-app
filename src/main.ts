@@ -286,7 +286,11 @@ interface Settings {
   download_limit?: number | null;
   /** The sidebar's pinned folders, in their order (none before 1.0). */
   pinned_folders?: PinnedFolder[];
+  /** "auto" (the system's), "light" or "dark"; none from an older backend. */
+  theme?: Theme;
 }
+
+type Theme = "auto" | "light" | "dark";
 
 interface CliRelease {
   current: string;
@@ -884,6 +888,36 @@ function saveChoice(key: string, value: string) {
     localStorage.setItem(key, value);
   } catch {
     // Not remembered this time.
+  }
+}
+
+/** The theme last applied, for public/theme.js to apply it before the
+ * page first paints at the next start. */
+const THEME_STORAGE = "o2cloud.theme";
+const THEMES = ["auto", "light", "dark"] as const;
+
+/** The page as `theme` (semantic.css's `data-theme`); the backend does
+ * the window (commands::apply_theme). */
+function applyTheme(theme: string | undefined) {
+  const chosen = THEMES.find((known) => known === theme) ?? "auto";
+  const root = document.documentElement;
+  if (chosen === "auto") delete root.dataset.theme;
+  else root.dataset.theme = chosen;
+  saveChoice(THEME_STORAGE, chosen);
+}
+
+/** A theme chosen in Ajustes: shown and kept at once, with no «Guardar». */
+async function changeTheme(theme: Theme) {
+  const before = state.settings.theme ?? "auto";
+  applyTheme(theme);
+  try {
+    state.settings = await invoke<Settings>("save_settings", {
+      settings: { ...state.settings, theme, pinned_folders: allPins() },
+    });
+  } catch (error) {
+    applyTheme(before);
+    ($("#theme") as HTMLSelectElement).value = before;
+    reportError(error);
   }
 }
 
@@ -10127,6 +10161,7 @@ async function switchFaces(on: boolean) {
 
 function populateSettings() {
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
+  ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
   renderMusicPreview();
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
@@ -10272,8 +10307,9 @@ async function saveSettings() {
         slideshow_music: slideshowMusic,
         upload_limit: uploadLimit,
         download_limit: downloadLimit,
-        // Not in this dialog: kept as they are.
+        // Not in this dialog, or kept when chosen: as they are.
         pinned_folders: allPins(),
+        theme: state.settings.theme ?? "auto",
       },
     });
     ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -11267,6 +11303,7 @@ async function bootstrap() {
     // defaults
   }
   settingsLoaded = true;
+  applyTheme(state.settings.theme);
   renderPlaces();
 
   try {
@@ -11474,6 +11511,9 @@ async function bootstrap() {
   });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
+  $("#theme").addEventListener("change", (event) =>
+    void changeTheme((event.target as HTMLSelectElement).value as Theme),
+  );
   $("#slideshow-music-preview").addEventListener("click", toggleMusicPreview);
   $("#slideshow-music").addEventListener("change", changeMusicPreview);
   numericSpeedInput($("#upload-limit") as HTMLInputElement);

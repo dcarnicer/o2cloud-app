@@ -63,6 +63,11 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
+            // The theme chosen in Ajustes, as the window first shows: a
+            // light one doesn't start dark (nor a dark one light).
+            if state.settings.read().unwrap().window_theme().is_some() {
+                commands::apply_theme(app.handle(), &state.settings.read().unwrap());
+            }
             app.manage(state);
             // Zips of folders no job will upload any more go.
             commands::prune_zip_cache(app.handle());
