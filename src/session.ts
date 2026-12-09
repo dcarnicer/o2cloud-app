@@ -19,3 +19,21 @@ export function isSessionError(message: string): boolean {
 export function statusFailure(message: string): "logged_out" | "error" {
   return isSessionError(message) ? "logged_out" : "error";
 }
+
+/** The errors of `status` said so far: each said once while it lasts, not
+ * again for every folder opened meanwhile (each `ls` signed out asks
+ * `status` again). `fresh(message)` is whether to say it; `answered()`, a
+ * `status` that answered, forgets it, so the next one is said again. */
+export function statusErrors() {
+  let said = "";
+  return {
+    fresh(message: string): boolean {
+      const fresh = message !== said;
+      said = message;
+      return fresh;
+    },
+    answered() {
+      said = "";
+    },
+  };
+}

@@ -14,7 +14,7 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { shareKey, trashKey } from "./row-keys";
-import { isSessionError, statusFailure } from "./session";
+import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -9224,6 +9224,9 @@ function revealEntry(key: string) {
   rowByKey.get(key)?.scrollIntoView({ block: "center" });
 }
 
+/** `status`'s errors, each said once while it lasts (`refreshSession`). */
+const statusErrorsSaid = statusErrors();
+
 /** Check the O2 session. Close the login window if it's active; open it if not, unless `prompt` is false. */
 async function refreshSession(prompt = true) {
   const loggedOut = (raw: string): SessionStatus => ({
@@ -9243,7 +9246,7 @@ async function refreshSession(prompt = true) {
     // window. The session known stays; with none, the window waits signed
     // out (its «Iniciar sesión» still there).
     if (statusFailure(message) === "error") {
-      toast(message, "error", 10000);
+      if (statusErrorsSaid.fresh(message)) toast(message, "error", 10000);
       if (!state.session) {
         state.session = loggedOut(message);
         renderSession();
@@ -9252,6 +9255,7 @@ async function refreshSession(prompt = true) {
     }
     state.session = loggedOut(message);
   }
+  statusErrorsSaid.answered();
   if (noteService(state.session)) return;
   renderSession();
   if (state.session.logged_in) {
