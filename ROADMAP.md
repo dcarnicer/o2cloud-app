@@ -1,6 +1,6 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.1.0 (por publicar)
+## Ahora: Cúmulo 1.1.0, publicada (9 dic 2026)
 
 - **CLI 2.3.0**, exigido e incluido (el mínimo es siempre el último CLI).
 - **Movistar Cloud, en pruebas (experimental):** el diálogo de inicio de sesión

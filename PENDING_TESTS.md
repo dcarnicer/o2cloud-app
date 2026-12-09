@@ -1894,4 +1894,9 @@ comporta igual que en la 1.0.1 (400 secuencias aleatorias comparadas con la cola
       no pausa la cola del otro servicio, y uno que terminó justo al cambiar cuenta como
       hecho (test `an_end_after_the_switch_doesnt_pause_the_new_service_and_counts`).
 - [x] `note_service` actualiza el servicio de la app antes que el de la cola.
-- [ ] Con la release: iniciar sesión en O2 (la de cada día) sigue igual.
+- [x] Publicada el 9 dic: el `latest.json` público da la 1.1.0; borrador verificado
+      (13 archivos con sus sumas, firmas, CLI 2.3.0 firmado como la 2.2.1, `.deb`
+      «Cliente para O2 Cloud y Movistar Cloud»). Comentado en o2cloud-cli#99 pidiendo
+      a quien tenga cuenta de Movistar Cloud que lo pruebe.
+- [ ] Con la release: iniciar sesión en O2 (la de cada día) sigue igual, y la
+      actualización desde la app no pide la contraseña del llavero.
