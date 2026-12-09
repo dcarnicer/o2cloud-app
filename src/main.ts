@@ -2907,6 +2907,30 @@ function renderSortHeaders() {
   }
 }
 
+/** The columns that may have nothing to say in a view: the name, the
+ * checkbox, the track (where the song playing is marked) and the actions
+ * always stay. */
+const OPTIONAL_COLUMNS = ["path", "size", "date", "added", "artist", "album", "duration"] as const;
+
+/** Hide, with their headers, the columns no row on show uses (all blank
+ * or «—»; from PR #4): Cámara's years or Música's folders have no dates.
+ * With no rows, all of them show. */
+function markEmptyColumns(rows: readonly HTMLTableRowElement[]) {
+  const table = $(".file-table");
+  // Of the view's own columns (renderTableHead).
+  const heads = new Set([...table.querySelectorAll<HTMLElement>("thead th[data-col]")].map((th) => th.dataset.col));
+  const unused = (cell: Element | null) => !cell || (!cell.children.length && ["", "—"].includes(cell.textContent?.trim() ?? ""));
+  const empty = rows.length
+    ? OPTIONAL_COLUMNS.filter(
+        (column) => heads.has(column) && rows.every((row) => unused(row.querySelector(`.col-${column}`))),
+      )
+    : [];
+  const value = empty.join(" ");
+  if ((table.dataset.empty ?? "") === value) return;
+  if (value) table.dataset.empty = value;
+  else delete table.dataset.empty;
+}
+
 function renderListing() {
   const listing = state.listing;
   const tbody = $("#file-list");
@@ -2930,6 +2954,7 @@ function renderListing() {
       tbody.appendChild(tr);
     }
   }
+  markEmptyColumns(grid ? [] : [...(tbody as HTMLTableSectionElement).rows]);
   renderGrid(listing ? grid : null, entries);
   document.querySelector(".file-table")?.classList.toggle("in-grid", !!grid);
   renderAlbumHeader(entries);

@@ -2180,6 +2180,31 @@ export const scenarios = [
       await h.shot();
     },
   },
+  {
+    name: "columnas-sin-datos",
+    title: "Columnas que ninguna fila usa, fuera: Cámara (años) sin «Fecha» ni «Añadido»; la raíz, con todas",
+    how: "Barra lateral → «Cámara» (vista de años); luego «O2 Cloud» y «Música».",
+    caveat: "Cuentan las filas a la vista; sin filas (carpeta vacía) se ven todas. «#», la casilla y las acciones no se quitan nunca.",
+    async run(h) {
+      await h.ready();
+      const empty = () => h.page.evaluate(() => document.querySelector(".file-table").dataset.empty ?? "");
+      const heads = () => h.page.evaluate(() => [...document.querySelectorAll(".file-table thead th")].filter((th) => getComputedStyle(th).display !== "none").map((th) => th.dataset.col ?? th.className));
+      const root = await empty();
+      if (root) throw new Error(`En la raíz se quitan columnas: «${root}»`);
+      await h.sidebar("Cámara", "photos");
+      await asList(h);
+      const camera = await empty();
+      const shown = await heads();
+      if (camera !== "date added" || shown.includes("date") || shown.includes("added") || !shown.includes("size")) {
+        throw new Error(`Cámara: se quitan «${camera}», se ven ${JSON.stringify(shown)}`);
+      }
+      await h.settle();
+      await h.shot();
+      await h.sidebar("Música", "library");
+      const music = await empty();
+      if (music) throw new Error(`Música (canciones) quita columnas: «${music}»`);
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

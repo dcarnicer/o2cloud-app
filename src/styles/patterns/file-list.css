@@ -238,6 +238,18 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
   display: none;
 }
 
+/* Columns no row on show uses, with their headers (main.ts
+   markEmptyColumns): Cámara's years and Música's folders have no dates. */
+.file-table[data-empty~="path"] .col-path,
+.file-table[data-empty~="size"] .col-size,
+.file-table[data-empty~="date"] .col-date,
+.file-table[data-empty~="added"] .col-added,
+.file-table[data-empty~="artist"] .col-artist,
+.file-table[data-empty~="album"] .col-album,
+.file-table[data-empty~="duration"] .col-duration {
+  display: none;
+}
+
 /* Música: the album goes first, then the artist; the title keeps ≥ 240 px
    (# 40 + duration 72 + the checkbox's 28 and the actions' 8). */
 :where(.table-wrap[data-below~="720"]) .col-album {
