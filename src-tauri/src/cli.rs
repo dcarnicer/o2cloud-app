@@ -139,6 +139,73 @@ pub fn note_session_ended() {
     #[cfg(test)]
     ENDED_NOTES.with(|notes| notes.set(notes.get() + 1));
     SESSION_ENDED.store(true, Ordering::SeqCst);
+    forget_session_trust();
+}
+
+/// How long a session the service accepted is taken as still good: the
+/// commands in that time don't each ask `status` first
+/// (`commands::ensure_session`). Should it end meanwhile, the command
+/// itself says so (exit 4, or the CLI going for its login window, which
+/// the runner stops), and that forgets it at once.
+pub const SESSION_TRUSTED_FOR: Duration = Duration::from_secs(45);
+
+/// The service whose session a `status` last found usable, and when: only
+/// work for that service's account is spared the next `status`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SessionTrust {
+    seen: Option<(Service, std::time::Instant)>,
+}
+
+impl SessionTrust {
+    fn trust(&mut self, service: Service, now: std::time::Instant) {
+        self.seen = Some((service, now));
+    }
+
+    fn forget(&mut self) {
+        self.seen = None;
+    }
+
+    /// Whether `service`'s session was found usable less than
+    /// `SESSION_TRUSTED_FOR` before `now`. Never the other service's.
+    fn trusts(&self, service: Service, now: std::time::Instant) -> bool {
+        self.seen.is_some_and(|(seen, at)| {
+            seen == service && now.saturating_duration_since(at) < SESSION_TRUSTED_FOR
+        })
+    }
+}
+
+#[cfg(not(test))]
+static SESSION_TRUST: Mutex<SessionTrust> = Mutex::new(SessionTrust { seen: None });
+
+#[cfg(test)]
+thread_local! {
+    /// Each test's own: the tests that run at once note sessions too.
+    static SESSION_TRUST: std::cell::RefCell<SessionTrust> =
+        std::cell::RefCell::new(SessionTrust::default());
+}
+
+fn with_session_trust<T>(f: impl FnOnce(&mut SessionTrust) -> T) -> T {
+    #[cfg(not(test))]
+    return f(&mut SESSION_TRUST.lock().unwrap());
+    #[cfg(test)]
+    return SESSION_TRUST.with(|trust| f(&mut trust.borrow_mut()));
+}
+
+/// A `status` found `service`'s session usable.
+pub fn trust_session(service: Service) {
+    with_session_trust(|trust| trust.trust(service, std::time::Instant::now()));
+}
+
+/// The session must be asked about again before the next command: a login
+/// or a logout, the service changed, or a run found it ended or another
+/// service's.
+pub fn forget_session_trust() {
+    with_session_trust(SessionTrust::forget);
+}
+
+/// Whether work for `service`'s account can go ahead without a `status`.
+pub fn session_trusted(service: Service) -> bool {
+    with_session_trust(|trust| trust.trusts(service, std::time::Instant::now()))
 }
 
 #[cfg(test)]
@@ -203,6 +270,8 @@ pub fn run_service() -> Option<Service> {
 /// The session is another service's than the work running now is for:
 /// noted for it. Whether there is such work.
 pub fn note_other_service() -> bool {
+    // Whichever service it was trusted for, it is asked about again.
+    forget_session_trust();
     RUN_FOR
         .try_with(|run| run.other_service.store(true, Ordering::SeqCst))
         .is_ok()
@@ -1577,6 +1646,53 @@ mod tests {
             subcommand(&strings(&["--profile=x", "--service", "o2", "rm", "--", "login"])),
             Some("rm")
         );
+    }
+
+    #[test]
+    fn trusts_a_session_for_its_own_service_and_a_while() {
+        assert_eq!(SESSION_TRUSTED_FOR, Duration::from_secs(45));
+        let now = std::time::Instant::now();
+        let mut trust = SessionTrust::default();
+        assert!(!trust.trusts(Service::O2, now));
+        trust.trust(Service::O2, now);
+        assert!(trust.trusts(Service::O2, now));
+        let almost = now + SESSION_TRUSTED_FOR - Duration::from_millis(1);
+        assert!(trust.trusts(Service::O2, almost));
+        // Then `status` is asked again.
+        assert!(!trust.trusts(Service::O2, now + SESSION_TRUSTED_FOR));
+        // Never for the other service's work.
+        assert!(!trust.trusts(Service::Movistar, now));
+        trust.trust(Service::Movistar, now);
+        assert!(trust.trusts(Service::Movistar, now) && !trust.trusts(Service::O2, now));
+        trust.forget();
+        assert!(!trust.trusts(Service::Movistar, now));
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_or_another_services_is_not_trusted() {
+        trust_session(Service::O2);
+        assert!(session_trusted(Service::O2) && !session_trusted(Service::Movistar));
+        // A run said the session ended (exit 4).
+        let expired = cli_schema::CliError {
+            code: "session_expired".into(),
+            message: "Session expired".into(),
+            exit_code: Some(4),
+            ..Default::default()
+        };
+        assert!(expired.session_ended());
+        assert!(!session_trusted(Service::O2));
+        // The CLI went for its login window (`run_inner`).
+        trust_session(Service::O2);
+        note_session_ended();
+        assert!(!session_trusted(Service::O2));
+        // A job's run found the session to be another service's.
+        trust_session(Service::Movistar);
+        let (_, other) = for_service(Service::Movistar, async { note_other_service() }).await;
+        assert!(other && !session_trusted(Service::Movistar));
+        // A login, a logout, a change of service (`commands`).
+        trust_session(Service::O2);
+        forget_session_trust();
+        assert!(!session_trusted(Service::O2));
     }
 
     #[tokio::test]

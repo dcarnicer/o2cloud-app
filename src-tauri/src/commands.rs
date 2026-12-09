@@ -143,6 +143,9 @@ fn note_service(app: &AppHandle, service: Service) {
     if before == Some(service) {
         return;
     }
+    // What was trusted was of the other service's session (the `status`
+    // that said this one trusts it again, if it is usable).
+    cli::forget_session_trust();
     *state.all_files.write().unwrap() = AllFilesCache::default();
     *state.root_folder_files.write().unwrap() = None;
     if before.is_some() {
@@ -293,7 +296,18 @@ async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionSta
     if let Some(service) = status.service {
         note_service(app, service);
     }
+    note_session_trust(&status);
     Ok(status)
+}
+
+/// A session a `status` found usable, and whose it is known: the next
+/// commands for that service's account go ahead without asking again
+/// (`ensure_session`). Any other answer is asked again next time.
+fn note_session_trust(status: &SessionStatus) {
+    match status.service {
+        Some(service) if status.logged_in => cli::trust_session(service),
+        _ => cli::forget_session_trust(),
+    }
 }
 
 /// What `status --json` says: one `account` item, and the storage in its
@@ -373,7 +387,20 @@ async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String
 /// `cli::for_service`) with a session of the other stops here too, and
 /// waits for its service: the `status` has also told the queue, which
 /// stops the jobs of the other service.
+///
+/// A session a `status` found usable moments ago, for the service this
+/// work is for, isn't asked about again (`cli::SESSION_TRUSTED_FOR`).
 async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    if state.work_service().is_some_and(cli::session_trusted) {
+        return Ok(());
+    }
+    checked_session(app, cli_path).await.map(|_| ())
+}
+
+/// `status`, with what `ensure_session` refuses refused: the session of
+/// another service than the work's, or one that has ended.
+async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStatus, String> {
     let status = fetch_session_status(app, cli_path).await?;
     if let (Some(run), Some(session)) = (cli::run_service(), status.service)
         && run != session
@@ -381,7 +408,7 @@ async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> 
         return Err(session_of_another_service());
     }
     if status.logged_in {
-        Ok(())
+        Ok(status)
     } else {
         Err(SESSION_EXPIRED.into())
     }
@@ -408,9 +435,13 @@ pub async fn login(
         ("O2CLOUD_JSESSIONID", jsessionid.as_str()),
         ("O2CLOUD_VALIDATIONKEY", validationkey.as_str()),
     ];
+    // The session is about to be another: nothing goes ahead on what was
+    // trusted of the one there was, during the login nor after it.
+    cli::forget_session_trust();
     let logged_in = cli::run_with_env(&app, &path, &service.login_args(), &env)
         .await
         .and_then(|exit| login_result(&exit));
+    cli::forget_session_trust();
     if let Err(error) = logged_in {
         return Err(login_error(service, error));
     }
@@ -584,7 +615,10 @@ async fn wait_for_cookies(
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let path = state.cli.path_or_err()?;
     let args = ["logout".to_string(), "--json".to_string()];
-    cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await?;
+    cli::forget_session_trust();
+    let logged_out = cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await;
+    cli::forget_session_trust();
+    logged_out?;
     state.forget_listings();
     Ok(())
 }
@@ -5874,7 +5908,11 @@ fn trash_emptied(run: Envelope<Item, EmptySummary>) -> Result<TrashEmptied, Stri
 #[tauri::command]
 pub async fn get_quota(app: AppHandle, state: State<'_, AppState>) -> Result<StorageSpace, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
+    // `status` checks the session and says the space too: one command, not
+    // two. Only if it couldn't say the space, `quota`.
+    if let Some(storage) = checked_session(&app, &cli_path).await?.storage {
+        return Ok(storage);
+    }
     let args = vec!["quota".to_string(), "--json".to_string()];
     let quota: Envelope<serde_json::Value, CliStorage> =
         cli::run_envelope_ok(&app, &cli_path, &args).await?;
@@ -8028,6 +8066,33 @@ mod tests {
             login_error(Service::Movistar, SESSION_EXPIRED.into()),
             "Movistar Cloud no ha aceptado el inicio de sesión. Vuelve a intentarlo."
         );
+    }
+
+    #[test]
+    fn a_status_trusts_the_session_it_found_usable_for_its_service() {
+        let status = |name: &str, renewal_failed: bool| {
+            session_status(cli2_envelope(name), cli2_fixture(name), renewal_failed)
+        };
+        let trusted = || [Service::O2, Service::Movistar].map(cli::session_trusted);
+        note_session_trust(&status("status-o2.json", false));
+        assert_eq!(trusted(), [true, false]);
+        // A session of the other service: only its work goes ahead.
+        note_session_trust(&status("status-movistar.json", false));
+        assert_eq!(trusted(), [false, true]);
+        // Expired, or none: asked again next time.
+        note_session_trust(&status("status-movistar-expired.json", false));
+        assert_eq!(trusted(), [false, false]);
+        note_session_trust(&status("status-o2.json", false));
+        note_session_trust(&status("status-logged-out.json", false));
+        assert_eq!(trusted(), [false, false]);
+        // One that renews itself is usable, until its renewal fails.
+        note_session_trust(&status("status-app-expired.json", false));
+        assert_eq!(trusted(), [true, false]);
+        note_session_trust(&status("status-app-expired.json", true));
+        assert_eq!(trusted(), [false, false]);
+        // A 2.2 `status`, which doesn't say whose: never trusted.
+        note_session_trust(&status("status.json", false));
+        assert_eq!(trusted(), [false, false]);
     }
 
     #[test]
