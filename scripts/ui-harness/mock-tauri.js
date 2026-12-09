@@ -40,6 +40,10 @@
       // More places than the fixture's: {name, lat, lon, files} (several in
       // the same spot make a marker the map can't take apart).
       extraPlaces: [],
+      // Enlaces: los que no se pueden quitar, con su error, por ID.
+      unshareFails: {},
+      // Papelera: lo que no se puede restaurar ni borrar, con su error, por `kind:id`.
+      trashFails: {},
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -413,6 +417,24 @@
   // Dos álbumes con portada de O2; el resto, sin ella (la app hace una).
   const COVERED = new Set(["Mareas", "Norte"]);
   const coverOf = (song) => (song.album && COVERED.has(song.album) ? coverSvg(song.album.length * 97 + 11, 320) : null);
+
+  // Papelera: lo que ya no está, y lo que hace cada acción (TrashOutcome).
+  const trashGone = new Set();
+  function trashOutcome(items) {
+    const out = { done: [], failed: [], warnings: [] };
+    for (const { id, kind } of items) {
+      const key = `${kind}:${id}`;
+      const name = F.trash.items.find((item) => item.id === id && item.kind === kind)?.name ?? String(id);
+      const error = C.trashFails[key];
+      if (error) {
+        out.failed.push({ id, kind, name, error });
+      } else {
+        trashGone.add(key);
+        out.done.push({ id, kind, name });
+      }
+    }
+    return out;
+  }
 
   const streamUrl = (id) => `https://media.harness.invalid/stream/${id}.wav`;
   function tracks() {
@@ -912,7 +934,21 @@
       }
       return out;
     },
-    list_shares: () => (C.emptyShares ? [] : F.shares),
+    // Los enlaces firmados para ver un vídeo en el visor: el WAV de silencio,
+    // que el arnés sirve en una URL inventada (se ve el fotograma de póster).
+    video_links: () => {
+      const out = [];
+      for (const [id, { file }] of files.entries()) {
+        if (VIDEO.test(file.name)) out.push({ id, url: `https://media.harness.invalid/video/${id}.wav` });
+      }
+      return out;
+    },
+    list_shares: () =>
+      C.emptyShares
+        ? []
+        : F.shares.map(({ thumbnailSeed, ...link }) =>
+            thumbnailSeed ? { ...link, thumbnail: sceneSvg(thumbnailSeed, 320, 240) } : link,
+          ),
     share_entry: ({ id }) => {
       const folder = folders.get(Number(id));
       return {
@@ -922,11 +958,24 @@
         folder: !!folder,
       };
     },
-    unshare_link: () => null,
-    trash_list: () => (C.emptyTrash ? { items: [], trash_size: 0, trash_expiry_minutes: 86_400, truncated: false } : F.trash),
-    trash_restore: ({ items }) => ({ done: items, failed: [], warnings: [] }),
-    trash_delete: ({ items }) => ({ done: items, failed: [], warnings: [] }),
-    trash_empty: () => ({ folders: 3, files: 12, freed: F.trash.trash_size, left: 0, purged: 0, not_deleted: [] }),
+    unshare_link: ({ linkId }) => {
+      const why = C.unshareFails[linkId];
+      if (why) throw why;
+      return null;
+    },
+    // Lo restaurado o borrado deja de estar en la papelera; lo de `trashFails`
+    // (`kind:id` → error) se queda, con su porqué.
+    trash_list: () =>
+      C.emptyTrash
+        ? { items: [], trash_size: 0, trash_expiry_minutes: 86_400, truncated: false }
+        : { ...F.trash, items: F.trash.items.filter((item) => !trashGone.has(`${item.kind}:${item.id}`)) },
+    trash_restore: ({ items }) => trashOutcome(items),
+    trash_delete: ({ items }) => trashOutcome(items),
+    trash_empty: () => {
+      const left = F.trash.items.filter((item) => !trashGone.has(`${item.kind}:${item.id}`));
+      const outcome = trashOutcome(left);
+      return { folders: 3, files: 12, freed: F.trash.trash_size, left: outcome.failed.length, purged: 0, not_deleted: outcome.failed };
+    },
     // `CreatedFolder`: un `RemoteFolder` (sin ruta) y si se creó.
     create_folder: ({ name }) => ({ folder: { id: 9_001, name, files: 0, size: 0 }, created: true }),
     rename_entry: () => null,

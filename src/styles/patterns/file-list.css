@@ -224,13 +224,15 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
    Under 720 px «Añadido» goes (the name keeps ≥ 300 px); under 520, «Fecha»
    too (≥ 248 px); then the name and size share what is left. In Papelera the
    dates are «Borrado» and «Se borra»: «Borrado» goes first, so each row keeps
-   when O2 deletes it for good. In Enlaces the path narrows, then goes. */
+   when O2 deletes it for good. In Enlaces «Creado» goes first (only links to
+   files have it); the path narrows, then goes. */
 :where(.table-wrap[data-below~="880"]) .col-path {
   width: 26%;
 }
 
 :where(.table-wrap[data-below~="720"]) .file-table:not(:has(.trash-row)) .col-added,
-:where(.table-wrap[data-below~="720"]) .file-table:has(.trash-row) .col-date {
+:where(.table-wrap[data-below~="720"]) .file-table:has(.trash-row) .col-date,
+:where(.table-wrap[data-below~="720"]) .file-table[data-kind="shares"] .col-date {
   display: none;
 }
 
@@ -263,4 +265,10 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
 /* What goes after the name, out before the name is cut short. */
 :where(.table-wrap[data-below~="400"]) .name-meta {
   display: none;
+}
+
+/* Papelera: what O2 deletes for good within three days, in amber (white on
+   a selected row, as the rest of it). */
+.file-table tbody .col-added.soon {
+  color: var(--ui-warning-fg);
 }

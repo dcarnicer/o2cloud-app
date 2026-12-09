@@ -536,7 +536,7 @@ export const scenarios = [
   },
   {
     name: "vista-previa-video",
-    title: "Vista previa de un vídeo (un fotograma)",
+    title: "Vista previa de un vídeo: su fotograma, con ▶ para verlo aquí",
     how: "«Viajes» → seleccionar «Tranvía 28.mp4» → Espacio.",
     async run(h) {
       await viewer(h, "Tranvía 28.mp4");
@@ -969,14 +969,19 @@ export const scenarios = [
   },
   {
     name: "enlaces",
-    title: "Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos",
+    title:
+      "Vista «Enlaces compartidos» (4 carpetas y 3 enlaces a archivos: varias fotos con miniatura, un PDF y un vídeo en partes): " +
+      "Nombre · Ruta · Usos · Creado",
     how: "Barra lateral → «Enlaces compartidos».",
-    caveat: "Los enlaces son inventados. Antes era un diálogo (43-modal-enlaces).",
+    caveat:
+      "Los enlaces son inventados; la miniatura es un degradado SVG del arnés. O2 no dice ni la ruta ni los usos de un enlace a archivos, " +
+      "ni cuándo se creó el de una carpeta. Antes era un diálogo (43-modal-enlaces).",
     parts: { seleccion: "una fila seleccionada: «Copiar enlace» y «Dejar de compartir» en la barra de selección" },
     async run(h) {
       await h.ready();
       await h.sidebar("Enlaces compartidos", "more");
       await h.page.waitForSelector("#file-list .share-row");
+      await h.page.waitForSelector("#file-list .share-row .row-icon.has-thumb");
       await h.settle(200);
       await h.shot();
       await h.axe();
@@ -999,7 +1004,7 @@ export const scenarios = [
   },
   {
     name: "papelera",
-    title: "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra",
+    title: "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra (en ámbar, lo que O2 borra en 3 días o menos)",
     how: "Barra lateral → «Papelera».",
     caveat: "Antes era un diálogo (45-modal-papelera). «Se borra» cuenta desde el reloj fijo del arnés (7 dic 2026).",
     parts: { seleccion: "con dos elementos marcados: «Restaurar» y «Borrar para siempre» en la barra de selección" },
@@ -2483,6 +2488,207 @@ export const scenarios = [
       await h.sidebar("Música", "library");
       const music = await empty();
       if (music) throw new Error(`Música (canciones) quita columnas: «${music}»`);
+    },
+  },
+  {
+    name: "enlaces-dejar-de-compartir",
+    title: "Enlaces compartidos: dejar de compartir dos enlaces; uno no se puede quitar y se queda, seleccionado, con el porqué",
+    how:
+      "«Enlaces compartidos» → clic en «Recetas», ⌘+clic en «IMG_2042.jpg» → «Dejar de compartir» de la barra (el arnés contesta " +
+      "«Dejar de compartir»; unshare_link tarda 1,5 s y falla para «Recetas»).",
+    caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el guion comprueba que se pide siempre, también para uno solo.",
+    parts: { hecho: "al terminar: «IMG_2042.jpg» ya no está; «Recetas» sigue, seleccionada, con el error en ámbar" },
+    widths: [900],
+    dark: true,
+    config: {
+      dialogAnswer: "Dejar de compartir",
+      delays: { unshare_link: 1500 },
+      unshareFails: { 610001: "O2 no ha podido quitar el enlace. Inténtalo de nuevo en un momento." },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Enlaces compartidos", "more");
+      await h.page.waitForSelector("#file-list .share-row");
+      await h.row("Recetas").click();
+      await h.row("IMG_2042.jpg").click({ modifiers: ["Meta"] });
+      await h.page.click("#selection-unshare");
+      await h.page.waitForSelector("#file-list .share-row .pill.working");
+      // Mientras va (no `settle`: esperaría a que acabe).
+      await h.wait(300);
+      await h.shot();
+      await h.page.waitForSelector("#file-list .share-row .pill.warning", { timeout: 10000 });
+      await waitToast(h, "error");
+      await h.settle(200);
+      await h.shot("hecho");
+      await h.axe();
+      if (await h.page.locator("#file-list .share-row", { hasText: "IMG_2042.jpg" }).count()) {
+        throw new Error("El enlace quitado sigue en la lista");
+      }
+      const selected = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (selected.length !== 1 || !selected[0].includes("Recetas")) {
+        throw new Error(`El que no se pudo quitar debía quedar seleccionado: ${JSON.stringify(selected)}`);
+      }
+      // Uno solo también se confirma: un enlace quitado no se recupera.
+      const asked = await h.page.evaluate(() => window.__harness.dialogs.length);
+      await h.page.locator('#file-list .share-row button[aria-label="Dejar de compartir Recetas"]').click({ force: true });
+      await h.wait(300);
+      const next = await h.page.evaluate((asked) => JSON.stringify(window.__harness.dialogs.slice(asked)), asked);
+      if (!next.includes("no se puede recuperar")) throw new Error(`Dejar de compartir uno no preguntó: ${next}`);
+    },
+  },
+  {
+    name: "visor-video",
+    title: "Un vídeo reproduciéndose en el visor, desde su enlace firmado, mientras la música espera",
+    how:
+      "Música → «▶ Reproducir»; luego «Viajes» → seleccionar «Tranvía 28.mp4» → Espacio (vista previa) → Espacio (▶). " +
+      "Al cerrar con Esc, la música sigue.",
+    caveat:
+      "El «vídeo» es el WAV de silencio del arnés (sin imagen): se ve su póster, el fotograma de la vista previa, con los " +
+      "controles de Chrome; en la app son los de WebKit. Quieto en 0:00 (velocidad 0) para que la captura no cambie.",
+    parts: { error: "un vídeo que no se puede ver aquí (su enlace no abre, tampoco el nuevo): el porqué y «Descargar»" },
+    dark: true,
+    allow: ["the server responded with a status of 403"],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click("#play-music-btn");
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused, null, { timeout: 10000 });
+      await viewer(h, "Tranvía 28.mp4");
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer-video:not(.hidden)", { timeout: 10000 });
+      await h.page.evaluate(() => {
+        const video = document.querySelector("#viewer-video");
+        video.playbackRate = 0;
+      });
+      const state = await h.page.evaluate(() => ({
+        music: document.querySelector("#player-audio").paused,
+        video: document.querySelector("#viewer-video").paused,
+        play: document.querySelector("#viewer-play").classList.contains("hidden"),
+        src: document.querySelector("#viewer-video").getAttribute("src"),
+      }));
+      if (!state.music || state.video || !state.play || !/media\.harness\.invalid\/video\//.test(state.src ?? "")) {
+        throw new Error(`El vídeo debía sonar con la música en pausa: ${JSON.stringify(state)}`);
+      }
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#viewer");
+      // Espacio lo pausa, como en cualquier reproductor.
+      await h.page.keyboard.press(" ");
+      if (!(await h.page.evaluate(() => document.querySelector("#viewer-video").paused))) {
+        throw new Error("Espacio no pausó el vídeo");
+      }
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#viewer", { state: "hidden" });
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused, null, { timeout: 5000 }).catch(() => {
+        throw new Error("La música no siguió al cerrar el visor");
+      });
+      if (await h.page.evaluate(() => document.querySelector("#viewer-video").getAttribute("src"))) {
+        throw new Error("El vídeo siguió cargado al cerrar el visor");
+      }
+      // Uno que no se puede ver: su enlace no abre (dos veces).
+      await h.page.evaluate(() => {
+        const audio = document.querySelector("#player-audio");
+        audio.pause();
+      });
+      await h.page.route("**/video/**", (route) => route.fulfill({ status: 403, body: "" }));
+      await viewer(h, "Tranvía 28.mp4");
+      await h.page.keyboard.press(" ");
+      await h.page.waitForFunction(() => /no se puede reproducir/.test(document.querySelector("#viewer-empty").textContent), null, {
+        timeout: 10000,
+      });
+      const asked = await h.page.evaluate(() => window.__harness.calls.filter((call) => call.cmd === "video_links").length);
+      if (asked < 2) throw new Error(`Un enlace que no abre se pide de nuevo una vez; video_links: ${asked}`);
+      await h.settle(200);
+      await h.shot("error");
+    },
+  },
+  {
+    name: "papelera-acciones",
+    title: "Papelera: restaurando tres elementos; al acabar, el que no se pudo se queda, seleccionado, con el porqué",
+    how:
+      "«Papelera» → clic en «IMG_1988.jpg», ⌘+clic en «Factura duplicada.pdf» y en «Canción demo.mp3» → «Restaurar» " +
+      "(trash_restore tarda 1,5 s; «Factura duplicada.pdf» falla con el error de O2). Luego «Borrar para siempre» (el arnés " +
+      "contesta «Ok»), y trash_delete falla entero.",
+    caveat: "La confirmación de «Borrar para siempre» es una hoja nativa (plugin-dialog): no sale en la captura.",
+    parts: {
+      hecho: "al terminar: los dos restaurados ya no están; el que falló sigue seleccionado, con el error de O2 en ámbar",
+      error: "«Borrar para siempre» falla entero: el porqué sigue en Avisos tras volver a leer la papelera",
+    },
+    dark: true,
+    config: {
+      dialogAnswer: "Ok",
+      delays: { trash_restore: 1500 },
+      trashFails: { "file:900003": "API error: Restore failed: Unable to retrieve media with given id (MED-1005)" },
+      failOnce: { trash_delete: "O2 no responde (error 503). Inténtalo de nuevo en un momento." },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Papelera", "more");
+      await h.page.waitForSelector("#file-list .trash-row");
+      await h.row("IMG_1988.jpg").click();
+      await h.row("Factura duplicada.pdf").click({ modifiers: ["Meta"] });
+      await h.row("Canción demo.mp3").click({ modifiers: ["Meta"] });
+      await h.page.click("#selection-restore");
+      await h.page.waitForSelector("#file-list .trash-row .pill.working");
+      // Mientras va (no `settle`: esperaría a que acabe).
+      await h.wait(300);
+      await h.shot();
+      const busy = await h.page.locator("#selection-restore").innerText();
+      if (!busy.includes("Restaurando…")) throw new Error(`El botón no dice lo que hace: ${busy}`);
+      await h.page.waitForSelector("#file-list .trash-row .pill.warning", { timeout: 10000 });
+      await waitToast(h, "error");
+      await h.settle(200);
+      await h.shot("hecho");
+      await h.axe();
+      for (const gone of ["IMG_1988.jpg", "Canción demo.mp3"]) {
+        if (await h.page.locator("#file-list .trash-row", { hasText: gone }).count()) throw new Error(`«${gone}» sigue en la papelera`);
+      }
+      const selected = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (selected.length !== 1 || !selected[0].includes("Factura duplicada.pdf") || !selected[0].includes("MED-1005")) {
+        throw new Error(`El que falló debía quedar seleccionado, con su porqué: ${JSON.stringify(selected)}`);
+      }
+      // Falla entero: el porqué sigue tras volver a leer la papelera.
+      await closeToasts(h);
+      await h.page.click("#selection-delete");
+      await h.page.waitForFunction(() => /503/.test(document.querySelector("#warnings")?.textContent ?? ""), null, { timeout: 10000 });
+      await closeToasts(h);
+      await h.settle(200);
+      await h.shot("error");
+      const still = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (still.length !== 1 || !still[0].includes("Factura duplicada.pdf")) {
+        throw new Error(`Tras el fallo, la selección debía seguir: ${JSON.stringify(still)}`);
+      }
+    },
+  },
+  {
+    name: "papelera-mientras-borra",
+    title: "Mover a la papelera no quita la selección hecha mientras iba",
+    how:
+      "«Viajes» → seleccionar «Entradas museo.pdf» → Supr (el arnés contesta «Ok»; delete_entries tarda 1,5 s) → " +
+      "mientras, clic en «IMG_2042.jpg».",
+    caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura.",
+    config: { dialogAnswer: "Ok", delays: { delete_entries: 1500 } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.row("Entradas museo.pdf").click();
+      await h.page.keyboard.press("Delete");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "delete_entries"));
+      await h.row("IMG_2042.jpg").click();
+      await waitToast(h, "success");
+      await closeToasts(h);
+      await h.settle(200);
+      await h.shot();
+      const selected = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (selected.length !== 1 || !selected[0].includes("IMG_2042.jpg")) {
+        throw new Error(`La selección hecha mientras borraba debía quedar: ${JSON.stringify(selected)}`);
+      }
+      // Y no solo pintada: Supr la lleva a la papelera.
+      const asked = await h.page.evaluate(() => window.__harness.dialogs.length);
+      await h.page.keyboard.press("Delete");
+      await h.wait(300);
+      const next = await h.page.evaluate((asked) => JSON.stringify(window.__harness.dialogs.slice(asked)), asked);
+      if (!next.includes("IMG_2042.jpg")) throw new Error(`Supr no pidió mover la selección que quedó: ${next}`);
     },
   },
 ];

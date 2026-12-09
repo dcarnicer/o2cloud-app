@@ -125,9 +125,18 @@ interface TrashListing {
   truncated: boolean;
 }
 
+/** What `trash restore`, `trash rm` and `trash empty` couldn't do, with
+ * why (`TrashFailed`). */
+interface TrashFailed {
+  id: number | null;
+  kind: string;
+  name: string;
+  error: string;
+}
+
 interface TrashOutcome {
-  done: unknown[];
-  failed: { name?: string; error?: string }[];
+  done: { id: number | null; kind: string; name: string }[];
+  failed: TrashFailed[];
   warnings: string[];
 }
 
@@ -141,17 +150,25 @@ interface TrashEmptied {
   /** What O2's «empty» left, then deleted one by one (CLI 1.7.1). */
   purged: number | null;
   /** What is still there of what was, with why. */
-  not_deleted: { id: number; kind: string; name: string; error: string }[];
+  not_deleted: TrashFailed[];
 }
 
-/** A folder's public link (`o2cloud shares`). */
-interface FolderLink {
+/** A public link (`o2cloud shares`): a folder's, or (CLI 2.2) one to files. */
+interface ListedLink {
   id: number;
   url: string;
+  folder: boolean;
+  /** The folder's, or the first file's (a file in parts, its own: `parts`). */
+  name: string | null;
+  /** A folder's: how many times it was opened, and the folder. */
   uses: number | null;
   folderid: number | null;
   path: string | null;
-  foldername: string | null;
+  /** One to files: how many, when it was made, and its first's picture. */
+  count: number | null;
+  created: string | null;
+  thumbnail: string | null;
+  parts: boolean;
 }
 
 interface VirtualFolder {
@@ -217,8 +234,8 @@ interface LogicalListing {
   stale: boolean;
   /** Papelera's view: what O2's trash has (front only). */
   trash?: TrashListing;
-  /** Enlaces compartidos' view: the folders with a public link (front only). */
-  shares?: FolderLink[];
+  /** Enlaces compartidos' view: the public links (front only). */
+  shares?: ListedLink[];
   /** Música's songs with their tags (its table's columns, and the player). */
   tracks?: Track[];
 }
@@ -445,8 +462,8 @@ type FolderEntry = { kind: "folder"; key: string; name: string; folder: RemoteFo
 type FileEntry = { kind: "file"; key: string; name: string; file: LogicalFile };
 /** Something in the trash, in Papelera's view. */
 type TrashEntry = { kind: "trash"; key: string; name: string; item: TrashItem };
-/** A folder's public link, in Enlaces compartidos' view. */
-type ShareEntry = { kind: "share"; key: string; name: string; link: FolderLink };
+/** A public link, in Enlaces compartidos' view. */
+type ShareEntry = { kind: "share"; key: string; name: string; link: ListedLink };
 type Entry = VirtualEntry | FolderEntry | FileEntry | TrashEntry | ShareEntry;
 
 type MenuEntry =
@@ -682,6 +699,11 @@ const state = {
   cursor: null as string | null,
   /** Rows being moved to the trash. */
   trashing: new Set<string>(),
+  /** Rows of Papelera or Enlaces an action is working on, with what it
+   * says meanwhile («Restaurando…»), and the ones it couldn't do, with why
+   * (kept over the reload that follows). */
+  working: new Map<string, string>(),
+  rowErrors: new Map<string, string>(),
   libraryStats: null as LibraryStats | null,
   photos: {
     available: false,
@@ -1975,6 +1997,12 @@ function navigate(stack: Crumb[], how: "visit" | "history" = "visit") {
     if (visits.back.length > VISITS_KEPT) visits.back.shift();
     visits.forward = [];
   }
+  // What an action in Papelera or Enlaces couldn't do is said until you
+  // leave the view.
+  if (crumbKey(currentCrumb()) !== crumbKey(stack[stack.length - 1])) {
+    state.rowErrors.clear();
+    trashNotice = null;
+  }
   state.stack = stack;
   state.selected.clear();
   state.anchor = null;
@@ -2071,10 +2099,12 @@ function sizeOf(entry: Entry): number {
 }
 
 /** Its date for a column: a file's date or when it was added; in Papelera,
- * when it was deleted and when O2 deletes it for good. */
+ * when it was deleted and when O2 deletes it for good; in Enlaces, when a
+ * link to files was made (O2 doesn't say it of a folder's). */
 function dateOf(entry: Entry, key: "date" | "added" = "date"): number | null {
   if (entry.kind === "file") return timeOf(key === "added" ? entry.file.added : entry.file.date);
   if (entry.kind === "trash") return timeOf(key === "added" ? entry.item.expires : entry.item.deleted);
+  if (entry.kind === "share") return key === "date" ? timeOf(entry.link.created) : null;
   return null;
 }
 
@@ -2345,9 +2375,12 @@ function selectedShares(): ShareEntry[] {
   );
 }
 
-/** A shared folder's name: its own, or the last part of its path. */
-function shareName(link: FolderLink): string {
-  return link.foldername || (link.path ? lastSegment(link.path) : link.url);
+/** A link's name: its folder's (or the last part of its path), or its
+ * first file's. */
+function shareName(link: ListedLink): string {
+  if (link.name) return link.name;
+  if (link.path) return lastSegment(link.path);
+  return link.folder ? link.url : plural(link.count ?? 1, "archivo", "archivos");
 }
 
 // ---------- File list ----------
@@ -2412,7 +2445,13 @@ function entryKind(entry: Entry): { icon: IconName; kind: string; folder: boolea
     const [glyph, kind] = TRASH_KINDS[entry.item.mediatype ?? ""] ?? fileKind(entry.name);
     return { icon: glyph, kind, folder: false };
   }
-  if (entry.kind === "share") return folder("folder", "carpeta compartida");
+  if (entry.kind === "share") {
+    const link = entry.link;
+    if (link.folder) return folder("folder", "enlace a una carpeta");
+    // A file in parts is one file.
+    if ((link.count ?? 1) > 1 && !link.parts) return { icon: "images", kind: "enlace a archivos", folder: false };
+    return { icon: fileKind(entry.name)[0], kind: "enlace a un archivo", folder: false };
+  }
   if (entry.kind === "virtual") {
     const kinds: Record<string, [IconName, string]> = {
       camera: ["camera", "vista de fotos"],
@@ -2454,14 +2493,20 @@ function cell(className: string): HTMLTableCellElement {
   return td;
 }
 
-/** «en 54 días»: when O2 deletes something in the trash for good, in days
- * of the calendar (tomorrow at 9 is «mañana», not «hoy»). */
-function expiresIn(value: string | null): string {
+/** How many days of the calendar until O2 deletes something in the trash
+ * for good (tomorrow at 9 is 1, not 0). */
+function daysLeft(value: string | null): number | null {
   const time = timeOf(value);
-  if (time == null) return "—";
+  if (time == null) return null;
   const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
   // Rounded: a day with a change of time has 23 or 25 hours.
-  const days = Math.round((midnight(time) - midnight(Date.now())) / 86_400_000);
+  return Math.round((midnight(time) - midnight(Date.now())) / 86_400_000);
+}
+
+/** «en 54 días», «mañana», «hoy». */
+function expiresIn(value: string | null): string {
+  const days = daysLeft(value);
+  if (days == null) return "—";
   if (days <= 0) return "hoy";
   return days === 1 ? "mañana" : `en ${days} días`;
 }
@@ -2477,6 +2522,8 @@ function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: 
   const expires = cell("col-added");
   expires.textContent = expiresIn(item.expires);
   if (item.expires) expires.title = `${serviceShort()} lo borra para siempre el ${formatDate(item.expires)}`;
+  // Three days or less: in amber, to restore it while there's time.
+  expires.classList.toggle("soon", (daysLeft(item.expires) ?? Infinity) <= 3);
   const actions = cell("col-actions");
   const box = document.createElement("div");
   box.className = "row-actions";
@@ -2485,8 +2532,8 @@ function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: 
   tr.append(size, deleted, expires, actions);
 }
 
-/** A row of Enlaces compartidos: the folder, where it is, its visits, and
- * copying or removing its link. */
+/** A row of Enlaces compartidos: what it shares, where a folder is and its
+ * visits, when a link to files was made, and copying or removing it. */
 function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
   const link = entry.link;
   const path = cell("col-path");
@@ -2494,6 +2541,8 @@ function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
   path.title = link.url;
   const uses = cell("col-size");
   uses.textContent = link.uses == null ? "—" : link.uses.toLocaleString("es-ES");
+  const created = cell("col-date");
+  created.textContent = formatDate(link.created);
   const actions = cell("col-actions");
   const box = document.createElement("div");
   box.className = "row-actions";
@@ -2502,7 +2551,36 @@ function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
     makeAction("link-2-off", `Dejar de compartir ${entry.name}`, () => void unshareEntries([entry]), true),
   );
   actions.appendChild(box);
-  tr.append(path, uses, actions);
+  tr.append(path, uses, created, actions);
+}
+
+/** A link to files' picture, once it loads: a link O2 no longer signs
+ * leaves the icon. */
+function showLinkThumbnail(glyph: HTMLElement, url: string) {
+  const image = new Image();
+  image.className = "row-thumb";
+  image.alt = "";
+  image.decoding = "async";
+  image.onload = () => {
+    if (!glyph.isConnected) return;
+    glyph.replaceChildren(image);
+    glyph.classList.add("has-thumb");
+  };
+  image.src = url;
+}
+
+/** What a row says after its name while an action works on it
+ * («Quitando…»), or why the last one couldn't (Papelera, Enlaces). */
+function rowStatePill(key: string): HTMLElement | null {
+  const working = state.working.get(key);
+  const failed = working ? undefined : state.rowErrors.get(key);
+  if (!working && !failed) return null;
+  const pill = document.createElement("span");
+  pill.className = `pill ${working ? "working" : "warning"}`;
+  const text = working ?? failed!.split("\n")[0];
+  pill.append(icon(working ? "loader-circle" : "circle-alert", "xs"), text);
+  if (failed) pill.title = failed;
+  return pill;
 }
 
 function renderRow(entry: Entry): HTMLTableRowElement {
@@ -2553,6 +2631,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   if (entry.kind === "virtual" && entry.folder.kind.startsWith("label-") && entry.folder.thumbnail) {
     showRowImage(glyph, entry.folder.thumbnail, { cover: true });
   }
+  if (entry.kind === "share" && entry.link.thumbnail) showLinkThumbnail(glyph, entry.link.thumbnail);
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = song ? songTitle(entry) : entry.name;
@@ -2596,6 +2675,19 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.className = "name-meta";
     meta.textContent = plural(entry.folder.files, "archivo", "archivos");
     wrap.appendChild(meta);
+  } else if (entry.kind === "share" && !entry.link.folder && !entry.link.parts && (entry.link.count ?? 1) > 1) {
+    // A link to several files goes by its first: how many it has.
+    const meta = document.createElement("span");
+    meta.className = "name-meta";
+    meta.textContent = `y ${plural((entry.link.count ?? 1) - 1, "archivo más", "archivos más")}`;
+    wrap.appendChild(meta);
+  }
+  if (entry.kind === "share" && entry.link.parts) {
+    const pill = document.createElement("span");
+    pill.className = "pill";
+    pill.append(icon("puzzle", "xs"), "En partes");
+    pill.title = "Archivo dividido por el CLI en partes .001: el enlace las tiene todas";
+    wrap.appendChild(pill);
   }
   if (entry.kind === "file" && entry.file.chunked) {
     // In parts: said in words, with an icon; amber when one is missing.
@@ -2608,6 +2700,11 @@ function renderRow(entry: Entry): HTMLTableRowElement {
         ? "Archivo dividido por el CLI en partes .001; la app lo descarga unido"
         : "Archivo dividido automáticamente para superar el límite de 4 GB";
     wrap.appendChild(pill);
+  }
+  if (entry.kind === "trash" || entry.kind === "share") {
+    const pill = rowStatePill(entry.key);
+    if (pill) wrap.appendChild(pill);
+    tr.classList.toggle("working", state.working.has(entry.key));
   }
   nameCell.appendChild(wrap);
   if (entry.kind === "trash") {
@@ -2772,7 +2869,7 @@ function describeListing(entries: Entry[], shown: number): string {
     const total = listing.shares.length;
     if (!total) return "";
     return [
-      plural(entries.length, "carpeta compartida", "carpetas compartidas"),
+      plural(entries.length, "enlace", "enlaces"),
       filtered ? `de ${total.toLocaleString("es-ES")}` : "",
     ]
       .filter(Boolean)
@@ -2832,13 +2929,14 @@ function describeListing(entries: Entry[], shown: number): string {
 }
 
 /** The table's columns, named as each view needs: Papelera's dates are when
- * it was deleted and when O2 deletes it for good; Enlaces has the folder's
- * path and how many times its link was used. */
+ * it was deleted and when O2 deletes it for good; Enlaces has a folder's
+ * path and how many times its link was used, and when a link to files was
+ * made. */
 const NO_COLUMNS = { track: "", artist: "", album: "", duration: "" } as const;
 const TABLE_HEADS: Record<TableKind, Record<"track" | "name" | "artist" | "album" | "path" | "size" | "date" | "added" | "duration", string>> = {
   files: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Fecha", added: "Añadido" },
   trash: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Borrado", added: "Se borra" },
-  shares: { ...NO_COLUMNS, name: "Carpeta", path: "Ruta", size: "Usos", date: "", added: "" },
+  shares: { ...NO_COLUMNS, name: "Nombre", path: "Ruta", size: "Usos", date: "Creado", added: "" },
   // Música by the songs' tags (critica.md R4); an album without its own name.
   music: { track: "#", name: "Título", artist: "Artista", album: "Álbum", duration: "Duración", path: "", size: "", date: "", added: "" },
   album: { track: "#", name: "Título", artist: "Artista", album: "", duration: "Duración", path: "", size: "", date: "", added: "" },
@@ -2849,7 +2947,8 @@ const COLUMN_TITLES: Record<string, string> = {
   "files:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "documents:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "trash:added": "Cuándo lo borra O2 para siempre",
-  "shares:size": "Veces que se ha abierto el enlace",
+  "shares:size": "Veces que se ha abierto el enlace de una carpeta",
+  "shares:date": "Cuándo se creó el enlace a archivos (O2 no lo dice de las carpetas)",
   "music:track": "Número de pista en su álbum",
   "album:track": "Número de pista en su álbum",
 };
@@ -3033,8 +3132,8 @@ function emptyTexts(view: string): [string, string] {
       ];
     case SHARES_VIEW:
       return [
-        "No hay carpetas compartidas.",
-        "Comparte una con clic derecho › Compartir enlace…. Los enlaces a archivos sueltos no se listan.",
+        "No hay enlaces compartidos.",
+        "Comparte una carpeta o un archivo con clic derecho › Compartir enlace….",
       ];
     case "labels:moments":
       return [`${serviceShort()} no ha creado momentos todavía.`, "Los crea a partir de las fechas de tus fotos."];
@@ -3252,6 +3351,9 @@ const viewer = {
   /** Bumped on every change: a late answer for another file is ignored. */
   generation: 0,
   retried: false,
+  /** The music was playing when a video started: it goes on once the
+   * viewer closes. */
+  resumePlayer: false,
 };
 
 function viewerOpen(): boolean {
@@ -3278,6 +3380,11 @@ function openViewer(file: LogicalFile) {
 
 function closeViewer() {
   viewer.generation++;
+  stopViewerVideo();
+  if (viewer.resumePlayer && playerAudio().getAttribute("src")) {
+    void playerAudio().play().catch(() => {});
+  }
+  viewer.resumePlayer = false;
   $("#viewer").classList.add("hidden");
   ($("#viewer-image") as HTMLImageElement).removeAttribute("src");
   const opener = viewer.opener;
@@ -3293,8 +3400,11 @@ async function showViewerFile() {
   $("#viewer-title").textContent = file.name;
   $("#viewer-count").textContent =
     viewer.files.length > 1 ? `${viewer.index + 1} de ${viewer.files.length}` : "";
-  $("#viewer-note").textContent = VIDEO_NAME.test(file.name)
-    ? "Es un vídeo: aquí se ve un fotograma. Descárgalo para verlo entero."
+  const video = VIDEO_NAME.test(file.name);
+  stopViewerVideo();
+  $("#viewer-play").classList.toggle("hidden", !video);
+  $("#viewer-note").textContent = video
+    ? `Pulsa Espacio para verlo aquí: se reproduce desde ${serviceShort()}, sin descargarlo.`
     : PDF_NAME.test(file.name)
       ? "La primera página del PDF. Descárgalo para leerlo entero."
       : "";
@@ -3342,6 +3452,145 @@ async function showViewerFile() {
   }
 }
 
+/** The videos' links (`video_links`: signed for a while, of the
+ * session's service), asked for when a video is played, and again once
+ * they may have expired, or for a video newer than them. */
+let videoLinks: { urls: Map<number, string>; at: number; service: ServiceId } | null = null;
+let videoLinksLoading: Promise<void> | null = null;
+const VIDEO_LINKS_FOR = 20 * 60 * 1000;
+/** A list newer than this isn't asked for again for a video not in it. */
+const VIDEO_LINKS_MISS_AFTER = 30 * 1000;
+
+async function videoLink(id: number, fresh = false): Promise<string | null> {
+  const age = videoLinks ? Date.now() - videoLinks.at : Infinity;
+  const stale =
+    videoLinks?.service !== currentService ||
+    age > VIDEO_LINKS_FOR ||
+    (!videoLinks.urls.has(id) && age > VIDEO_LINKS_MISS_AFTER);
+  if (fresh || stale) {
+    const service = currentService;
+    videoLinksLoading ??= invoke<{ id: number; url: string }[]>("video_links")
+      .then((links) => {
+        videoLinks = { urls: new Map(links.map((link) => [link.id, link.url])), at: Date.now(), service };
+      })
+      .finally(() => (videoLinksLoading = null));
+    await videoLinksLoading;
+  }
+  return videoLinks?.service === currentService ? (videoLinks.urls.get(id) ?? null) : null;
+}
+
+/** Play the video on show in the viewer, streamed from its link: the
+ * player asks for the parts it needs, and nothing is written to disk. The
+ * music waits until the viewer closes. */
+async function playViewerVideo() {
+  const generation = viewer.generation;
+  const file = viewer.files[viewer.index];
+  if (file?.normal_id == null) return;
+  const id = file.normal_id;
+  const play = $("#viewer-play") as HTMLButtonElement;
+  const player = $("#viewer-video") as HTMLVideoElement;
+  const image = $("#viewer-image") as HTMLImageElement;
+  const empty = $("#viewer-empty");
+  play.disabled = true;
+  play.classList.add("loading");
+  play.replaceChildren(icon("loader-circle", "lg"));
+  play.setAttribute("aria-label", "Cargando el vídeo…");
+  // One sound at a time.
+  const music = playerAudio();
+  if (!music.paused) {
+    viewer.resumePlayer = true;
+    music.pause();
+  }
+  let retried = false;
+  const fail = (text: string) => {
+    if (generation !== viewer.generation) return;
+    // An ended session: the login, as anywhere else.
+    if (isSessionError(text)) reportError(text);
+    stopViewerVideo();
+    play.classList.add("hidden");
+    image.classList.add("hidden");
+    empty.textContent = text;
+    empty.classList.remove("hidden");
+    $("#viewer-note").textContent = "";
+  };
+  const start = async (fresh: boolean) => {
+    const url = await videoLink(id, fresh);
+    if (generation !== viewer.generation) return;
+    if (!url) {
+      fail(`${serviceShort()} no tiene este vídeo listo para verlo (puede que aún lo esté procesando). Descárgalo para verlo.`);
+      return;
+    }
+    // Its frame (once shown) until the video's own does.
+    if (!image.classList.contains("hidden")) player.poster = image.src;
+    player.src = url;
+    player.setAttribute("aria-label", file.name);
+    // Refused without an error (no autoplay, say): ▶ again.
+    void player.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (generation !== viewer.generation || !player.paused) return;
+      resetPlayButton();
+    });
+  };
+  player.onplaying = () => {
+    if (generation !== viewer.generation) return;
+    play.classList.add("hidden");
+    resetPlayButton();
+    image.classList.add("hidden");
+    empty.classList.add("hidden");
+    player.classList.remove("hidden");
+    $("#viewer-note").textContent = `Se reproduce desde ${serviceShort()}, sin descargarlo. Espacio lo pausa.`;
+    // The focus on ▶, gone: on the video, whose controls take the keys.
+    if (document.activeElement === play || document.activeElement === document.body) player.focus();
+  };
+  player.onerror = () => {
+    if (generation !== viewer.generation) return;
+    // Its link may have expired: new ones, once. A format the system can't
+    // play (some .avi or .mkv) fails again: then it's to download.
+    if (!retried) {
+      retried = true;
+      void start(true).catch((error) => fail(String(error).split("\n")[0]));
+    } else {
+      fail("Este vídeo no se puede reproducir aquí. Descárgalo para verlo.");
+    }
+  };
+  try {
+    await start(false);
+  } catch (error) {
+    fail(String(error).split("\n")[0]);
+  }
+}
+
+/** ▶ as it is when nothing is loading. */
+function resetPlayButton() {
+  const play = $("#viewer-play") as HTMLButtonElement;
+  play.disabled = false;
+  if (play.classList.contains("loading")) {
+    play.classList.remove("loading");
+    play.replaceChildren(icon("play", "lg"));
+  }
+  play.setAttribute("aria-label", "Reproducir el vídeo");
+}
+
+/** Stop the viewer's video, and its download. */
+function stopViewerVideo() {
+  const player = $("#viewer-video") as HTMLVideoElement;
+  player.onplaying = null;
+  player.onerror = null;
+  player.pause();
+  if (player.getAttribute("src")) {
+    player.removeAttribute("src");
+    player.load();
+  }
+  player.removeAttribute("poster");
+  player.classList.add("hidden");
+  resetPlayButton();
+}
+
+/** Whether the viewer is showing a video being played. */
+function viewerVideoShown(): boolean {
+  return viewerOpen() && !$("#viewer-video").classList.contains("hidden");
+}
+
 function viewerStep(step: number) {
   if (viewer.files.length < 2) return;
   viewer.index = (viewer.index + step + viewer.files.length) % viewer.files.length;
@@ -3350,8 +3599,23 @@ function viewerStep(step: number) {
 
 /** Keys while the viewer is open. */
 function viewerKey(event: KeyboardEvent) {
+  const player = $("#viewer-video") as HTMLVideoElement;
   switch (event.key) {
     case " ":
+      // The video's own controls take it.
+      if (event.target === player) return;
+      // A video: Space plays and pauses it, as in any player.
+      if (viewerVideoShown()) {
+        event.preventDefault();
+        if (player.paused) void player.play().catch(() => {});
+        else player.pause();
+        return;
+      }
+      if (!$("#viewer-play").classList.contains("hidden")) {
+        event.preventDefault();
+        void playViewerVideo();
+        return;
+      }
       // On a button, Space presses it (Descargar); elsewhere it closes, as
       // Quick Look's.
       if ((event.target as HTMLElement | null)?.closest("button")) return;
@@ -3371,8 +3635,8 @@ function viewerKey(event: KeyboardEvent) {
       viewerStep(-1);
       return;
     case "Tab": {
-      // Focus stays in the viewer.
-      const buttons = [...document.querySelectorAll<HTMLElement>("#viewer button")].filter(
+      // Focus stays in the viewer (its buttons, and a video playing).
+      const buttons = [...document.querySelectorAll<HTMLElement>("#viewer button, #viewer video")].filter(
         (button) => !button.classList.contains("hidden"),
       );
       const at = buttons.indexOf(document.activeElement as HTMLElement);
@@ -3389,12 +3653,15 @@ function viewerKey(event: KeyboardEvent) {
       // A focused button presses itself.
       return;
     default:
+      // The video's keys (arrows to move through it…) are its own.
+      if (event.target === player) return;
       if (!event.metaKey && !event.ctrlKey) event.preventDefault();
   }
 }
 
 function bindViewer() {
   $("#viewer-close").addEventListener("click", closeViewer);
+  $("#viewer-play").addEventListener("click", () => void playViewerVideo());
   $("#viewer-prev").addEventListener("click", () => viewerStep(-1));
   $("#viewer-next").addEventListener("click", () => viewerStep(1));
   $("#viewer-download").addEventListener("click", () => {
@@ -4057,6 +4324,7 @@ function renderLabelViews() {
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
   emptyTrash.disabled = trash.busy || !state.listing?.trash?.items.length;
+  renderTrashButtons();
   // The bar under the toolbar, with what only some views have.
   const viewbar = $("#viewbar");
   const anyShown = [...viewbar.querySelectorAll<HTMLElement>(":scope > :is(button, .segmented)")].some(
@@ -4986,7 +5254,7 @@ function bindPlayer() {
   if ("mediaSession" in navigator) {
     // Media keys act only while there is a song, and not over the slideshow.
     navigator.mediaSession.setActionHandler("play", () => {
-      if (audio.getAttribute("src") && !slideshowOpen()) void audio.play().catch(() => {});
+      if (audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown()) void audio.play().catch(() => {});
     });
     navigator.mediaSession.setActionHandler("pause", () => audio.pause());
     navigator.mediaSession.setActionHandler("previoustrack", () => playTrack(trackIndex - 1));
@@ -5153,6 +5421,8 @@ function updateSelection() {
   for (const id of ["#selection-restore", "#selection-delete"]) {
     ($(id) as HTMLButtonElement).disabled = trash.busy;
   }
+  renderTrashButtons();
+  ($("#selection-unshare") as HTMLButtonElement).disabled = links.busy;
   setText($("#selection-copy-link-text"), entries.length > 1 ? "Copiar enlaces" : "Copiar enlace");
 }
 
@@ -5168,10 +5438,7 @@ function renderStatus(entries: Entry[]) {
   }
   const kind = viewKind();
   const count = document.createElement("strong");
-  count.textContent =
-    kind === "shares"
-      ? plural(entries.length, "seleccionada", "seleccionadas")
-      : plural(entries.length, "seleccionado", "seleccionados");
+  count.textContent = plural(entries.length, "seleccionado", "seleccionados");
   const parts = [` de ${selectableKeys().length.toLocaleString("es-ES")}`];
   if (kind !== "shares") parts.push(` · ${formatSize(entries.reduce((sum, entry) => sum + sizeOf(entry), 0))}`);
   text.replaceChildren(count, parts.join(""));
@@ -5578,13 +5845,13 @@ function trashMenu(): MenuEntry[] {
 function sharesMenu(): MenuEntry[] {
   const entries = selectedShares();
   const items: MenuEntry[] = [];
-  if (entries.length === 1) {
+  if (entries.length === 1 && entries[0].link.folder) {
     items.push({ label: "Abrir la carpeta", icon: "folder-open", hint: "↩", run: () => openSharedFolder(entries[0].link) }, "separator");
   }
   items.push(
     { label: entries.length > 1 ? "Copiar enlaces" : "Copiar enlace", icon: "copy", run: () => void copyLinks(entries) },
     "separator",
-    { label: "Dejar de compartir", icon: "link-2-off", danger: true, run: () => void unshareEntries(entries) },
+    { label: "Dejar de compartir…", icon: "link-2-off", danger: true, disabled: links.busy, run: () => void unshareEntries(entries) },
   );
   return items;
 }
@@ -8109,14 +8376,22 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
   if (view === TRASH_VIEW) {
     const trash = await invoke<TrashListing>("trash_list");
     trashCount = trash.items.length;
+    // Why something couldn't be done stays only on what is still there.
+    const present = new Set(trash.items.map(trashKey));
+    for (const key of [...state.rowErrors.keys()]) {
+      if (key.startsWith("trash:") && !present.has(key)) state.rowErrors.delete(key);
+    }
     return {
       ...own,
       trash,
-      warnings: trash.truncated ? [`${serviceShort()} no ha dado la papelera entera: aquí no está todo lo que tiene.`] : [],
+      warnings: [
+        ...(trashNotice ? [trashNotice] : []),
+        ...(trash.truncated ? [`${serviceShort()} no ha dado la papelera entera: aquí no está todo lo que tiene.`] : []),
+      ],
     };
   }
   if (view === SHARES_VIEW) {
-    return { ...own, shares: await invoke<FolderLink[]>("list_shares") };
+    return { ...own, shares: await invoke<ListedLink[]>("list_shares") };
   }
   if (!view.startsWith(SEARCH)) {
     return invoke<LogicalListing>("list_dir", {
@@ -9839,7 +10114,9 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
     if (crumb.virtual) forgetRemovals(crumbKey(ROOT), keys);
   } finally {
     for (const entry of entries) state.trashing.delete(entry.key);
-    state.selected.clear();
+    // Only these: what was selected while they went stays selected.
+    for (const key of keys) state.selected.delete(key);
+    updateSelection();
     if (!deleted) {
       // O2 rejected the delete (or only part of it): restore the real rows.
       void refresh({ fresh: true });
@@ -10183,8 +10460,9 @@ async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
   }
 }
 
-/** The folder link on show in «Enlace para compartir», to remove it. */
-let sharedFolderLink: number | null = null;
+/** The link on show in «Enlace para compartir», to remove it: a folder's
+ * or one to files, `unshare` takes either. */
+let sharedLink: { id: number; name: string } | null = null;
 
 async function shareEntry(entry: FolderEntry | FileEntry) {
   if (cantAddress(entry)) return;
@@ -10193,11 +10471,10 @@ async function shareEntry(entry: FolderEntry | FileEntry) {
   try {
     const link = await invoke<SharedLink>("share_entry", { id, splitPath });
     finishOperation(operation, "Enlace creado");
-    sharedFolderLink = link.folder ? link.id : null;
+    sharedLink = { id: link.id, name: entry.name };
     $("#share-what").textContent = `«${entry.name}»`;
     ($("#share-url") as HTMLInputElement).value = link.url;
     $("#share-error").textContent = "";
-    $("#share-remove").classList.toggle("hidden", !link.folder);
     $("#share-modal").classList.remove("hidden");
     ($("#share-url") as HTMLInputElement).select();
   } catch (error) {
@@ -10208,7 +10485,7 @@ async function shareEntry(entry: FolderEntry | FileEntry) {
 
 function hideShare() {
   $("#share-modal").classList.add("hidden");
-  sharedFolderLink = null;
+  sharedLink = null;
 }
 
 /** Copy the text of `input`, or leave it selected to copy by hand. */
@@ -10234,7 +10511,7 @@ async function removeSharedLink(linkId: number): Promise<boolean> {
 }
 
 /** Open a shared folder from Enlaces compartidos, by its path. */
-function openSharedFolder(link: FolderLink) {
+function openSharedFolder(link: ListedLink) {
   if (!link.path) return;
   navigate(stackForPath(link.path, link.folderid));
 }
@@ -10251,84 +10528,172 @@ async function copyLinks(entries: ShareEntry[]) {
   }
 }
 
-/** Remove these folders' public links. More than one, after asking. */
+/** Ask before removing links: one removed can't be had again (sharing
+ * again makes another). */
+function confirmUnshare(names: string[]): Promise<boolean> {
+  return confirm(
+    names.length === 1
+      ? `¿Dejar de compartir «${names[0]}»? Quien tenga el enlace ya no podrá abrirlo, y no se puede recuperar: si lo vuelves a compartir, el enlace será otro.`
+      : `¿Dejar de compartir ${plural(names.length, "enlace", "enlaces")}? Quien los tenga ya no podrá abrirlos, y no se pueden recuperar: si los vuelves a compartir, los enlaces serán otros.`,
+    { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
+  );
+}
+
+/** While links are being removed, «Dejar de compartir» is off. */
+const links = { busy: false };
+
+/** Remove these public links, after asking, one after another: each row
+ * says so meanwhile and leaves the list once it's gone; one that couldn't
+ * stays, with why, and so does its selection. An ended session stops the
+ * rest. */
 async function unshareEntries(entries: ShareEntry[]) {
-  if (!entries.length) return;
-  if (
-    entries.length > 1 &&
-    !(await confirm(
-      `¿Dejar de compartir ${plural(entries.length, "carpeta", "carpetas")}? Sus enlaces dejarán de funcionar.`,
-      { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
-    ))
-  ) {
-    return;
-  }
-  const gone = new Set<number>();
+  if (!entries.length || links.busy) return;
+  if (!(await confirmUnshare(entries.map((entry) => entry.name)))) return;
+  links.busy = true;
   for (const entry of entries) {
-    try {
-      await invoke("unshare_link", { linkId: entry.link.id });
-      gone.add(entry.link.id);
-    } catch (error) {
-      reportError(error);
-      break;
+    state.rowErrors.delete(entry.key);
+    state.working.set(entry.key, "Dejando de compartir…");
+  }
+  renderListing();
+  const gone = new Set<string>();
+  const failed: { name: string; error: string }[] = [];
+  try {
+    for (const entry of entries) {
+      try {
+        await invoke("unshare_link", { linkId: entry.link.id });
+        gone.add(entry.key);
+      } catch (error) {
+        const message = String(error);
+        failed.push({ name: entry.name, error: message });
+        state.rowErrors.set(entry.key, message);
+        if (isSessionError(message)) break;
+      } finally {
+        state.working.delete(entry.key);
+        // Out of the list at once; O2 has it gone too.
+        if (state.listing?.shares) {
+          state.listing.shares = state.listing.shares.filter((link) => !gone.has(`share:${link.id}`));
+          entriesCache.listing = null;
+        }
+        for (const key of gone) state.selected.delete(key);
+        renderListing();
+      }
     }
+  } finally {
+    // The ones an ended session left untried: as they were.
+    for (const entry of entries) state.working.delete(entry.key);
+    links.busy = false;
+    renderListing();
   }
   if (gone.size) {
     toast(gone.size === 1 ? "El enlace ya no funciona" : `${gone.size} enlaces ya no funcionan`, "success");
   }
-  // Out of the list at once; O2 has them gone too.
-  if (state.listing?.shares) {
-    state.listing.shares = state.listing.shares.filter((link) => !gone.has(link.id));
-    entriesCache.listing = null;
-    state.selected = new Set([...state.selected].filter((key) => !gone.has(Number(key.slice("share:".length)))));
-    renderListing();
+  if (failed.length) {
+    const why = failed[0].error.split("\n")[0];
+    reportError(
+      failed.length === 1
+        ? `«${failed[0].name}» sigue compartido: ${why}`
+        : `${plural(failed.length, "enlace sigue", "enlaces siguen")} compartidos. ${why}`,
+    );
   }
 }
 
 // ---------- Papelera ----------
 
-/** While a trash action runs, its buttons are off. */
-const trash = { busy: false };
+type TrashWork = "restore" | "delete" | "empty";
 
-const trashKey = (item: TrashItem) => `trash:${item.kind}:${item.id}`;
+const TRASH_WORKING: Record<TrashWork, string> = {
+  restore: "Restaurando…",
+  delete: "Borrando…",
+  empty: "Vaciando…",
+};
 
-/** Run a trash action with the buttons off; list the trash again after. */
-async function trashAction(work: () => Promise<void>) {
+/** While a trash action runs, its buttons are off, and the one running
+ * says so. */
+const trash = { busy: false, working: null as TrashWork | null };
+
+/** Why the last trash action failed as a whole: said over Papelera's list
+ * until the next one, or until you leave it (the reload that follows
+ * doesn't take it away). */
+let trashNotice: string | null = null;
+
+const trashKey = (item: { kind: string; id: number }) => `trash:${item.kind}:${item.id}`;
+
+/** Papelera's buttons say what is running. */
+function renderTrashButtons() {
+  setText($("#selection-restore-text"), trash.working === "restore" ? TRASH_WORKING.restore : "Restaurar");
+  setText($("#selection-delete"), trash.working === "delete" ? TRASH_WORKING.delete : "Borrar para siempre");
+  setText($("#empty-trash-btn"), trash.working === "empty" ? TRASH_WORKING.empty : "Vaciar papelera");
+}
+
+/** Run a trash action on `entries` (all of Papelera's, to empty it): each
+ * says what is being done meanwhile, and Actividad too; then the trash is
+ * listed again. What failed stays, with why, and so does its selection;
+ * what went leaves it. */
+async function trashAction(
+  kind: TrashWork,
+  entries: TrashEntry[],
+  work: () => Promise<{ failed: TrashFailed[]; message: string }>,
+) {
   trash.busy = true;
+  trash.working = kind;
+  trashNotice = null;
+  for (const key of [...state.rowErrors.keys()]) if (key.startsWith("trash:")) state.rowErrors.delete(key);
+  for (const entry of entries) state.working.set(entry.key, TRASH_WORKING[kind]);
+  const what =
+    kind === "empty" ? "Papelera" : entries.length === 1 ? `«${entries[0].name}»` : plural(entries.length, "elemento", "elementos");
+  const operation = queueOperation(kind === "restore" ? "cli" : "delete", what, TRASH_WORKING[kind]);
   renderListing();
   try {
-    await work();
+    const { failed, message } = await work();
+    const left = new Set<string>();
+    for (const item of failed) {
+      // By its kind and ID (a folder and a file can share an ID); by its
+      // ID if the CLI didn't say its kind.
+      const entry =
+        entries.find((e) => e.item.id === item.id && e.item.kind === item.kind) ??
+        entries.find((e) => e.item.id === item.id);
+      if (!entry) continue;
+      left.add(entry.key);
+      state.rowErrors.set(entry.key, item.error || "No se pudo, y el CLI no dijo por qué.");
+    }
+    for (const entry of entries) if (!left.has(entry.key)) state.selected.delete(entry.key);
+    finishOperation(operation, message, failed.length > 0);
   } catch (error) {
+    const message = String(error);
+    finishOperation(operation, message.split("\n")[0], true);
     reportError(error);
+    // An ended session asks for a login instead.
+    if (!isSessionError(message)) trashNotice = message;
   } finally {
     trash.busy = false;
+    trash.working = null;
+    for (const entry of entries) state.working.delete(entry.key);
     void refreshQuota();
   }
-  state.selected.clear();
   if (viewKind() === "trash") await refresh({ fresh: true });
   else void refreshTrashCount();
 }
 
-function reportTrashOutcome(outcome: TrashOutcome, did: string) {
+function reportTrashOutcome(outcome: TrashOutcome, did: string): string {
   const failed = outcome.failed.length;
-  toast(
+  const said =
     `${plural(outcome.done.length, "elemento", "elementos")} ${did}` +
-      (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
-      (outcome.warnings.length ? `. ${outcome.warnings[0]}` : ""),
-    failed ? "error" : "success",
-    failed || outcome.warnings.length ? 10000 : undefined,
-  );
+    (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
+    (outcome.warnings.length ? `. ${outcome.warnings[0]}` : "");
+  toast(said, failed ? "error" : "success", failed || outcome.warnings.length ? 10000 : undefined);
+  return failed ? `${failed} de ${outcome.done.length + failed} no` : said;
 }
 
 const trashRefs = (entries: TrashEntry[]) => entries.map(({ item }) => ({ id: item.id, kind: item.kind }));
 
 async function restoreTrash(entries: TrashEntry[]) {
   if (!entries.length || trash.busy) return;
-  await trashAction(async () => {
+  await trashAction("restore", entries, async () => {
     const outcome = await invoke<TrashOutcome>("trash_restore", { items: trashRefs(entries) });
-    reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
+    const message = reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
     // They're back in their folders: list those afresh.
     freshNextListing = true;
+    return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
   });
 }
 
@@ -10339,9 +10704,10 @@ async function deleteTrash(entries: TrashEntry[]) {
     { title: "Borrar para siempre", kind: "warning" },
   );
   if (!ok) return;
-  await trashAction(async () => {
+  await trashAction("delete", entries, async () => {
     const outcome = await invoke<TrashOutcome>("trash_delete", { items: trashRefs(entries) });
-    reportTrashOutcome(outcome, "borrados para siempre");
+    const message = reportTrashOutcome(outcome, "borrados para siempre");
+    return { failed: outcome.failed, message: outcome.failed.length ? message : "Borrado para siempre" };
   });
 }
 
@@ -10352,7 +10718,10 @@ async function emptyTrash() {
     { title: "Vaciar papelera", kind: "warning" },
   );
   if (!ok) return;
-  await trashAction(async () => {
+  const entries = (state.listing?.trash?.items ?? []).map(
+    (item): TrashEntry => ({ kind: "trash", key: trashKey(item), name: item.name || String(item.id), item }),
+  );
+  await trashAction("empty", entries, async () => {
     const emptied = await invoke<TrashEmptied>("trash_empty");
     const stuck = emptied.not_deleted;
     const first = stuck[0];
@@ -10365,6 +10734,10 @@ async function emptyTrash() {
       first ? "error" : "success",
       10000,
     );
+    return {
+      failed: stuck,
+      message: first ? `${plural(stuck.length, "queda", "quedan")} sin borrar` : "Vaciada",
+    };
   });
 }
 
@@ -12471,7 +12844,9 @@ async function bootstrap() {
   $("#share-copy").addEventListener("click", () => void copyFrom($("#share-url") as HTMLInputElement));
   $("#share-close").addEventListener("click", hideShare);
   $("#share-remove").addEventListener("click", async () => {
-    if (sharedFolderLink != null && (await removeSharedLink(sharedFolderLink))) hideShare();
+    const link = sharedLink;
+    if (!link || !(await confirmUnshare([link.name]))) return;
+    if (await removeSharedLink(link.id)) hideShare();
   });
   // Sidebar
   $("#sidebar-nav").addEventListener("keydown", onSidebarKey);

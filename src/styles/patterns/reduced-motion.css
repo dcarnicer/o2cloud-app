@@ -13,6 +13,8 @@
 
   .spinner,
   .activity-spin,
+  .pill.working .icon,
+  .viewer-play.loading .icon,
   .menu,
   .toast {
     animation: none;
