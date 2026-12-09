@@ -21,6 +21,17 @@ use crate::service::Service;
 /// O2's website's).
 const MAX_NAME: usize = 100;
 
+/// Said of a change that failed once it may have been made: `rename`,
+/// `merge` and `cover` read the label again after it to show it (CLI
+/// 2.3.0's `label_now`) and fail if that read does, though the change was
+/// kept. The front reloads the view on it (`main.ts`'s
+/// `RELOAD_TO_CHECK`).
+const MAYBE_DONE: &str = "Puede que se haya hecho: recarga para comprobarlo.";
+
+/// Said when a merge finds one of the two gone: most often merged already,
+/// by a merge that seemed to fail, now tried again.
+const MERGED_ALREADY: &str = "Una de las dos personas ya no está: puede que ya se hayan fusionado. Recarga para comprobarlo.";
+
 /// A change to a label, as the CLI's arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LabelChange {
@@ -72,6 +83,16 @@ fn person_name(name: &str) -> Result<String, String> {
 }
 
 impl LabelChange {
+    /// Whether the CLI reads the label again after this change, and fails
+    /// if that read does (`MAYBE_DONE`); `add` and `remove` don't fail on
+    /// it.
+    fn read_after(&self) -> bool {
+        matches!(
+            self,
+            LabelChange::Rename { .. } | LabelChange::Merge { .. } | LabelChange::Cover { .. }
+        )
+    }
+
     /// The CLI's arguments, once what they say is checked. Options first,
     /// then `--`, then the label and what the user gave: a name that
     /// starts with `-` is a name, not an option the CLI would refuse or
@@ -145,28 +166,62 @@ impl Drop for Changing {
     }
 }
 
-/// What the CLI said of a change: done, or its error in the app's words.
-fn change_result(envelope: Envelope<serde_json::Value, serde_json::Value>) -> Result<(), String> {
+/// What the CLI said of `change`: done, or its error in the app's words.
+fn change_result(
+    change: &LabelChange,
+    envelope: Envelope<serde_json::Value, serde_json::Value>,
+) -> Result<(), String> {
     match &envelope.error {
         None => Ok(()),
-        Some(error) => Err(explain(error)),
+        Some(error) => Err(explain(change, error)),
     }
 }
 
-/// The CLI's error for a change, in Spanish where it says something the
+/// Errors the CLI gives before it sends a change: a label, photo or
+/// argument it refused, or no session (or the other service's) to send it
+/// with. Any other may come once the change was made.
+fn refused_before_sending(error: &CliError) -> bool {
+    matches!(
+        error.code.as_str(),
+        "not_found"
+            | "ambiguous"
+            | "invalid"
+            | "config"
+            | "login_window"
+            | "not_logged_in"
+            | "session_expired"
+            | "auth_failed"
+    )
+}
+
+/// The CLI's error for `change`, in Spanish where it says something the
 /// user can act on; its own words below.
-fn explain(error: &CliError) -> String {
+fn explain(change: &LabelChange, error: &CliError) -> String {
     let text = commands::cli_error_text(error);
     let what = if error.code == "not_found" && error.message.contains("not in label") {
         "Alguna de las fotos ya no está en esta persona. Recarga la vista y vuelve a intentarlo."
+    } else if error.code == "not_found" && matches!(change, LabelChange::Merge { .. }) {
+        MERGED_ALREADY
     } else if error.code == "not_found" {
         "Esa persona ya no está. Recarga la vista y vuelve a intentarlo."
     } else if error.message.contains("not a person") {
         "Solo se pueden juntar personas."
+    } else if change.read_after() && !refused_before_sending(error) {
+        MAYBE_DONE
     } else {
         return text;
     };
     format!("{what}\n{text}")
+}
+
+/// A run of `change` that gave no answer to read (cut short, timed out):
+/// it may have been made all the same.
+fn unanswered(change: &LabelChange, error: String) -> String {
+    if change.read_after() && error != cli::SESSION_EXPIRED {
+        format!("{MAYBE_DONE}\n{error}")
+    } else {
+        error
+    }
 }
 
 /// Run `changes` in order, for the account the window shows (`service`,
@@ -190,9 +245,11 @@ async fn run_changes(
     let result = commands::for_window_service(state, service, async {
         // With an ended session the CLI would open its own login window.
         commands::ensure_session(app, &cli_path).await?;
-        for args in &runs {
-            let envelope = cli::run_envelope(app, &cli_path, args).await?;
-            change_result(envelope)?;
+        for (change, args) in changes.iter().zip(&runs) {
+            let envelope = cli::run_envelope(app, &cli_path, args)
+                .await
+                .map_err(|error| unanswered(change, error))?;
+            change_result(change, envelope)?;
             done.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
@@ -334,6 +391,37 @@ mod tests {
         parse_envelope(&std::fs::read_to_string(&path).unwrap()).unwrap()
     }
 
+    /// The change a fixture is of, by its name (`labels-<action>…`), with
+    /// the IDs `fixtures/cli2/MANIFEST.md` gives.
+    fn change_of(name: &str) -> LabelChange {
+        let id = "201".to_string();
+        match name.trim_end_matches(".json").split('-').nth(1) {
+            Some("rename") => LabelChange::Rename {
+                id,
+                name: "Persona 2".into(),
+            },
+            Some("merge") => LabelChange::Merge {
+                ids: vec!["202".into()],
+                into: id,
+            },
+            Some("add") => LabelChange::Add {
+                id,
+                files: vec![101],
+            },
+            Some("remove") => LabelChange::Remove {
+                id,
+                files: vec![101],
+            },
+            Some("cover") => LabelChange::Cover { id, file: 102 },
+            _ => panic!("no change for {name}"),
+        }
+    }
+
+    /// What the app says of the run in fixture `name`.
+    fn result_of(name: &str) -> Result<(), String> {
+        change_result(&change_of(name), fixture(name))
+    }
+
     /// The arguments as `fixtures/cli2/MANIFEST.md` lists them for the run
     /// that made each fixture (after `--service <id>`): the CLI 2.3.0 took
     /// these very ones.
@@ -462,15 +550,15 @@ mod tests {
             "labels-remove.json",
             "labels-cover.json",
         ] {
-            assert_eq!(change_result(fixture(name)), Ok(()), "{name}");
+            assert_eq!(result_of(name), Ok(()), "{name}");
         }
-        let missing = change_result(fixture("labels-remove-not-in.json")).unwrap_err();
+        let missing = result_of("labels-remove-not-in.json").unwrap_err();
         assert!(
             missing.starts_with("Alguna de las fotos ya no está en esta persona"),
             "{missing}"
         );
         assert!(missing.contains("not in label 201: 999"), "{missing}");
-        let place = change_result(fixture("labels-merge-invalid.json")).unwrap_err();
+        let place = result_of("labels-merge-invalid.json").unwrap_err();
         assert!(
             place.starts_with("Solo se pueden juntar personas."),
             "{place}"
@@ -483,10 +571,43 @@ mod tests {
         // on show: the CLI refused the merge, sent nothing, and the change
         // ends as the work of another service, not as an ended session.
         let (result, other_service) = cli::for_service(Service::O2, async {
-            change_result(fixture("labels-merge-other-service.json"))
+            result_of("labels-merge-other-service.json")
         })
         .await;
         assert!(result.is_err());
         assert!(other_service);
+    }
+
+    #[test]
+    fn a_change_whose_read_fails_may_have_been_made() {
+        // Named, merged or given a cover, then the label's read after it
+        // failed: it may be done, and the app says so, the CLI's words below.
+        for name in [
+            "labels-rename-unread.json",
+            "labels-merge-unread.json",
+            "labels-cover-unread.json",
+        ] {
+            let error = result_of(name).unwrap_err();
+            assert!(error.starts_with(MAYBE_DONE), "{name}: {error}");
+            assert!(error.contains("Get labels failed"), "{name}: {error}");
+        }
+        // The merge tried again finds the person merged no more.
+        let again = result_of("labels-merge-gone.json").unwrap_err();
+        assert!(again.starts_with(MERGED_ALREADY), "{again}");
+        assert!(again.contains("no label '202'"), "{again}");
+        // Refused before anything was sent: nothing to check.
+        let refused = result_of("labels-merge-invalid.json").unwrap_err();
+        assert!(!refused.contains(MAYBE_DONE), "{refused}");
+        // `add` and `remove` don't fail on that read: their error is one.
+        let failed = fixture("labels-merge-unread.json").error.unwrap();
+        let add = change_of("labels-add.json");
+        assert!(!explain(&add, &failed).contains(MAYBE_DONE));
+        // A run that gave no answer may have made it too; not an ended
+        // session's, which sent nothing.
+        let rename = change_of("labels-rename.json");
+        assert!(unanswered(&rename, "cut".into()).starts_with(MAYBE_DONE));
+        let ended = unanswered(&rename, cli::SESSION_EXPIRED.into());
+        assert_eq!(ended, cli::SESSION_EXPIRED);
+        assert_eq!(unanswered(&add, "cut".into()), "cut");
     }
 }

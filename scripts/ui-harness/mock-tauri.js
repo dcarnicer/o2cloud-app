@@ -941,7 +941,9 @@
     },
     merge_people: ({ ids, into }) => {
       const target = findLabel(into);
-      if (target?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
+      if (target?.kind !== "people" || ids.some((id) => findLabel(id)?.kind !== "people")) {
+        throw "Una de las dos personas ya no está: puede que ya se hayan fusionado. Recarga para comprobarlo.";
+      }
       for (const id of ids) {
         const found = findLabel(id);
         if (found?.kind !== "people" || String(id) === String(into)) continue;

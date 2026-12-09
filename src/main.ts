@@ -11658,6 +11658,21 @@ function personShown(crumb: Crumb = currentCrumb()): string | null {
   return crumb.group === "label-people" && view.startsWith("label:") ? view.slice("label:".length) : null;
 }
 
+/** A change to people that failed once it may have been made, or a merge
+ * that finds one of the two gone, merged before (people.rs's `MAYBE_DONE`,
+ * `MERGED_ALREADY`): said, and the view read again to show what is. */
+const RELOAD_TO_CHECK = /recarga para comprobarlo\.$/i;
+
+function reloadToCheck(message: string): boolean {
+  return RELOAD_TO_CHECK.test(message.split("\n")[0]);
+}
+
+/** Personas, or the person open, as the service has them now. */
+function reloadPeople() {
+  const crumb = currentCrumb();
+  if (crumb.virtual === PEOPLE.virtual || personShown(crumb)) void refresh({ fresh: true });
+}
+
 /** A change to people on its way: no other is asked for until it ends, so
  * a double click or Enter twice never sends one twice (people.rs refuses
  * a second one too). */
@@ -11773,9 +11788,10 @@ async function submitPersonName(entry: VirtualEntry) {
     );
   } catch (err) {
     const message = String(err);
-    if (isSessionError(message)) {
+    if (isSessionError(message) || reloadToCheck(message)) {
       hideRename();
       reportError(err);
+      if (reloadToCheck(message)) reloadPeople();
     } else {
       error.textContent = message.split("\n")[0];
       error.title = message;
@@ -11938,9 +11954,10 @@ async function submitPersonPick() {
     done = true;
   } catch (err) {
     const message = String(err);
-    if (isSessionError(message)) {
+    if (isSessionError(message) || reloadToCheck(message)) {
       done = true;
       reportError(err);
+      if (reloadToCheck(message)) reloadPeople();
     } else {
       error.textContent = message.split("\n")[0];
       error.title = message;
@@ -12101,6 +12118,7 @@ async function setPersonCover(file: FileEntry) {
     toast(`Es la foto principal de «${name}»`, "success");
   } catch (error) {
     reportError(error);
+    if (reloadToCheck(String(error))) reloadPeople();
   } finally {
     setPeopleBusy(false);
   }
