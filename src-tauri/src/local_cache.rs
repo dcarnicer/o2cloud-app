@@ -82,7 +82,22 @@ fn prune<K: Fn(&str) -> bool>(root: &Path, kept: impl FnOnce() -> K) -> u64 {
         return 0;
     };
     let entries: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    let kept = kept();
+    remove_unkept(entries, kept())
+}
+
+/// `prune`, asking `kept` right before each removal: for `zips/`, whose
+/// names are folders', not jobs' (one queued again uses its folder's zip).
+fn prune_each(root: &Path, kept: impl Fn(&str) -> bool) -> u64 {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    let entries: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    remove_unkept(entries, kept)
+}
+
+/// Remove each of `entries` that `kept` doesn't keep, asked as each comes
+/// up; the bytes freed.
+fn remove_unkept(entries: Vec<PathBuf>, kept: impl Fn(&str) -> bool) -> u64 {
     entries
         .into_iter()
         .filter(|path| {
@@ -131,9 +146,10 @@ fn prune_cache<G>(
             move |name: &str| names.contains(name)
         });
     }
-    freed += prune(&root.join("zips"), || {
-        let names = zip_names(&jobs());
-        move |name: &str| names.contains(name)
+    // The queue as it is right before each zip goes: a folder queued again
+    // meanwhile keeps its zip.
+    freed += prune_each(&root.join("zips"), |name: &str| {
+        zip_names(&jobs()).contains(name)
     });
     if let Some(_idle) = library_idle() {
         for folder in ["manifests", "library"] {
@@ -420,6 +436,39 @@ mod tests {
         assert_eq!(freed, 2);
         assert!(asked.get() >= 1);
         assert!(root.join("transfers/new/part.001").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A folder queued again as a zip while the zips are gone through keeps
+    /// its zip, though no job had it when the cleaning started.
+    #[test]
+    fn asks_for_the_jobs_again_before_each_zip_goes() {
+        let root = scratch("zips");
+        let zip = |dir: &str| {
+            root.join("zips")
+                .join(commands::zip_key(Path::new(dir)))
+                .join("z.zip")
+        };
+        write(&zip("/Users/x/Viajes"), 2);
+        write(&zip("/Users/x/Recetas"), 2);
+        let jobs = vec![
+            upload("job-1", "/Users/x/Viajes", true),
+            upload("job-2", "/Users/x/Recetas", true),
+        ];
+        let present = || {
+            ["/Users/x/Viajes", "/Users/x/Recetas"]
+                .iter()
+                .filter(|dir| zip(dir).exists())
+                .count()
+        };
+        // None queued until the first zip has gone; then both folders are.
+        let freed = prune_cache(
+            &root,
+            || if present() == 2 { vec![] } else { jobs.clone() },
+            a_sync,
+        );
+        assert_eq!(freed, 2);
+        assert_eq!(present(), 1);
         std::fs::remove_dir_all(root).unwrap();
     }
 
