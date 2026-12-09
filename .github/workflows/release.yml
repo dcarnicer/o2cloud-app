@@ -193,7 +193,7 @@ jobs:
       - name: Bundle the o2cloud CLI (macOS)
         if: matrix.platform == 'macos-latest'
         env:
-          CLI_VERSION: 2.3.0
+          CLI_VERSION: 2.5.0
         run: |
           set -euo pipefail
           base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
@@ -205,9 +205,9 @@ jobs:
           curl -fsSL "$base/o2cloud-x86_64-apple-darwin.tar.gz" \
             -o "$RUNNER_TEMP/o2cloud-x86_64.tar.gz"
 
-          echo "b89a5ace450dc44e88a6af0bb27c11b0e778d83764022ca87b70c81c4188d3dd  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
+          echo "a532a99ac45af4f989e8f774fcad8951ed5f4bb09d71874aa2a6cd6940504b71  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
             | shasum -a 256 -c -
-          echo "a4fcdd224c3e9f5933dcb42e568000964330ea59f2ecd52ae61849ad9f265ad6  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
+          echo "cd3187fe53e21b26f24abcaa900b3c1ea6d1cf2bfab0635e8c54a654f52f2b5e  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
             | shasum -a 256 -c -
 
           tar -xzf "$RUNNER_TEMP/o2cloud-aarch64.tar.gz" -C "$work/aarch64"
@@ -225,8 +225,8 @@ jobs:
         if: matrix.platform == 'windows-latest'
         shell: pwsh
         env:
-          CLI_VERSION: 2.3.0
-          CLI_SHA256: 85140e5d502442758f4eae7bba9ee20c370daf7bd25165a6a80d7bb48d026267
+          CLI_VERSION: 2.5.0
+          CLI_SHA256: c1942e5b79f3dc694c068f6f40853800a478bb3cf083251f56e63a071e2fafc5
         run: |
           $ErrorActionPreference = "Stop"
           $zip = Join-Path $env:RUNNER_TEMP "o2cloud-windows.zip"
@@ -257,8 +257,8 @@ jobs:
       - name: Bundle the o2cloud CLI (Linux)
         if: matrix.platform == 'ubuntu-22.04'
         env:
-          CLI_VERSION: 2.3.0
-          CLI_SHA256: f56f3a41328274ff6965d29fb631f6587883dbf82095790db2f5db37bbe91ea1
+          CLI_VERSION: 2.5.0
+          CLI_SHA256: cf1f29590204bb13080f4a1b9476334bfa66f18e076a7cff098d62b029e72ef2
         run: |
           set -euo pipefail
           base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
