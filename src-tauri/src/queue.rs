@@ -633,6 +633,27 @@ pub struct Queue {
     /// The job each lane runs now, to stop it.
     running: Mutex<HashMap<Lane, (String, tokio::task::AbortHandle)>>,
     wake: tokio::sync::Notify,
+    /// The saved queue couldn't be read on start, and was set aside.
+    set_aside: bool,
+}
+
+/// The queue saved in `file`, and whether it couldn't be read: such a
+/// file is kept aside (`queue.json.bad-<time>`), not overwritten.
+fn read_saved(file: Option<&Path>) -> (QueueView, bool) {
+    let raw = file.and_then(|f| std::fs::read(f).ok());
+    let parsed = raw
+        .as_ref()
+        .map(|raw| serde_json::from_slice::<QueueView>(raw));
+    let unreadable = matches!(parsed, Some(Err(_)));
+    if unreadable && let Some(file) = file {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        let _ = std::fs::rename(file, file.with_extension(format!("json.bad-{stamp}")));
+    }
+    let view = parsed.and_then(Result::ok).unwrap_or_default().restored();
+    (view, unreadable)
 }
 
 impl Queue {
@@ -643,25 +664,22 @@ impl Queue {
             .app_data_dir()
             .ok()
             .map(|dir| dir.join("queue.json"));
-        let raw = file.as_ref().and_then(|f| std::fs::read(f).ok());
-        let parsed = raw
-            .as_ref()
-            .map(|raw| serde_json::from_slice::<QueueView>(raw));
-        // One that can't be read is kept aside, not overwritten.
-        if let (Some(Err(_)), Some(file)) = (&parsed, &file) {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or_default();
-            let _ = std::fs::rename(file, file.with_extension(format!("json.bad-{stamp}")));
-        }
-        let view = parsed.and_then(Result::ok).unwrap_or_default().restored();
+        let (view, set_aside) = read_saved(file.as_deref());
         Self {
             view: Mutex::new(view),
             file,
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
+            set_aside,
         }
+    }
+
+    /// Whether the queue saved couldn't be read on start, and was set
+    /// aside: what its jobs left on disk (their parts, their Photos
+    /// exports) is not theirs to lose then, in case it is put back
+    /// (`local_cache::prune_on_start`).
+    pub fn set_aside(&self) -> bool {
+        self.set_aside
     }
 
     pub fn view(&self) -> QueueView {
@@ -1711,5 +1729,38 @@ mod tests {
         )
         .unwrap();
         assert_eq!(spec.lane(), Lane::Download);
+    }
+
+    #[test]
+    fn a_saved_queue_that_cant_be_read_is_set_aside_and_said() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("queue.json");
+        // None yet, or none to be had: an empty queue, nothing set aside.
+        assert!(!read_saved(Some(&file)).1);
+        assert!(!read_saved(None).1);
+        // One saved: read as it was.
+        let view = QueueView {
+            jobs: vec![upload("job-1", "/Users/x/Viajes")],
+            ..QueueView::default()
+        };
+        std::fs::write(&file, serde_json::to_vec(&view).unwrap()).unwrap();
+        let (read, set_aside) = read_saved(Some(&file));
+        assert_eq!((read.jobs.len(), set_aside), (1, false));
+        // Cut short: an empty queue, the file kept aside and said so.
+        std::fs::write(&file, b"{\"jobs\":[{\"id\":").unwrap();
+        let (read, set_aside) = read_saved(Some(&file));
+        assert_eq!((read.jobs.len(), set_aside), (0, true));
+        assert!(!file.exists());
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            kept.len() == 1 && kept[0].starts_with("queue.json.bad-"),
+            "{kept:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
