@@ -1,0 +1,1 @@
+{"schema":2,"command":"rm","run":"00000000","items":[{"kind":"file","action":"deleted","ids":[101],"name":"a.jpg","path":"/Fotos/a.jpg","folderid":2},{"kind":"folder","action":"deleted","ids":[150],"name":"Vacía","path":"/Fotos/Vacía"}],"summary":{"deleted":2,"failed":0}}

@@ -1,0 +1,1 @@
+{"schema":2,"command":"unshare","run":"00000000","items":[],"summary":{},"error":{"code":"invalid","message":"402 is the ID of a link to files and of a shared folder; remove it from the O2 Cloud website","retryable":false,"status":null,"sapi_code":null,"exit_code":2,"run":"00000000"}}

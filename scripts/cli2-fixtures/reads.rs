@@ -1385,3 +1385,94 @@ async fn cli23_rm_batches_and_videos() {
         .await;
     run(&env, fx("rm-batch-session-expired.json", "several by ID, the session ending after the first: the run stops there (exit 4)"), &["rm", "101", "102", "103", "--json"]);
 }
+
+// ---------------------------------------------------------------------
+// CLI 2.3.0 again: what a run did when an ID is of two things, or the
+// read after a change fails. The app reads what each item says it did
+// (commands.rs `rm_left`, `unshared`; people.rs `change_result`).
+// ---------------------------------------------------------------------
+
+/// O2 answering the labels as the fake does until one is changed (named,
+/// merged, its cover set), and with a 500 every time after it: the change
+/// is done, the read the CLI makes to show it fails.
+struct LabelsUnreadAfterChange(Fake, Arc<std::sync::atomic::AtomicBool>);
+
+impl Respond for LabelsUnreadAfterChange {
+    fn respond(&self, req: &Request) -> ResponseTemplate {
+        use std::sync::atomic::Ordering;
+        let action = query(req, "action").unwrap_or_default();
+        if action == "get" && self.1.load(Ordering::SeqCst) {
+            return ResponseTemplate::new(500).set_body_json(json!({
+                "error": {"code": "COM-1000", "message": "Internal error"}
+            }));
+        }
+        let answer = self.0.respond(req);
+        if ["save", "merge", "set-cover"].contains(&action.as_str()) {
+            self.1.store(true, Ordering::SeqCst);
+        }
+        answer
+    }
+}
+
+#[tokio::test]
+async fn cli23_ids_of_two_kinds_and_unread_changes() {
+    if skip() {
+        return;
+    }
+    // A file whose ID is also an empty folder's: `rm <id>` takes a folder
+    // ID first, and trashes an empty one without `-r`.
+    let mut s = account();
+    s.folders.push(folder(150, "Vacía", FOTOS));
+    s.media.push(file(150, "foto.jpg", Some(FOTOS), "picture", 1_000_000, D_2026_06_15, D_2026_06_15));
+    let env = Env::new(s).await;
+    let (text, code) = run(&env, fx("rm-batch-folder-id.json", "a file's ID that is also an empty folder's: the folder goes, the file stays (exit 0)"), &["rm", "101", "150", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("\"kind\":\"folder\""), "{text}");
+    assert!(env.state().media.iter().any(|m| id_of(&m["id"]) == 150));
+    assert!(env.state().folders.iter().all(|f| f.id != 150));
+
+    // A link already gone whose ID is a shared folder's: `unshare <id>`
+    // falls through to the folder and removes its links.
+    let mut s = account();
+    s.folders.push(folder(402, "Compartida", ROOT));
+    s.folder_links.push(json!({
+        "id": 404, "folderid": 402, "foldername": "Compartida",
+        "url": "https://cloud.o2online.es/share/fixture-folder-404", "usages": 0
+    }));
+    let env = Env::new(s).await;
+    let (text, code) = run(&env, fx("unshare-link-and-folder-id.json", "the link to files 402 while the shared folder 402 has its ID too: refused (exit 2), nothing removed"), &["unshare", "402", "--json"]);
+    assert_eq!(code, 2, "{text}");
+    // The link to files removed elsewhere (the website, another device).
+    env.state().file_links.retain(|l| id_of(&l["id"]) != 402);
+    let (text, code) = run(&env, fx("unshare-gone-link-folder-id.json", "402 once that link is gone: the shared folder 402's link (404) goes instead"), &["unshare", "402", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("\"target_ids\":[402]"), "{text}");
+    assert!(env.state().folder_links.iter().all(|l| id_of(&l["id"]) != 404));
+
+    // A person named, two merged, a cover set, as the app sends them; O2
+    // does each, then fails the read the CLI makes to show it.
+    let env = Env::new(account()).await;
+    let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    Mock::given(method("POST"))
+        .and(path("/sapi/label"))
+        .respond_with(LabelsUnreadAfterChange(env.fake.clone(), changed.clone()))
+        .with_priority(1)
+        .mount(&env.o2.server)
+        .await;
+    let again = || changed.store(false, std::sync::atomic::Ordering::SeqCst);
+    let (text, code) = run(&env, fx("labels-merge-unread.json", "a person merged into another; the labels' read after it fails (500): an error, though the merge was done"), &["--service", "o2", "labels", "merge", "--into", "201", "--json", "--", "202"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(env.state().labels.iter().all(|l| id_of(&l["labelid"]) != 202));
+    again();
+    let (text, code) = run(&env, fx("labels-merge-gone.json", "the same merge again, after it: the person merged is no more (not_found, exit 3)"), &["--service", "o2", "labels", "merge", "--into", "201", "--json", "--", "202"]);
+    assert_eq!(code, 3, "{text}");
+    again();
+    let (text, code) = run(&env, fx("labels-rename-unread.json", "a person named; the read after it fails: an error, though it was named"), &["--service", "o2", "labels", "rename", "--json", "--", "201", "Persona 2"]);
+    assert_ne!(code, 0, "{text}");
+    again();
+    let (text, code) = run(&env, fx("labels-cover-unread.json", "a cover set; the read after it fails: an error, though it was set"), &["--service", "o2", "labels", "cover", "--json", "--", "201", "102"]);
+    assert_ne!(code, 0, "{text}");
+    let labels = env.state().labels.clone();
+    let person = labels.iter().find(|l| id_of(&l["labelid"]) == 201).unwrap();
+    assert_eq!((person["name"].as_str(), id_of(&person["coverid"])), (Some("Persona 2"), 102));
+}
