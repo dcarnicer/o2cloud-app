@@ -598,10 +598,14 @@
   // ---------- Estado que cambia ----------
 
   const settings = Object.assign(clone(F.settings), clone(C.settings) ?? {});
+  // A logout lasts when the window loads again (the app reloads after
+  // one), until a login: as the CLI's session would.
+  const LOGGED_OUT = "harness.loggedOut";
+  const loggedOut = () => sessionStorage.getItem(LOGGED_OUT) === "1";
   let sessionCalls = 0;
   function session() {
     const sequence = Array.isArray(C.session) ? C.session : [C.session];
-    const now = sequence[Math.min(sessionCalls++, sequence.length - 1)];
+    const now = loggedOut() ? "out" : sequence[Math.min(sessionCalls++, sequence.length - 1)];
     if (now === "in") return signedIn(C.service);
     return {
       logged_in: false,
@@ -814,8 +818,14 @@
     check_local_files: () => [],
     get_session_status: session,
     get_quota: () => F.storage,
-    login: ({ service }) => signedIn(service ?? "o2"),
-    logout: () => null,
+    login: ({ service }) => {
+      sessionStorage.removeItem(LOGGED_OUT);
+      return signedIn(service ?? "o2");
+    },
+    logout: () => {
+      sessionStorage.setItem(LOGGED_OUT, "1");
+      return null;
+    },
     get_faces: () => facesState(),
     set_faces: setFaces,
     check_cli_update: () =>

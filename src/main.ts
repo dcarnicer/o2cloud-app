@@ -524,6 +524,37 @@ function namesServices(text: string): boolean {
  * session of another service then loads it again (`noteService`). */
 let accountShown = false;
 
+/** The phone of the account shown (as the session said when its things
+ * were first asked for): a login to another account of the same service
+ * loads the window again too (`startLogin`). */
+let shownPhone: string | null = null;
+
+/** What to say once the window has loaded again (`reloadSaying`). */
+const AFTER_RELOAD_STORAGE = "o2cloud.afterReload";
+
+/** Load the window again, with nothing of the account it had (listings,
+ * thumbnails, songs, what was selected or searched), and say `notice`
+ * once it has. */
+function reloadSaying(notice: string) {
+  try {
+    sessionStorage.setItem(AFTER_RELOAD_STORAGE, notice);
+  } catch {
+    // Not said this time.
+  }
+  window.location.reload();
+}
+
+/** What `reloadSaying` left to say, said once. */
+function noticeAfterReload() {
+  try {
+    const notice = sessionStorage.getItem(AFTER_RELOAD_STORAGE);
+    sessionStorage.removeItem(AFTER_RELOAD_STORAGE);
+    if (notice) toast(notice, "success");
+  } catch {
+    // Storage unavailable: nothing to say.
+  }
+}
+
 /** The texts name `service` from now on. */
 function setService(service: ServiceId) {
   saveChoice(SERVICE_STORAGE, service);
@@ -7615,6 +7646,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
   // From now on what comes is this account's: a session of another service
   // loads the window again, even before the first listing arrives.
   accountShown = true;
+  shownPhone ??= state.session?.phone ?? null;
   state.loading = true;
   renderPathbar();
   renderPlaces();
@@ -9822,6 +9854,12 @@ async function startLogin() {
     // Another service's account than the one on screen: the window starts
     // again, with this one.
     if (noteService(status)) return;
+    // So it does for another account of the same service (a login after
+    // the session expired, with another phone).
+    if (status.logged_in && accountShown && shownPhone && status.phone && status.phone !== shownPhone) {
+      reloadSaying("Sesión iniciada");
+      return;
+    }
     renderSession();
     if (!status.logged_in) {
       setLoginStatus(
@@ -10545,30 +10583,16 @@ async function installCliUpdate() {
 async function logout() {
   try {
     await invoke("logout");
-    // Signed links play without a session: nothing goes on after logout.
-    if (slideshowOpen()) closeSlideshow();
-    stopPlayer();
-    tracks = [];
-    allTracks = [];
-    state.session = {
-      logged_in: false,
-      raw: "",
-      phone: null,
-      since: null,
-      session: null,
-      renews_silently: false,
-      storage: null,
-      // The CLI can still log in to the same services.
-      services: state.session?.services,
-    };
-    faces = null;
-    renderSession();
-    populateSettings();
-    toast("Sesión cerrada", "success");
-    showLoginModal();
   } catch (error) {
     toast(String(error), "error");
+    return;
   }
+  // Signed links play without a session: nothing goes on after logout.
+  if (slideshowOpen()) closeSlideshow();
+  stopPlayer();
+  // Nothing of the account stays, on screen or kept by the window: it
+  // loads again, signed out (and asks for a login, as at the start).
+  reloadSaying("Sesión cerrada");
 }
 
 // ---------- The window's chrome and the sidebar as a drawer ----------
@@ -11085,6 +11109,8 @@ async function bootstrap() {
   }
   syncActivityOpeners();
   renderQueue();
+  // «Sesión cerrada», after a logout loaded the window again.
+  noticeAfterReload();
 
   try {
     state.cli = await invoke<CliInfo>("get_cli_info");

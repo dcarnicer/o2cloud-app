@@ -1845,6 +1845,37 @@ export const scenarios = [
       if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
     },
   },
+  {
+    name: "sesion-cerrada",
+    title: "Tras «Cerrar sesión»: la ventana vuelve a cargar sin nada de la cuenta, con el login y el aviso «Sesión cerrada»",
+    how: "«Viajes» con «IMG» en el buscador → ⚙ → «Cerrar sesión» (sección Sesión).",
+    caveat: "La ventana vuelve a cargar de verdad: el arnés recuerda la sesión cerrada (sessionStorage) hasta un login, como el CLI.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.page.fill("#search", "IMG");
+      await h.settle(200);
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await Promise.all([h.page.waitForEvent("load"), h.page.click("#settings-logout")]);
+      await h.ready();
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      await h.page.waitForSelector(".toast");
+      const left = await h.page.evaluate(() => ({
+        rows: document.querySelectorAll("#file-list tr").length,
+        search: document.querySelector("#search").value,
+        path: document.querySelector("#breadcrumbs")?.textContent ?? "",
+        quota: document.querySelector("#quota").classList.contains("hidden"),
+        toast: document.querySelector(".toast")?.textContent ?? "",
+      }));
+      if (left.rows || left.search || left.path.includes("Viajes") || !left.quota) {
+        throw new Error(`Queda algo de la cuenta tras cerrar sesión: ${JSON.stringify(left)}`);
+      }
+      if (!left.toast.includes("Sesión cerrada")) throw new Error(`Falta el aviso «Sesión cerrada»: ${left.toast}`);
+      await h.settle(200);
+      await h.shot();
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas
