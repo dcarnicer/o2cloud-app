@@ -2281,9 +2281,14 @@ async fn label_folders(
 fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
     // Why Personas is empty (face recognition off, or still going through
     // the photos) the front says, from `get_faces`, with a way to turn it on.
+    // O2 keeps a moment, a place or a person after its photos are gone:
+    // empty, with no cover and nothing to open, so it isn't shown (from
+    // danielperez9430's PR #4). An empty album is the user's own: it stays.
+    let grouped_by_o2 = matches!(kind, "moments" | "places" | "people");
     let virtual_folders = labels
         .into_iter()
         .filter(|label| label.item.kind == Some(Kind::Label))
+        .filter(|label| !(grouped_by_o2 && label.count == Some(0)))
         .filter_map(|label| {
             let id = label.item.id()?;
             let name = label.item.name.unwrap_or_else(|| id.to_string());
@@ -6166,6 +6171,35 @@ mod tests {
         // No people yet: the front says why, from `faces` (no warning).
         let empty = label_listing("people", Vec::new());
         assert!(empty.warnings.is_empty());
+    }
+
+    #[test]
+    fn leaves_out_what_o2_keeps_empty() {
+        let labels = || -> Vec<CliLabel> {
+            serde_json::from_str(
+                r#"[{"kind":"label","ids":[10],"name":"Vigo","count":0},
+                    {"kind":"label","ids":[11],"name":"Baiona","count":1},
+                    {"kind":"label","ids":[12],"name":"Lugo"}]"#,
+            )
+            .unwrap()
+        };
+        let names = |listing: LogicalListing| -> Vec<String> {
+            listing.virtual_folders.into_iter().map(|f| f.name).collect()
+        };
+        // Moments, places and people with no photos left don't show; one
+        // whose count the CLI didn't say does.
+        for kind in ["moments", "places", "people"] {
+            assert_eq!(
+                names(label_listing(kind, labels())),
+                ["Baiona", "Lugo"],
+                "{kind}"
+            );
+        }
+        // An empty album stays: the user made it, and may fill it.
+        assert_eq!(
+            names(label_listing("albums", labels())),
+            ["Vigo", "Baiona", "Lugo"]
+        );
     }
 
     #[test]
