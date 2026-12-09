@@ -101,6 +101,19 @@ impl AppState {
         cli::run_service().or_else(|| self.service())
     }
 
+    /// Something in the account changed: a file or folder made, renamed,
+    /// moved, copied, deleted or restored, an upload done, people changed.
+    /// The listings kept stay, stale (the window shows them and asks again);
+    /// the whole account's listing, the root's files and the account-wide
+    /// reads (`labels`, `media`) go. What changes the account calls this
+    /// (or forgets more).
+    pub(crate) fn account_changed(&self) {
+        // Forgets the reads too.
+        self.listings.mark_all_stale();
+        self.all_files.write().unwrap().at = None;
+        *self.root_folder_files.write().unwrap() = None;
+    }
+
     /// Forget what the app keeps of the account's listings: after a login
     /// or a logout (it may be another account, of another service, next).
     fn forget_listings(&self) {
@@ -146,6 +159,7 @@ fn note_service(app: &AppHandle, service: Service) {
     // What was trusted was of the other service's session (the `status`
     // that said this one trusts it again, if it is usable).
     cli::forget_session_trust();
+    state.listings.forget_reads();
     *state.all_files.write().unwrap() = AllFilesCache::default();
     *state.root_folder_files.write().unwrap() = None;
     if before.is_some() {
@@ -732,6 +746,38 @@ async fn run_ls(app: &AppHandle, cli_path: &Path, args: &[String]) -> Result<LsR
     let envelope: Envelope<ListedItem, ListingSummary> =
         cli::run_envelope_ok(app, cli_path, args).await?;
     Ok(LsResponse::from_envelope(envelope))
+}
+
+/// `cli::run_envelope_ok` for an account-wide read (`labels`, `media
+/// <kind>`): answered from what the same read printed less than
+/// `cache::READ_TTL` ago, in the same service's account. What comes back
+/// is kept only if the session is still that service's, and nothing
+/// changed in the account meanwhile.
+async fn read_kept<I, S>(
+    app: &AppHandle,
+    cli_path: &Path,
+    args: &[String],
+) -> Result<Envelope<I, S>, String>
+where
+    I: serde::de::DeserializeOwned,
+    S: serde::de::DeserializeOwned + Default,
+{
+    let state = app.state::<AppState>();
+    let Some(service) = state.work_service() else {
+        return cli::run_envelope_ok(app, cli_path, args).await;
+    };
+    let started = match state.listings.read(service, args) {
+        Ok(stdout) => return crate::cli_schema::parse_envelope(&stdout),
+        Err(started) => started,
+    };
+    let exit = cli::run_exit(app, cli_path, args).await?;
+    let envelope = cli::envelope_of::<I, S>(&exit)?.into_result()?;
+    if state.service() == Some(service) {
+        state
+            .listings
+            .keep_read(service, args, exit.output.stdout, started);
+    }
+    Ok(envelope)
 }
 
 /// How long a library sync is reused before checking O2 for new snapshots.
@@ -1787,8 +1833,7 @@ async fn media_files(
     }
     if kind == "documents" {
         let args = vec!["media".to_string(), kind.to_string(), "--json".to_string()];
-        let media: Envelope<Item, serde_json::Value> =
-            cli::run_envelope_ok(app, cli_path, &args).await?;
+        let media: Envelope<Item, serde_json::Value> = read_kept(app, cli_path, &args).await?;
         let files = media.items.into_iter().filter_map(RemoteFile::from_item);
         return Ok(located_listing(files.collect()));
     }
@@ -1865,8 +1910,7 @@ async fn cli_songs(app: &AppHandle, cli_path: &Path) -> Result<Vec<CliSong>, Str
         "music".to_string(),
         "--json".to_string(),
     ];
-    let music: Envelope<MediaItem, serde_json::Value> =
-        cli::run_envelope_ok(app, cli_path, &args).await?;
+    let music: Envelope<MediaItem, serde_json::Value> = read_kept(app, cli_path, &args).await?;
     Ok(music
         .items
         .into_iter()
@@ -2220,8 +2264,7 @@ pub async fn label_slides(
     }
     let cli_path = state.cli.path_or_err()?;
     let args = vec!["labels".to_string(), id, "--json".to_string()];
-    let label: Envelope<SlideFile, serde_json::Value> =
-        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    let label: Envelope<SlideFile, serde_json::Value> = read_kept(&app, &cli_path, &args).await?;
     Ok(slides_of(label.items))
 }
 
@@ -2286,8 +2329,7 @@ async fn label_folders(
         kind.to_string(),
         "--json".to_string(),
     ];
-    let labels: Envelope<CliLabel, serde_json::Value> =
-        cli::run_envelope_ok(app, cli_path, &args).await?;
+    let labels: Envelope<CliLabel, serde_json::Value> = read_kept(app, cli_path, &args).await?;
     Ok(label_listing(kind, labels.items))
 }
 
@@ -2352,8 +2394,7 @@ fn face_in_picture(face: &FaceBox) -> bool {
 /// stay where they are in O2's folders).
 async fn label_files(app: &AppHandle, cli_path: &Path, id: &str) -> Result<LogicalListing, String> {
     let args = vec!["labels".to_string(), id.to_string(), "--json".to_string()];
-    let label: Envelope<Item, serde_json::Value> =
-        cli::run_envelope_ok(app, cli_path, &args).await?;
+    let label: Envelope<Item, serde_json::Value> = read_kept(app, cli_path, &args).await?;
     let named = label_files_of(label.items);
     let (files, warnings) = transfer::group_logical_files(named);
     Ok(LogicalListing {
@@ -2405,8 +2446,7 @@ pub async fn video_durations(
         "videos".to_string(),
         "--json".to_string(),
     ];
-    let videos: Envelope<MediaItem, serde_json::Value> =
-        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    let videos: Envelope<MediaItem, serde_json::Value> = read_kept(&app, &cli_path, &args).await?;
     Ok(video_durations_of(videos.items))
 }
 
@@ -2439,6 +2479,11 @@ pub async fn list_dir(
         .is_some_and(|v| v.starts_with("label") || v.starts_with("media:"))
     {
         ensure_session(&app, &cli_path).await?;
+        // «Recargar»: asked to the service again, not answered from what
+        // was kept.
+        if fresh == Some(true) {
+            state.listings.forget_reads();
+        }
     }
     if let Some(kind) = virtual_path
         .as_deref()
@@ -2693,6 +2738,8 @@ pub async fn create_folder(
     ensure_session(&app, &cli_path).await?;
     let (folder, created) = create_folder_inner(&app, &cli_path, &parent_path, &name).await?;
     let parent_path = normalize_path(&parent_path);
+    // Música's folders, and what the other reads say, as they are now.
+    state.listings.forget_reads();
 
     // A folder created by this command is empty, so opening it does not need
     // another whole-account `ls` (up to a minute on a large account).
@@ -3125,9 +3172,7 @@ impl UploadTarget {
 /// again. Keep the saved listings and mark them stale: the UI shows them at
 /// once and refreshes in the background.
 fn invalidate_after_upload(state: &AppState) {
-    state.listings.mark_all_stale();
-    state.all_files.write().unwrap().at = None;
-    *state.root_folder_files.write().unwrap() = None;
+    state.account_changed();
 }
 
 /// How long the root folder's file IDs are taken as they were.
@@ -5779,7 +5824,9 @@ pub async fn trash_delete(
     let mut args = vec!["trash".to_string(), "rm".to_string()];
     args.extend(trash_targets(&items)?);
     args.extend(["-y".to_string(), "--json".to_string()]);
-    trash_run(&app, &cli_path, &args).await
+    let outcome = trash_run(&app, &cli_path, &args).await;
+    state.listings.forget_reads();
+    outcome
 }
 
 /// `trash restore` or `trash rm`.
@@ -5878,7 +5925,9 @@ pub async fn trash_empty(
         "-y".to_string(),
         "--json".to_string(),
     ];
-    trash_emptied(cli::run_envelope(&app, &cli_path, &args).await?)
+    let run = cli::run_envelope(&app, &cli_path, &args).await;
+    state.listings.forget_reads();
+    trash_emptied(run?)
 }
 
 /// What `trash empty` did: its counts, and what it couldn't delete (exit 6);
