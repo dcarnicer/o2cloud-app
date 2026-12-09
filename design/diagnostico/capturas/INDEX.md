@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-09 18:57 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-09 20:39 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-235 capturas.
+237 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ idéntico al de la app.
 | [35-aviso-actualizacion.png](35-aviso-actualizacion.png) | Aviso con botón: hay una versión nueva de la app | Arranque con el updater devolviendo la 0.5.7. |  |
 | [36-aviso-error.png](36-aviso-error.png) | Aviso de error: búsqueda de una sola letra | Escribir «a» en el buscador y pulsar Intro. |  |
 | [37-aviso-exito.png](37-aviso-exito.png) | Aviso de éxito: carpeta creada | Raíz → Subir › Nueva carpeta… → «Presupuestos 2026» → Intro. |  |
-| [38-sesion-caducada.png](38-sesion-caducada.png) | Sesión caducada: aviso de error y diálogo de login | Arranque con sesión, pero el listado falla con «La sesión de O2 ha caducado…»; la sesión ya no está. |  |
+| [38-sesion-caducada.png](38-sesion-caducada.png) | Sesión caducada: aviso de error y diálogo de login | Arranque con sesión, pero Inicio y el listado fallan con «La sesión de O2 ha caducado…»; la sesión ya no está. |  |
 | [39-modal-nueva-carpeta.png](39-modal-nueva-carpeta.png) | Diálogo «Nueva carpeta» | Raíz → Subir › Nueva carpeta… → escribir un nombre. |  |
 | [40-modal-renombrar.png](40-modal-renombrar.png) | Diálogo «Renombrar archivo» | «Viajes» → clic derecho en «Notas del viaje.docx» → «Renombrar…». |  |
 | [41-modal-mover.png](41-modal-mover.png) | Diálogo «Mover a…» con el árbol de carpetas | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
@@ -116,7 +116,7 @@ idéntico al de la app.
 | [52-modal-fotos-permiso.png](52-modal-fotos-permiso.png) | Diálogo «Subir desde Fotos» pidiendo permiso | Raíz → «＋ Subir ▾» → «Desde Fotos…» sin permiso todavía (not_determined). |  |
 | [53-modal-login.png](53-modal-login.png) | Diálogo de login abierto desde Ajustes | Sin sesión, «Ahora no» → ⚙ → «Iniciar sesión» (sección Sesión). | Ajustes ofrece «Iniciar sesión» solo sin sesión (con sesión, «Cerrar sesión»). |
 | [53-modal-login-abriendo.png](53-modal-login-abriendo.png) | Diálogo de login abierto desde Ajustes — tras pulsar «Iniciar sesión»: esperando la ventana de O2 | Sin sesión, «Ahora no» → ⚙ → «Iniciar sesión» (sección Sesión). | Ajustes ofrece «Iniciar sesión» solo sin sesión (con sesión, «Cerrar sesión»). |
-| [54-cargando.png](54-cargando.png) | Cargando la cuenta (primer listado) | Arranque con list_dir sin contestar. | El listado no acaba nunca a propósito. |
+| [54-cargando.png](54-cargando.png) | Cargando la cuenta (primer listado) | Arranque con list_dir sin contestar → «O2 Cloud» en la barra lateral. | El listado no acaba nunca a propósito. La app abre en Inicio (que tiene su escenario «inicio-cargando»): la raíz se abre a mano. |
 | [55-lugares-mapa-encima.png](55-lugares-mapa-encima.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y el botón de Actividad (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. A 1280 Actividad se acopla junto al mapa (no se solapan); la parte «superpuesta» lo mira a 900, con el panel encima. |
 | [55-lugares-mapa-encima-transferencias.png](55-lugares-mapa-encima-transferencias.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa — Actividad abierta junto al mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y el botón de Actividad (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. A 1280 Actividad se acopla junto al mapa (no se solapan); la parte «superpuesta» lo mira a 900, con el panel encima. |
 | [55-lugares-mapa-encima-superpuesta.png](55-lugares-mapa-encima-superpuesta.png) | Lugares en el mapa con «Ajustes» abierto: el diálogo tapa el mapa — a 900×700, Actividad superpuesta al mapa | Barra lateral → «Lugares» (mapa) → ⚙; luego Esc y el botón de Actividad (cola en pausa). | Vigila que el mapa (Leaflet, capas con z-index 400–1000) quede debajo de diálogos y paneles: `.map-wrap` lo aísla con `isolation: isolate`. Si algún punto del mapa queda encima, el escenario falla tras la captura. A 1280 Actividad se acopla junto al mapa (no se solapan); la parte «superpuesta» lo mira a 900, con el panel encima. |
@@ -256,6 +256,8 @@ idéntico al de la app.
 | [107-camara-vacia.png](107-camara-vacia.png) | Cámara vacía: qué hay ahí y el botón para subir desde Fotos | Cuenta sin fotos en la raíz → barra lateral → «Cámara». |  |
 | [107-camara-vacia-dark.png](107-camara-vacia-dark.png) | Cámara vacía: qué hay ahí y el botón para subir desde Fotos (modo oscuro) | Cuenta sin fotos en la raíz → barra lateral → «Cámara». |  |
 | [107-camara-vacia-filtro.png](107-camara-vacia-filtro.png) | Cámara vacía: qué hay ahí y el botón para subir desde Fotos — un filtro sin coincidencias, con «Quitar el filtro» | Cuenta sin fotos en la raíz → barra lateral → «Cámara». |  |
+| [108-abre-en-inicio.png](108-abre-en-inicio.png) | La app abre en Inicio, marcado en la barra lateral; «O2 Cloud» lleva a la raíz | Arrancar la app con sesión; luego «O2 Cloud» en la barra lateral. |  |
+| [108-abre-en-inicio-raiz.png](108-abre-en-inicio-raiz.png) | La app abre en Inicio, marcado en la barra lateral; «O2 Cloud» lleva a la raíz — tras «O2 Cloud»: la raíz de la cuenta | Arrancar la app con sesión; luego «O2 Cloud» en la barra lateral. |  |
 
 ## No capturado
 

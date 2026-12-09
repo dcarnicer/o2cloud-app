@@ -892,8 +892,8 @@ export const scenarios = [
   {
     name: "sesion-caducada",
     title: "Sesión caducada: aviso de error y diálogo de login",
-    how: "Arranque con sesión, pero el listado falla con «La sesión de O2 ha caducado…»; la sesión ya no está.",
-    config: { session: ["in", "out"], fail: { list_dir: SESSION_EXPIRED } },
+    how: "Arranque con sesión, pero Inicio y el listado fallan con «La sesión de O2 ha caducado…»; la sesión ya no está.",
+    config: { session: ["in", "out"], fail: { list_dir: SESSION_EXPIRED, home_overview: SESSION_EXPIRED } },
     async run(h) {
       await h.page.waitForSelector("#login-modal:not(.hidden)", { timeout: 15000 });
       await waitToast(h, "error");
@@ -1189,10 +1189,12 @@ export const scenarios = [
   {
     name: "cargando",
     title: "Cargando la cuenta (primer listado)",
-    how: "Arranque con list_dir sin contestar.",
-    caveat: "El listado no acaba nunca a propósito.",
+    how: "Arranque con list_dir sin contestar → «O2 Cloud» en la barra lateral.",
+    caveat: "El listado no acaba nunca a propósito. La app abre en Inicio (que tiene su escenario «inicio-cargando»): la raíz se abre a mano.",
     config: { delays: { list_dir: "never" } },
     async run(h) {
+      await h.page.waitForFunction(() => window.__harness && (document.body.dataset.session ?? "checking") !== "checking", null, { timeout: 15000 });
+      await h.page.locator('.sidebar .place[data-key="root"]').first().click();
       await h.page.waitForSelector("#loading-state:not(.hidden)", { timeout: 15000 });
       await h.settle(300);
       await h.shot();

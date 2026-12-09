@@ -222,10 +222,23 @@ function makeHelpers(page, cdp, check, result) {
       }
       await page.waitForTimeout(extra);
     },
+    /** Arranque terminado. La app abre en Inicio (1.2); las comprobaciones
+     * empiezan en la raíz, como antes (salvo con un diálogo ya abierto). */
     async ready() {
       await page.waitForFunction(() => window.__harness && (document.body.dataset.session ?? "checking") !== "checking", null, {
         timeout: 15000,
       });
+      const onHome = await page.evaluate(
+        () => !(document.querySelector("#home")?.classList.contains("hidden") ?? true) && !document.querySelector(".modal:not(.hidden)"),
+      );
+      if (onHome) {
+        const toggle = page.locator("#sidebar-toggle");
+        if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") {
+          await toggle.click();
+          await page.waitForTimeout(100);
+        }
+        await page.locator('.sidebar .place[data-key="root"]').first().click();
+      }
       await t.listed();
     },
     async listed() {

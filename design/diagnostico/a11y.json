@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-08 17:02",
+  "generated": "2026-12-09 20:41",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
@@ -134,39 +134,42 @@
         {
           "id": "orden",
           "ok": null,
-          "text": "14 paradas de Tab hasta dar la vuelta",
+          "text": "17 paradas de Tab hasta dar la vuelta",
           "data": [
-            "button «O2 Cloud» (#nav-files button.place)",
-            "button «Todo al día» (#activity-summary button.activity-line)",
-            "button «Ajustes» (#settings-btn)",
-            "button «Subir» (#upload-btn)",
-            "button «Recargar» (#refresh-btn)",
-            "searchbox «Buscar en O2 Cloud» (#search)",
-            "button «Actividad: todo al día» (#activity-btn)",
             "checkbox «Seleccionar todo» (#select-all)",
             "button «Nombre» (#table-wrap button.sort.asc)",
             "button «Tamaño» (#table-wrap button.sort)",
             "button «Fecha» (#table-wrap button.sort)",
             "button «Añadido» (#table-wrap button.sort)",
             "row «Cámara , vista de fotos 557 archivos 22,4 GB» (#file-list tr.row.virtual-row)",
-            "none «» (body)"
+            "none «» (body)",
+            "button «O2 Cloud» (#nav-files button.place)",
+            "button «Todo al día» (#activity-summary button.activity-line)",
+            "button «Ajustes» (#settings-btn)",
+            "button «Atrás» (#back-btn)",
+            "button «Lista» (#layout-toggle button)",
+            "button «Iconos» (#layout-toggle button)",
+            "button «Subir» (#upload-btn)",
+            "button «Recargar» (#refresh-btn)",
+            "searchbox «Buscar en O2 Cloud» (#search)",
+            "button «Actividad: todo al día» (#activity-btn)"
           ]
         },
         {
           "id": "paradas-hasta-la-lista",
           "ok": true,
-          "text": "la primera parada dentro de la lista es la n.º 9 (cabecera) y la primera fila, la n.º 13: antes van la barra superior y la lateral, sin atajo para saltarlas"
+          "text": "la primera parada dentro de la lista es la n.º 2 (cabecera) y la primera fila, la n.º 6: antes van la barra superior y la lateral, sin atajo para saltarlas"
         },
         {
           "id": "foco-visible",
           "ok": true,
-          "text": "0 de 13 paradas medidas no cambian al recibir el foco",
+          "text": "0 de 16 paradas medidas no cambian al recibir el foco",
           "data": []
         },
         {
           "id": "foco-contraste-3",
           "ok": true,
-          "text": "0 de 13 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
+          "text": "0 de 16 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
           "data": []
         },
         {
@@ -180,12 +183,12 @@
           "ok": null,
           "text": "Mayús+Tab desde el final",
           "data": [
-            "row «Cámara , vista de fotos 557 archivos 22,4 GB» (#file-list tr.row.virtual-row)",
-            "button «Añadido» (#table-wrap button.sort)",
-            "button «Fecha» (#table-wrap button.sort)",
-            "button «Tamaño» (#table-wrap button.sort)",
-            "button «Nombre» (#table-wrap button.sort.asc)",
-            "checkbox «Seleccionar todo» (#select-all)"
+            "button «Actividad: todo al día» (#activity-btn)",
+            "searchbox «Buscar en O2 Cloud» (#search)",
+            "button «Recargar» (#refresh-btn)",
+            "button «Subir» (#upload-btn)",
+            "button «Iconos» (#layout-toggle button)",
+            "button «Lista» (#layout-toggle button)"
           ]
         }
       ],
@@ -613,12 +616,14 @@
           "ok": true,
           "text": "0 campos de Ajustes sin nombre",
           "data": [
+            "theme: combobox «Tema»",
             "group-camera: checkbox «Agrupar fotos y vídeos en «Cámara»»",
             "skip-empty-folders: checkbox «No crear carpetas vacías al subir»",
             "hash-non-media: checkbox «Hashear otros archivos antes de subir»",
             "slideshow-music: combobox «Música del pase de fotos»",
             "upload-limit: textbox «Límite de subida (MB/s)»",
-            "download-limit: textbox «Límite de descarga (MB/s)»"
+            "download-limit: textbox «Límite de descarga (MB/s)»",
+            "faces-switch: switch «Reconocimiento de caras»"
           ]
         },
         {
@@ -747,7 +752,11 @@
           "ok": null,
           "text": "regiones vivas en la página",
           "data": [
+            "#faces-notice (status)",
             "#player-title (polite)",
+            "#person-outcome (polite)",
+            "#person-error (alert)",
+            "#settings-cache (polite)",
             "#viewer-empty (status)",
             "#slide-caption (polite)",
             "#toast-container (polite)",
@@ -798,7 +807,7 @@
         {
           "id": "boton-del-aviso",
           "ok": false,
-          "text": "el botón del aviso de actualización está a 14 pulsaciones de Tab (sin atajo para ir a él)"
+          "text": "el botón del aviso de actualización está a 7 pulsaciones de Tab (sin atajo para ir a él)"
         },
         {
           "id": "aviso-con-boton-no-caduca",
@@ -813,7 +822,7 @@
         {
           "id": "tiempo-suficiente",
           "ok": false,
-          "text": "un aviso de éxito dura 5.2 s y uno de error 5.3 s, sin pausa al pasar el ratón ni al enfocarlo"
+          "text": "un aviso de éxito dura 5.3 s y uno de error 5.3 s, sin pausa al pasar el ratón ni al enfocarlo"
         }
       ],
       "shots": [],
@@ -940,7 +949,7 @@
         {
           "id": "barra-estrecha-nombres",
           "ok": true,
-          "text": "a 740 px los lugares se llaman «O2 Cloud», «Viajes», «Facturas 2025», «Trabajo», «Cámara», «Momentos»"
+          "text": "a 740 px los lugares se llaman «Inicio», «Recientes», «O2 Cloud», «Viajes», «Facturas 2025», «Trabajo»"
         }
       ],
       "shots": [],
@@ -956,13 +965,13 @@
         {
           "id": "objetivos-raiz",
           "ok": true,
-          "text": "raiz: 41 objetivos, 21 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "raiz: 46 objetivos, 21 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
           "id": "objetivos-carpeta-con-seleccion",
           "ok": true,
-          "text": "carpeta-con-seleccion: 54 objetivos, 28 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "carpeta-con-seleccion: 58 objetivos, 28 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -980,7 +989,7 @@
         {
           "id": "objetivos-ajustes",
           "ok": true,
-          "text": "ajustes: 8 objetivos, 3 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "ajustes: 9 objetivos, 3 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -1008,7 +1017,7 @@
           "data": [
             {
               "name": "raiz",
-              "total": 41,
+              "total": 46,
               "undersized": 21,
               "failing": 0,
               "small": [
@@ -1022,7 +1031,7 @@
             },
             {
               "name": "carpeta-con-seleccion",
-              "total": 54,
+              "total": 58,
               "undersized": 28,
               "failing": 0,
               "small": [
@@ -1051,7 +1060,7 @@
             },
             {
               "name": "ajustes",
-              "total": 8,
+              "total": 9,
               "undersized": 3,
               "failing": 0,
               "small": [
@@ -1401,11 +1410,11 @@
           "ok": null,
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
+            "13px": 106,
             "11px": 4,
-            "13px": 85,
-            "12px": 90,
+            "12px": 101,
             "20px": 1,
-            "15px": 11
+            "15px": 15
           }
         },
         {
@@ -1423,12 +1432,12 @@
         {
           "id": "lateral-con-texto-640",
           "ok": true,
-          "text": "640×400: 0 de 12 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+          "text": "640×400: 0 de 14 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
         },
         {
           "id": "textos-truncados-640",
           "ok": true,
-          "text": "640×400: 0 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "text": "640×400: 1 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
           "data": []
         },
         {
@@ -1451,12 +1460,12 @@
         {
           "id": "lateral-con-texto-550",
           "ok": true,
-          "text": "550×360: 0 de 12 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+          "text": "550×360: 0 de 14 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
         },
         {
           "id": "textos-truncados-550",
           "ok": true,
-          "text": "550×360: 0 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "text": "550×360: 1 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
           "data": []
         },
         {
@@ -1479,12 +1488,12 @@
         {
           "id": "lateral-con-texto-450",
           "ok": true,
-          "text": "450×300: 0 de 12 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
+          "text": "450×300: 0 de 14 lugares de la barra lateral se ven solo como icono (todas las carpetas, el mismo 📁)"
         },
         {
           "id": "textos-truncados-450",
           "ok": true,
-          "text": "450×300: 1 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
+          "text": "450×300: 0 textos recortados con «…», 0 de ellos muestran menos de la mitad (nombres de archivo, ruta, recuento)",
           "data": []
         },
         {
@@ -1861,7 +1870,14 @@
           "id": "animaciones",
           "ok": null,
           "text": "animaciones vivas justo tras abrir el panel",
-          "data": []
+          "data": [
+            {
+              "name": "toast-time",
+              "target": "#toast-container div.toast-timer",
+              "duration": 8000,
+              "iterations": 1
+            }
+          ]
         },
         {
           "id": "reglas-reduce",
@@ -1869,7 +1885,7 @@
           "text": "reglas @media (prefers-reduced-motion: reduce)",
           "data": [
             "@media (prefers-reduced-motion: reduce) { .slide { transition: none; } }",
-            "@media (prefers-reduced-motion: reduce) { .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .activity-spin, .menu, .toast { animation: auto ease 0s 1 normal none running none; } }"
+            "@media (prefers-reduced-motion: reduce) { .refresh-line::after { opacity: 0.35; width: 100%; animation: auto ease 0s 1 normal none running none; } .spinner, .activity-spin, .pill.working .icon, .viewer-play.loading .icon, .skeleton, .menu, .toast { animation: auto ease 0s 1 normal none running none;"
           ]
         }
       ],
