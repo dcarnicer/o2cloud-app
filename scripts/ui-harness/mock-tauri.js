@@ -839,6 +839,15 @@
       }
       return out;
     },
+    // Los enlaces firmados para ver un vídeo en el visor: el WAV de silencio,
+    // que el arnés sirve en una URL inventada (se ve el fotograma de póster).
+    video_links: () => {
+      const out = [];
+      for (const [id, { file }] of files.entries()) {
+        if (VIDEO.test(file.name)) out.push({ id, url: `https://media.harness.invalid/video/${id}.wav` });
+      }
+      return out;
+    },
     list_shares: () =>
       C.emptyShares
         ? []

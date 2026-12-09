@@ -2376,6 +2376,57 @@ pub async fn video_durations(
     Ok(video_durations_of(videos.items))
 }
 
+/// A video's link, to play it in the viewer.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct VideoLink {
+    pub id: u64,
+    pub url: String,
+}
+
+/// The videos' links `media videos --json` gives: absolute, signed by the
+/// service for a while, and served in ranges, so the viewer streams a video
+/// and nothing is written to disk. Only those on `service`'s own HTTPS
+/// host reach the page: the session's, whose account the videos are.
+fn video_links_of(items: Vec<MediaItem>, service: Service) -> Vec<VideoLink> {
+    items
+        .into_iter()
+        .filter_map(|media| {
+            let url = media.url.filter(|url| service.owns_url(url))?;
+            Some(VideoLink {
+                id: media.item.id()?,
+                url,
+            })
+        })
+        .collect()
+}
+
+/// The links to play the account's videos (`o2cloud media videos --json`;
+/// `thumbnails` gives a video's picture, not the video), for the service
+/// whose session `status` says it is.
+#[tauri::command]
+pub async fn video_links(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<VideoLink>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let status = fetch_session_status(&app, &cli_path).await?;
+    if !status.logged_in {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let args = vec![
+        "media".to_string(),
+        "videos".to_string(),
+        "--json".to_string(),
+    ];
+    let videos: Envelope<MediaItem, serde_json::Value> =
+        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    // A CLI before 2.3 says no service: its session is O2 Cloud's.
+    Ok(video_links_of(
+        videos.items,
+        status.service.unwrap_or_default(),
+    ))
+}
+
 /// A label's files (`labels <id> --json`), those with a name.
 fn label_files_of(items: Vec<Item>) -> Vec<RemoteFile> {
     items
@@ -7893,6 +7944,58 @@ mod tests {
             ..CliError::default()
         };
         assert_eq!(cli_error_text(&said), "Create folder failed (FOL-1035)");
+    }
+
+    #[test]
+    fn plays_videos_only_from_the_sessions_service() {
+        let fixture: Envelope<MediaItem, serde_json::Value> = cli2_envelope("media-videos.json");
+        assert_eq!(
+            video_links_of(fixture.items, Service::O2),
+            [VideoLink {
+                id: 104,
+                url: "https://cloud.o2online.es/sapi/download/video?action=get&k=dl-104".into(),
+            }]
+        );
+        // The same link with a session of Movistar Cloud: the other
+        // account's, not played.
+        let fixture: Envelope<MediaItem, serde_json::Value> = cli2_envelope("media-videos.json");
+        assert!(video_links_of(fixture.items, Service::Movistar).is_empty());
+
+        let videos = |urls: &[(Option<u64>, &str)]| -> Vec<MediaItem> {
+            urls.iter()
+                .map(|(id, url)| {
+                    serde_json::from_value(serde_json::json!({
+                        "kind": "file",
+                        "ids": id.map_or(vec![], |id| vec![id]),
+                        "name": "v.mp4",
+                        "url": url,
+                    }))
+                    .unwrap()
+                })
+                .collect()
+        };
+        let links = video_links_of(
+            videos(&[
+                (Some(1), "https://micloud.movistar.es/sapi/download/video?k=1"),
+                (Some(2), "https://cloud.o2online.es/sapi/download/video?k=2"),
+                (Some(3), "http://micloud.movistar.es/sapi/download/video?k=3"),
+                (Some(4), "https://micloud.movistar.es.example.com/video?k=4"),
+                (Some(5), "https://evil.example/https://micloud.movistar.es/v"),
+                (None, "https://micloud.movistar.es/sapi/download/video?k=6"),
+            ]),
+            Service::Movistar,
+        );
+        assert_eq!(
+            links,
+            [VideoLink {
+                id: 1,
+                url: "https://micloud.movistar.es/sapi/download/video?k=1".into(),
+            }]
+        );
+        // Without a link (O2 still processing it): none.
+        let none: Vec<MediaItem> =
+            vec![serde_json::from_value(serde_json::json!({"kind": "file", "ids": [7]})).unwrap()];
+        assert!(video_links_of(none, Service::O2).is_empty());
     }
 
     #[test]

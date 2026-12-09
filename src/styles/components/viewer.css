@@ -117,3 +117,47 @@
 .viewer .secondary-btn:focus-visible {
   outline-color: var(--ui-focus-color-on-media);
 }
+
+/* A video plays in the frame's place, streamed from the service. */
+.viewer-video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-media);
+}
+
+/* ▶ over the video's frame. */
+.viewer-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 72px;
+  height: 72px;
+  border: none;
+  border-radius: var(--ui-radius-full);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  background: var(--ui-on-media-play-bg);
+  color: var(--ui-text-on-media);
+}
+
+.viewer-play:hover:not(:disabled) {
+  background: var(--ui-on-media-play-bg-hover);
+}
+
+/* Asking for its link: the loader goes round (still with reduced motion:
+   reduced-motion.css). */
+.viewer-play:disabled {
+  cursor: progress;
+}
+
+.viewer-play.loading .icon {
+  animation: spin var(--ui-duration-ambient) var(--ui-ease-linear) infinite;
+}
+
+.viewer-play:focus-visible,
+.viewer-video:focus-visible {
+  outline-color: var(--ui-focus-color-on-media);
+}

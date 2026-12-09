@@ -68,6 +68,12 @@ impl Service {
         }
     }
 
+    /// Whether `url` is one of this service's own HTTPS links.
+    pub fn owns_url(self, url: &str) -> bool {
+        url.strip_prefix(self.base_url())
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+
     /// The host that sets the session's cookies at the end of the login.
     fn host(self) -> &'static str {
         match self {
@@ -200,7 +206,7 @@ pub fn of_work() -> Service {
 pub fn is_cloud_url(url: &str) -> bool {
     [Service::O2, Service::Movistar]
         .iter()
-        .any(|s| url.starts_with(&format!("{}/", s.base_url())))
+        .any(|s| s.owns_url(url))
 }
 
 #[cfg(test)]

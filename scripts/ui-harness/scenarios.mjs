@@ -519,7 +519,7 @@ export const scenarios = [
   },
   {
     name: "vista-previa-video",
-    title: "Vista previa de un vídeo (un fotograma)",
+    title: "Vista previa de un vídeo: su fotograma, con ▶ para verlo aquí",
     how: "«Viajes» → seleccionar «Tranvía 28.mp4» → Espacio.",
     async run(h) {
       await viewer(h, "Tranvía 28.mp4");
@@ -1894,6 +1894,72 @@ export const scenarios = [
       await h.wait(300);
       const next = await h.page.evaluate((asked) => JSON.stringify(window.__harness.dialogs.slice(asked)), asked);
       if (!next.includes("no se puede recuperar")) throw new Error(`Dejar de compartir uno no preguntó: ${next}`);
+    },
+  },
+  {
+    name: "visor-video",
+    title: "Un vídeo reproduciéndose en el visor, desde su enlace firmado, mientras la música espera",
+    how:
+      "Música → «▶ Reproducir»; luego «Viajes» → seleccionar «Tranvía 28.mp4» → Espacio (vista previa) → Espacio (▶). " +
+      "Al cerrar con Esc, la música sigue.",
+    caveat:
+      "El «vídeo» es el WAV de silencio del arnés (sin imagen): se ve su póster, el fotograma de la vista previa, con los " +
+      "controles de Chrome; en la app son los de WebKit. Quieto en 0:00 (velocidad 0) para que la captura no cambie.",
+    parts: { error: "un vídeo que no se puede ver aquí (su enlace no abre, tampoco el nuevo): el porqué y «Descargar»" },
+    dark: true,
+    allow: ["the server responded with a status of 403"],
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click("#play-music-btn");
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused, null, { timeout: 10000 });
+      await viewer(h, "Tranvía 28.mp4");
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer-video:not(.hidden)", { timeout: 10000 });
+      await h.page.evaluate(() => {
+        const video = document.querySelector("#viewer-video");
+        video.playbackRate = 0;
+      });
+      const state = await h.page.evaluate(() => ({
+        music: document.querySelector("#player-audio").paused,
+        video: document.querySelector("#viewer-video").paused,
+        play: document.querySelector("#viewer-play").classList.contains("hidden"),
+        src: document.querySelector("#viewer-video").getAttribute("src"),
+      }));
+      if (!state.music || state.video || !state.play || !/media\.harness\.invalid\/video\//.test(state.src ?? "")) {
+        throw new Error(`El vídeo debía sonar con la música en pausa: ${JSON.stringify(state)}`);
+      }
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#viewer");
+      // Espacio lo pausa, como en cualquier reproductor.
+      await h.page.keyboard.press(" ");
+      if (!(await h.page.evaluate(() => document.querySelector("#viewer-video").paused))) {
+        throw new Error("Espacio no pausó el vídeo");
+      }
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#viewer", { state: "hidden" });
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused, null, { timeout: 5000 }).catch(() => {
+        throw new Error("La música no siguió al cerrar el visor");
+      });
+      if (await h.page.evaluate(() => document.querySelector("#viewer-video").getAttribute("src"))) {
+        throw new Error("El vídeo siguió cargado al cerrar el visor");
+      }
+      // Uno que no se puede ver: su enlace no abre (dos veces).
+      await h.page.evaluate(() => {
+        const audio = document.querySelector("#player-audio");
+        audio.pause();
+      });
+      await h.page.route("**/video/**", (route) => route.fulfill({ status: 403, body: "" }));
+      await viewer(h, "Tranvía 28.mp4");
+      await h.page.keyboard.press(" ");
+      await h.page.waitForFunction(() => /no se puede reproducir/.test(document.querySelector("#viewer-empty").textContent), null, {
+        timeout: 10000,
+      });
+      const asked = await h.page.evaluate(() => window.__harness.calls.filter((call) => call.cmd === "video_links").length);
+      if (asked < 2) throw new Error(`Un enlace que no abre se pide de nuevo una vez; video_links: ${asked}`);
+      await h.settle(200);
+      await h.shot("error");
     },
   },
   {

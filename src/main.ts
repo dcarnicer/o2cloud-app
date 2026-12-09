@@ -2983,6 +2983,9 @@ const viewer = {
   /** Bumped on every change: a late answer for another file is ignored. */
   generation: 0,
   retried: false,
+  /** The music was playing when a video started: it goes on once the
+   * viewer closes. */
+  resumePlayer: false,
 };
 
 function viewerOpen(): boolean {
@@ -3009,6 +3012,11 @@ function openViewer(file: LogicalFile) {
 
 function closeViewer() {
   viewer.generation++;
+  stopViewerVideo();
+  if (viewer.resumePlayer && playerAudio().getAttribute("src")) {
+    void playerAudio().play().catch(() => {});
+  }
+  viewer.resumePlayer = false;
   $("#viewer").classList.add("hidden");
   ($("#viewer-image") as HTMLImageElement).removeAttribute("src");
   const opener = viewer.opener;
@@ -3024,8 +3032,11 @@ async function showViewerFile() {
   $("#viewer-title").textContent = file.name;
   $("#viewer-count").textContent =
     viewer.files.length > 1 ? `${viewer.index + 1} de ${viewer.files.length}` : "";
-  $("#viewer-note").textContent = VIDEO_NAME.test(file.name)
-    ? "Es un vídeo: aquí se ve un fotograma. Descárgalo para verlo entero."
+  const video = VIDEO_NAME.test(file.name);
+  stopViewerVideo();
+  $("#viewer-play").classList.toggle("hidden", !video);
+  $("#viewer-note").textContent = video
+    ? `Pulsa Espacio para verlo aquí: se reproduce desde ${serviceShort()}, sin descargarlo.`
     : PDF_NAME.test(file.name)
       ? "La primera página del PDF. Descárgalo para leerlo entero."
       : "";
@@ -3073,6 +3084,145 @@ async function showViewerFile() {
   }
 }
 
+/** The videos' links (`video_links`: signed for a while, of the
+ * session's service), asked for when a video is played, and again once
+ * they may have expired, or for a video newer than them. */
+let videoLinks: { urls: Map<number, string>; at: number; service: ServiceId } | null = null;
+let videoLinksLoading: Promise<void> | null = null;
+const VIDEO_LINKS_FOR = 20 * 60 * 1000;
+/** A list newer than this isn't asked for again for a video not in it. */
+const VIDEO_LINKS_MISS_AFTER = 30 * 1000;
+
+async function videoLink(id: number, fresh = false): Promise<string | null> {
+  const age = videoLinks ? Date.now() - videoLinks.at : Infinity;
+  const stale =
+    videoLinks?.service !== currentService ||
+    age > VIDEO_LINKS_FOR ||
+    (!videoLinks.urls.has(id) && age > VIDEO_LINKS_MISS_AFTER);
+  if (fresh || stale) {
+    const service = currentService;
+    videoLinksLoading ??= invoke<{ id: number; url: string }[]>("video_links")
+      .then((links) => {
+        videoLinks = { urls: new Map(links.map((link) => [link.id, link.url])), at: Date.now(), service };
+      })
+      .finally(() => (videoLinksLoading = null));
+    await videoLinksLoading;
+  }
+  return videoLinks?.service === currentService ? (videoLinks.urls.get(id) ?? null) : null;
+}
+
+/** Play the video on show in the viewer, streamed from its link: the
+ * player asks for the parts it needs, and nothing is written to disk. The
+ * music waits until the viewer closes. */
+async function playViewerVideo() {
+  const generation = viewer.generation;
+  const file = viewer.files[viewer.index];
+  if (file?.normal_id == null) return;
+  const id = file.normal_id;
+  const play = $("#viewer-play") as HTMLButtonElement;
+  const player = $("#viewer-video") as HTMLVideoElement;
+  const image = $("#viewer-image") as HTMLImageElement;
+  const empty = $("#viewer-empty");
+  play.disabled = true;
+  play.classList.add("loading");
+  play.replaceChildren(icon("loader-circle", "lg"));
+  play.setAttribute("aria-label", "Cargando el vídeo…");
+  // One sound at a time.
+  const music = playerAudio();
+  if (!music.paused) {
+    viewer.resumePlayer = true;
+    music.pause();
+  }
+  let retried = false;
+  const fail = (text: string) => {
+    if (generation !== viewer.generation) return;
+    // An ended session: the login, as anywhere else.
+    if (isSessionError(text)) reportError(text);
+    stopViewerVideo();
+    play.classList.add("hidden");
+    image.classList.add("hidden");
+    empty.textContent = text;
+    empty.classList.remove("hidden");
+    $("#viewer-note").textContent = "";
+  };
+  const start = async (fresh: boolean) => {
+    const url = await videoLink(id, fresh);
+    if (generation !== viewer.generation) return;
+    if (!url) {
+      fail(`${serviceShort()} no tiene este vídeo listo para verlo (puede que aún lo esté procesando). Descárgalo para verlo.`);
+      return;
+    }
+    // Its frame (once shown) until the video's own does.
+    if (!image.classList.contains("hidden")) player.poster = image.src;
+    player.src = url;
+    player.setAttribute("aria-label", file.name);
+    // Refused without an error (no autoplay, say): ▶ again.
+    void player.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (generation !== viewer.generation || !player.paused) return;
+      resetPlayButton();
+    });
+  };
+  player.onplaying = () => {
+    if (generation !== viewer.generation) return;
+    play.classList.add("hidden");
+    resetPlayButton();
+    image.classList.add("hidden");
+    empty.classList.add("hidden");
+    player.classList.remove("hidden");
+    $("#viewer-note").textContent = `Se reproduce desde ${serviceShort()}, sin descargarlo. Espacio lo pausa.`;
+    // The focus on ▶, gone: on the video, whose controls take the keys.
+    if (document.activeElement === play || document.activeElement === document.body) player.focus();
+  };
+  player.onerror = () => {
+    if (generation !== viewer.generation) return;
+    // Its link may have expired: new ones, once. A format the system can't
+    // play (some .avi or .mkv) fails again: then it's to download.
+    if (!retried) {
+      retried = true;
+      void start(true).catch((error) => fail(String(error).split("\n")[0]));
+    } else {
+      fail("Este vídeo no se puede reproducir aquí. Descárgalo para verlo.");
+    }
+  };
+  try {
+    await start(false);
+  } catch (error) {
+    fail(String(error).split("\n")[0]);
+  }
+}
+
+/** ▶ as it is when nothing is loading. */
+function resetPlayButton() {
+  const play = $("#viewer-play") as HTMLButtonElement;
+  play.disabled = false;
+  if (play.classList.contains("loading")) {
+    play.classList.remove("loading");
+    play.replaceChildren(icon("play", "lg"));
+  }
+  play.setAttribute("aria-label", "Reproducir el vídeo");
+}
+
+/** Stop the viewer's video, and its download. */
+function stopViewerVideo() {
+  const player = $("#viewer-video") as HTMLVideoElement;
+  player.onplaying = null;
+  player.onerror = null;
+  player.pause();
+  if (player.getAttribute("src")) {
+    player.removeAttribute("src");
+    player.load();
+  }
+  player.removeAttribute("poster");
+  player.classList.add("hidden");
+  resetPlayButton();
+}
+
+/** Whether the viewer is showing a video being played. */
+function viewerVideoShown(): boolean {
+  return viewerOpen() && !$("#viewer-video").classList.contains("hidden");
+}
+
 function viewerStep(step: number) {
   if (viewer.files.length < 2) return;
   viewer.index = (viewer.index + step + viewer.files.length) % viewer.files.length;
@@ -3081,8 +3231,23 @@ function viewerStep(step: number) {
 
 /** Keys while the viewer is open. */
 function viewerKey(event: KeyboardEvent) {
+  const player = $("#viewer-video") as HTMLVideoElement;
   switch (event.key) {
     case " ":
+      // The video's own controls take it.
+      if (event.target === player) return;
+      // A video: Space plays and pauses it, as in any player.
+      if (viewerVideoShown()) {
+        event.preventDefault();
+        if (player.paused) void player.play().catch(() => {});
+        else player.pause();
+        return;
+      }
+      if (!$("#viewer-play").classList.contains("hidden")) {
+        event.preventDefault();
+        void playViewerVideo();
+        return;
+      }
       // On a button, Space presses it (Descargar); elsewhere it closes, as
       // Quick Look's.
       if ((event.target as HTMLElement | null)?.closest("button")) return;
@@ -3102,8 +3267,8 @@ function viewerKey(event: KeyboardEvent) {
       viewerStep(-1);
       return;
     case "Tab": {
-      // Focus stays in the viewer.
-      const buttons = [...document.querySelectorAll<HTMLElement>("#viewer button")].filter(
+      // Focus stays in the viewer (its buttons, and a video playing).
+      const buttons = [...document.querySelectorAll<HTMLElement>("#viewer button, #viewer video")].filter(
         (button) => !button.classList.contains("hidden"),
       );
       const at = buttons.indexOf(document.activeElement as HTMLElement);
@@ -3120,12 +3285,15 @@ function viewerKey(event: KeyboardEvent) {
       // A focused button presses itself.
       return;
     default:
+      // The video's keys (arrows to move through it…) are its own.
+      if (event.target === player) return;
       if (!event.metaKey && !event.ctrlKey) event.preventDefault();
   }
 }
 
 function bindViewer() {
   $("#viewer-close").addEventListener("click", closeViewer);
+  $("#viewer-play").addEventListener("click", () => void playViewerVideo());
   $("#viewer-prev").addEventListener("click", () => viewerStep(-1));
   $("#viewer-next").addEventListener("click", () => viewerStep(1));
   $("#viewer-download").addEventListener("click", () => {
@@ -4445,7 +4613,7 @@ function bindPlayer() {
   if ("mediaSession" in navigator) {
     // Media keys act only while there is a song, and not over the slideshow.
     navigator.mediaSession.setActionHandler("play", () => {
-      if (audio.getAttribute("src") && !slideshowOpen()) void audio.play().catch(() => {});
+      if (audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown()) void audio.play().catch(() => {});
     });
     navigator.mediaSession.setActionHandler("pause", () => audio.pause());
     navigator.mediaSession.setActionHandler("previoustrack", () => playTrack(trackIndex - 1));
@@ -10661,9 +10829,11 @@ async function logout() {
     await invoke("logout");
     // Signed links play without a session: nothing goes on after logout.
     if (slideshowOpen()) closeSlideshow();
+    if (viewerOpen()) closeViewer();
     stopPlayer();
     tracks = [];
     allTracks = [];
+    videoLinks = null;
     state.session = {
       logged_in: false,
       raw: "",
