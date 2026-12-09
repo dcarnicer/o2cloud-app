@@ -1348,8 +1348,11 @@ editada (`IMG_1234.HEIC` editada → `IMG_1234.jpeg`), como Fotos al exportar.
 - [x] `photos.rs`: `upload_name` con tests (editadas distintas, sin original, sin
       extensión, varios puntos, un original que es solo `.HEIC`); el listado y la
       ficha de un elemento lo aplican; el front no recibe el nombre original.
-- [ ] Con la release: «Reintentar» en las 6 subidas que chocaron; se suben como
-      `IMG_….jpeg`/`.heic` sin conflicto, y la vista Fotos muestra esos nombres.
+- [x] Con el borrador de la 1.0.0 (9 dic, `8d608ed`): «Reintentar» en las 6
+      subidas que chocaron; se subieron sin conflicto como `IMG_….jpeg`, una
+      `R….jpeg` y una `IMG_….heic` (el nombre de cada original, con los mismos
+      tamaños). En Actividad siguen como `FullSizeRender.*` porque la cola guardó
+      ese nombre al añadirlas, antes del arreglo; las nuevas ya llevan el bueno.
       Las dos que ya subieron como `FullSizeRender.*` se quedan así (renombrarlas a
       mano si se quiere).
 
