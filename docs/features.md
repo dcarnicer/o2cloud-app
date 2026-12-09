@@ -7,6 +7,13 @@ queue, the session) is in [how-it-works.md](how-it-works.md).
 The interface is in Spanish; labels are quoted as they appear in it
 («Mover a…»).
 
+Much of what came in 1.2 (Inicio, Recientes, Iconos, people edited in O2,
+the places map, links to files, videos in the viewer, Papelera's progress,
+the theme, the cache, faster commands) comes from
+[pull request #4](https://github.com/dcarnicer/o2cloud-app/pull/4) by Daniel
+Pérez (danielperez9430), the CLI's author, rebuilt on Cúmulo's code and
+design; each of those commits credits him.
+
 - [The window](#the-window)
 - [Signing in](#signing-in)
 - [Files and folders](#files-and-folders)
@@ -26,7 +33,7 @@ The interface is in Spanish; labels are quoted as they appear in it
   list edge to edge with more rows in view, and light and dark themes whose
   colours were measured for contrast (the table is in
   [`design/prototipo/README.md`](../design/prototipo/README.md)).
-- **A sidebar by task**, always in view: Archivos («O2 Cloud», the account's
+- **A sidebar by task**, always in view: Inicio and Recientes, Archivos («O2 Cloud», the account's
   root, and the folders pinned with right-click › «Añadir a la barra
   lateral»), Fotos (Cámara, Momentos, Lugares, Personas), Biblioteca (Música,
   Documentos), Enlaces compartidos and Papelera. Its footer shows what is going
@@ -54,6 +61,18 @@ The interface is in Spanish; labels are quoted as they appear in it
   transfer; uploads mark that cache stale instead of deleting it.
 - Changes made elsewhere (the phone, the web) show up after the reload button,
   or after 5 minutes.
+- **The filter waits until you stop typing** (150 ms); emptying it shows
+  everything at once, Enter still searches the whole account and Esc clears it.
+- **Columns no row uses are hidden**, with their header (Cámara's years have no
+  dates, for instance). The name, the checkbox, «#» and the actions always stay.
+- **Notices** show the time they have left with a thin line, which stops while
+  the pointer or the focus is on them. A long error shows its first line and
+  «Ver detalles». At most four show at once: the oldest that needs nothing
+  closes first, and one that asks for an answer is never pushed out. The same
+  notice again restarts the one shown instead of stacking a copy.
+- **Empty views say what can be done:** «Quitar el filtro» when a filter
+  leaves nothing, «Subir archivos…» where uploads land, «Subir desde Fotos…» in
+  an empty Cámara on a Mac.
 
 ## Signing in
 
@@ -78,6 +97,19 @@ The interface is in Spanish; labels are quoted as they appear in it
 
 ## Files and folders
 
+- **Inicio** (1.2) shows the account at a glance: the space used; the folders
+  counted against O2's 10,000 limit (`du`; the trash's count until it is
+  emptied, and the bar turns amber from 90 %); the trash; the 8 files added
+  last, with «Ver todos»; and what takes the space by kind (photos, videos,
+  music, documents). Each card opens what it describes, and grey shapes stand
+  in while each part loads. The app still opens on the account's root.
+- **Recientes** (1.2) lists the 300 files added last, wherever they are,
+  newest first, with their «Ubicación». It reads the same listing as Cámara, so
+  it asks the CLI for nothing more. «Mostrar en su carpeta» opens a file's
+  folder with it chosen.
+- **Lista or Iconos** (1.2) in the toolbar shows any folder as icons, with
+  thumbnails, the same selection, menus and keys as the list, and the status
+  bar's slider for their size. The choice is remembered for every folder.
 - **Browse, download, send to the trash and create folders** («Subir › Nueva
   carpeta…»). Several files download into a chosen folder without replacing
   anything there.
@@ -93,9 +125,13 @@ The interface is in Spanish; labels are quoted as they appear in it
 - **Previews:** photos, videos and PDFs show a thumbnail in the list (asked for
   only for the rows in view, a batch at a time, through the CLI's
   `thumbnails`). Space, a double click or Enter opens a large preview, with ← →
-  to go through the folder's ones and a download button. A video shows a
-  still and a PDF its first page. The signed links come straight from O2 into
-  the page; an expired one is asked for again.
+  to go through the folder's ones and a download button. A PDF shows its first
+  page. A video shows a still and ▶ (or Space) plays it (1.2), streamed from
+  its signed link (`media videos`), only of the session's service: nothing is
+  saved to disk. Music pauses meanwhile and goes on when the preview closes. If
+  it can't play, the app asks for a new link once, then says why and offers
+  «Descargar». The signed links come straight from O2 into the page; an expired
+  one is asked for again.
 - **Organise:** «Renombrar» (a file the CLI uploaded in parts is renamed with
   all its parts) and «Mover a…» (pick the folder from O2's tree; a folder
   can't go inside itself), through the CLI's `rename` and `mv`, from the
@@ -123,12 +159,22 @@ The interface is in Spanish; labels are quoted as they appear in it
   What was inside a trashed folder comes back with it. Deleting for good asks
   first and can't be undone. On 2026-12-01 O2's «empty» left 66 big files
   behind; since CLI 1.7.1 the CLI deletes what it leaves one by one, and the
-  app says what is still there, and why.
+  app says what is still there, and why. Since 1.2, while it restores, deletes
+  or empties, each item and the button say so and Actividad lists it; what
+  couldn't be done stays, selected, with why on its row; a failure of the
+  whole action stays over the list until the next one; and «Se borra» turns
+  amber at three days or less.
+- **Moving to the trash** sends up to 200 files per `rm` (1.2; one run per
+  file before), the parts of a file in parts before its manifest. A file only
+  counts as gone when the CLI says that file went. A selection made while it
+  runs is kept.
 - **Public links:** «Compartir enlace…» makes a link anyone can open (the CLI's
-  `share`) and copies it. «Enlaces compartidos», a view, lists the folders with
-  one, to copy or remove it (`shares`, `unshare`). It lists folder links only:
-  CLI 2.2 can list and remove links to single files too, but the app doesn't
-  use that yet; moving a file to the trash ends its link.
+  `share`) and copies it. «Enlaces compartidos», a view, lists the links
+  (`shares`): to folders and, since 1.2, to files, with a thumbnail, when it was
+  made, and «En partes» for a file uploaded in parts. Several can be copied or
+  unshared at once (`unshare`). Unsharing always asks first, since a removed
+  link can't be recovered, and a link that couldn't be removed stays selected
+  with why. Moving a file to the trash ends its link.
 
 ## Uploading
 
@@ -263,16 +309,33 @@ and folders onto the window.
 - **Photos as photos (1.0):** Cámara, a moment, a place or a person open as a
   grid by month, with the month's header fixed while scrolling, a rail of years
   to jump, videos with their length, what is being uploaded from Fotos, and a
-  size slider in the status bar (remembered). «Lista»/«Galería» switches to a
+  size slider in the status bar (remembered). Cámara groups by «Años»,
+  «Meses» or «Días» (1.2; remembered). «Lista»/«Galería» switches to a
   list (Cámara's list groups by year) and is remembered for each kind of view.
   It stays smooth with tens of thousands of photos: only the rows in view are
   in the page, and only their thumbnails are asked for.
 - **Momentos, Lugares and Personas**, O2's own: each opens as a virtual folder
-  of its photos. Lugares opens on an OpenStreetMap map (with each place's photo
-  count) or as a list; the choice is remembered. Personas shows faces, cut from
-  the cover where O2 says the face is (CLI 2.1's `face`). A moment or a place
-  plays as a slideshow («Ver como pase»: 5 s per photo, keyboard controls,
-  optional CC0 piano music).
+  of its photos. Lugares opens on an OpenStreetMap map or as a list; the
+  choice is remembered. Personas shows faces, cut from the cover where O2 says
+  the face is (CLI 2.1's `face`). A moment or a place plays as a slideshow
+  («Ver como pase»: 5 s per photo, keyboard controls, optional CC0 piano
+  music). Those O2 keeps empty (no photos) don't show, and in Lugares › Lista
+  each place shows its cover.
+- **The places map** (1.2): places close together on screen are one marker,
+  with the cover of the one with most photos and the photos of all. A place
+  opens in a card with «Ver fotos» and «Ver como pase»; a group zooms in until
+  its places part, and places in the same spot open as a list. «Ver todos»
+  fits every place again. The tiles are darkened in the dark theme. All of it
+  works by keyboard.
+- **People, edited in O2 itself** (1.2; CLI `labels rename|merge|add|remove|
+  cover`): a person's menu in Personas names it («Ponerle nombre…» /
+  «Cambiar el nombre…»; empty takes the name away) or merges it with another
+  («Es la misma persona que…», a picker with faces, asked first in a native
+  confirmation because O2 can't undo it; the named one keeps its name). Inside
+  a person, the selected photos can go to another person («Es otra persona…»:
+  added there first, then taken out here, in batches of 200), leave it («No es
+  esta persona»), or one becomes its picture («Usar como foto principal»). One
+  change at a time, and only for the service on screen.
 - <a id="personas"></a>**Face recognition** (since 1.1, CLI 2.3's `faces`):
   O2 groups photos by person only with it on. Ajustes › «Personas» has the
   «Reconocimiento de caras» switch. Turning it on starts it, and while O2 goes
@@ -335,10 +398,22 @@ How it matches files, and its limits:
 
 ## Settings
 
+- **Apariencia** (1.2): Automático (the system's), Claro or Oscuro, applied at
+  once, to the window's title bar too; the window starts in the chosen one, with
+  no flash of the other.
 - **Subidas y vista:** Cámara grouping, «No crear carpetas vacías al subir»,
   the optional hashing of non-media files before upload, and the slideshow's
-  music (two CC0 piano pieces by Kistol, or none).
-- **Velocidad de las transferencias:** upload and download limits.
+  music (two CC0 piano pieces by Kistol, or none), with ▶ to try it (a song
+  playing in Música waits).
+- **Velocidad de las transferencias:** upload and download limits; the boxes
+  only take a number of MB/s.
+- **Caché** (1.2): what the app keeps on disk by kind (folder listings, parts
+  of transfers, Photos exports, zipped folders, the upload library's temporary
+  files, and the system's thumbnail cache) and how much of it the queue needs.
+  «Vaciar caché» clears the listings and whatever no job in the queue needs;
+  at start the same is cleaned by itself. Parts, photos and zips of a job still
+  in the queue (paused, waiting, set aside, of either service) are never
+  removed.
 - **Cúmulo:** the version, «Buscar actualización» and «Actualizar y
   reiniciar».
 - **CLI de O2 Cloud:** the CLI's version and where it comes from; on Windows and
@@ -350,7 +425,9 @@ How it matches files, and its limits:
   and attach it to an issue.
 - **Biblioteca de subidas**, **Personas** (face recognition, above),
   **Sesión** (active, or expired and renewing itself; the service; the phone
-  and the space) and **Atajos de teclado**.
+  and the space; «Iniciar sesión» or «Cerrar sesión», one at a time) and
+  **Atajos de teclado**. Logging out reloads the window, with nothing of the
+  account left.
 
 ## Updates
 

@@ -1,5 +1,32 @@
 # Roadmap
 
+## Próxima: Cúmulo 1.2.0 (en preparación)
+
+Lo nuevo viene casi todo de la
+[PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4) de Daniel Pérez
+(danielperez9430), el autor del CLI. Se hizo sobre la 0.5.6 y no se podía
+fusionar con Cúmulo, así que sus funciones se han rehecho sobre el código y el
+diseño de Cúmulo, con su crédito en cada commit
+([`PENDING_TESTS.md`](PENDING_TESTS.md) §40):
+
+- **Inicio** (espacio, carpetas frente al límite de 10.000, papelera, lo último
+  y qué ocupa espacio) y **Recientes**.
+- **Personas editables en O2:** cambiar el nombre, «Es la misma persona que…»,
+  «Es otra persona…», «No es esta persona» y «Usar como foto principal».
+- **Mapa de Lugares** con lugares agrupados, portada y número de fotos, tarjeta
+  con «Ver fotos» y «Ver como pase», y «Ver todos».
+- **Enlaces a archivos** en Enlaces compartidos, con selección múltiple.
+- **Vídeos en el visor**, en streaming, sin guardar nada en disco.
+- **Papelera** con lo que está haciendo, lo que falló y por qué, y el aviso de
+  los últimos días; a la papelera en lotes de 200 por `rm`.
+- **Lista o Iconos** en cualquier carpeta; Cámara por años, meses o días.
+- **Ajustes:** tema Automático, Claro u Oscuro; la caché, con «Vaciar caché»;
+  escuchar la música del pase; velocidades solo con números.
+- **Más rápida:** una sesión comprobada vale 45 s y `labels`/`media` se guardan
+  90 s, por servicio; el filtro espera a que dejes de escribir.
+- Avisos con el tiempo que les queda y «Ver detalles», columnas vacías ocultas,
+  estados vacíos que dicen qué hacer, y cerrar sesión no deja nada de la cuenta.
+
 ## Ahora: Cúmulo 1.1.0, publicada (9 dic 2026)
 
 - **CLI 2.3.0**, exigido e incluido (el mínimo es siempre el último CLI).
@@ -62,18 +89,15 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   cuenta real en Cúmulo (`PENDING_TESTS.md` §39). Las dos cuentas a la vez, sin
   volver a iniciar sesión al cambiar (perfiles del CLI, `--profile`).
 
-- Mejoras que abre la 2.x y aún no usa la app: «Recientes», filtros de `find`,
-  `du` (espacio por carpeta y límite de carpetas), espejo O2 → disco
-  (`download-dir --update/--delete`), nombrar y juntar personas, enlaces a
-  archivos en «Enlaces compartidos».
+- Mejoras que abre la 2.x y aún no usa la app: filtros de `find`, `du` por
+  carpeta (Inicio ya lo usa para el límite de carpetas), espejo O2 → disco
+  (`download-dir --update/--delete`).
 - Los 12 controles de accesibilidad que aún fallan
   (`scripts/ui-harness/a11y.mjs --strict`) y una pasada con VoiceOver.
-- **Visor:** reproducir un vídeo y leer un PDF entero (hoy, un fotograma y la
-  primera página). `thumbnails` no da el enlace al archivo; `media videos
-  --json` sí, para todos los vídeos a la vez, o el CLI podría añadirlo a
-  `thumbnails` (su petición ya se lo pide a O2).
-- **La cuadrícula de fotos en las carpetas normales**, no solo en Cámara,
-  momentos, lugares y personas.
+- **Visor:** leer un PDF entero (hoy, la primera página).
+- **La biblioteca de subidas por cuenta**, no solo por servicio: otra cuenta
+  del mismo servicio hereda hoy los hashes de la primera y podría dar archivos
+  por «ya estaba».
 - **Descargar carpetas:** un paso «qué se descargaría» con `--dry-run` antes de
   una carpeta grande, y descargar un momento o un lugar con
   `download-dir --label`.

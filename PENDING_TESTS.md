@@ -1869,6 +1869,73 @@ Con cuentas **reales** (O2 Cloud y Movistar Cloud):
       una sesión de O2 Cloud que se renueva sola: la app sigue con O2 Cloud, sin pedir
       login.
 
+### 40. Funciones de la PR #4 (danielperez9430), rehechas sobre Cúmulo — 1.2.0
+
+Todo se ha probado con el arnés (datos inventados) y con salidas reales del CLI
+2.3.0 contra su O2 de pruebas; nada con una cuenta real. Usar solo archivos de
+prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
+
+**Personas (con el reconocimiento de caras activado)**
+- [ ] Cambiar el nombre a una persona sin nombre y a otra con nombre; dejarlo
+      vacío: ¿O2 la deja sin nombre?
+- [ ] «Es la misma persona que…» entre una con nombre y otra sin él: queda una, con el
+      nombre y las fotos de las dos. ¿Qué portada se queda?
+- [ ] «Es otra persona…» con 2 fotos: salen de esta y están en la otra (recargar las
+      dos). ¿Acepta O2 añadir a una persona una foto en la que no vio su cara?
+- [ ] «No es esta persona» con 1 foto; «Usar como foto principal»: ¿cambia la cara
+      en Personas al recargar?
+- [ ] Doble clic o Intro dos veces en «Fusionar…» y en «Mover»: una sola fusión o
+      movimiento (mirarlo en la web de O2).
+- [ ] Con sesión de Movistar Cloud: lo mismo, o el error que dé.
+
+**Lugares**
+- [ ] Mapa: grupos y su número, una tarjeta, «Ver fotos», «Ver como pase», «Ver
+      todos», Esc con el teclado; en el tema oscuro, las teselas reales; con
+      cientos de lugares, ¿va fluido al hacer zoom?
+- [ ] Los lugares, momentos o personas vacíos que salían antes ya no salen.
+
+**Enlaces, vídeo y papelera**
+- [ ] Enlaces compartidos: aparecen los enlaces a archivos, con su miniatura;
+      «En partes» en uno de un archivo en partes; dejar de compartir uno y varios
+      (siempre pregunta); uno que ya se quitó en la web: la app lo dice y no toca
+      ningún otro.
+- [ ] Vídeo en el visor, en O2 y en Movistar: un .mp4 y un .mov HEVC; avanzar y
+      retroceder; tras un buen rato con el visor abierto (enlace caducado); la música
+      se pausa y sigue al cerrar.
+- [ ] Mandar a la papelera 300 archivos a la vez: lotes de 200, cuánto tarda, y qué
+      pasa si uno falla. Un archivo en partes: las partes antes que el manifiesto.
+- [ ] Papelera: restaurar o borrar con uno que falle; el aviso sigue tras recargar;
+      «Se borra» en ámbar a 3 días o menos.
+
+**Inicio, Recientes, Iconos y Cámara**
+- [ ] Inicio: «Carpetas» coincide con las de la cuenta, las de la papelera incluidas;
+      cuánto tarda `du` con la cuenta real; el tamaño de la papelera coincide con
+      Papelera; cada tarjeta abre lo suyo.
+- [ ] Recientes: lo subido aparece al recargar; «Mostrar en su carpeta» con un archivo
+      de una carpeta y con una foto del móvil (debe abrir Cámara con ella elegida).
+- [ ] Iconos: una carpeta de cientos de archivos (miniaturas al desplazarse, ⌘A, ⌘⌫,
+      el menú, soltar archivos encima).
+- [ ] Cámara por «Años», «Meses» y «Días» con la fototeca real; la elección sigue
+      tras reiniciar.
+
+**Ajustes, sesión y rapidez**
+- [ ] Tema «Claro» con el sistema en oscuro, y «Oscuro» con el sistema en claro: nada
+      parpadea al abrir; la barra de título, los menús y los diálogos nativos siguen
+      el tema elegido (en Windows, la barra de título).
+- [ ] «Cerrar sesión» recarga la ventana sin nada de la cuenta y pide entrar;
+      Actividad y la cola siguen bien.
+- [ ] Ajustes › Caché con una subida en partes en pausa: «Vaciar caché» no borra sus
+      partes y la subida sigue al reanudar; tampoco las de un trabajo del otro servicio
+      que espera.
+- [ ] Cerrar la app a mitad de una subida en partes, quitar el trabajo y volver a
+      abrirla: sus partes ya no están en la caché.
+- [ ] El botón de escuchar la música en Ajustes suena en la app real y pausa la
+      canción de Música.
+- [ ] Varias órdenes seguidas en menos de 45 s: no hay un `status` antes de cada una;
+      si la sesión caduca a mitad, la orden lo nota y se pide entrar.
+- [ ] Momentos, Lugares, Personas y Documentos: volver antes de 90 s no los vuelve a
+      pedir; «Recargar» sí.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

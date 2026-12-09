@@ -484,6 +484,19 @@ doesn't choose where the session goes; the CLI does.
   any ended session, until a login or a `status` that finds it active. A
   renewal that fails on the network is that error, not a logout. A login made
   with the app's window is always a web one.
+- **Fewer `status` runs** (since 1.2, from PR #4). Before, every command was
+  preceded by a `status`. Now a `status` that finds the session usable is
+  trusted for 45 s, for that service only; it is forgotten on login, logout, a
+  service switch and any command that says the session ended. Work for a
+  service (the queue, the library, people changes) still passes `--service`,
+  so the CLI itself refuses a session of the other one. The quota comes from
+  that same `status` when the CLI gives it.
+- **Reads kept for 90 s** (since 1.2): `labels` (Momentos, Lugares, Personas)
+  and `media <kind>` (Música, Documentos), in memory only and per service,
+  since their signed links shouldn't reach the disk. Anything that changes the
+  account clears them (deletes, moves, renames, copies, uploads, restores,
+  people changes, new folders), as do «Recargar», login, logout and a service
+  switch; a read still running when they are cleared isn't kept.
 
 ## The shared upload library
 

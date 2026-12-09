@@ -29,7 +29,7 @@ especificidad**; dentro de una capa mandan, como siempre, la especificidad y el 
 | `tokens` | `tokens/primitives.css`, `tokens/semantic.css`, `tokens/components.css` | Solo propiedades personalizadas en `:root`. |
 | `base` | `base.css` | Elementos sin clase: `body`, botones, el foco global. |
 | `components` | `components/*.css` | Piezas reutilizables: iconos (`icon.css`, con `src/icons.ts`), botones, campos, menú, diálogo, tabla, avisos, visor, la marca… |
-| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: la ventana (`app-shell.css`), la barra lateral (con su franja de arriba, su pie y el cajón), la barra de herramientas con la ruta y la barra de algunas vistas (`toolbar.css`), la barra de estado (`statusbar.css`), la lista de una carpeta (también la de Papelera y Enlaces), el panel Actividad, Ajustes, inicio de sesión, Fotos, Lugares, Mover; y el bloque de movimiento reducido, el último. |
+| `patterns` | `patterns/*.css` | Zonas concretas de la app hechas con esas piezas: la ventana (`app-shell.css`), la barra lateral (con su franja de arriba, su pie y el cajón), la barra de herramientas con la ruta y la barra de algunas vistas (`toolbar.css`), la barra de estado (`statusbar.css`), la lista de una carpeta (también la de Papelera y Enlaces), el panel Actividad, Ajustes, inicio de sesión, Fotos, Lugares (con el mapa), Personas (`people.css`), Inicio (`home.css`), Mover; y el bloque de movimiento reducido, el último. |
 | `utilities` | `utilities.css` | `.hidden`, `.spacer`, `.muted`, `.sr-only`: ganan a todo sin `!important`. |
 
 Reglas:
@@ -70,7 +70,10 @@ sistema.md §4.2 y en `design/prototipo/tokens.css`:
 2. **Semánticos** (`tokens/semantic.css`): roles (`--ui-surface-app`,
    `--ui-text-secondary`, `--ui-border-control`, `--ui-accent-solid`, `--ui-selected-bg`,
    `--ui-danger-bg`, `--ui-focus-color`, `--ui-elevation-menu`…). Es lo único que cambia
-   entre claro y oscuro (`@media (prefers-color-scheme: dark)`). Todos los tintes son
+   entre claro y oscuro: el oscuro va con `@media (prefers-color-scheme: dark)` salvo con
+   `<html data-theme="light">`, y se fuerza con `data-theme="dark"` (Ajustes › Apariencia,
+   desde la 1.2). Los dos bloques oscuros tienen que ser iguales, y
+   `tests/web/theme.test.ts` lo comprueba: un token nuevo del oscuro va en los dos. Todos los tintes son
    literales por tema, sin `color-mix()` ni `light-dark()` (el WebKit de macOS 11 no los
    tiene), y cada par de texto y fondo está medido en los dos temas: la tabla de contraste
    de `design/prototipo/README.md`.

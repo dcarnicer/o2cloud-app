@@ -37,6 +37,7 @@ Opciones:
 | `--scenarios archivo.mjs` | Otros escenarios en lugar de los de `scenarios.mjs`: un módulo que exporte `scenarios` (y, si quiere, `NOT_CAPTURED`) con la misma forma. Lo usa `docs-shots.mjs` con `docs-scenarios.mjs`. Mejor con `--out`, para no mezclarlos con la línea base. |
 | `--list` | Lista los escenarios con su número. |
 | `--headed` | Abre Chrome con ventana (para depurar un escenario). |
+| `--port 5199` | Puerto del `vite preview` (5199 por defecto). Si ya hay un servidor contestando en él, lo reutiliza sin mirar de qué copia del repo es: con varias copias (worktrees) capturando a la vez, dale a cada una su puerto. |
 
 Ejemplo para revisar el rediseño de una pantalla a un ancho intermedio:
 
@@ -141,7 +142,11 @@ Lo que un escenario puede configurar (`config`):
 | `appUpdate` | Versión que devuelve el updater (aviso de versión nueva). |
 | `cliUpdate` | El `CliRelease` de `check_cli_update`. |
 | `photosStatus` | Permiso de Fotos: `authorized`, `not_determined`, `denied`, `restricted`. |
-| `emptyTrash`, `emptyShares` | Papelera o enlaces vacíos. |
+| `emptyTrash`, `emptyShares` | Papelera o enlaces vacíos (`emptyTrash` también deja a 0 el tamaño de la papelera en `get_quota`, para Inicio). |
+| `emptyAccount`, `emptyCamera` | Una cuenta sin archivos (Inicio vacío) o una Cámara vacía. |
+| `extraPlaces` | Más lugares que los de la cuenta sintética: `[{ name, lat, lon, files }]`. Varios en el mismo punto dan un marcador que el mapa no puede separar. |
+| `unshareFails` | `{ id: "error" }`: los enlaces que `unshare_link` no puede quitar. |
+| `trashFails` | `{ restore \| delete \| empty: [kind:id…] o true }`: lo que no se puede restaurar, borrar o vaciar en la Papelera, por elemento o la acción entera. |
 | `settings` | Lo que cambia de los ajustes de la cuenta sintética (`get_settings`), p. ej. `{ pinned_folders: [] }` para la barra lateral sin carpetas fijadas. |
 | `libraryCheck` | Lo que devuelve `library_check_paths` (por defecto, un archivo de cada dos ya está en `/Viajes`). |
 | `latency` | Milisegundos de cada respuesta (25 por defecto). |
@@ -151,6 +156,7 @@ Lo que un escenario puede configurar (`config`):
 | `services` | Los servicios en los que el CLI puede iniciar sesión (por defecto `["o2", "movistar"]`, como la 2.3 con `services` en `capabilities`); con `["o2"]` el diálogo de login no ofrece elegir. |
 | `faces` | El reconocimiento de caras (`get_faces`): `on` (por defecto), `off`, `turning_on` o `not_offered`. `set_faces` lo cambia como el CLI (activarlo deja `turning_on`) y rechaza desactivarlo sin `confirmed`; sin él activado, Personas no tiene personas. |
 | `renewing` | La sesión es la del login de app del CLI y ha caducado (`renews_silently`, `session: "expired"`): la app la usa igual, porque la siguiente orden la renueva. |
+| _(personas)_ | `rename_person`, `merge_people`, `remove_from_person`, `move_to_person` y `set_person_cover` cambian las personas de la cuenta sintética como O2, y cada llamada queda en `__harness.calls` (los escenarios comprueban que se envía una sola vez). |
 | `moveItems` | `{ ruta: n }`: los elementos que tiene esa carpeta al moverla. `move_entries` deja la de más de 1.000 a un trabajo `move_folder` de la cola (en curso), como el backend cuando O2 contesta FOL-1036, y la nombra en `in_parts`; las demás se mueven sin más. |
 
 Y lo que deja en `window.__harness` para el guion:
