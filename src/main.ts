@@ -123,9 +123,18 @@ interface TrashListing {
   truncated: boolean;
 }
 
+/** What `trash restore`, `trash rm` and `trash empty` couldn't do, with
+ * why (`TrashFailed`). */
+interface TrashFailed {
+  id: number | null;
+  kind: string;
+  name: string;
+  error: string;
+}
+
 interface TrashOutcome {
-  done: unknown[];
-  failed: { name?: string; error?: string }[];
+  done: { id: number | null; kind: string; name: string }[];
+  failed: TrashFailed[];
   warnings: string[];
 }
 
@@ -139,7 +148,7 @@ interface TrashEmptied {
   /** What O2's «empty» left, then deleted one by one (CLI 1.7.1). */
   purged: number | null;
   /** What is still there of what was, with why. */
-  not_deleted: { id: number; kind: string; name: string; error: string }[];
+  not_deleted: TrashFailed[];
 }
 
 /** A public link (`o2cloud shares`): a folder's, or (CLI 2.2) one to files. */
@@ -1680,7 +1689,10 @@ function navigate(stack: Crumb[], how: "visit" | "history" = "visit") {
   }
   // What an action in Papelera or Enlaces couldn't do is said until you
   // leave the view.
-  if (crumbKey(currentCrumb()) !== crumbKey(stack[stack.length - 1])) state.rowErrors.clear();
+  if (crumbKey(currentCrumb()) !== crumbKey(stack[stack.length - 1])) {
+    state.rowErrors.clear();
+    trashNotice = null;
+  }
   state.stack = stack;
   state.selected.clear();
   state.anchor = null;
@@ -2170,14 +2182,20 @@ function cell(className: string): HTMLTableCellElement {
   return td;
 }
 
-/** «en 54 días»: when O2 deletes something in the trash for good, in days
- * of the calendar (tomorrow at 9 is «mañana», not «hoy»). */
-function expiresIn(value: string | null): string {
+/** How many days of the calendar until O2 deletes something in the trash
+ * for good (tomorrow at 9 is 1, not 0). */
+function daysLeft(value: string | null): number | null {
   const time = timeOf(value);
-  if (time == null) return "—";
+  if (time == null) return null;
   const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
   // Rounded: a day with a change of time has 23 or 25 hours.
-  const days = Math.round((midnight(time) - midnight(Date.now())) / 86_400_000);
+  return Math.round((midnight(time) - midnight(Date.now())) / 86_400_000);
+}
+
+/** «en 54 días», «mañana», «hoy». */
+function expiresIn(value: string | null): string {
+  const days = daysLeft(value);
+  if (days == null) return "—";
   if (days <= 0) return "hoy";
   return days === 1 ? "mañana" : `en ${days} días`;
 }
@@ -2193,6 +2211,8 @@ function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: 
   const expires = cell("col-added");
   expires.textContent = expiresIn(item.expires);
   if (item.expires) expires.title = `${serviceShort()} lo borra para siempre el ${formatDate(item.expires)}`;
+  // Three days or less: in amber, to restore it while there's time.
+  expires.classList.toggle("soon", (daysLeft(item.expires) ?? Infinity) <= 3);
   const actions = cell("col-actions");
   const box = document.createElement("div");
   box.className = "row-actions";
@@ -3949,6 +3969,7 @@ function renderLabelViews() {
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
   emptyTrash.disabled = trash.busy || !state.listing?.trash?.items.length;
+  renderTrashButtons();
   // The bar under the toolbar, with what only some views have.
   const viewbar = $("#viewbar");
   const anyShown = [...viewbar.querySelectorAll<HTMLElement>(":scope > :is(button, .segmented)")].some(
@@ -4774,6 +4795,7 @@ function updateSelection() {
   for (const id of ["#selection-restore", "#selection-delete"]) {
     ($(id) as HTMLButtonElement).disabled = trash.busy;
   }
+  renderTrashButtons();
   ($("#selection-unshare") as HTMLButtonElement).disabled = links.busy;
   setText($("#selection-copy-link-text"), entries.length > 1 ? "Copiar enlaces" : "Copiar enlace");
 }
@@ -7722,10 +7744,18 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
   if (view === TRASH_VIEW) {
     const trash = await invoke<TrashListing>("trash_list");
     trashCount = trash.items.length;
+    // Why something couldn't be done stays only on what is still there.
+    const present = new Set(trash.items.map(trashKey));
+    for (const key of [...state.rowErrors.keys()]) {
+      if (key.startsWith("trash:") && !present.has(key)) state.rowErrors.delete(key);
+    }
     return {
       ...own,
       trash,
-      warnings: trash.truncated ? [`${serviceShort()} no ha dado la papelera entera: aquí no está todo lo que tiene.`] : [],
+      warnings: [
+        ...(trashNotice ? [trashNotice] : []),
+        ...(trash.truncated ? [`${serviceShort()} no ha dado la papelera entera: aquí no está todo lo que tiene.`] : []),
+      ],
     };
   }
   if (view === SHARES_VIEW) {
@@ -9905,48 +9935,101 @@ async function unshareEntries(entries: ShareEntry[]) {
 
 // ---------- Papelera ----------
 
-/** While a trash action runs, its buttons are off. */
-const trash = { busy: false };
+type TrashWork = "restore" | "delete" | "empty";
 
-const trashKey = (item: TrashItem) => `trash:${item.kind}:${item.id}`;
+const TRASH_WORKING: Record<TrashWork, string> = {
+  restore: "Restaurando…",
+  delete: "Borrando…",
+  empty: "Vaciando…",
+};
 
-/** Run a trash action with the buttons off; list the trash again after. */
-async function trashAction(work: () => Promise<void>) {
+/** While a trash action runs, its buttons are off, and the one running
+ * says so. */
+const trash = { busy: false, working: null as TrashWork | null };
+
+/** Why the last trash action failed as a whole: said over Papelera's list
+ * until the next one, or until you leave it (the reload that follows
+ * doesn't take it away). */
+let trashNotice: string | null = null;
+
+const trashKey = (item: { kind: string; id: number }) => `trash:${item.kind}:${item.id}`;
+
+/** Papelera's buttons say what is running. */
+function renderTrashButtons() {
+  setText($("#selection-restore-text"), trash.working === "restore" ? TRASH_WORKING.restore : "Restaurar");
+  setText($("#selection-delete"), trash.working === "delete" ? TRASH_WORKING.delete : "Borrar para siempre");
+  setText($("#empty-trash-btn"), trash.working === "empty" ? TRASH_WORKING.empty : "Vaciar papelera");
+}
+
+/** Run a trash action on `entries` (all of Papelera's, to empty it): each
+ * says what is being done meanwhile, and Actividad too; then the trash is
+ * listed again. What failed stays, with why, and so does its selection;
+ * what went leaves it. */
+async function trashAction(
+  kind: TrashWork,
+  entries: TrashEntry[],
+  work: () => Promise<{ failed: TrashFailed[]; message: string }>,
+) {
   trash.busy = true;
+  trash.working = kind;
+  trashNotice = null;
+  for (const key of [...state.rowErrors.keys()]) if (key.startsWith("trash:")) state.rowErrors.delete(key);
+  for (const entry of entries) state.working.set(entry.key, TRASH_WORKING[kind]);
+  const what =
+    kind === "empty" ? "Papelera" : entries.length === 1 ? `«${entries[0].name}»` : plural(entries.length, "elemento", "elementos");
+  const operation = queueOperation(kind === "restore" ? "cli" : "delete", what, TRASH_WORKING[kind]);
   renderListing();
   try {
-    await work();
+    const { failed, message } = await work();
+    const left = new Set<string>();
+    for (const item of failed) {
+      // By its kind and ID (a folder and a file can share an ID); by its
+      // ID if the CLI didn't say its kind.
+      const entry =
+        entries.find((e) => e.item.id === item.id && e.item.kind === item.kind) ??
+        entries.find((e) => e.item.id === item.id);
+      if (!entry) continue;
+      left.add(entry.key);
+      state.rowErrors.set(entry.key, item.error || "No se pudo, y el CLI no dijo por qué.");
+    }
+    for (const entry of entries) if (!left.has(entry.key)) state.selected.delete(entry.key);
+    finishOperation(operation, message, failed.length > 0);
   } catch (error) {
+    const message = String(error);
+    finishOperation(operation, message.split("\n")[0], true);
     reportError(error);
+    // An ended session asks for a login instead.
+    if (!isSessionError(message)) trashNotice = message;
   } finally {
     trash.busy = false;
+    trash.working = null;
+    for (const entry of entries) state.working.delete(entry.key);
     void refreshQuota();
   }
-  state.selected.clear();
   if (viewKind() === "trash") await refresh({ fresh: true });
   else void refreshTrashCount();
 }
 
-function reportTrashOutcome(outcome: TrashOutcome, did: string) {
+function reportTrashOutcome(outcome: TrashOutcome, did: string): string {
   const failed = outcome.failed.length;
-  toast(
+  const said =
     `${plural(outcome.done.length, "elemento", "elementos")} ${did}` +
-      (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
-      (outcome.warnings.length ? `. ${outcome.warnings[0]}` : ""),
-    failed ? "error" : "success",
-    failed || outcome.warnings.length ? 10000 : undefined,
-  );
+    (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
+    (outcome.warnings.length ? `. ${outcome.warnings[0]}` : "");
+  toast(said, failed ? "error" : "success", failed || outcome.warnings.length ? 10000 : undefined);
+  return failed ? `${failed} de ${outcome.done.length + failed} no` : said;
 }
 
 const trashRefs = (entries: TrashEntry[]) => entries.map(({ item }) => ({ id: item.id, kind: item.kind }));
 
 async function restoreTrash(entries: TrashEntry[]) {
   if (!entries.length || trash.busy) return;
-  await trashAction(async () => {
+  await trashAction("restore", entries, async () => {
     const outcome = await invoke<TrashOutcome>("trash_restore", { items: trashRefs(entries) });
-    reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
+    const message = reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
     // They're back in their folders: list those afresh.
     freshNextListing = true;
+    return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
   });
 }
 
@@ -9957,9 +10040,10 @@ async function deleteTrash(entries: TrashEntry[]) {
     { title: "Borrar para siempre", kind: "warning" },
   );
   if (!ok) return;
-  await trashAction(async () => {
+  await trashAction("delete", entries, async () => {
     const outcome = await invoke<TrashOutcome>("trash_delete", { items: trashRefs(entries) });
-    reportTrashOutcome(outcome, "borrados para siempre");
+    const message = reportTrashOutcome(outcome, "borrados para siempre");
+    return { failed: outcome.failed, message: outcome.failed.length ? message : "Borrado para siempre" };
   });
 }
 
@@ -9970,7 +10054,10 @@ async function emptyTrash() {
     { title: "Vaciar papelera", kind: "warning" },
   );
   if (!ok) return;
-  await trashAction(async () => {
+  const entries = (state.listing?.trash?.items ?? []).map(
+    (item): TrashEntry => ({ kind: "trash", key: trashKey(item), name: item.name || String(item.id), item }),
+  );
+  await trashAction("empty", entries, async () => {
     const emptied = await invoke<TrashEmptied>("trash_empty");
     const stuck = emptied.not_deleted;
     const first = stuck[0];
@@ -9983,6 +10070,10 @@ async function emptyTrash() {
       first ? "error" : "success",
       10000,
     );
+    return {
+      failed: stuck,
+      message: first ? `${plural(stuck.length, "queda", "quedan")} sin borrar` : "Vaciada",
+    };
   });
 }
 

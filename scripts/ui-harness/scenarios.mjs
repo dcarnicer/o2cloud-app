@@ -987,7 +987,7 @@ export const scenarios = [
   },
   {
     name: "papelera",
-    title: "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra",
+    title: "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra (en ámbar, lo que O2 borra en 3 días o menos)",
     how: "Barra lateral → «Papelera».",
     caveat: "Antes era un diálogo (45-modal-papelera). «Se borra» cuenta desde el reloj fijo del arnés (7 dic 2026).",
     parts: { seleccion: "con dos elementos marcados: «Restaurar» y «Borrar para siempre» en la barra de selección" },
@@ -1960,6 +1960,64 @@ export const scenarios = [
       if (asked < 2) throw new Error(`Un enlace que no abre se pide de nuevo una vez; video_links: ${asked}`);
       await h.settle(200);
       await h.shot("error");
+    },
+  },
+  {
+    name: "papelera-acciones",
+    title: "Papelera: restaurando tres elementos; al acabar, el que no se pudo se queda, seleccionado, con el porqué",
+    how:
+      "«Papelera» → clic en «IMG_1988.jpg», ⌘+clic en «Factura duplicada.pdf» y en «Canción demo.mp3» → «Restaurar» " +
+      "(trash_restore tarda 1,5 s; «Factura duplicada.pdf» falla con el error de O2). Luego «Borrar para siempre» (el arnés " +
+      "contesta «Ok»), y trash_delete falla entero.",
+    caveat: "La confirmación de «Borrar para siempre» es una hoja nativa (plugin-dialog): no sale en la captura.",
+    parts: {
+      hecho: "al terminar: los dos restaurados ya no están; el que falló sigue seleccionado, con el error de O2 en ámbar",
+      error: "«Borrar para siempre» falla entero: el porqué sigue en Avisos tras volver a leer la papelera",
+    },
+    dark: true,
+    config: {
+      dialogAnswer: "Ok",
+      delays: { trash_restore: 1500 },
+      trashFails: { "file:900003": "API error: Restore failed: Unable to retrieve media with given id (MED-1005)" },
+      failOnce: { trash_delete: "O2 no responde (error 503). Inténtalo de nuevo en un momento." },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Papelera", "more");
+      await h.page.waitForSelector("#file-list .trash-row");
+      await h.row("IMG_1988.jpg").click();
+      await h.row("Factura duplicada.pdf").click({ modifiers: ["Meta"] });
+      await h.row("Canción demo.mp3").click({ modifiers: ["Meta"] });
+      await h.page.click("#selection-restore");
+      await h.page.waitForSelector("#file-list .trash-row .pill.working");
+      // Mientras va (no `settle`: esperaría a que acabe).
+      await h.wait(300);
+      await h.shot();
+      const busy = await h.page.locator("#selection-restore").innerText();
+      if (!busy.includes("Restaurando…")) throw new Error(`El botón no dice lo que hace: ${busy}`);
+      await h.page.waitForSelector("#file-list .trash-row .pill.warning", { timeout: 10000 });
+      await waitToast(h, "error");
+      await h.settle(200);
+      await h.shot("hecho");
+      await h.axe();
+      for (const gone of ["IMG_1988.jpg", "Canción demo.mp3"]) {
+        if (await h.page.locator("#file-list .trash-row", { hasText: gone }).count()) throw new Error(`«${gone}» sigue en la papelera`);
+      }
+      const selected = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (selected.length !== 1 || !selected[0].includes("Factura duplicada.pdf") || !selected[0].includes("MED-1005")) {
+        throw new Error(`El que falló debía quedar seleccionado, con su porqué: ${JSON.stringify(selected)}`);
+      }
+      // Falla entero: el porqué sigue tras volver a leer la papelera.
+      await closeToasts(h);
+      await h.page.click("#selection-delete");
+      await h.page.waitForFunction(() => /503/.test(document.querySelector("#warnings")?.textContent ?? ""), null, { timeout: 10000 });
+      await closeToasts(h);
+      await h.settle(200);
+      await h.shot("error");
+      const still = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (still.length !== 1 || !still[0].includes("Factura duplicada.pdf")) {
+        throw new Error(`Tras el fallo, la selección debía seguir: ${JSON.stringify(still)}`);
+      }
     },
   },
   {

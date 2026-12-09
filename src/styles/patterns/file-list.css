@@ -254,3 +254,9 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
 :where(.table-wrap[data-below~="400"]) .name-meta {
   display: none;
 }
+
+/* Papelera: what O2 deletes for good within three days, in amber (white on
+   a selected row, as the rest of it). */
+.file-table tbody .col-added.soon {
+  color: var(--ui-warning-fg);
+}
