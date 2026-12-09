@@ -8279,7 +8279,7 @@ mod tests {
             listing.items.into_iter().find(|item| item.id == id)
         };
 
-        let (code, out) = run(&["rm", &id.to_string(), "--json"]);
+        let (code, out) = run(&["rm", &crate::target::file(id), "--json"]);
         assert_eq!(code, 0, "{}", out.stdout);
         let item = in_trash(&run).expect("the file is in the trash");
         assert_eq!(
@@ -8296,7 +8296,7 @@ mod tests {
         assert_eq!(restored.done.len(), 1, "{}", out.stdout);
         assert!(in_trash(&run).is_none());
 
-        let (code, out) = run(&["rm", &id.to_string(), "--json"]);
+        let (code, out) = run(&["rm", &crate::target::file(id), "--json"]);
         assert_eq!(code, 0, "{}", out.stdout);
         let (code, out) = run(&["trash", "rm", &target, "-y", "--json"]);
         assert_eq!(code, 0, "{}", out.stdout);
