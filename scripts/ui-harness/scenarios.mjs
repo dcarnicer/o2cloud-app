@@ -952,14 +952,19 @@ export const scenarios = [
   },
   {
     name: "enlaces",
-    title: "Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos",
+    title:
+      "Vista «Enlaces compartidos» (4 carpetas y 3 enlaces a archivos: varias fotos con miniatura, un PDF y un vídeo en partes): " +
+      "Nombre · Ruta · Usos · Creado",
     how: "Barra lateral → «Enlaces compartidos».",
-    caveat: "Los enlaces son inventados. Antes era un diálogo (43-modal-enlaces).",
+    caveat:
+      "Los enlaces son inventados; la miniatura es un degradado SVG del arnés. O2 no dice ni la ruta ni los usos de un enlace a archivos, " +
+      "ni cuándo se creó el de una carpeta. Antes era un diálogo (43-modal-enlaces).",
     parts: { seleccion: "una fila seleccionada: «Copiar enlace» y «Dejar de compartir» en la barra de selección" },
     async run(h) {
       await h.ready();
       await h.sidebar("Enlaces compartidos", "more");
       await h.page.waitForSelector("#file-list .share-row");
+      await h.page.waitForSelector("#file-list .share-row .row-icon.has-thumb");
       await h.settle(200);
       await h.shot();
       await h.axe();
@@ -1843,6 +1848,52 @@ export const scenarios = [
       }
       const toast = await h.page.locator(".toast").first().innerText();
       if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
+    },
+  },
+  {
+    name: "enlaces-dejar-de-compartir",
+    title: "Enlaces compartidos: dejar de compartir dos enlaces; uno no se puede quitar y se queda, seleccionado, con el porqué",
+    how:
+      "«Enlaces compartidos» → clic en «Recetas», ⌘+clic en «IMG_2042.jpg» → «Dejar de compartir» de la barra (el arnés contesta " +
+      "«Dejar de compartir»; unshare_link tarda 1,5 s y falla para «Recetas»).",
+    caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el guion comprueba que se pide siempre, también para uno solo.",
+    parts: { hecho: "al terminar: «IMG_2042.jpg» ya no está; «Recetas» sigue, seleccionada, con el error en ámbar" },
+    widths: [900],
+    dark: true,
+    config: {
+      dialogAnswer: "Dejar de compartir",
+      delays: { unshare_link: 1500 },
+      unshareFails: { 610001: "O2 no ha podido quitar el enlace. Inténtalo de nuevo en un momento." },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Enlaces compartidos", "more");
+      await h.page.waitForSelector("#file-list .share-row");
+      await h.row("Recetas").click();
+      await h.row("IMG_2042.jpg").click({ modifiers: ["Meta"] });
+      await h.page.click("#selection-unshare");
+      await h.page.waitForSelector("#file-list .share-row .pill.working");
+      // Mientras va (no `settle`: esperaría a que acabe).
+      await h.wait(300);
+      await h.shot();
+      await h.page.waitForSelector("#file-list .share-row .pill.warning", { timeout: 10000 });
+      await waitToast(h, "error");
+      await h.settle(200);
+      await h.shot("hecho");
+      await h.axe();
+      if (await h.page.locator("#file-list .share-row", { hasText: "IMG_2042.jpg" }).count()) {
+        throw new Error("El enlace quitado sigue en la lista");
+      }
+      const selected = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (selected.length !== 1 || !selected[0].includes("Recetas")) {
+        throw new Error(`El que no se pudo quitar debía quedar seleccionado: ${JSON.stringify(selected)}`);
+      }
+      // Uno solo también se confirma: un enlace quitado no se recupera.
+      const asked = await h.page.evaluate(() => window.__harness.dialogs.length);
+      await h.page.locator('#file-list .share-row button[aria-label="Dejar de compartir Recetas"]').click({ force: true });
+      await h.wait(300);
+      const next = await h.page.evaluate((asked) => JSON.stringify(window.__harness.dialogs.slice(asked)), asked);
+      if (!next.includes("no se puede recuperar")) throw new Error(`Dejar de compartir uno no preguntó: ${next}`);
     },
   },
   {

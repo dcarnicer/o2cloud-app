@@ -142,14 +142,22 @@ interface TrashEmptied {
   not_deleted: { id: number; kind: string; name: string; error: string }[];
 }
 
-/** A folder's public link (`o2cloud shares`). */
-interface FolderLink {
+/** A public link (`o2cloud shares`): a folder's, or (CLI 2.2) one to files. */
+interface ListedLink {
   id: number;
   url: string;
+  folder: boolean;
+  /** The folder's, or the first file's (a file in parts, its own: `parts`). */
+  name: string | null;
+  /** A folder's: how many times it was opened, and the folder. */
   uses: number | null;
   folderid: number | null;
   path: string | null;
-  foldername: string | null;
+  /** One to files: how many, when it was made, and its first's picture. */
+  count: number | null;
+  created: string | null;
+  thumbnail: string | null;
+  parts: boolean;
 }
 
 interface VirtualFolder {
@@ -215,8 +223,8 @@ interface LogicalListing {
   stale: boolean;
   /** Papelera's view: what O2's trash has (front only). */
   trash?: TrashListing;
-  /** Enlaces compartidos' view: the folders with a public link (front only). */
-  shares?: FolderLink[];
+  /** Enlaces compartidos' view: the public links (front only). */
+  shares?: ListedLink[];
   /** Música's songs with their tags (its table's columns, and the player). */
   tracks?: Track[];
 }
@@ -427,8 +435,8 @@ type FolderEntry = { kind: "folder"; key: string; name: string; folder: RemoteFo
 type FileEntry = { kind: "file"; key: string; name: string; file: LogicalFile };
 /** Something in the trash, in Papelera's view. */
 type TrashEntry = { kind: "trash"; key: string; name: string; item: TrashItem };
-/** A folder's public link, in Enlaces compartidos' view. */
-type ShareEntry = { kind: "share"; key: string; name: string; link: FolderLink };
+/** A public link, in Enlaces compartidos' view. */
+type ShareEntry = { kind: "share"; key: string; name: string; link: ListedLink };
 type Entry = VirtualEntry | FolderEntry | FileEntry | TrashEntry | ShareEntry;
 
 type MenuEntry =
@@ -633,6 +641,11 @@ const state = {
   cursor: null as string | null,
   /** Rows being moved to the trash. */
   trashing: new Set<string>(),
+  /** Rows of Papelera or Enlaces an action is working on, with what it
+   * says meanwhile («Restaurando…»), and the ones it couldn't do, with why
+   * (kept over the reload that follows). */
+  working: new Map<string, string>(),
+  rowErrors: new Map<string, string>(),
   libraryStats: null as LibraryStats | null,
   photos: {
     available: false,
@@ -1665,6 +1678,9 @@ function navigate(stack: Crumb[], how: "visit" | "history" = "visit") {
     if (visits.back.length > VISITS_KEPT) visits.back.shift();
     visits.forward = [];
   }
+  // What an action in Papelera or Enlaces couldn't do is said until you
+  // leave the view.
+  if (crumbKey(currentCrumb()) !== crumbKey(stack[stack.length - 1])) state.rowErrors.clear();
   state.stack = stack;
   state.selected.clear();
   state.anchor = null;
@@ -1760,10 +1776,12 @@ function sizeOf(entry: Entry): number {
 }
 
 /** Its date for a column: a file's date or when it was added; in Papelera,
- * when it was deleted and when O2 deletes it for good. */
+ * when it was deleted and when O2 deletes it for good; in Enlaces, when a
+ * link to files was made (O2 doesn't say it of a folder's). */
 function dateOf(entry: Entry, key: "date" | "added" = "date"): number | null {
   if (entry.kind === "file") return timeOf(key === "added" ? entry.file.added : entry.file.date);
   if (entry.kind === "trash") return timeOf(key === "added" ? entry.item.expires : entry.item.deleted);
+  if (entry.kind === "share") return key === "date" ? timeOf(entry.link.created) : null;
   return null;
 }
 
@@ -2034,9 +2052,12 @@ function selectedShares(): ShareEntry[] {
   );
 }
 
-/** A shared folder's name: its own, or the last part of its path. */
-function shareName(link: FolderLink): string {
-  return link.foldername || (link.path ? lastSegment(link.path) : link.url);
+/** A link's name: its folder's (or the last part of its path), or its
+ * first file's. */
+function shareName(link: ListedLink): string {
+  if (link.name) return link.name;
+  if (link.path) return lastSegment(link.path);
+  return link.folder ? link.url : plural(link.count ?? 1, "archivo", "archivos");
 }
 
 // ---------- File list ----------
@@ -2101,7 +2122,13 @@ function entryKind(entry: Entry): { icon: IconName; kind: string; folder: boolea
     const [glyph, kind] = TRASH_KINDS[entry.item.mediatype ?? ""] ?? fileKind(entry.name);
     return { icon: glyph, kind, folder: false };
   }
-  if (entry.kind === "share") return folder("folder", "carpeta compartida");
+  if (entry.kind === "share") {
+    const link = entry.link;
+    if (link.folder) return folder("folder", "enlace a una carpeta");
+    // A file in parts is one file.
+    if ((link.count ?? 1) > 1 && !link.parts) return { icon: "images", kind: "enlace a archivos", folder: false };
+    return { icon: fileKind(entry.name)[0], kind: "enlace a un archivo", folder: false };
+  }
   if (entry.kind === "virtual") {
     const kinds: Record<string, [IconName, string]> = {
       camera: ["camera", "vista de fotos"],
@@ -2174,8 +2201,8 @@ function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: 
   tr.append(size, deleted, expires, actions);
 }
 
-/** A row of Enlaces compartidos: the folder, where it is, its visits, and
- * copying or removing its link. */
+/** A row of Enlaces compartidos: what it shares, where a folder is and its
+ * visits, when a link to files was made, and copying or removing it. */
 function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
   const link = entry.link;
   const path = cell("col-path");
@@ -2183,6 +2210,8 @@ function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
   path.title = link.url;
   const uses = cell("col-size");
   uses.textContent = link.uses == null ? "—" : link.uses.toLocaleString("es-ES");
+  const created = cell("col-date");
+  created.textContent = formatDate(link.created);
   const actions = cell("col-actions");
   const box = document.createElement("div");
   box.className = "row-actions";
@@ -2191,7 +2220,36 @@ function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
     makeAction("link-2-off", `Dejar de compartir ${entry.name}`, () => void unshareEntries([entry]), true),
   );
   actions.appendChild(box);
-  tr.append(path, uses, actions);
+  tr.append(path, uses, created, actions);
+}
+
+/** A link to files' picture, once it loads: a link O2 no longer signs
+ * leaves the icon. */
+function showLinkThumbnail(glyph: HTMLElement, url: string) {
+  const image = new Image();
+  image.className = "row-thumb";
+  image.alt = "";
+  image.decoding = "async";
+  image.onload = () => {
+    if (!glyph.isConnected) return;
+    glyph.replaceChildren(image);
+    glyph.classList.add("has-thumb");
+  };
+  image.src = url;
+}
+
+/** What a row says after its name while an action works on it
+ * («Quitando…»), or why the last one couldn't (Papelera, Enlaces). */
+function rowStatePill(key: string): HTMLElement | null {
+  const working = state.working.get(key);
+  const failed = working ? undefined : state.rowErrors.get(key);
+  if (!working && !failed) return null;
+  const pill = document.createElement("span");
+  pill.className = `pill ${working ? "working" : "warning"}`;
+  const text = working ?? failed!.split("\n")[0];
+  pill.append(icon(working ? "loader-circle" : "circle-alert", "xs"), text);
+  if (failed) pill.title = failed;
+  return pill;
 }
 
 function renderRow(entry: Entry): HTMLTableRowElement {
@@ -2237,6 +2295,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   glyph.className = `row-icon${kind.folder ? " is-folder" : ""}`;
   glyph.appendChild(icon(kind.icon));
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
+  if (entry.kind === "share" && entry.link.thumbnail) showLinkThumbnail(glyph, entry.link.thumbnail);
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = song ? songTitle(entry) : entry.name;
@@ -2280,6 +2339,19 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.className = "name-meta";
     meta.textContent = plural(entry.folder.files, "archivo", "archivos");
     wrap.appendChild(meta);
+  } else if (entry.kind === "share" && !entry.link.folder && !entry.link.parts && (entry.link.count ?? 1) > 1) {
+    // A link to several files goes by its first: how many it has.
+    const meta = document.createElement("span");
+    meta.className = "name-meta";
+    meta.textContent = `y ${plural((entry.link.count ?? 1) - 1, "archivo más", "archivos más")}`;
+    wrap.appendChild(meta);
+  }
+  if (entry.kind === "share" && entry.link.parts) {
+    const pill = document.createElement("span");
+    pill.className = "pill";
+    pill.append(icon("puzzle", "xs"), "En partes");
+    pill.title = "Archivo dividido por el CLI en partes .001: el enlace las tiene todas";
+    wrap.appendChild(pill);
   }
   if (entry.kind === "file" && entry.file.chunked) {
     // In parts: said in words, with an icon; amber when one is missing.
@@ -2292,6 +2364,11 @@ function renderRow(entry: Entry): HTMLTableRowElement {
         ? "Archivo dividido por el CLI en partes .001; la app lo descarga unido"
         : "Archivo dividido automáticamente para superar el límite de 4 GB";
     wrap.appendChild(pill);
+  }
+  if (entry.kind === "trash" || entry.kind === "share") {
+    const pill = rowStatePill(entry.key);
+    if (pill) wrap.appendChild(pill);
+    tr.classList.toggle("working", state.working.has(entry.key));
   }
   nameCell.appendChild(wrap);
   if (entry.kind === "trash") {
@@ -2456,7 +2533,7 @@ function describeListing(entries: Entry[], shown: number): string {
     const total = listing.shares.length;
     if (!total) return "";
     return [
-      plural(entries.length, "carpeta compartida", "carpetas compartidas"),
+      plural(entries.length, "enlace", "enlaces"),
       filtered ? `de ${total.toLocaleString("es-ES")}` : "",
     ]
       .filter(Boolean)
@@ -2516,13 +2593,14 @@ function describeListing(entries: Entry[], shown: number): string {
 }
 
 /** The table's columns, named as each view needs: Papelera's dates are when
- * it was deleted and when O2 deletes it for good; Enlaces has the folder's
- * path and how many times its link was used. */
+ * it was deleted and when O2 deletes it for good; Enlaces has a folder's
+ * path and how many times its link was used, and when a link to files was
+ * made. */
 const NO_COLUMNS = { track: "", artist: "", album: "", duration: "" } as const;
 const TABLE_HEADS: Record<TableKind, Record<"track" | "name" | "artist" | "album" | "path" | "size" | "date" | "added" | "duration", string>> = {
   files: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Fecha", added: "Añadido" },
   trash: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Borrado", added: "Se borra" },
-  shares: { ...NO_COLUMNS, name: "Carpeta", path: "Ruta", size: "Usos", date: "", added: "" },
+  shares: { ...NO_COLUMNS, name: "Nombre", path: "Ruta", size: "Usos", date: "Creado", added: "" },
   // Música by the songs' tags (critica.md R4); an album without its own name.
   music: { track: "#", name: "Título", artist: "Artista", album: "Álbum", duration: "Duración", path: "", size: "", date: "", added: "" },
   album: { track: "#", name: "Título", artist: "Artista", album: "", duration: "Duración", path: "", size: "", date: "", added: "" },
@@ -2533,7 +2611,8 @@ const COLUMN_TITLES: Record<string, string> = {
   "files:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "documents:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "trash:added": "Cuándo lo borra O2 para siempre",
-  "shares:size": "Veces que se ha abierto el enlace",
+  "shares:size": "Veces que se ha abierto el enlace de una carpeta",
+  "shares:date": "Cuándo se creó el enlace a archivos (O2 no lo dice de las carpetas)",
   "music:track": "Número de pista en su álbum",
   "album:track": "Número de pista en su álbum",
 };
@@ -2692,8 +2771,8 @@ function emptyTexts(view: string): [string, string] {
       ];
     case SHARES_VIEW:
       return [
-        "No hay carpetas compartidas.",
-        "Comparte una con clic derecho › Compartir enlace…. Los enlaces a archivos sueltos no se listan.",
+        "No hay enlaces compartidos.",
+        "Comparte una carpeta o un archivo con clic derecho › Compartir enlace….",
       ];
     case "labels:moments":
       return [`${serviceShort()} no ha creado momentos todavía.`, "Los crea a partir de las fechas de tus fotos."];
@@ -4527,6 +4606,7 @@ function updateSelection() {
   for (const id of ["#selection-restore", "#selection-delete"]) {
     ($(id) as HTMLButtonElement).disabled = trash.busy;
   }
+  ($("#selection-unshare") as HTMLButtonElement).disabled = links.busy;
   setText($("#selection-copy-link-text"), entries.length > 1 ? "Copiar enlaces" : "Copiar enlace");
 }
 
@@ -4542,10 +4622,7 @@ function renderStatus(entries: Entry[]) {
   }
   const kind = viewKind();
   const count = document.createElement("strong");
-  count.textContent =
-    kind === "shares"
-      ? plural(entries.length, "seleccionada", "seleccionadas")
-      : plural(entries.length, "seleccionado", "seleccionados");
+  count.textContent = plural(entries.length, "seleccionado", "seleccionados");
   const parts = [` de ${selectableKeys().length.toLocaleString("es-ES")}`];
   if (kind !== "shares") parts.push(` · ${formatSize(entries.reduce((sum, entry) => sum + sizeOf(entry), 0))}`);
   text.replaceChildren(count, parts.join(""));
@@ -4946,13 +5023,13 @@ function trashMenu(): MenuEntry[] {
 function sharesMenu(): MenuEntry[] {
   const entries = selectedShares();
   const items: MenuEntry[] = [];
-  if (entries.length === 1) {
+  if (entries.length === 1 && entries[0].link.folder) {
     items.push({ label: "Abrir la carpeta", icon: "folder-open", hint: "↩", run: () => openSharedFolder(entries[0].link) }, "separator");
   }
   items.push(
     { label: entries.length > 1 ? "Copiar enlaces" : "Copiar enlace", icon: "copy", run: () => void copyLinks(entries) },
     "separator",
-    { label: "Dejar de compartir", icon: "link-2-off", danger: true, run: () => void unshareEntries(entries) },
+    { label: "Dejar de compartir…", icon: "link-2-off", danger: true, disabled: links.busy, run: () => void unshareEntries(entries) },
   );
   return items;
 }
@@ -7484,7 +7561,7 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
     };
   }
   if (view === SHARES_VIEW) {
-    return { ...own, shares: await invoke<FolderLink[]>("list_shares") };
+    return { ...own, shares: await invoke<ListedLink[]>("list_shares") };
   }
   if (!view.startsWith(SEARCH)) {
     return invoke<LogicalListing>("list_dir", {
@@ -9521,8 +9598,9 @@ async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
   }
 }
 
-/** The folder link on show in «Enlace para compartir», to remove it. */
-let sharedFolderLink: number | null = null;
+/** The link on show in «Enlace para compartir», to remove it: a folder's
+ * or one to files, `unshare` takes either. */
+let sharedLink: { id: number; name: string } | null = null;
 
 async function shareEntry(entry: FolderEntry | FileEntry) {
   if (cantAddress(entry)) return;
@@ -9531,11 +9609,10 @@ async function shareEntry(entry: FolderEntry | FileEntry) {
   try {
     const link = await invoke<SharedLink>("share_entry", { id, splitPath });
     finishOperation(operation, "Enlace creado");
-    sharedFolderLink = link.folder ? link.id : null;
+    sharedLink = { id: link.id, name: entry.name };
     $("#share-what").textContent = `«${entry.name}»`;
     ($("#share-url") as HTMLInputElement).value = link.url;
     $("#share-error").textContent = "";
-    $("#share-remove").classList.toggle("hidden", !link.folder);
     $("#share-modal").classList.remove("hidden");
     ($("#share-url") as HTMLInputElement).select();
   } catch (error) {
@@ -9546,7 +9623,7 @@ async function shareEntry(entry: FolderEntry | FileEntry) {
 
 function hideShare() {
   $("#share-modal").classList.add("hidden");
-  sharedFolderLink = null;
+  sharedLink = null;
 }
 
 /** Copy the text of `input`, or leave it selected to copy by hand. */
@@ -9572,7 +9649,7 @@ async function removeSharedLink(linkId: number): Promise<boolean> {
 }
 
 /** Open a shared folder from Enlaces compartidos, by its path. */
-function openSharedFolder(link: FolderLink) {
+function openSharedFolder(link: ListedLink) {
   if (!link.path) return;
   navigate(stackForPath(link.path, link.folderid));
 }
@@ -9589,37 +9666,72 @@ async function copyLinks(entries: ShareEntry[]) {
   }
 }
 
-/** Remove these folders' public links. More than one, after asking. */
+/** Ask before removing links: one removed can't be had again (sharing
+ * again makes another). */
+function confirmUnshare(names: string[]): Promise<boolean> {
+  return confirm(
+    names.length === 1
+      ? `¿Dejar de compartir «${names[0]}»? Quien tenga el enlace ya no podrá abrirlo, y no se puede recuperar: si lo vuelves a compartir, el enlace será otro.`
+      : `¿Dejar de compartir ${plural(names.length, "enlace", "enlaces")}? Quien los tenga ya no podrá abrirlos, y no se pueden recuperar: si los vuelves a compartir, los enlaces serán otros.`,
+    { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
+  );
+}
+
+/** While links are being removed, «Dejar de compartir» is off. */
+const links = { busy: false };
+
+/** Remove these public links, after asking, one after another: each row
+ * says so meanwhile and leaves the list once it's gone; one that couldn't
+ * stays, with why, and so does its selection. An ended session stops the
+ * rest. */
 async function unshareEntries(entries: ShareEntry[]) {
-  if (!entries.length) return;
-  if (
-    entries.length > 1 &&
-    !(await confirm(
-      `¿Dejar de compartir ${plural(entries.length, "carpeta", "carpetas")}? Sus enlaces dejarán de funcionar.`,
-      { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
-    ))
-  ) {
-    return;
-  }
-  const gone = new Set<number>();
+  if (!entries.length || links.busy) return;
+  if (!(await confirmUnshare(entries.map((entry) => entry.name)))) return;
+  links.busy = true;
   for (const entry of entries) {
-    try {
-      await invoke("unshare_link", { linkId: entry.link.id });
-      gone.add(entry.link.id);
-    } catch (error) {
-      reportError(error);
-      break;
+    state.rowErrors.delete(entry.key);
+    state.working.set(entry.key, "Dejando de compartir…");
+  }
+  renderListing();
+  const gone = new Set<string>();
+  const failed: { name: string; error: string }[] = [];
+  try {
+    for (const entry of entries) {
+      try {
+        await invoke("unshare_link", { linkId: entry.link.id });
+        gone.add(entry.key);
+      } catch (error) {
+        const message = String(error);
+        failed.push({ name: entry.name, error: message });
+        state.rowErrors.set(entry.key, message);
+        if (isSessionError(message)) break;
+      } finally {
+        state.working.delete(entry.key);
+        // Out of the list at once; O2 has it gone too.
+        if (state.listing?.shares) {
+          state.listing.shares = state.listing.shares.filter((link) => !gone.has(`share:${link.id}`));
+          entriesCache.listing = null;
+        }
+        for (const key of gone) state.selected.delete(key);
+        renderListing();
+      }
     }
+  } finally {
+    // The ones an ended session left untried: as they were.
+    for (const entry of entries) state.working.delete(entry.key);
+    links.busy = false;
+    renderListing();
   }
   if (gone.size) {
     toast(gone.size === 1 ? "El enlace ya no funciona" : `${gone.size} enlaces ya no funcionan`, "success");
   }
-  // Out of the list at once; O2 has them gone too.
-  if (state.listing?.shares) {
-    state.listing.shares = state.listing.shares.filter((link) => !gone.has(link.id));
-    entriesCache.listing = null;
-    state.selected = new Set([...state.selected].filter((key) => !gone.has(Number(key.slice("share:".length)))));
-    renderListing();
+  if (failed.length) {
+    const why = failed[0].error.split("\n")[0];
+    reportError(
+      failed.length === 1
+        ? `«${failed[0].name}» sigue compartido: ${why}`
+        : `${plural(failed.length, "enlace sigue", "enlaces siguen")} compartidos. ${why}`,
+    );
   }
 }
 
@@ -11307,7 +11419,9 @@ async function bootstrap() {
   $("#share-copy").addEventListener("click", () => void copyFrom($("#share-url") as HTMLInputElement));
   $("#share-close").addEventListener("click", hideShare);
   $("#share-remove").addEventListener("click", async () => {
-    if (sharedFolderLink != null && (await removeSharedLink(sharedFolderLink))) hideShare();
+    const link = sharedLink;
+    if (!link || !(await confirmUnshare([link.name]))) return;
+    if (await removeSharedLink(link.id)) hideShare();
   });
   // Sidebar
   $("#sidebar-nav").addEventListener("keydown", onSidebarKey);

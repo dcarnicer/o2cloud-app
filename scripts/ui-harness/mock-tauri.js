@@ -37,6 +37,8 @@
       services: ["o2", "movistar"],
       faces: "on",
       renewing: false,
+      // Enlaces: los que no se pueden quitar, con su error, por ID.
+      unshareFails: {},
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -837,7 +839,12 @@
       }
       return out;
     },
-    list_shares: () => (C.emptyShares ? [] : F.shares),
+    list_shares: () =>
+      C.emptyShares
+        ? []
+        : F.shares.map(({ thumbnailSeed, ...link }) =>
+            thumbnailSeed ? { ...link, thumbnail: sceneSvg(thumbnailSeed, 320, 240) } : link,
+          ),
     share_entry: ({ id }) => {
       const folder = folders.get(Number(id));
       return {
@@ -847,7 +854,11 @@
         folder: !!folder,
       };
     },
-    unshare_link: () => null,
+    unshare_link: ({ linkId }) => {
+      const why = C.unshareFails[linkId];
+      if (why) throw why;
+      return null;
+    },
     trash_list: () => (C.emptyTrash ? { items: [], trash_size: 0, trash_expiry_minutes: 86_400, truncated: false } : F.trash),
     trash_restore: ({ items }) => ({ done: items, failed: [], warnings: [] }),
     trash_delete: ({ items }) => ({ done: items, failed: [], warnings: [] }),

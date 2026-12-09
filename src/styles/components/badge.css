@@ -1,7 +1,9 @@
 /*
  * Estado en línea de una fila (.pill): una palabra con su icono, sin
  * pastilla de color. «Incompleto» (falta una parte), en ámbar; «En partes»,
- * en gris. (El chip de sesión de la barra superior ya no existe: fase 3B.)
+ * en gris. En Papelera y Enlaces, lo que se está haciendo con la fila
+ * («Restaurando…», con el indicador girando), en gris, o por qué no se pudo,
+ * en ámbar. (El chip de sesión de la barra superior ya no existe: fase 3B.)
  */
 
 /* After a file's name: a word, not a coloured pill; it gives way before the
@@ -21,4 +23,10 @@
 
 .pill.warning {
   color: var(--ui-warning-fg);
+}
+
+/* An action working on the row (Papelera, Enlaces): what it does, with the
+   loader going round (still with reduced motion: reduced-motion.css). */
+.pill.working .icon {
+  animation: spin var(--ui-duration-ambient) var(--ui-ease-linear) infinite;
 }

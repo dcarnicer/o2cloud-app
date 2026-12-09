@@ -5612,7 +5612,7 @@ pub struct SharedLink {
     pub id: u64,
     pub url: String,
     pub path: Option<String>,
-    /// True for a folder's link, which the app offers to remove.
+    /// True for a folder's link; else one to files.
     pub folder: bool,
 }
 
@@ -5631,6 +5631,12 @@ struct LinkItem {
     /// How many times a folder's link was opened.
     #[serde(default)]
     uses: Option<u64>,
+    /// How many files a link to files has.
+    #[serde(default)]
+    count: Option<u64>,
+    /// A signed link to the picture of a link to files' first file.
+    #[serde(default)]
+    thumbnail: Option<String>,
 }
 
 impl LinkItem {
@@ -5676,33 +5682,60 @@ pub async fn share_entry(
         .map_err(|err| explain_organize_error(&err))
 }
 
-/// A folder's public link (`o2cloud shares --json`), as the front reads it.
+/// A public link `o2cloud shares --json` lists, as the front reads it: a
+/// folder's, or (CLI 2.2) one to files.
 #[derive(Serialize, Debug, PartialEq)]
-pub struct FolderLink {
+pub struct ListedLink {
     pub id: u64,
     pub url: String,
+    /// A folder's link; else one to files.
+    pub folder: bool,
+    /// The folder's name, or a link to files' first file's; a file the CLI
+    /// split in parts by its own name (`parts`).
+    pub name: Option<String>,
+    /// A folder's link: how many times it was opened, and the folder.
     pub uses: Option<u64>,
     pub folderid: Option<u64>,
     pub path: Option<String>,
-    pub foldername: Option<String>,
+    /// A link to files: how many it has, when it was made (ISO 8601), and
+    /// its first file's picture (only the services' own links).
+    pub count: Option<u64>,
+    pub created: Option<String>,
+    pub thumbnail: Option<String>,
+    /// Its files are, by their names, the parts of one file the CLI split
+    /// (`name.001`, `name.002`, …): sharing that file shares them all.
+    pub parts: bool,
 }
 
-/// The folders' links `shares` lists. Since CLI 2.2 it lists links to
-/// files too; the app's «Enlaces compartidos» is its shared folders, as it
-/// was with 1.x (which only listed those), so those are left out.
-fn folder_links(shares: Envelope<LinkItem, serde_json::Value>) -> Vec<FolderLink> {
+/// The links `shares` lists: the folders' (all the app listed with CLI
+/// 1.x) and, since CLI 2.2, the ones to files.
+fn listed_links(shares: Envelope<LinkItem, serde_json::Value>) -> Vec<ListedLink> {
     shares
         .items
         .into_iter()
-        .filter(|link| link.item.kind == Some(Kind::Link) && link.is_folder_link())
+        .filter(|link| link.item.kind == Some(Kind::Link))
         .filter_map(|link| {
-            Some(FolderLink {
+            let folder = link.is_folder_link();
+            let count = link.count;
+            // `share` of a file in parts makes one link to all its parts,
+            // which `shares` names by the first.
+            let whole = (!folder && count.unwrap_or(1) > 1)
+                .then(|| link.item.name.as_deref().and_then(transfer::cli_part_name))
+                .flatten()
+                .filter(|(_, number)| *number == 1)
+                .map(|(base, _)| base);
+            Some(ListedLink {
                 id: link.item.id()?,
                 url: link.url?,
+                folder,
+                parts: whole.is_some(),
+                name: whole.or(link.item.name),
                 uses: link.uses,
                 folderid: link.item.folderid,
                 path: link.item.path,
-                foldername: link.item.name,
+                count,
+                created: link.item.created,
+                thumbnail: o2_link(link.thumbnail),
             })
         })
         .collect()
@@ -5712,16 +5745,17 @@ fn folder_links(shares: Envelope<LinkItem, serde_json::Value>) -> Vec<FolderLink
 pub async fn list_shares(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> Result<Vec<FolderLink>, String> {
+) -> Result<Vec<ListedLink>, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec!["shares".to_string(), "--json".to_string()];
-    Ok(folder_links(
+    Ok(listed_links(
         cli::run_envelope_ok(&app, &cli_path, &args).await?,
     ))
 }
 
-/// Remove a folder's public link, by the link's ID (`o2cloud unshare`).
+/// Remove a public link, a folder's or one to files, by the link's ID
+/// (`o2cloud unshare`). What it pointed to stays.
 #[tauri::command]
 pub async fn unshare_link(
     app: AppHandle,
@@ -7152,12 +7186,12 @@ mod tests {
             let (code, out) = run(&["mv", &id.to_string(), "/", "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
 
-            // The folders' links read as the app expects; the file's (CLI
-            // 2.2) is left out of them.
+            // The links read as the app expects; the file's (CLI 2.2) is
+            // among them, as a link to files.
             let (code, out) = run(&["shares", "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
-            let links = folder_links(crate::cli_schema::parse_envelope(&out.stdout).unwrap());
-            assert!(links.iter().all(|folder_link| folder_link.id != link.id));
+            let links = listed_links(crate::cli_schema::parse_envelope(&out.stdout).unwrap());
+            assert!(links.iter().any(|listed| listed.id == link.id && !listed.folder));
             // Removed by its ID, as 2.2 can.
             let (code, out) = run(&["unshare", &link.id.to_string(), "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
@@ -7674,23 +7708,97 @@ mod tests {
         .unwrap();
         assert!(shared_link(none).is_err());
 
-        // `shares`: the folders' links, as the app listed them with 1.x;
-        // the two to files (2.2) are left out.
-        let links = folder_links(cli2_envelope("shares.json"));
+        // `shares`: the folders' links and (2.2) the ones to files.
+        let links = listed_links(cli2_envelope("shares.json"));
         assert_eq!(
             links,
-            [FolderLink {
-                id: 401,
-                url: "https://cloud.o2online.es/share/fixture-folder-401".into(),
-                uses: Some(3),
-                folderid: Some(2),
-                path: Some("/Fotos".into()),
-                foldername: Some("Fotos".into()),
-            }]
+            [
+                ListedLink {
+                    id: 401,
+                    url: "https://cloud.o2online.es/share/fixture-folder-401".into(),
+                    folder: true,
+                    name: Some("Fotos".into()),
+                    uses: Some(3),
+                    folderid: Some(2),
+                    path: Some("/Fotos".into()),
+                    count: None,
+                    created: None,
+                    thumbnail: None,
+                    parts: false,
+                },
+                ListedLink {
+                    id: 402,
+                    url: "https://cloud.o2online.es/share/fixture-files-402".into(),
+                    folder: false,
+                    name: Some("a.jpg".into()),
+                    uses: None,
+                    folderid: None,
+                    path: None,
+                    count: Some(1),
+                    created: Some("2026-11-30T08:15:00Z".into()),
+                    thumbnail: Some(
+                        "https://cloud.o2online.es/sapi/download/picture?action=get&k=thumb-101-s"
+                            .into()
+                    ),
+                    parts: false,
+                },
+                // A file in parts (`share-parts.json` made it): by its
+                // name, not its first part's.
+                ListedLink {
+                    id: 403,
+                    url: "https://cloud.o2online.es/share/fixture-files-403".into(),
+                    folder: false,
+                    name: Some("vacaciones.mov".into()),
+                    uses: None,
+                    folderid: None,
+                    path: None,
+                    count: Some(2),
+                    created: Some("2026-12-01T09:00:00Z".into()),
+                    thumbnail: None,
+                    parts: true,
+                },
+            ]
         );
-        let front = serde_json::to_value(&links[0]).unwrap();
-        assert_eq!(front["foldername"], "Fotos");
-        assert!(folder_links(cli2_envelope("shares-empty.json")).is_empty());
+        let front = serde_json::to_value(&links[1]).unwrap();
+        assert_eq!(
+            front,
+            serde_json::json!({
+                "id": 402,
+                "url": "https://cloud.o2online.es/share/fixture-files-402",
+                "folder": false,
+                "name": "a.jpg",
+                "uses": null,
+                "folderid": null,
+                "path": null,
+                "count": 1,
+                "created": "2026-11-30T08:15:00Z",
+                "thumbnail": "https://cloud.o2online.es/sapi/download/picture?action=get&k=thumb-101-s",
+                "parts": false,
+            })
+        );
+        assert!(listed_links(cli2_envelope("shares-empty.json")).is_empty());
+
+        // A `.001` alone, or the first of files that aren't its parts, is
+        // what it says; a picture from elsewhere doesn't reach the page.
+        let raw = |name: &str, count: u64, thumbnail: &str| {
+            crate::cli_schema::parse_envelope::<LinkItem, serde_json::Value>(&format!(
+                r#"{{"schema":2,"command":"shares","run":"r","items":[{{"kind":"link","ids":[9],"url":"https://cloud.o2online.es/share/x","target_kind":"file","count":{count},"name":"{name}","thumbnail":"{thumbnail}"}}],"summary":{{}}}}"#
+            ))
+            .unwrap()
+        };
+        let one = &listed_links(raw("notas.001", 1, "https://evil.example/t.jpg"))[0];
+        assert_eq!(
+            (one.name.as_deref(), one.parts, one.thumbnail.as_deref()),
+            (Some("notas.001"), false, None)
+        );
+        let second = &listed_links(raw("notas.002", 3, "http://cloud.o2online.es/t.jpg"))[0];
+        assert_eq!(
+            (second.name.as_deref(), second.parts, second.thumbnail.as_deref()),
+            (Some("notas.002"), false, None)
+        );
+        let own = &listed_links(raw("serie.mkv.001", 3, "https://micloud.movistar.es/t.jpg"))[0];
+        assert_eq!((own.name.as_deref(), own.parts), (Some("serie.mkv"), true));
+        assert_eq!(own.thumbnail.as_deref(), Some("https://micloud.movistar.es/t.jpg"));
 
         // `unshare`: done, or the CLI's words for a link that isn't there.
         let removed: Envelope<Item, serde_json::Value> = cli2_envelope("unshare-folder-link.json");
