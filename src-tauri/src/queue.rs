@@ -386,16 +386,25 @@ impl QueueView {
     /// a missing disk leaves it waiting. Whether it was still in the queue
     /// to take the outcome.
     pub fn finish(&mut self, id: &str, outcome: &Outcome) -> bool {
-        if outcome.session_expired && self.paused.is_none() {
+        // Set aside for a session of its service as it ended (the session
+        // changed service meanwhile): its end mustn't pause the queue of the
+        // service now in use, and a result it did reach still counts.
+        let set_aside = self.job_mut(id).is_some_and(|job| job.waits_for_service());
+        if outcome.session_expired && self.paused.is_none() && !set_aside {
             self.paused = Some(Paused::Session);
         }
         let Some(job) = self.job_mut(id) else {
             return false;
         };
+        let reached_an_end =
+            set_aside && !outcome.other_service && !outcome.session_expired && !outcome.missing;
         // Running, or put back by a pause that came as it ended: what it
         // did counts. (One a pause did stop never gets here.)
-        if !matches!(job.state, JobState::Running | JobState::Queued) {
+        if !matches!(job.state, JobState::Running | JobState::Queued) && !reached_an_end {
             return false;
+        }
+        if reached_an_end {
+            job.waits_for = None;
         }
         if outcome.other_service {
             // Its service's session is gone (or the app had a stale idea of
@@ -1182,6 +1191,51 @@ mod tests {
         }
         assert_eq!(ran, (0..150).map(|i| format!("j{i}")).collect::<Vec<_>>());
         assert!(again.jobs.iter().all(|job| job.state == JobState::Done));
+    }
+
+    #[test]
+    fn an_end_after_the_switch_doesnt_pause_the_new_service_and_counts() {
+        // An O2 job running when the session became Movistar's: set aside.
+        let mut view = QueueView {
+            jobs: vec![upload("o2", "/a"), upload("done-o2", "/b")],
+            ..QueueView::default()
+        };
+        let mut movistar = upload("m", "/c");
+        movistar.service = Some(Service::Movistar);
+        view.jobs.push(movistar);
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "o2");
+        changed(&mut view, |view| view.set_session(Service::Movistar));
+        assert!(view.job_mut("o2").unwrap().waits_for_service());
+        // Its run then ends with O2's session expired: that's O2's, not
+        // Movistar's, so the queue isn't paused and Movistar's job runs.
+        assert!(!view.finish(
+            "o2",
+            &Outcome {
+                session_expired: true,
+                ..Outcome::default()
+            },
+        ));
+        assert_eq!(view.paused, None);
+        assert!(view.job_mut("o2").unwrap().waits_for_service());
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "m");
+        // One that did finish as the switch came counts as done: it isn't
+        // uploaded again when O2's session is back.
+        let mut view = QueueView {
+            jobs: vec![upload("o2", "/a")],
+            ..QueueView::default()
+        };
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "o2");
+        changed(&mut view, |view| view.set_session(Service::Movistar));
+        assert!(view.finish(
+            "o2",
+            &Outcome {
+                ok: true,
+                message: "Subido".into(),
+                ..Outcome::default()
+            },
+        ));
+        let job = view.job_mut("o2").unwrap();
+        assert_eq!((job.state, job.waits_for), (JobState::Done, None));
     }
 
     #[test]

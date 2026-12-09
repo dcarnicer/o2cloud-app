@@ -133,10 +133,13 @@ const OTHER_SERVICE_NOW: &str =
 fn note_service(app: &AppHandle, service: Service) {
     service::set_current(service);
     let state = app.state::<AppState>();
+    // The app's idea of the service first, then the queue's: a lane that
+    // starts a job of the new service as the queue learns it must find the
+    // app agreeing (`run_job` checks it), or it would set it aside.
+    let before = state.service.write().unwrap().replace(service);
     if state.queue.session() != Some(service) {
         state.queue.set_session(app, service);
     }
-    let before = state.service.write().unwrap().replace(service);
     if before == Some(service) {
         return;
     }
@@ -1020,10 +1023,6 @@ async fn record_library_uploads(
     if uploads.is_empty() {
         return Ok(());
     }
-    // One writer at a time: another sync must not delete the file this
-    // upload is about to remember, and the library can't change service
-    // meanwhile (`use_library_of` swaps it under this lock too).
-    let _guard = state.library_sync_lock.lock().await;
     // If a previous snapshot failed, publish a full one: a delta would leave
     // the earlier entries unpublished. Otherwise the batch is enough.
     let delta = {
@@ -1034,6 +1033,11 @@ async fn record_library_uploads(
             Some(library.snapshot_from_uploads(&uploads))
         }
     };
+    // Remembered at once, as up to 1.0.1: not after waiting for a long
+    // library task (indexing manifests holds the lock for minutes), or
+    // quitting meanwhile would lose them. The write guard keeps this apart
+    // from `use_library_of`'s swap, and `add_uploads_for` puts them in the
+    // library of the job's service whichever is current.
     let into_current = {
         let mut library = state.library.write().unwrap();
         add_uploads_for(&mut library, service, uploads, || {
@@ -1041,6 +1045,18 @@ async fn record_library_uploads(
         })?
     };
     if !into_current {
+        return Ok(());
+    }
+    // One snapshot writer at a time: another sync must not delete the file
+    // this upload is about to remember.
+    let _guard = state.library_sync_lock.lock().await;
+    // The library changed service while this waited for the lock: the
+    // entries are saved in their own file; leave its snapshot for its next
+    // sync rather than publish it into this account.
+    if state.library.read().unwrap().service() != service {
+        let mut library = UploadLibrary::load(app, service);
+        library.mark_snapshot_pending();
+        library.save()?;
         return Ok(());
     }
     let folder_id = {

@@ -1878,3 +1878,20 @@ Con cuentas **reales** (O2 Cloud y Movistar Cloud):
   - `~/Library/Caches/es.dabi.o2cloud/o2cloud/library/`
 - Las carpetas de prueba en la papelera cuentan para el límite de 10.000: borrarlas
   para siempre (Papelera de la app, o `o2cloud trash rm folder:<id>`).
+
+Segunda revisión independiente (9 dic) de `d384abb`: para quien solo usa O2, la cola se
+comporta igual que en la 1.0.1 (400 secuencias aleatorias comparadas con la cola de la
+1.0.1: mismos estados, mensajes y resultados); `--service o2` no rompe sesiones de la
+1.0.x ni las que se renuevan solas. Arreglado después de ella:
+
+- [x] El inicio de sesión de O2 toma las cookies exactamente como en la 1.0.1 (si el
+      host no las ha puesto, la primera de `o2online.es`); el criterio estricto (host o
+      todo el dominio, nunca las páginas de inicio de sesión) solo para Movistar.
+- [x] Una subida terminada se apunta en la biblioteca al momento, como en la 1.0.1, no
+      después de esperar a otra tarea larga de la biblioteca; si el servicio cambió
+      mientras esperaba, su instantánea queda pendiente en la biblioteca de su servicio.
+- [x] Un trabajo apartado al cambiar de servicio que termina con la sesión caducada ya
+      no pausa la cola del otro servicio, y uno que terminó justo al cambiar cuenta como
+      hecho (test `an_end_after_the_switch_doesnt_pause_the_new_service_and_counts`).
+- [x] `note_service` actualiza el servicio de la app antes que el de la cola.
+- [ ] Con la release: iniciar sesión en O2 (la de cada día) sigue igual.

@@ -120,6 +120,12 @@ impl Service {
     /// and the CLI must get the service's. One of the host's still empty is
     /// waited for (`None`: the window is polled again), not replaced by
     /// another's, as up to 1.0.1.
+    ///
+    /// O2 Cloud keeps exactly 1.0.1's fallback when its host has none: the
+    /// first of that name set anywhere in `o2online.es`. The session's come
+    /// from the host (as the CLI reads them), so it shouldn't matter, but
+    /// O2's login is what every user does daily and it must not change
+    /// untested; the stricter rule is for Movistar Cloud, which is new.
     pub fn cookie<'a>(
         self,
         cookies: impl IntoIterator<Item = (&'a str, Option<&'a str>, &'a str)>,
@@ -140,15 +146,25 @@ impl Service {
                 .collect()
         };
         let host = set_for(self.host());
-        let values = if host.is_empty() {
-            set_for(self.domain())
-        } else {
-            host
-        };
-        values
-            .into_iter()
-            .find(|value| !value.is_empty())
-            .map(str::to_string)
+        if !host.is_empty() {
+            return host
+                .into_iter()
+                .find(|value| !value.is_empty())
+                .map(str::to_string);
+        }
+        match self {
+            // As 1.0.1: the first set anywhere in the domain, if not empty.
+            Service::O2 => named
+                .iter()
+                .find(|(d, _)| d == self.domain() || d.ends_with(&format!(".{}", self.domain())))
+                .map(|(_, value)| *value)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            Service::Movistar => set_for(self.domain())
+                .into_iter()
+                .find(|value| !value.is_empty())
+                .map(str::to_string),
+        }
     }
 }
 
@@ -301,7 +317,14 @@ mod tests {
                 ("JSESSIONID", Some("apiseg.telefonica.es"), "apiseg"),
                 ("JSESSIONID", Some(".apiseg.telefonica.es"), "apiseg-dotted"),
             ];
-            assert_eq!(s.cookie(login_pages, "JSESSIONID"), None, "{s:?}");
+            // O2 keeps 1.0.1's fallback (anything in its domain, here the
+            // login page's); Movistar takes none, and the window is polled
+            // again.
+            let expected = match s {
+                Service::O2 => Some("t3"),
+                Service::Movistar => None,
+            };
+            assert_eq!(s.cookie(login_pages, "JSESSIONID").as_deref(), expected, "{s:?}");
             // The host's, whatever else is there, with or without the dot.
             for host_domain in [host.to_string(), format!(".{host}")] {
                 let cookies = [
@@ -320,7 +343,12 @@ mod tests {
                     ("JSESSIONID", Some("apiseg.telefonica.es"), "apiseg"),
                     ("JSESSIONID", Some(set_for), "domain"),
                 ];
-                assert_eq!(s.cookie(cookies, "JSESSIONID").as_deref(), Some("domain"));
+                let expected = match s {
+                    // 1.0.1: the first in the domain, in the order given.
+                    Service::O2 => "t3",
+                    Service::Movistar => "domain",
+                };
+                assert_eq!(s.cookie(cookies, "JSESSIONID").as_deref(), Some(expected));
             }
             // The host's still empty: waited for, as up to 1.0.1, not
             // replaced by the domain's nor the pages'.
