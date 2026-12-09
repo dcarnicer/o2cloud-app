@@ -298,6 +298,63 @@ pub async fn merge_people(
     run_change(&app, &state, service, LabelChange::Merge { ids, into }).await
 }
 
+/// The most photos one `labels add|remove` run is given: a selection of
+/// thousands goes in runs of this many, each one request to the service
+/// and a command line of a sane length.
+const FILES_PER_RUN: usize = 200;
+
+/// `files`, each once in the order given, in runs of `FILES_PER_RUN`;
+/// some must be given.
+fn file_runs(files: &[u64]) -> Result<Vec<Vec<u64>>, String> {
+    let mut once: Vec<u64> = Vec::with_capacity(files.len());
+    let mut seen = std::collections::HashSet::new();
+    for file in files {
+        if seen.insert(*file) {
+            once.push(*file);
+        }
+    }
+    if once.is_empty() {
+        return Err("No hay fotos seleccionadas.".into());
+    }
+    Ok(once.chunks(FILES_PER_RUN).map(<[u64]>::to_vec).collect())
+}
+
+/// How many photos the `changes` of that kind (`Add` or `Remove`) take.
+fn photos_in(changes: &[LabelChange], adds: bool) -> usize {
+    changes
+        .iter()
+        .map(|change| match change {
+            LabelChange::Add { files, .. } if adds => files.len(),
+            LabelChange::Remove { files, .. } if !adds => files.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The changes of «No es esta persona»: the photos out of `id`, a run of
+/// them at a time.
+fn remove_changes(id: String, files: &[u64]) -> Result<Vec<LabelChange>, String> {
+    Ok(file_runs(files)?
+        .into_iter()
+        .map(|files| LabelChange::Remove {
+            id: id.clone(),
+            files,
+        })
+        .collect())
+}
+
+/// What failed of taking photos out, after `done` of its `changes`.
+fn remove_error(changes: &[LabelChange], done: usize, error: String) -> String {
+    let removed = photos_in(&changes[..done], false);
+    if removed == 0 {
+        return error;
+    }
+    let total = photos_in(changes, false);
+    format!(
+        "Se han quitado {removed} de las {total} fotos; las demás siguen en esta persona: {error}"
+    )
+}
+
 /// Take photos out of a person: «No es esta persona».
 #[tauri::command]
 pub async fn remove_from_person(
@@ -307,32 +364,49 @@ pub async fn remove_from_person(
     files: Vec<u64>,
     service: Service,
 ) -> Result<(), String> {
-    run_change(&app, &state, service, LabelChange::Remove { id, files }).await
+    let changes = remove_changes(id, &files)?;
+    run_changes(&app, &state, service, &changes)
+        .await
+        .map_err(|(done, error)| remove_error(&changes, done, error))
 }
 
-/// The two changes of «Es otra persona…»: the photos into `to` first, then
-/// out of `from`. If taking them out fails they are in both, never in
-/// neither.
-fn move_changes(from: String, to: String, files: Vec<u64>) -> Result<[LabelChange; 2], String> {
+/// The changes of «Es otra persona…», a run of photos at a time: all into
+/// `to` first, then out of `from`. If taking them out fails they are in
+/// both, never in neither.
+fn move_changes(from: String, to: String, files: Vec<u64>) -> Result<Vec<LabelChange>, String> {
     if label_id(&from)? == label_id(&to)? {
         return Err("Ya son de esta persona.".into());
     }
-    Ok([
-        LabelChange::Add {
-            id: to,
-            files: files.clone(),
-        },
-        LabelChange::Remove { id: from, files },
-    ])
+    let runs = file_runs(&files)?;
+    let adds = runs.iter().map(|files| LabelChange::Add {
+        id: to.clone(),
+        files: files.clone(),
+    });
+    let removes = runs.iter().map(|files| LabelChange::Remove {
+        id: from.clone(),
+        files: files.clone(),
+    });
+    Ok(adds.chain(removes).collect())
 }
 
-/// What failed of a move, after `done` of its two changes.
-fn move_error(done: usize, error: String) -> String {
-    if done == 0 {
+/// What failed of a move, after `done` of its `changes`: how far it got.
+fn move_error(changes: &[LabelChange], done: usize, error: String) -> String {
+    let added = photos_in(&changes[..done], true);
+    let removed = photos_in(&changes[..done], false);
+    let total = photos_in(changes, true);
+    if added == 0 {
         error
-    } else {
+    } else if added < total {
+        format!(
+            "{added} de las {total} fotos ya están también en la otra persona, y ninguna se ha quitado de esta: {error}"
+        )
+    } else if removed == 0 {
         format!(
             "Lo elegido ya está también en la otra persona, pero no se ha podido quitar de esta: {error}"
+        )
+    } else {
+        format!(
+            "Lo elegido ya está también en la otra persona, pero solo se han quitado de esta {removed} de las {total} fotos: {error}"
         )
     }
 }
@@ -350,7 +424,7 @@ pub async fn move_to_person(
     let changes = move_changes(from, to, files)?;
     run_changes(&app, &state, service, &changes)
         .await
-        .map_err(|(done, error)| move_error(done, error))
+        .map_err(|(done, error)| move_error(&changes, done, error))
 }
 
 /// One of a person's photos as its picture: «Usar como foto principal».
@@ -440,7 +514,10 @@ mod tests {
             joined(merge(&["202"], "201").unwrap()),
             "labels merge --into 201 --json -- 202"
         );
-        let [add, remove] = move_changes("201".into(), "202".into(), vec![101]).unwrap();
+        let moved = move_changes("201".into(), "202".into(), vec![101]).unwrap();
+        let [add, remove] = &moved[..] else {
+            panic!("{moved:?}");
+        };
         assert_eq!(joined(add.args().unwrap()), "labels add --json -- 202 101");
         assert_eq!(
             joined(remove.args().unwrap()),
@@ -502,22 +579,98 @@ mod tests {
         // A move needs two people, both checked before anything is sent.
         assert!(move_changes("12".into(), "12".into(), vec![5]).is_err());
         assert!(move_changes("12".into(), "-3".into(), vec![5]).is_err());
-        let [add, remove] = move_changes("12".into(), "13".into(), vec![]).unwrap();
-        assert!(add.args().is_err() && remove.args().is_err());
+        assert!(move_changes("12".into(), "13".into(), vec![]).is_err());
+        assert!(remove_changes("12".into(), &[]).is_err());
     }
 
     #[test]
     fn a_move_puts_in_before_it_takes_out() {
-        let [first, second] = move_changes("12".into(), "13".into(), vec![5]).unwrap();
-        assert!(matches!(first, LabelChange::Add { ref id, .. } if id == "13"));
-        assert!(matches!(second, LabelChange::Remove { ref id, .. } if id == "12"));
+        let changes = move_changes("12".into(), "13".into(), vec![5]).unwrap();
+        let [first, second] = &changes[..] else {
+            panic!("{changes:?}");
+        };
+        assert!(matches!(first, LabelChange::Add { id, .. } if id == "13"));
+        assert!(matches!(second, LabelChange::Remove { id, .. } if id == "12"));
         // Failing at the first, nothing changed; at the second, they're in
         // both, and it says so.
-        assert_eq!(move_error(0, "no".into()), "no");
-        let both = move_error(1, "no".into());
+        assert_eq!(move_error(&changes, 0, "no".into()), "no");
+        let both = move_error(&changes, 1, "no".into());
         assert!(
             both.contains("también en la otra persona") && both.ends_with("no"),
             "{both}"
+        );
+    }
+
+    /// The files of each run, as the changes give them.
+    fn runs_of(changes: &[LabelChange]) -> Vec<(&'static str, usize, u64)> {
+        changes
+            .iter()
+            .map(|change| match change {
+                LabelChange::Add { files, .. } => ("add", files.len(), files[0]),
+                LabelChange::Remove { files, .. } => ("remove", files.len(), files[0]),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn many_photos_go_a_run_at_a_time_all_in_before_any_out() {
+        // 450 photos, one of them twice: runs of 200, 200 and 50.
+        let mut files: Vec<u64> = (1..=450).collect();
+        files.push(7);
+        let changes = move_changes("12".into(), "13".into(), files.clone()).unwrap();
+        assert_eq!(
+            runs_of(&changes),
+            [
+                ("add", 200, 1),
+                ("add", 200, 201),
+                ("add", 50, 401),
+                ("remove", 200, 1),
+                ("remove", 200, 201),
+                ("remove", 50, 401),
+            ]
+        );
+        assert!(changes.iter().all(|change| change.args().is_ok()));
+        let removes = remove_changes("12".into(), &files).unwrap();
+        assert_eq!(
+            runs_of(&removes),
+            [
+                ("remove", 200, 1),
+                ("remove", 200, 201),
+                ("remove", 50, 401)
+            ]
+        );
+    }
+
+    #[test]
+    fn says_how_far_a_change_of_many_photos_got() {
+        let files: Vec<u64> = (1..=450).collect();
+        let moved = move_changes("12".into(), "13".into(), files.clone()).unwrap();
+        // Stopped in the second run in: the first 200 are in both.
+        assert_eq!(move_error(&moved, 0, "no".into()), "no");
+        let half = move_error(&moved, 1, "no".into());
+        assert!(half.starts_with("200 de las 450 fotos ya están también en la otra persona, y ninguna se ha quitado de esta"), "{half}");
+        // All in; stopped taking them out, in the first run or later.
+        let none_out = move_error(&moved, 3, "no".into());
+        assert!(
+            none_out.contains("no se ha podido quitar de esta"),
+            "{none_out}"
+        );
+        let some_out = move_error(&moved, 5, "no".into());
+        assert!(
+            some_out.contains("solo se han quitado de esta 400 de las 450 fotos"),
+            "{some_out}"
+        );
+        assert!(some_out.ends_with(": no"), "{some_out}");
+        // «No es esta persona», stopped in the third run.
+        let removes = remove_changes("12".into(), &files).unwrap();
+        assert_eq!(remove_error(&removes, 0, "no".into()), "no");
+        let left = remove_error(&removes, 2, "no".into());
+        assert!(
+            left.starts_with(
+                "Se han quitado 400 de las 450 fotos; las demás siguen en esta persona"
+            ),
+            "{left}"
         );
     }
 
