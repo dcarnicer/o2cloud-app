@@ -259,6 +259,9 @@ function makeHelpers(page, cdp, check, result) {
     /** En una ventana estrecha (o con zoom) la barra lateral es un cajón: lo abre. */
     async showSidebar() {
       const toggle = page.locator("#sidebar-toggle");
+      // Tras cambiar el tamaño, el botón aparece con la clase del cajón, que
+      // llega en el fotograma siguiente (el evento de matchMedia): se espera.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") {
         await toggle.click();
         await page.waitForTimeout(100);
