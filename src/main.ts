@@ -2763,12 +2763,14 @@ function emptyTexts(view: string): [string, string, IconName] {
   if (view.startsWith(SEARCH)) {
     return [`Nada en ${serviceName()} se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre.", "search"];
   }
+  // Cámara gathers what a photo sync uploads (the phone app's, and Fotos'
+  // from a Mac), not every photo of the root.
   if (view === CAMERA.virtual || view.startsWith("camera/")) {
     return [
       "No hay fotos en Cámara.",
-      `Aquí están las fotos y los vídeos de la raíz de ${serviceName()}: los que sube la app del móvil y los que subas ${
-        state.photos.available ? "desde Fotos" : "aquí"
-      }.`,
+      state.photos.available
+        ? "Aquí se juntan las fotos y los vídeos que sincroniza la app del móvil y los que subas desde Fotos."
+        : "Aquí se juntan las fotos y los vídeos que sincroniza la app del móvil.",
       "camera",
     ];
   }
@@ -2822,8 +2824,9 @@ function emptyTexts(view: string): [string, string, IconName] {
 let emptyActionRun: (() => void) | null = null;
 
 /** What can be done about an empty view: with a filter, take it away;
- * where uploads go, upload (Cámara, from Fotos on a Mac); nothing where
- * nothing goes in (Papelera, Enlaces, what O2 groups, a search). */
+ * where uploads go, upload; in Cámara, from Fotos on a Mac (other uploads
+ * stay in the root, not in Cámara); nothing where nothing goes in
+ * (Papelera, Enlaces, what O2 groups, a search). */
 function renderEmptyAction(empty: boolean) {
   const button = $("#empty-action");
   const view = currentCrumb().virtual ?? "";
@@ -2831,8 +2834,8 @@ function renderEmptyAction(empty: boolean) {
   if (!empty) action = null;
   else if (state.filter.trim()) action = { label: "Quitar el filtro", glyph: "x", run: clearFilter };
   else if (groupedView() === "labels" || view === HOME.virtual) action = null;
-  else if ((view === CAMERA.virtual || view.startsWith("camera/")) && state.photos.available) {
-    action = { label: "Subir desde Fotos…", glyph: "image", run: () => void openPhotos() };
+  else if (view === CAMERA.virtual || view.startsWith("camera/")) {
+    action = state.photos.available ? { label: "Subir desde Fotos…", glyph: "image", run: () => void openPhotos() } : null;
   } else action = { label: "Subir archivos…", glyph: "file-up", run: () => void chooseFiles(false) };
   emptyActionRun = action?.run ?? null;
   button.classList.toggle("hidden", !action);
