@@ -2069,6 +2069,37 @@ export const scenarios = [
       await h.shot("oscuro");
     },
   },
+  {
+    name: "ajustes-cache",
+    title: "Ajustes › Caché: lo que la app guarda por tipo, y «Vaciar caché», que deja lo que necesita la cola",
+    how: "⚙ → «Caché» (cifras inventadas del arnés: 412 MB de fragmentos, 380 MB de ellos de la cola) → «Vaciar caché».",
+    caveat: "El backend mide y borra de verdad (local_cache.rs, con sus pruebas); el arnés deja lo de la cola, como él.",
+    parts: { vaciada: "tras «Vaciar caché»: quedan los fragmentos de la cola y la caché del sistema" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.waitForFunction(() => document.querySelector("#settings-cache").children.length > 3);
+      await h.page.evaluate(() => document.querySelector("#settings-clear-cache").scrollIntoView({ block: "center" }));
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#settings-modal");
+      await h.page.click("#settings-clear-cache");
+      await h.page.waitForSelector(".toast");
+      const after = await h.page.evaluate(() => ({
+        lines: [...document.querySelectorAll("#settings-cache div")].map((line) => line.textContent),
+        toast: document.querySelector(".toast").textContent,
+      }));
+      if (!after.toast.includes("liberados") || !after.lines.some((line) => line.startsWith("Listados de carpetas: 0 B"))) {
+        throw new Error(`«Vaciar caché» no dice lo liberado: ${JSON.stringify(after)}`);
+      }
+      if (!after.lines.some((line) => line.startsWith("Lo necesita la cola"))) {
+        throw new Error(`Tras vaciar, falta lo que necesita la cola: ${JSON.stringify(after.lines)}`);
+      }
+      await h.settle(200);
+      await h.shot("vaciada");
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

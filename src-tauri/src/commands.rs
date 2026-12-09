@@ -115,11 +115,18 @@ impl AppState {
     }
 
     /// Forget what the app keeps of the account's listings: after a login
-    /// or a logout (it may be another account, of another service, next).
-    fn forget_listings(&self) {
+    /// or a logout (it may be another account, of another service, next),
+    /// and with «Vaciar caché».
+    pub(crate) fn forget_listings(&self) {
         self.listings.clear();
         *self.all_files.write().unwrap() = AllFilesCache::default();
         *self.root_folder_files.write().unwrap() = None;
+    }
+
+    /// While kept, no library sync nor manifest indexing starts; None if
+    /// one runs (local_cache: their files are theirs meanwhile).
+    pub(crate) fn library_idle(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.library_sync_lock.try_lock().ok()
     }
 }
 
@@ -3762,7 +3769,7 @@ pub fn photos_cancel_export(transfer_id: String) -> bool {
     photos::cancel_export(&transfer_id)
 }
 
-fn safe_component(value: &str) -> String {
+pub(crate) fn safe_component(value: &str) -> String {
     let component: String = value
         .chars()
         .map(|character| {
@@ -4363,8 +4370,12 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
 /// per local folder, so a retry, or the job asking to overwrite after a
 /// conflict, finds it.
 fn zip_work_dir(app: &AppHandle, dir: &Path) -> Result<PathBuf, String> {
-    let key = hex::encode(&sha2::Sha256::digest(dir.to_string_lossy().as_bytes())[..8]);
-    Ok(transfer::app_cache_dir(app)?.join("zips").join(key))
+    Ok(transfer::app_cache_dir(app)?.join("zips").join(zip_key(dir)))
+}
+
+/// The name of the folder in `zips/` where `dir`'s zip is made.
+pub(crate) fn zip_key(dir: &Path) -> String {
+    hex::encode(&sha2::Sha256::digest(dir.to_string_lossy().as_bytes())[..8])
 }
 
 /// Stops a zip being made when its job stops (the future is dropped), and
@@ -4548,34 +4559,6 @@ fn forget_zip(app: &AppHandle, job: &crate::queue::Job) {
         && let Ok(work) = zip_work_dir(app, Path::new(path))
     {
         let _ = std::fs::remove_dir_all(work);
-    }
-}
-
-/// On start: zips no job of the queue will upload any more go.
-pub fn prune_zip_cache(app: &AppHandle) {
-    let Ok(root) = transfer::app_cache_dir(app).map(|dir| dir.join("zips")) else {
-        return;
-    };
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return;
-    };
-    let state = app.state::<AppState>();
-    let wanted: HashSet<PathBuf> = state
-        .queue
-        .view()
-        .jobs
-        .iter()
-        .filter_map(|job| match &job.spec {
-            crate::queue::JobSpec::UploadPath {
-                path, zip: true, ..
-            } => zip_work_dir(app, Path::new(path)).ok(),
-            _ => None,
-        })
-        .collect();
-    for entry in entries.flatten() {
-        if !wanted.contains(&entry.path()) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
     }
 }
 

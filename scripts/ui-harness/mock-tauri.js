@@ -598,6 +598,11 @@
   // ---------- Estado que cambia ----------
 
   const settings = Object.assign(clone(F.settings), clone(C.settings) ?? {});
+  // Ajustes › Caché: invented figures, or the scenario's.
+  let cacheUsage = Object.assign(
+    { listings: 1_380_000, transfers: 412_000_000, photos: 0, zips: 0, library: 24_000, pending: 380_000_000, webview: 96_500_000 },
+    clone(C.cacheUsage) ?? {},
+  );
   // A logout lasts when the window loads again (the app reloads after
   // one), until a login: as the CLI's session would.
   const LOGGED_OUT = "harness.loggedOut";
@@ -794,6 +799,12 @@
       return null;
     },
     get_settings: () => settings,
+    cache_usage: () => ({ ...cacheUsage }),
+    // What the queue needs stays; the rest of the app's part goes.
+    clear_cache: () => {
+      cacheUsage = { ...cacheUsage, listings: 0, transfers: cacheUsage.pending, photos: 0, zips: 0, library: 0 };
+      return { ...cacheUsage };
+    },
     save_settings: ({ settings: next }) => Object.assign(settings, next),
     photos_access_status: () => ({ available: true, status: C.photosStatus }),
     photos_request_access: () => ({ available: true, status: "authorized" }),

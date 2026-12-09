@@ -292,6 +292,18 @@ interface Settings {
 
 type Theme = "auto" | "light" | "dark";
 
+/** What the app keeps on disk, in bytes (local_cache::CacheUsage). */
+interface CacheUsage {
+  listings: number;
+  transfers: number;
+  photos: number;
+  zips: number;
+  library: number;
+  /** Of the transfers, photos and zips, what the queue's jobs need. */
+  pending: number;
+  webview: number;
+}
+
 interface CliRelease {
   current: string;
   latest: string | null;
@@ -982,6 +994,72 @@ function showSettings() {
   $("#settings-modal").classList.remove("hidden");
   // Face recognition as it is now: it may have changed on the website.
   void loadFaces();
+  void loadCacheUsage();
+}
+
+// ---------- Ajustes: the cache ----------
+
+/** The cache's figures shown last (what «Vaciar caché» frees is told from
+ * them), and which measuring is the latest. */
+let cacheUsage: CacheUsage | null = null;
+let cacheAsked = 0;
+
+/** Measure the cache again (each time Ajustes opens). */
+async function loadCacheUsage() {
+  const asked = ++cacheAsked;
+  const box = $("#settings-cache");
+  if (!cacheUsage) box.textContent = "Midiendo…";
+  try {
+    const usage = await invoke<CacheUsage>("cache_usage");
+    if (asked === cacheAsked) renderCacheUsage(usage);
+  } catch (error) {
+    if (asked === cacheAsked) box.textContent = `No se ha podido medir: ${error}`;
+  }
+}
+
+/** Ajustes › Caché: what the app keeps, by kind. */
+function renderCacheUsage(usage: CacheUsage) {
+  cacheUsage = usage;
+  const lines = [
+    `Listados de carpetas: ${formatSize(usage.listings)}`,
+    `Fragmentos de subidas y descargas: ${formatSize(usage.transfers)}`,
+    // Photos' items are only uploaded on macOS.
+    IS_MAC || usage.photos ? `Fotos exportadas para subir: ${formatSize(usage.photos)}` : "",
+    `Carpetas comprimidas para subir: ${formatSize(usage.zips)}`,
+    `Biblioteca de subidas (temporal): ${formatSize(usage.library)}`,
+    `Miniaturas y vistas previas (del sistema): ${formatSize(usage.webview)}`,
+    usage.pending ? `Lo necesita la cola y se queda: ${formatSize(usage.pending)}` : "",
+  ].filter(Boolean);
+  $("#settings-cache").replaceChildren(
+    ...lines.map((line) => {
+      const div = document.createElement("div");
+      div.textContent = line;
+      return div;
+    }),
+  );
+}
+
+/** The app's own part of the cache, which «Vaciar caché» can free. */
+function cacheOwnBytes(usage: CacheUsage): number {
+  return usage.listings + usage.transfers + usage.photos + usage.zips + usage.library;
+}
+
+/** «Vaciar caché»: what the queue needs stays (local_cache::clear_cache). */
+async function clearCache() {
+  const button = $("#settings-clear-cache") as HTMLButtonElement;
+  const before = cacheUsage;
+  button.disabled = true;
+  cacheAsked++;
+  try {
+    const left = await invoke<CacheUsage>("clear_cache");
+    renderCacheUsage(left);
+    const freed = before ? cacheOwnBytes(before) - cacheOwnBytes(left) : 0;
+    toast(freed > 0 ? `Caché vaciada: ${formatSize(freed)} liberados` : "Caché vaciada", "success");
+  } catch (error) {
+    reportError(error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function hideSettings() {
@@ -11534,6 +11612,7 @@ async function bootstrap() {
     showLoginModal();
   });
   $("#settings-logout").addEventListener("click", () => void logout());
+  $("#settings-clear-cache").addEventListener("click", () => void clearCache());
 
   // Photos
   $("#photos-close").addEventListener("click", hidePhotos);
