@@ -117,8 +117,13 @@ fn zip_names(jobs: &[Job]) -> HashSet<String> {
 
 /// Clean the cache folder `root` of what none of the queue's `jobs` (asked
 /// for once each folder was read) needs; `manifests/` and `library/` too
-/// if `library_idle` (no sync or indexing runs). The bytes freed.
-fn prune_cache(root: &Path, jobs: impl Fn() -> Vec<Job>, library_idle: bool) -> u64 {
+/// if no sync or indexing runs: `library_idle` holds them off (`Some`)
+/// while those two are cleaned, and only then. The bytes freed.
+fn prune_cache<G>(
+    root: &Path,
+    jobs: impl Fn() -> Vec<Job>,
+    library_idle: impl FnOnce() -> Option<G>,
+) -> u64 {
     let mut freed = 0;
     for folder in ["transfers", "photos"] {
         freed += prune(&root.join(folder), || {
@@ -130,7 +135,7 @@ fn prune_cache(root: &Path, jobs: impl Fn() -> Vec<Job>, library_idle: bool) -> 
         let names = zip_names(&jobs());
         move |name: &str| names.contains(name)
     });
-    if library_idle {
+    if let Some(_idle) = library_idle() {
         for folder in ["manifests", "library"] {
             freed += prune(&root.join(folder), || |_: &str| false);
         }
@@ -186,8 +191,7 @@ pub fn prune_on_start(app: &AppHandle) {
             return;
         };
         let state = app.state::<AppState>();
-        let idle = state.library_idle();
-        prune_cache(&root, || queue_jobs(&app), idle.is_some());
+        prune_cache(&root, || queue_jobs(&app), || state.library_idle());
     });
 }
 
@@ -208,9 +212,7 @@ pub async fn clear_cache(app: AppHandle, state: State<'_, AppState>) -> Result<C
     tauri::async_runtime::spawn_blocking(move || {
         let root = transfer::app_cache_dir(&app)?;
         let state = app.state::<AppState>();
-        let idle = state.library_idle();
-        prune_cache(&root, || queue_jobs(&app), idle.is_some());
-        drop(idle);
+        prune_cache(&root, || queue_jobs(&app), || state.library_idle());
         usage(&app)
     })
     .await
@@ -265,6 +267,16 @@ mod tests {
             0,
             Some(service),
         )
+    }
+
+    /// No library sync nor indexing runs: held off while cleaning.
+    fn no_sync() -> Option<()> {
+        Some(())
+    }
+
+    /// One runs: its folders are left alone.
+    fn a_sync() -> Option<()> {
+        None
     }
 
     fn download(id: &str) -> Job {
@@ -354,10 +366,10 @@ mod tests {
         );
 
         // A sync running: its folders stay.
-        assert_eq!(prune_cache(&root, || jobs.clone(), false), 10);
+        assert_eq!(prune_cache(&root, || jobs.clone(), a_sync), 10);
         assert!(root.join("library/o2cloud-library-snapshot.json").exists());
         assert!(root.join("manifests/123.json").exists());
-        assert_eq!(prune_cache(&root, || jobs.clone(), true), 4);
+        assert_eq!(prune_cache(&root, || jobs.clone(), no_sync), 4);
 
         let after = usage_of(&root, &jobs, 0);
         assert_eq!(after.pending, 50);
@@ -383,7 +395,7 @@ mod tests {
         write(&root.join("photos/t-17_abc/IMG.HEIC"), 5);
         write(&root.join("photos/t-17/IMG.HEIC"), 5);
         let jobs = vec![photo("t-17.abc", Service::O2)];
-        assert_eq!(prune_cache(&root, || jobs.clone(), true), 5);
+        assert_eq!(prune_cache(&root, || jobs.clone(), no_sync), 5);
         assert!(root.join("photos/t-17_abc/IMG.HEIC").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -403,7 +415,7 @@ mod tests {
                 write(&root.join("transfers/new/part.001"), 2);
                 vec![]
             },
-            false,
+            a_sync,
         );
         assert_eq!(freed, 2);
         assert!(asked.get() >= 1);
@@ -411,10 +423,47 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// Syncs and indexing are held off only while their own folders are
+    /// cleaned: not while the parts, exports and zips are gone through.
+    #[test]
+    fn holds_off_the_library_only_for_its_folders() {
+        let root = scratch("library");
+        write(&root.join("transfers/old/part.001"), 2);
+        write(&root.join("photos/old/IMG.HEIC"), 2);
+        write(&root.join("zips/0123456789abcdef/Viajes.zip"), 2);
+        write(&root.join("library/o2cloud-library-snapshot.json"), 2);
+        write(&root.join("manifests/123.json"), 2);
+        let log = std::cell::RefCell::new(Vec::new());
+        /// Logs when it lets syncs start again.
+        struct Held<'a>(&'a std::cell::RefCell<Vec<&'static str>>);
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                self.0.borrow_mut().push("released");
+            }
+        }
+        let freed = prune_cache(
+            &root,
+            || {
+                log.borrow_mut().push("jobs");
+                vec![]
+            },
+            || {
+                log.borrow_mut().push("held");
+                Some(Held(&log))
+            },
+        );
+        assert_eq!(freed, 10);
+        let log = log.into_inner();
+        let held = log.iter().position(|step| *step == "held").unwrap();
+        assert_eq!(log[held..], ["held", "released"], "{log:?}");
+        assert!(log[..held].iter().all(|step| *step == "jobs"), "{log:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn an_empty_or_missing_cache_is_nothing() {
         let root = scratch("empty");
-        assert_eq!(prune_cache(&root, Vec::new, true), 0);
+        assert_eq!(prune_cache(&root, Vec::new, no_sync), 0);
         assert_eq!(
             usage_of(&root.join("missing"), &[], 0),
             CacheUsage::default()
