@@ -1349,8 +1349,10 @@ de publicar, otra vez con el actualizador de verdad.
       `O2 Cloud.app`. (8 dic, borrador de la 1.0.0: se renombró sola y volvió a
       abrirse con `--renamed-from-o2-cloud`.) El aviso «O2 Cloud ahora se llama
       Cúmulo…» no se vio: duraba 10 s y salía mientras macOS pedía la contraseña
-      del llavero para el CLI nuevo; ahora se queda hasta cerrarlo (por
-      comprobar con el borrador rehecho).
+      del llavero para el CLI nuevo; ahora se queda hasta cerrarlo. Con el
+      borrador rehecho (9 dic, `34328bc`): renombrada otra vez desde
+      «O2 Cloud.app» y el aviso seguía en pantalla a los 30 s; la cola (18
+      subidas desde Fotos en espera) siguió sola con la versión nueva.
 - [ ] Finder, Dock (también si estaba fijada), Launchpad y Spotlight dicen
       Cúmulo; la barra de menús, «Acerca de Cúmulo», «Ocultar Cúmulo» y
       «Salir de Cúmulo» también.
