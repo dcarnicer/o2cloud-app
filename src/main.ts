@@ -11784,9 +11784,12 @@ async function submitPersonName(entry: VirtualEntry) {
   button.textContent = "Guardando…";
   error.textContent = "";
   setPeopleBusy(true);
+  // The dialog may be closed meanwhile, or opened for something else (a
+  // file's Renombrar): only its own is closed or told why.
+  const asking = () => namingPerson === entry;
   try {
     await invoke("rename_person", { id: labelIdOf(entry.folder), name, service: currentService });
-    hideRename();
+    if (asking()) hideRename();
     namePersonInView(entry.folder, name);
     toast(
       name ? (before ? `«${before}» ahora se llama «${name}»` : `Ahora se llama «${name}»`) : `«${before}» ya no tiene nombre`,
@@ -11794,8 +11797,8 @@ async function submitPersonName(entry: VirtualEntry) {
     );
   } catch (err) {
     const message = String(err);
-    if (isSessionError(message) || reloadToCheck(message)) {
-      hideRename();
+    if (isSessionError(message) || reloadToCheck(message) || !asking()) {
+      if (asking()) hideRename();
       reportError(err);
       if (reloadToCheck(message)) reloadPeople();
     } else {
@@ -11805,7 +11808,7 @@ async function submitPersonName(entry: VirtualEntry) {
   } finally {
     setPeopleBusy(false);
     button.disabled = false;
-    button.textContent = "Guardar";
+    if (asking()) button.textContent = "Guardar";
   }
 }
 
