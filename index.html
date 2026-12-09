@@ -84,7 +84,8 @@
               <button type="button" data-view="map" aria-pressed="true" aria-label="Mapa" title="Mapa" data-icon="map"></button>
             </div>
             <!-- Lista or Galería where there are photos (Cámara, a moment, a
-                 place, a person): remembered for each (main.ts, setLayout). -->
+                 place, a person), Lista or Iconos in a folder: remembered for
+                 each (main.ts, setLayout). -->
             <div id="layout-toggle" class="segmented segmented-icons hidden" role="group" aria-label="Ver como">
               <button type="button" data-layout="list" aria-pressed="false" aria-label="Lista" title="Lista" data-icon="list"></button>
               <button type="button" data-layout="grid" aria-pressed="true" aria-label="Galería" title="Galería" data-icon="layout-grid"></button>
@@ -138,13 +139,19 @@
           </header>
 
           <!-- What only some views have, under the toolbar: Música's
-               songs/albums/folders and «Reproducir», a group's slideshow,
-               Papelera's rules and «Vaciar papelera» (renderViewbar). -->
+               songs/albums/folders and «Reproducir», Cámara's grid by
+               years/months/days, a group's slideshow, Papelera's rules and
+               «Vaciar papelera» (renderViewbar). -->
           <div id="viewbar" class="viewbar hidden">
             <div id="music-toggle" class="segmented hidden" role="group" aria-label="Vista de música">
               <button type="button" data-view="songs" aria-pressed="true">Canciones</button>
               <button type="button" data-view="albums" aria-pressed="false">Álbumes</button>
               <button type="button" data-view="folders" aria-pressed="false">Carpetas</button>
+            </div>
+            <div id="camera-grouping" class="segmented hidden" role="group" aria-label="Agrupar las fotos por">
+              <button type="button" data-grouping="years" aria-pressed="false">Años</button>
+              <button type="button" data-grouping="months" aria-pressed="true">Meses</button>
+              <button type="button" data-grouping="days" aria-pressed="false">Días</button>
             </div>
             <p id="viewbar-text" class="viewbar-text"></p>
             <div class="spacer"></div>
@@ -170,6 +177,52 @@
           </div>
 
           <ul id="cards" class="cards hidden" aria-label="Momentos"></ul>
+
+          <!-- Inicio: the account at a glance (renderHome). The cards that
+               open a view are buttons; until their data comes, grey shapes
+               stand in its place (.is-loading, aria-busy). -->
+          <section id="home" class="home hidden" aria-label="Inicio" aria-busy="false">
+            <div id="home-refresh" class="refresh-line hidden"></div>
+            <div class="home-cards">
+              <div id="home-space" class="home-card is-loading">
+                <span class="home-card-label"><span data-icon="hard-drive"></span>Espacio</span>
+                <span class="home-card-value"><span id="home-space-value"></span><span class="skeleton" aria-hidden="true"></span></span>
+                <span id="home-space-note" class="home-card-note"></span>
+                <span class="progress home-card-meter hidden" aria-hidden="true"><span class="progress-fill"></span></span>
+              </div>
+              <button id="home-folders" class="home-card is-loading" type="button">
+                <span class="home-card-label"><span data-icon="folder"></span>Carpetas</span>
+                <span class="home-card-value"><span id="home-folders-value"></span><span class="skeleton" aria-hidden="true"></span></span>
+                <span id="home-folders-note" class="home-card-note"></span>
+                <span class="progress home-card-meter hidden" aria-hidden="true"><span class="progress-fill"></span></span>
+              </button>
+              <button id="home-trash" class="home-card is-loading" type="button" title="Abrir la papelera">
+                <span class="home-card-label"><span data-icon="trash-2"></span>Papelera</span>
+                <span class="home-card-value"><span id="home-trash-value"></span><span class="skeleton" aria-hidden="true"></span></span>
+                <span id="home-trash-note" class="home-card-note"></span>
+              </button>
+            </div>
+            <div class="home-panels">
+              <section class="home-panel" aria-labelledby="home-recent-title">
+                <div class="home-panel-head">
+                  <h2 id="home-recent-title" class="home-panel-title">Recientes</h2>
+                  <button id="home-recent-all" class="link-btn" type="button">Ver todos</button>
+                </div>
+                <ul id="home-recent" class="home-list"></ul>
+                <div id="home-recent-empty" class="home-empty hidden">
+                  <p id="home-recent-empty-text"></p>
+                  <button id="home-upload" class="secondary-btn" type="button"><span data-icon="file-up"></span>Subir archivos…</button>
+                </div>
+              </section>
+              <section class="home-panel" aria-labelledby="home-kinds-title">
+                <div class="home-panel-head">
+                  <h2 id="home-kinds-title" class="home-panel-title">Qué ocupa espacio</h2>
+                </div>
+                <ul id="home-kinds" class="home-list"></ul>
+                <p id="home-kinds-empty" class="home-empty hidden"></p>
+              </section>
+            </div>
+          </section>
 
           <div id="map-wrap" class="map-wrap hidden">
             <div id="map" role="region" aria-label="Mapa de lugares"></div>
@@ -227,7 +280,9 @@
             <div id="empty-state" class="empty-state hidden">
               <div id="empty-icon" class="empty-icon" data-icon="cloud" data-icon-size="lg"></div>
               <p id="empty-title">Esta carpeta está vacía.</p>
-              <p id="empty-hint" class="muted">Arrastra archivos aquí o usa «Subir».</p>
+              <p id="empty-hint" class="muted">Arrastra archivos aquí o súbelos con el botón.</p>
+              <!-- What can be done about it (renderEmptyAction). -->
+              <button id="empty-action" class="secondary-btn hidden" type="button"></button>
             </div>
             <div id="signed-out-state" class="empty-state signed-out-state hidden">
               <span class="empty-icon" data-icon="key-round" data-icon-size="lg"></span>

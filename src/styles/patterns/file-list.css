@@ -78,8 +78,8 @@
   width: 32%;
 }
 
-/* Documentos' «Ubicación»: narrower than Enlaces' path. */
-.file-table[data-kind="documents"] .col-path {
+/* Documentos' and Recientes' «Ubicación»: narrower than Enlaces' path. */
+.file-table:is([data-kind="documents"], [data-kind="recent"]) .col-path {
   width: 24%;
 }
 
@@ -230,8 +230,9 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
   width: 26%;
 }
 
-:where(.table-wrap[data-below~="720"]) .file-table:not(:has(.trash-row)) .col-added,
-:where(.table-wrap[data-below~="720"]) .file-table:has(.trash-row) .col-date,
+/* Papelera and Recientes keep what they go by: Se borra, Añadido. */
+:where(.table-wrap[data-below~="720"]) .file-table:not(:has(.trash-row), [data-kind="recent"]) .col-added,
+:where(.table-wrap[data-below~="720"]) .file-table:is(:has(.trash-row), [data-kind="recent"]) .col-date,
 :where(.table-wrap[data-below~="720"]) .file-table[data-kind="shares"] .col-date {
   display: none;
 }

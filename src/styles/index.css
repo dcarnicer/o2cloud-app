@@ -52,6 +52,7 @@
 @import "./patterns/places.css" layer(patterns);
 @import "./patterns/move-and-shares.css" layer(patterns);
 @import "./patterns/people.css" layer(patterns);
+@import "./patterns/home.css" layer(patterns);
 @import "./patterns/reduced-motion.css" layer(patterns);
 
 @import "./utilities.css" layer(utilities);

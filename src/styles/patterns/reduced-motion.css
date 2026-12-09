@@ -15,6 +15,7 @@
   .activity-spin,
   .pill.working .icon,
   .viewer-play.loading .icon,
+  .skeleton,
   .menu,
   .toast {
     animation: none;

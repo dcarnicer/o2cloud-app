@@ -5,6 +5,7 @@ mod cli;
 mod cli_schema;
 mod commands;
 mod download_dir;
+mod home;
 mod library;
 mod local_cache;
 mod move_parts;
@@ -90,6 +91,8 @@ pub fn run() {
             commands::get_faces,
             commands::set_faces,
             commands::list_dir,
+            commands::home_overview,
+            commands::home_folders,
             commands::label_slides,
             people::rename_person,
             people::merge_people,

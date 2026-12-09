@@ -264,6 +264,18 @@ button.crumb:hover {
   display: none;
 }
 
+/* When the title doesn't fit even with the folders above in «…»
+   (fitPathbar, main.ts): Lista/Iconos (or Galería) keeps only the one not
+   shown, as a plain button that switches to it. */
+:where(.toolbar.path-cramped) #layout-toggle {
+  padding: 0;
+  background: none;
+}
+
+:where(.toolbar.path-cramped) #layout-toggle button[aria-pressed="true"] {
+  display: none;
+}
+
 /* Personas sin personas por el reconocimiento de caras: desactivado (con el
    botón que lo activa), buscando todavía, o no ofrecido. Un aviso tranquilo,
    no de advertencia: no es un fallo. */

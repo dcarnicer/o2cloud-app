@@ -2691,6 +2691,198 @@ export const scenarios = [
       if (!next.includes("IMG_2042.jpg")) throw new Error(`Supr no pidió mover la selección que quedó: ${next}`);
     },
   },
+  {
+    name: "recientes",
+    title: "Recientes: lo último que se añadió a la cuenta, esté donde esté, con su «Ubicación»; lo más nuevo primero",
+    how: "Barra lateral → «Recientes»; luego clic derecho en un archivo de una carpeta → «Mostrar en su carpeta».",
+    caveat: "Los archivos de Cámara se añadieron hace poco en la cuenta inventada: llenan casi toda la vista.",
+    dark: true,
+    widths: [900],
+    parts: { carpeta: "«Mostrar en su carpeta» de una factura de Recientes: su carpeta, abierta con ella elegida" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Recientes", "home");
+      const first = await h.page.locator("#file-list tr.row .name-text").first().innerText();
+      const sorted = await h.page.locator('th[data-col="added"]').getAttribute("aria-sort");
+      if (sorted !== "descending") throw new Error(`Recientes debería ir por «Añadido», lo más nuevo primero: ${sorted}`);
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      if (!first) throw new Error("Recientes está vacía");
+      // A file of a folder of the fixture: its folder, with it chosen.
+      await h.page.locator("#search").fill("factura");
+      await h.settle(200);
+      const row = h.page.locator("#file-list tr.row").first();
+      const name = await row.locator(".name-text").innerText();
+      await row.click({ button: "right" });
+      await h.page.locator("#menu .menu-item", { hasText: "Mostrar en su carpeta" }).click();
+      await h.listed();
+      await h.settle(200);
+      const chosen = await h.page.locator("#file-list tr.row.selected .name-text").allInnerTexts();
+      if (chosen.length !== 1 || chosen[0] !== name) throw new Error(`«Mostrar en su carpeta» debía elegir «${name}»: ${chosen.join(", ")}`);
+      await h.shot("carpeta");
+    },
+  },
+  {
+    name: "inicio",
+    title: "Inicio: el espacio, las carpetas del límite de O2 y la papelera; lo último añadido y qué ocupa espacio",
+    how: "Barra lateral → «Inicio»; luego clic en la primera foto de «Recientes».",
+    caveat: "Las fotos de Cámara se añadieron hace poco en la cuenta inventada: llenan «Recientes».",
+    dark: true,
+    widths: [900],
+    parts: { camara: "Una foto de la raíz desde Inicio: Cámara, con ella elegida" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Inicio", "home");
+      await h.page.waitForSelector("#home:not(.hidden) .home-row:not(.is-skeleton)");
+      await h.settle(200);
+      const folders = await h.page.locator("#home-folders-value").innerText();
+      if (!/^\d+ de 10\.000$/.test(folders)) throw new Error(`Carpetas debería decir cuántas de 10.000: «${folders}»`);
+      const recent = await h.page.locator("#home-recent .home-row").count();
+      if (recent !== 8) throw new Error(`Inicio debería enseñar 8 recientes: ${recent}`);
+      if (await h.page.locator("#home .is-loading, #home .is-skeleton").count()) throw new Error("Inicio sigue con formas grises");
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      // A photo of the root: Cámara, where the root gathers it, with it chosen.
+      const first = h.page.locator("#home-recent .home-row", { hasText: /^IMG_/ }).first();
+      const name = await first.locator(".home-row-name").innerText();
+      await first.click();
+      await h.listed();
+      await h.settle(300);
+      const chosen = await h.page.locator('.photo-grid__cell[aria-selected="true"]').getAttribute("aria-label");
+      if (!chosen?.startsWith(`${name},`)) throw new Error(`Desde Inicio, Cámara debía elegir «${name}»: ${chosen}`);
+      await h.shot("camara");
+    },
+  },
+  {
+    name: "inicio-cargando",
+    title: "Inicio mientras lee la cuenta: formas grises donde irán sus datos",
+    how: "Barra lateral → «Inicio», con home_overview sin contestar.",
+    caveat: "El listado de la cuenta no acaba nunca a propósito; el espacio y la papelera sí llegan (get_quota).",
+    dark: true,
+    config: { delays: { home_overview: "never" } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Inicio", "home");
+      await h.page.waitForSelector("#home:not(.hidden) .home-row.is-skeleton");
+      await h.settle(200);
+      if ((await h.page.locator("#home").getAttribute("aria-busy")) !== "true") throw new Error("Inicio debería estar aria-busy");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "inicio-vacio",
+    title: "Inicio de una cuenta sin archivos: qué hacer",
+    how: "Barra lateral → «Inicio», con la cuenta y la papelera vacías.",
+    config: { emptyAccount: true, emptyTrash: true, homeFolders: { used: 0, max: 10000, account: 0, trash: 0, at_least: false } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Inicio", "home");
+      await h.page.waitForSelector("#home-recent-empty:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "iconos",
+    title: "Una carpeta como iconos: sus subcarpetas y archivos con su miniatura, su nombre y su tamaño",
+    how: "Barra lateral → «Viajes» → «Iconos» en la barra; luego clic en un archivo, ⇧→ y clic derecho; luego «O2 Cloud».",
+    caveat: "Miniaturas: degradados SVG del arnés en lugar de las fotos de O2.",
+    dark: true,
+    widths: [900],
+    parts: {
+      seleccion: "Dos elegidos (clic y ⇧→) y el menú del segundo",
+      raiz: "La raíz también como iconos (se recuerda): sus carpetas y Cámara",
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.page.click('#layout-toggle button[data-layout="grid"]');
+      await h.listed();
+      if ((await h.page.locator('#layout-toggle button[data-layout="grid"]').getAttribute("aria-label")) !== "Iconos") {
+        throw new Error("En una carpeta, el botón se llama «Iconos»");
+      }
+      if (!(await h.page.locator(".file-cell").count())) throw new Error("Viajes no está como iconos");
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      // A file (its subfolders come first), then the next one with ⇧→.
+      const file = h.page.locator(".file-cell:not(.is-folder)").first();
+      await file.click();
+      await h.page.keyboard.press("Shift+ArrowRight");
+      await h.settle(150);
+      const chosen = h.page.locator('.file-cell[aria-selected="true"]');
+      if ((await chosen.count()) !== 2) throw new Error(`⇧→ debía elegir dos: ${await chosen.count()}`);
+      await chosen.nth(1).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot("seleccion", { keepMouse: true });
+      await h.page.keyboard.press("Escape");
+      await h.sidebar("O2 Cloud", "files");
+      if (!(await h.page.locator(".file-cell").count())) throw new Error("La raíz debía recordar «Iconos»");
+      await h.shot("raiz");
+    },
+  },
+  {
+    name: "camara-agrupar",
+    title: "Cámara por años o por días (Años, Meses, Días en la barra de la vista; se recuerda)",
+    how: "Barra lateral → «Cámara» → «Años»; luego «Días»; luego «Momentos» y vuelta a «Cámara».",
+    caveat: "Fotos: degradados del arnés.",
+    dark: true,
+    parts: { dias: "por días, recordado al volver a Cámara" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      const pressed = () => h.page.locator('#camera-grouping button[aria-pressed="true"]').innerText();
+      if ((await pressed()) !== "Meses") throw new Error(`Cámara va por meses de serie: ${await pressed()}`);
+      await h.page.click('#camera-grouping button[data-grouping="years"]');
+      await h.settle(200);
+      const header = await h.page.locator(".photo-grid__canvas .photo-grid__title").first().innerText();
+      if (!/^2026/.test(header)) throw new Error(`Por años, la cabecera es el año: «${header}»`);
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      await h.page.click('#camera-grouping button[data-grouping="days"]');
+      await h.settle(200);
+      await h.sidebar("Momentos", "photos");
+      await h.sidebar("Cámara", "photos");
+      if ((await pressed()) !== "Días") throw new Error(`Cámara debía recordar «Días»: ${await pressed()}`);
+      const day = await h.page.locator(".photo-grid__canvas .photo-grid__title").first().innerText();
+      if (!/^[A-ZÁÉÍÓÚ][a-záéíóú]+, \d+ de [a-z]+ de 2026/.test(day)) throw new Error(`Por días, la cabecera es el día: «${day}»`);
+      await h.shot("dias");
+    },
+  },
+  {
+    name: "camara-vacia",
+    title: "Cámara vacía: qué hay ahí y el botón para subir desde Fotos",
+    how: "Cuenta sin fotos en la raíz → barra lateral → «Cámara».",
+    config: { emptyCamera: true },
+    dark: true,
+    parts: { filtro: "un filtro sin coincidencias, con «Quitar el filtro»" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      await h.page.waitForSelector("#empty-state:not(.hidden)");
+      const action = await h.page.locator("#empty-action").innerText();
+      if (action !== "Subir desde Fotos…") throw new Error(`Cámara vacía ofrece subir desde Fotos: «${action}»`);
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      await h.sidebar("Música", "library");
+      await h.page.click("#search");
+      await h.page.keyboard.type("zz", { delay: 20 });
+      await h.settle();
+      if ((await h.page.locator("#empty-action").innerText()) !== "Quitar el filtro") throw new Error("Un filtro sin nada ofrece quitarlo");
+      await h.shot("filtro");
+      await h.page.click("#empty-action");
+      await h.settle();
+      if (await h.page.locator("#search").inputValue()) throw new Error("«Quitar el filtro» vacía el buscador");
+      if (await h.page.locator("#empty-state").isVisible()) throw new Error("Sin filtro, Música tiene canciones");
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */
