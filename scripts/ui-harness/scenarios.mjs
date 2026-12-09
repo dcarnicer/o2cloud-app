@@ -2883,6 +2883,25 @@ export const scenarios = [
       if (await h.page.locator("#empty-state").isVisible()) throw new Error("Sin filtro, Música tiene canciones");
     },
   },
+  {
+    name: "abre-en-inicio",
+    title: "La app abre en Inicio, marcado en la barra lateral; «O2 Cloud» lleva a la raíz",
+    how: "Arrancar la app con sesión; luego «O2 Cloud» en la barra lateral.",
+    parts: { raiz: "tras «O2 Cloud»: la raíz de la cuenta" },
+    async run(h) {
+      await h.ready({ home: true });
+      await h.page.waitForSelector("#home:not(.hidden) .home-row:not(.is-skeleton)");
+      const current = await h.page.evaluate(() => document.querySelector(".sidebar .place[aria-current]")?.dataset.key ?? "");
+      if (current !== "home") throw new Error(`Al abrir, la barra lateral marca «${current}», no Inicio`);
+      await h.settle(200);
+      await h.shot();
+      await h.page.locator('.sidebar .place[data-key="root"]').first().click();
+      await h.listed();
+      if (!(await h.page.locator("#home").evaluate((el) => el.classList.contains("hidden")))) throw new Error("«O2 Cloud» no sale de Inicio");
+      if (!(await h.row("Viajes").isVisible())) throw new Error("«O2 Cloud» no lleva a la raíz");
+      await h.shot("raiz");
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

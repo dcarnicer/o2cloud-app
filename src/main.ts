@@ -706,9 +706,9 @@ const NO_ALBUM = `${MUSIC_ALBUM}\u001f`;
 const knownEmptyFolders = new Map<number, number>();
 const EMPTY_FOLDER_GRACE_MS = 2 * 60_000;
 
-/** The view the window opens with: the account's root. `[ROOT, HOME]`
- * opens Inicio instead. */
-const START_VIEW: Crumb[] = [ROOT];
+/** The view the window opens with: Inicio (as in PR #4), under the
+ * account's root. `[ROOT]` opens the root instead. */
+const START_VIEW: Crumb[] = [ROOT, HOME];
 
 const state = {
   stack: [...START_VIEW],

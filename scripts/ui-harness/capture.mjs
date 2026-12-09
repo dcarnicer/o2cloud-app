@@ -327,11 +327,18 @@ function makeHelpers(page, scenario, variant, shots, report) {
       await page.waitForTimeout(extra);
     },
 
-    /** Arranque terminado: sesión comprobada y la vista cargada. */
-    async ready() {
+    /** Arranque terminado: sesión comprobada y la vista cargada. La app
+     * abre en Inicio (1.2); los escenarios empiezan en la raíz, como antes,
+     * salvo con `{ home: true }`. */
+    async ready({ home = false } = {}) {
       await page.waitForFunction(() => window.__harness && (document.body.dataset.session ?? "checking") !== "checking", null, {
         timeout: 15000,
       });
+      const onHome = await page.evaluate(() => !(document.querySelector("#home")?.classList.contains("hidden") ?? true));
+      if (onHome && !home) {
+        await h.showSidebar();
+        await page.locator('.sidebar .place[data-key="root"]').first().click();
+      }
       await h.listed();
     },
 
