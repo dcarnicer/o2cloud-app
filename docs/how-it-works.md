@@ -247,8 +247,8 @@ folder is moved by a job of the queue, without asking:
 
 ### Version and output
 
-The app requires `o2cloud` **2.3.0 or newer within 2.x**; release builds bundle
-**2.3.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
+The app requires `o2cloud` **2.5.0 or newer within 2.x**; release builds bundle
+**2.5.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
 moved the session's secrets to the system's keychain
 ([Session and keychain](#session-and-keychain)).
 
@@ -258,15 +258,26 @@ each item's `ids`; with `--json-lines` (`--format jsonl`), one event per line,
 the last always `end`. Errors are typed and carry O2's HTTP status and SAPI
 code, so the app tells retries and O2's refusals by those rather than by a
 message's text; cancelling ends with exit code 130. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.3.0/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.5.0/docs/SCHEMA.md)).
+
+Everything the app names by its ID goes with its kind (2.5.0's typed IDs,
+`src-tauri/src/target.rs`): `file:<id>`, `folder:<id>` (also as a path's
+start, `folder:<id>/<name>`, for a file in parts) and `link:<id>`. Each is
+only that kind, and one that isn't there is `not_found`. O2's files and
+folders number apart, and a plain number was tried as a folder first, so
+`rm`, `mv`, `rename`, `cp`, `share` and `download` of a file whose ID a
+folder also had acted on the folder. A path always starts at the root
+(`/Fotos/a.jpg`), and a name alone that looks like a typed ID (`file:12`)
+goes by its path from the root, so it's never taken for one.
 
 2.0 also adds `capabilities`, filters for `find`, `du` with the account's folder
 count, a cloud-to-disk mirror (`download-dir --update --delete`) and
 `--profile`; 2.1 edits people and albums (`labels rename`, `merge`, `add`,
 `remove`, `cover`); 2.2 lists and removes links to single files (`shares`,
-`unshare`). The app reads their output but doesn't offer these commands yet
-(they are in the [ROADMAP](../ROADMAP.md)), and «Enlaces compartidos» still
-lists folder links only. 2.3 adds Movistar Cloud (`--service`, `service` in
+`unshare`). Since 1.2 the app uses `du` (Inicio), the people changes
+(Personas) and the links to files («Enlaces compartidos»); the filters, the
+mirror and `--profile` are not offered (see the [ROADMAP](../ROADMAP.md)).
+2.3 adds Movistar Cloud (`--service`, `service` in
 `status` and `login`, the `services` feature) and `faces`, which the app does
 use ([O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud),
 [features](features.md#personas)).
@@ -290,12 +301,12 @@ In this order:
 3. `o2cloud` in `PATH`.
 4. `~/.local/bin` and `~/.cargo/bin`.
 
-A 1.x CLI, or a 2.x older than 2.3.0, is detected but not used; an older CLI is
+A 1.x CLI, or a 2.x older than 2.5.0, is detected but not used; an older CLI is
 kept only as a last resort, so the app can show which version needs updating.
 
 ### The bundled CLI
 
-Release builds bundle `o2cloud` **2.3.0** on every platform, the official
+Release builds bundle `o2cloud` **2.5.0** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -311,7 +322,7 @@ release binaries, each checked against the SHA-256 in the CLI release's
   or later, so it runs on Ubuntu 22.04 and later; it is built on Ubuntu 24.04,
   and its only GLIBC 2.39 references are weak ones that the loader skips when
   they're missing (earlier notes gave GLIBC 2.39 for 0.13 and later; on 1.9.1,
-  2.2.0, 2.2.1 and 2.3.0 that figure comes only from those weak references). The
+  2.2.0, 2.2.1, 2.3.0 and 2.5.0 that figure comes only from those weak references). The
   release workflow checks it before bundling it. Up to 0.5.x the app compiled
   the CLI from source for this; the published 0.9.0–0.12.0 binaries did need
   GLIBC 2.43. Not the static `-musl` builds, which have no keychain or login
@@ -344,7 +355,7 @@ pinned version: [`RELEASING.md`](../RELEASING.md#changing-the-bundled-cli).
 
 ### What each CLI version brought
 
-The 2.3.0 CLI brings schema 2, the session in the keychain, the new commands
+The 2.x CLI brings schema 2, the session in the keychain, the new commands
 above and 2.0.1's fixes (a file uploaded moments ago found after a link change,
 a renewal meanwhile no longer failing a run); 2.2.1 updates dependencies,
 among them serde_json for RUSTSEC-2026-0650 (a JSON nested deep enough could
@@ -355,6 +366,45 @@ runs use it; each service has its own cache; `status` and `login --json` say
 face recognition is on (`on`, `off`, `turning_on`, `not_offered`), and `faces
 on`/`faces off`, which deletes the people found and their names and asks
 first (`-y` without a terminal).
+
+- **2.3.1** names Movistar Cloud in its messages when the session is
+  Movistar's (the app matches none of those words by the service's name).
+- **2.3.2**: `status` says "not logged in" only when there is no session;
+  trouble reading one (a damaged file, a refusing keychain, the other
+  service's with `--service`) is an error, which the app shows without
+  asking for a login or stopping the queue. An upload answered 503 once all
+  was sent is looked for before sending it again, as after a 504 (the app
+  then waits longer before its own retry). A `login` with no `--service`
+  logs in to the stored session's service, so the app's always says which.
+  `rm`, `mv`, `rename`, `cp`, `share` and `unshare` take names as they are
+  (`Docs` is not `DOCS`; the app names what it acts on by ID or by the path
+  a listing gave). `faces off` answered no ends with exit 130, a panic
+  with 101, and `rm -r` without a terminal needs `--yes` (the app's
+  `faces off` and `rm -r` always say `-y`).
+- **2.4.0**: a folder's `rm -r` that fails partway says what went to the
+  trash before (`trashed`) and ends `partial_failure` (exit 6): the app
+  says what went, which is in Papelera (a move in parts stops on it rather
+  than retry). `command` names the subcommand (`labels rename`, `faces
+  off`; the app compares none). An error with context added (replacing a
+  file's old version, a `--delete`) keeps its kind, so a dropped
+  connection is a network error (exit 7), which the app retries. And the
+  fix that matters most: a redirect no longer sends the URL it came from
+  as `Referer`, the session's `validationkey` in it, nor goes to plain
+  HTTP. Also listings that page right with servers giving shorter pages,
+  `trash empty` checking what is left after a request that failed, `mkdir`
+  never making a folder twice on a retry, and `--service movistar logout`
+  leaving an O2 Cloud session alone (the app's logout says no
+  `--service`, so it ends the session there is).
+- **2.4.1 and 2.4.2**: a name ending in `.tmp` is refused before it's sent
+  (`upload-dir` leaves it out with what's beyond the limits), a name
+  starting with a dot (`COM-1011`) and Movistar Cloud's `MED-1048` (the
+  size of an account's uploads limited for a while after a lot of
+  uploading) say why, and so does an upload to Movistar Cloud that stalls
+  for that reason. The app says each in Spanish, naming the account's
+  service.
+- **2.5.0**: typed IDs ([above](#version-and-output)). `unshare link:<id>`
+  removes that link only; until then the app looked the number up in the
+  links first, and refused to send a file's ID that a folder also had.
 
 Before 2.0, in the order the app came to rely on them:
 
@@ -470,6 +520,12 @@ doesn't choose where the session goes; the CLI does.
 - `o2cloud status` says where the session is (`stored` in `--json`).
 - A web session ends after a while without use. The CLI reports it with exit
   code 4 (no login window); the app maps it to its own sign-in prompt.
+- **A session the CLI can't read is no logout** (since CLI 2.3.2). `status`
+  says "not logged in" only when there is no session; a damaged `auth.json`
+  or a keychain that refuses is an error (`config`). The app shows it, in
+  Spanish, without its login window and without pausing the queue: the
+  session known stays on screen (with none, the window waits signed out,
+  its «Iniciar sesión» there). Before, it was taken for a logout.
 - **A session that renews itself** (since 1.1). The CLI's other login, the
   mobile app's («Advanced: staying logged in without SMS» in its README, with an
   OAuth client the user supplies to the CLI; the app never ships, asks for or

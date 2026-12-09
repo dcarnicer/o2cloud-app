@@ -1872,8 +1872,52 @@ Con cuentas **reales** (O2 Cloud y Movistar Cloud):
 ### 40. Funciones de la PR #4 (danielperez9430), rehechas sobre Cúmulo — 1.2.0
 
 Todo se ha probado con el arnés (datos inventados) y con salidas reales del CLI
-2.3.0 contra su O2 de pruebas; nada con una cuenta real. Usar solo archivos de
-prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
+2.3.0 y 2.5.0 contra su O2 de pruebas; nada con una cuenta real. Usar solo
+archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
+
+**CLI 2.5.0, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
+
+- [x] Los cuatro archivos que usa la release (macOS arm64 y x86_64, Windows x64, Linux
+      x64 gnu) coinciden con el `SHA256SUMS` de la release, y `gh attestation verify -R
+      danielperez9430/o2cloud-cli` dice de cada uno que lo hizo su `release.yml` desde la
+      etiqueta `v2.5.0` (commit `f4960a1`). `release.yml` con esos hashes; `MIN_VERSION
+      = "2.5.0"`.
+- [x] `src-tauri/bin/macos/o2cloud` rehecho con `lipo`, cada mitad idéntica al binario
+      oficial, sin firma propia (como el anterior; en CI se firma); `--version` da 2.5.0.
+- [x] Linux: lo que exige de glibc sin las referencias débiles acaba en `GLIBC_2.34`
+      (las de `GLIBC_2.39`, `pidfd_spawnp` y `pidfd_getpid`, siguen siendo débiles).
+- [x] Salidas reales del CLI 2.5.0 grabadas con su arnés (servidor simulado,
+      `O2CLOUD_KEYCHAIN=0`; nunca O2 ni Movistar): 30 nuevas (IDs con tipo en `rm`, `mv`,
+      `rename`, `cp`, `share`, `ls`, `unshare`, `upload`, `download` y `download-dir`;
+      una carpeta que va a la papelera solo en parte; un `status` con el archivo de la
+      sesión dañado; los `.tmp`, un nombre con punto delante, `MED-1048` de Movistar
+      Cloud; un 503 que el CLI busca antes de reintentar). Cada prueba nueva se ha visto
+      fallar rompiendo una vez el código que prueba.
+- [x] `cargo test --locked`, `npm run build`, `npm run test:web`; el arnés sin cambios
+      salvo la versión del CLI en Ajustes, y la accesibilidad igual que la línea base.
+- [ ] **IDs con tipo.** Con una cuenta real, en una carpeta de prueba: mandar a la
+      papelera, mover, renombrar, copiar, compartir y descargar un archivo, y un archivo
+      en partes; mover, renombrar y compartir una carpeta; dejar de compartir un enlace
+      a una carpeta y uno a archivos. Todo va a lo suyo (en el registro del CLI, cada
+      orden lleva `file:`, `folder:` o `link:`).
+- [ ] Si se encuentra un archivo cuyo ID tenga también una carpeta (los IDs salen en
+      el registro del CLI, o con `o2cloud ls --json`): borrarlo, moverlo y renombrarlo
+      afectan al archivo, nunca a la carpeta.
+- [ ] Dejar de compartir un enlace que ya se quitó en la web: «Ese enlace ya no
+      existe.» y la lista se recarga, sin tocar ningún otro.
+- [ ] Mover por partes una carpeta grande (más de 1.000 elementos) con la 2.5.0: acaba
+      igual que con la 2.3.0.
+- [ ] **Una sesión que no se puede leer no es un cierre de sesión.** Con la app
+      cerrada, bloquear el llavero (Acceso a Llaveros › Bloquear) y abrir la app: sale
+      el aviso del llavero en español, no la ventana de inicio de sesión, y la cola no
+      se pausa; al desbloquearlo y pulsar «Recargar», todo sigue. (No tocar `auth.json`
+      de la cuenta real; el archivo dañado solo se ha probado con el arnés del CLI.)
+- [ ] **`MED-1048` en Movistar Cloud** (si vuelve a pasar tras subir mucho): la fila
+      dice «Movistar Cloud limita por ahora el tamaño de las subidas de esta cuenta…»,
+      y una subida que se atasca lo explica igual.
+- [ ] Un `.tmp` en una carpeta que se sube o se sincroniza: se deja fuera y se dice;
+      con «Sincronizar y quitar lo borrado», el diálogo avisa de que no se quitará nada
+      mientras quede, y al acabar lo dice.
 
 **Personas (con el reconocimiento de caras activado)**
 - [ ] Cambiar el nombre a una persona sin nombre y a otra con nombre; dejarlo

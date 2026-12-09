@@ -217,6 +217,14 @@ eventos.
   Trae Movistar Cloud (experimental, `--service`) y `faces`; `status` y
   `login` dicen `service`. Sus salidas nuevas se grabaron con su propio arnés
   (`scripts/cli2-fixtures/services.rs`); las de la 2.2.0 siguen valiendo.
+- **CLI 2.5.0** (9 dic, para Cúmulo 1.2.0): exigida e incluida. Todo lo que la
+  app nombra por su ID lleva su tipo (`file:`, `folder:`, `link:`,
+  `src-tauri/src/target.rs`), lo que quita los frenos de la 1.2 en `rm` y
+  `unshare`; un `rm -r` a medias dice qué se llevó (2.4.0); `status` ya no
+  toma por cerrada una sesión que no puede leer (2.3.2); los `.tmp`, los
+  nombres con punto delante y `MED-1048` se explican (2.4.1, 2.4.2). Sus
+  salidas nuevas se grabaron con el arnés (los `cli25_`); las de antes siguen
+  valiendo.
 - **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
   él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
   macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una

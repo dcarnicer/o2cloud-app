@@ -166,19 +166,25 @@ design; each of those commits credits him.
   amber at three days or less.
 - **Moving to the trash** sends up to 200 files per `rm` (1.2; one run per
   file before), the parts of a file in parts before its manifest. A file only
-  counts as gone when the CLI says that file went, and a file whose ID is also
-  a folder's isn't sent (the CLI would take the folder:
+  counts as gone when the CLI says that file went. Every file and folder goes
+  by its typed ID (`file:<id>`, `folder:<id>`, CLI 2.5.0), so a file whose ID
+  a folder also has is that file, never the folder (before, a plain number was
+  a folder first:
   [o2cloud-cli#108](https://github.com/danielperez9430/o2cloud-cli/issues/108)).
-  A selection made while it runs is kept.
+  A folder that went to the trash only in part (O2 refused the folder itself
+  after taking some of what it held) is said with what went, which is in
+  Papelera. A selection made while it runs is kept.
 - **Public links:** «Compartir enlace…» makes a link anyone can open (the CLI's
   `share`) and copies it. «Enlaces compartidos», a view, lists the links
   (`shares`): to folders and, since 1.2, to files, with a thumbnail, when it was
   made, and «En partes» for a file uploaded in parts. Several can be copied or
   unshared at once (`unshare`). Unsharing always asks first, since a removed
-  link can't be recovered; a link already gone (removed on the web) is said
-  and the list reloads, never passed on to the CLI, which would take its
-  number for a folder's; and a link that couldn't be removed stays selected
-  with why. Moving a file to the trash ends its link.
+  link can't be recovered. Each goes by its typed ID (`unshare link:<id>`,
+  CLI 2.5.0), so only that link is removed: one already gone (removed on the
+  web) is said and the list reloads, and a number that a link to files and a
+  folder's link both have is refused, to be removed on the web. A link that
+  couldn't be removed stays selected with why. Moving a file to the trash
+  ends its link.
 
 ## Uploading
 
@@ -257,7 +263,10 @@ and folders onto the window.
   ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84));
   0.5.2, with CLI 1.8.1, refused syncs that would have uploaded such folders a
   second time. It runs as a queue job, with CLI 1.8.1's waits after a 504, and
-  since 1.0 within the upload speed limit.
+  since 1.0 within the upload speed limit. Files O2 never takes by their name
+  (a `.tmp` since CLI 2.4.2, one too long) are left out and said; while one is
+  left out, the CLI moves nothing to the trash, and the dry run's question
+  says so.
 - **«Desde Fotos…»** (macOS): see [Photos](#photos).
 
 ## Actividad and the transfer queue
