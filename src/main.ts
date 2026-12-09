@@ -1663,10 +1663,15 @@ const VISITS_KEPT = 50;
 /** The path when it doesn't fit (a deep folder, a narrow window, Actividad
  * docked): the folders above go, from the first, into a «…» with a menu,
  * so the title keeps its room and every folder above is still a click (or
- * ⌘↑) away. Measured again when the toolbar changes width. */
+ * ⌘↑) away; if the title still doesn't fit, the view's switch beside it
+ * (Lista/Iconos, Lista/Galería) keeps one button. Measured again when the
+ * toolbar changes width, or the switches beside the path come or go. */
 function fitPathbar() {
   const nav = $("#breadcrumbs");
-  nav.querySelector(".crumb-more")?.remove();
+  const toolbar = $(".toolbar");
+  // The «…» and its chevron, from the last time.
+  for (const old of nav.querySelectorAll(".crumb-more, .crumb-more-sep")) old.remove();
+  toolbar.classList.remove("path-cramped");
   const crumbs = [...nav.querySelectorAll<HTMLButtonElement>("button.crumb")];
   for (const crumb of crumbs) {
     crumb.hidden = false;
@@ -1676,7 +1681,13 @@ function fitPathbar() {
   // first, down to a few letters).
   const title = nav.querySelector<HTMLElement>(".crumb.current");
   const cramped = () => nav.scrollWidth > nav.clientWidth + 1 || (!!title && title.scrollWidth > title.clientWidth + 1);
-  if (!crumbs.length || !cramped()) return;
+  if (!cramped()) return;
+  if (crumbs.length) foldPathbar(nav, crumbs, cramped);
+  if (cramped()) toolbar.classList.add("path-cramped");
+}
+
+/** The folders above into «…», from the first, while the path is cramped. */
+function foldPathbar(nav: HTMLElement, crumbs: HTMLButtonElement[], cramped: () => boolean) {
   const more = document.createElement("button");
   more.type = "button";
   more.className = "crumb crumb-more";
@@ -3875,6 +3886,8 @@ function renderLabelViews() {
   const moments = view === "labels:moments";
   const places = view === "labels:places";
   const showMap = places && placesView === "map";
+  // The path's room changes with the switches beside it: fold it again.
+  const switches = `${$("#view-toggle").className} ${$("#layout-toggle").className}`;
   $("#view-toggle").classList.toggle("hidden", !places);
   for (const button of document.querySelectorAll<HTMLButtonElement>("#view-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === placesView));
@@ -3886,6 +3899,7 @@ function renderLabelViews() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.layout === layout));
   }
+  if (`${$("#view-toggle").className} ${$("#layout-toggle").className}` !== switches) fitPathbar();
   // Photos are Galería; a folder's items, Iconos (Finder's word).
   const gridName = layoutKey() === "files" ? "Iconos" : "Galería";
   const gridButton = $('#layout-toggle button[data-layout="grid"]');
