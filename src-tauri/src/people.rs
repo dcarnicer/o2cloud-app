@@ -15,6 +15,7 @@ use tauri::{AppHandle, State};
 use crate::cli;
 use crate::cli_schema::{CliError, Envelope};
 use crate::commands::{self, AppState};
+use crate::service::Service;
 
 /// The most a label's name can be, in characters (the CLI's limit, as
 /// O2's website's).
@@ -168,12 +169,14 @@ fn explain(error: &CliError) -> String {
     format!("{what}\n{text}")
 }
 
-/// Run `changes` in order, for the account on show; stop at the first
-/// that fails. Each is checked before anything is sent. The error says
-/// how many were done before it.
+/// Run `changes` in order, for the account the window shows (`service`,
+/// `commands::for_window_service`); stop at the first that fails. Each is
+/// checked before anything is sent. The error says how many were done
+/// before it.
 async fn run_changes(
     app: &AppHandle,
     state: &AppState,
+    service: Service,
     changes: &[LabelChange],
 ) -> Result<(), (usize, String)> {
     let runs = changes
@@ -184,7 +187,7 @@ async fn run_changes(
     let _changing = Changing::begin().map_err(|error| (0, error))?;
     let cli_path = state.cli.path_or_err().map_err(|error| (0, error))?;
     let done = std::sync::atomic::AtomicUsize::new(0);
-    let result = commands::for_shown_service(state, async {
+    let result = commands::for_window_service(state, service, async {
         // With an ended session the CLI would open its own login window.
         commands::ensure_session(app, &cli_path).await?;
         for args in &runs {
@@ -202,8 +205,13 @@ async fn run_changes(
 }
 
 /// One change, its error as it is.
-async fn run_change(app: &AppHandle, state: &AppState, change: LabelChange) -> Result<(), String> {
-    run_changes(app, state, &[change])
+async fn run_change(
+    app: &AppHandle,
+    state: &AppState,
+    service: Service,
+    change: LabelChange,
+) -> Result<(), String> {
+    run_changes(app, state, service, &[change])
         .await
         .map_err(|(_, error)| error)
 }
@@ -215,8 +223,9 @@ pub async fn rename_person(
     state: State<'_, AppState>,
     id: String,
     name: String,
+    service: Service,
 ) -> Result<(), String> {
-    run_change(&app, &state, LabelChange::Rename { id, name }).await
+    run_change(&app, &state, service, LabelChange::Rename { id, name }).await
 }
 
 /// Join people face recognition took for different ones into `into`:
@@ -227,8 +236,9 @@ pub async fn merge_people(
     state: State<'_, AppState>,
     ids: Vec<String>,
     into: String,
+    service: Service,
 ) -> Result<(), String> {
-    run_change(&app, &state, LabelChange::Merge { ids, into }).await
+    run_change(&app, &state, service, LabelChange::Merge { ids, into }).await
 }
 
 /// Take photos out of a person: «No es esta persona».
@@ -238,8 +248,9 @@ pub async fn remove_from_person(
     state: State<'_, AppState>,
     id: String,
     files: Vec<u64>,
+    service: Service,
 ) -> Result<(), String> {
-    run_change(&app, &state, LabelChange::Remove { id, files }).await
+    run_change(&app, &state, service, LabelChange::Remove { id, files }).await
 }
 
 /// The two changes of «Es otra persona…»: the photos into `to` first, then
@@ -277,9 +288,10 @@ pub async fn move_to_person(
     from: String,
     to: String,
     files: Vec<u64>,
+    service: Service,
 ) -> Result<(), String> {
     let changes = move_changes(from, to, files)?;
-    run_changes(&app, &state, &changes)
+    run_changes(&app, &state, service, &changes)
         .await
         .map_err(|(done, error)| move_error(done, error))
 }
@@ -291,15 +303,15 @@ pub async fn set_person_cover(
     state: State<'_, AppState>,
     id: String,
     file: u64,
+    service: Service,
 ) -> Result<(), String> {
-    run_change(&app, &state, LabelChange::Cover { id, file }).await
+    run_change(&app, &state, service, LabelChange::Cover { id, file }).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cli_schema::parse_envelope;
-    use crate::service::Service;
 
     fn rename(id: &str, name: &str) -> Result<Vec<String>, String> {
         LabelChange::Rename {

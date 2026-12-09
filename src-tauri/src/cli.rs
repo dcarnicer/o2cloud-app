@@ -267,6 +267,22 @@ pub fn run_service() -> Option<Service> {
     RUN_FOR.try_with(|run| run.service).ok()
 }
 
+/// Run `work`, which work for `service` (its `run_service`, taken before
+/// spawning) runs on a task of its own, for that same service: a
+/// task-local isn't inherited, so without this the task's CLI runs would
+/// say no `--service`. With no service, as it is. The second value says
+/// the session turned out to be another service's: the work that spawned
+/// it notes it for itself once joined (`note_other_service`).
+pub async fn spawned_for<F: std::future::Future>(
+    service: Option<Service>,
+    work: F,
+) -> (F::Output, bool) {
+    match service {
+        Some(service) => for_service(service, work).await,
+        None => (work.await, false),
+    }
+}
+
 /// The session is another service's than the work running now is for:
 /// noted for it. Whether there is such work.
 pub fn note_other_service() -> bool {
@@ -1724,6 +1740,33 @@ mod tests {
         assert_eq!(said, SESSION_EXPIRED);
         assert!(other);
         assert_eq!(ENDED_NOTES.with(std::cell::Cell::get), notes);
+    }
+
+    #[tokio::test]
+    async fn a_task_spawned_by_work_for_a_service_is_for_it_too() {
+        let ((seen, other), outer) = for_service(Service::Movistar, async {
+            let service = run_service();
+            let task = tokio::spawn(async move {
+                spawned_for(service, async {
+                    // What its CLI runs say, and a refusal of the session.
+                    let args = with_service(vec!["rm".into(), "5".into()], run_service());
+                    (args, note_other_service())
+                })
+                .await
+            });
+            let ((args, noted), other) = task.await.unwrap();
+            // Told to the work that spawned it.
+            if other {
+                note_other_service();
+            }
+            ((args, noted), other)
+        })
+        .await;
+        assert_eq!(seen.0, strings(&["--service", "movistar", "rm", "5"]));
+        assert!(seen.1 && other && outer);
+        // Spawned without one, as it is.
+        let task = tokio::spawn(spawned_for(None, async { run_service() }));
+        assert_eq!(task.await.unwrap(), (None, false));
     }
 
     #[test]

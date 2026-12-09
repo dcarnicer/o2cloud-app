@@ -10670,6 +10670,7 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
           : { ids: file.normal_id != null ? [file.normal_id] : [], manifest_id: null },
       ),
       folders: folders.map(({ folder }) => folder.id),
+      service: currentService,
     });
     deleted = true;
     for (const { folder } of folders) {
@@ -10792,7 +10793,7 @@ async function submitRename(event: SubmitEvent) {
   error.textContent = "";
   try {
     const { id, splitPath } = addressOf(entry);
-    await invoke("rename_entry", { id, splitPath, newName: name });
+    await invoke("rename_entry", { id, splitPath, newName: name, service: currentService });
     if (entry.kind === "folder") {
       const from = folderPin(entry)?.path ?? null;
       if (from || pinOf(entry.folder.id)) {
@@ -10975,6 +10976,7 @@ async function submitMove() {
       files: files.map(({ file }) => fileIds(file)),
       folders: folders.map(({ folder }) => folder.id),
       to: target.id,
+      service: currentService,
     });
     // A folder O2 won't move whole goes in parts, as a job of the queue:
     // its row in Actividad says how it goes, and its pins move once it's over.
@@ -11026,6 +11028,7 @@ async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
         };
       }),
       to: target.id,
+      service: currentService,
     });
     finishOperation(operation, files.length === 1 ? "Copiado" : "Copiados");
     toast(`${what} ${files.length === 1 ? "copiado" : "copiados"} a ${where}`, "success");
@@ -11046,7 +11049,7 @@ async function shareEntry(entry: FolderEntry | FileEntry) {
   const { id, splitPath } = addressOf(entry);
   const operation = queueOperation("cli", entry.name, "Creando el enlace…");
   try {
-    const link = await invoke<SharedLink>("share_entry", { id, splitPath });
+    const link = await invoke<SharedLink>("share_entry", { id, splitPath, service: currentService });
     finishOperation(operation, "Enlace creado");
     sharedLink = { id: link.id, name: entry.name, folder: link.folder };
     $("#share-what").textContent = `«${entry.name}»`;
@@ -11083,7 +11086,7 @@ const LINK_GONE = "Ese enlace ya no existe.";
 /** Remove `link`; whether it's gone now (one that already was, says so). */
 async function removeSharedLink(link: { id: number; folder: boolean }): Promise<boolean> {
   try {
-    await invoke("unshare_link", { linkId: link.id, folder: link.folder });
+    await invoke("unshare_link", { linkId: link.id, folder: link.folder, service: currentService });
     toast("El enlace ya no funciona", "success");
     return true;
   } catch (error) {
@@ -11144,7 +11147,11 @@ async function unshareEntries(entries: ShareEntry[]) {
   try {
     for (const entry of entries) {
       try {
-        await invoke("unshare_link", { linkId: entry.link.id, folder: entry.link.folder });
+        await invoke("unshare_link", {
+          linkId: entry.link.id,
+          folder: entry.link.folder,
+          service: currentService,
+        });
         gone.add(entry.key);
       } catch (error) {
         const message = String(error);
@@ -11286,7 +11293,10 @@ const trashRefs = (entries: TrashEntry[]) => entries.map(({ item }) => ({ id: it
 async function restoreTrash(entries: TrashEntry[]) {
   if (!entries.length || trash.busy) return;
   await trashAction("restore", entries, async () => {
-    const outcome = await invoke<TrashOutcome>("trash_restore", { items: trashRefs(entries) });
+    const outcome = await invoke<TrashOutcome>("trash_restore", {
+      items: trashRefs(entries),
+      service: currentService,
+    });
     const message = reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
     // They're back in their folders: list those afresh.
     freshNextListing = true;
@@ -11302,7 +11312,10 @@ async function deleteTrash(entries: TrashEntry[]) {
   );
   if (!ok) return;
   await trashAction("delete", entries, async () => {
-    const outcome = await invoke<TrashOutcome>("trash_delete", { items: trashRefs(entries) });
+    const outcome = await invoke<TrashOutcome>("trash_delete", {
+      items: trashRefs(entries),
+      service: currentService,
+    });
     const message = reportTrashOutcome(outcome, "borrados para siempre");
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Borrado para siempre" };
   });
@@ -11319,7 +11332,7 @@ async function emptyTrash() {
     (item): TrashEntry => ({ kind: "trash", key: trashKey(item), name: item.name || String(item.id), item }),
   );
   await trashAction("empty", entries, async () => {
-    const emptied = await invoke<TrashEmptied>("trash_empty");
+    const emptied = await invoke<TrashEmptied>("trash_empty", { service: currentService });
     const stuck = emptied.not_deleted;
     const first = stuck[0];
     toast(
@@ -11383,6 +11396,7 @@ async function submitFolder(event: SubmitEvent) {
       parentId: crumb.id,
       parentPath: crumb.path,
       name,
+      service: currentService,
     });
     const folder = created.folder;
     if (created.created) {
@@ -11591,7 +11605,7 @@ async function switchFaces(on: boolean) {
   facesError = "";
   renderFaces();
   try {
-    faces = await invoke<FacesState>("set_faces", { on, confirmed: !on });
+    faces = await invoke<FacesState>("set_faces", { on, confirmed: !on, service: currentService });
     const changed = faces.changed !== false;
     toast(
       on
@@ -11750,7 +11764,7 @@ async function submitPersonName(entry: VirtualEntry) {
   error.textContent = "";
   setPeopleBusy(true);
   try {
-    await invoke("rename_person", { id: labelIdOf(entry.folder), name });
+    await invoke("rename_person", { id: labelIdOf(entry.folder), name, service: currentService });
     hideRename();
     namePersonInView(entry.folder, name);
     toast(
@@ -11987,7 +12001,11 @@ function openMergePeople(entry: VirtualEntry) {
       },
       run: async (other) => {
         const { from, into } = merged(other);
-        await invoke("merge_people", { ids: [labelIdOf(from)], into: labelIdOf(into) });
+        await invoke("merge_people", {
+          ids: [labelIdOf(from)],
+          into: labelIdOf(into),
+          service: currentService,
+        });
         // At once in Personas; then as the service lists it.
         if (state.listing && currentCrumb().virtual === PEOPLE.virtual) {
           state.listing.virtual_folders = state.listing.virtual_folders.filter((folder) => folder.key !== from.key);
@@ -12020,7 +12038,12 @@ function openMoveToPerson(files: FileEntry[]) {
       outcome: (other) => `${what.charAt(0).toUpperCase()}${what.slice(1)} ${many ? "pasarán" : "pasará"} de «${name}» a «${personName(other)}».`,
       run: async (other) => {
         await takeOutOfPerson(files, () =>
-          invoke("move_to_person", { from: person, to: labelIdOf(other), files: fileIdsOf(files) }),
+          invoke("move_to_person", {
+            from: person,
+            to: labelIdOf(other),
+            files: fileIdsOf(files),
+            service: currentService,
+          }),
         );
         toast(`${donePhotos(files, "movida", "movido", "movidas", "movidos")} a «${personName(other)}»`, "success");
       },
@@ -12056,7 +12079,9 @@ async function removeFromPerson(files: FileEntry[]) {
   const name = currentCrumb().name;
   setPeopleBusy(true);
   try {
-    await takeOutOfPerson(files, () => invoke("remove_from_person", { id: person, files: fileIdsOf(files) }));
+    await takeOutOfPerson(files, () =>
+      invoke("remove_from_person", { id: person, files: fileIdsOf(files), service: currentService }),
+    );
     toast(`${donePhotos(files, "quitada", "quitado", "quitadas", "quitados")} de «${name}»`, "success");
   } catch (error) {
     reportError(error);
@@ -12072,7 +12097,7 @@ async function setPersonCover(file: FileEntry) {
   const name = currentCrumb().name;
   setPeopleBusy(true);
   try {
-    await invoke("set_person_cover", { id: person, file: file.file.normal_id });
+    await invoke("set_person_cover", { id: person, file: file.file.normal_id, service: currentService });
     toast(`Es la foto principal de «${name}»`, "success");
   } catch (error) {
     reportError(error);

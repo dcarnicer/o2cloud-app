@@ -243,19 +243,33 @@ async fn for_library_service<T>(
     }
 }
 
-/// Run the front's `work` for the account on show: the session's service
-/// as the last `status` said (`cli::for_service`). A session that has
-/// become the other service's since (a login to it in a terminal, before
-/// the window loaded again) is refused and said so: this account's IDs are
-/// never sent to the other one. Without a `status` yet, as it is.
-pub(crate) async fn for_shown_service<T>(
+/// Run the front's `work`, which changes the account its window shows, for
+/// that account: `window`, the service the window says it shows (its
+/// `currentService`), not whatever the session has become since. A session
+/// the app knows to be the other service's (a login to it, here or in a
+/// terminal, before the window loaded again) is refused at once and said
+/// so; else every CLI run in it says `--service` (`cli::for_service`), so
+/// the CLI refuses a session that became the other's meanwhile, said the
+/// same way. This account's IDs are never sent to the other one.
+pub(crate) async fn for_window_service<T>(
     state: &AppState,
+    window: Service,
     work: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
-    let Some(service) = state.service() else {
-        return work.await;
-    };
-    let (result, other_service) = cli::for_service(service, work).await;
+    for_service_of(window, state.service(), work).await
+}
+
+/// `for_window_service`, with `session` the service of the session as the
+/// last `status` said (None before one has).
+async fn for_service_of<T>(
+    window: Service,
+    session: Option<Service>,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    if session.is_some_and(|session| session != window) {
+        return Err(session_of_another_service());
+    }
+    let (result, other_service) = cli::for_service(window, work).await;
     if other_service {
         Err(session_of_another_service())
     } else {
@@ -699,10 +713,11 @@ pub async fn set_faces(
     state: State<'_, AppState>,
     on: bool,
     confirmed: Option<bool>,
+    service: Service,
 ) -> Result<FacesState, String> {
     let args = faces_args(Some(on), confirmed.unwrap_or(false))?;
     let path = state.cli.path_or_err()?;
-    let faces = run_faces(&app, &path, args).await?;
+    let faces = for_window_service(&state, service, run_faces(&app, &path, args)).await?;
     // Personas lists other people now (none, once off).
     state.listings.clear();
     Ok(faces)
@@ -2934,20 +2949,22 @@ pub async fn create_folder(
     parent_id: Option<u64>,
     parent_path: String,
     name: String,
+    service: Service,
 ) -> Result<CreatedFolder, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
-    let (folder, created) = create_folder_inner(&app, &cli_path, &parent_path, &name).await?;
+    let (folder, created) = for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        create_folder_inner(&app, &cli_path, &parent_path, &name).await
+    })
+    .await?;
     let parent_path = normalize_path(&parent_path);
     // Música's folders, and what the other reads say, as they are now.
     state.listings.forget_reads();
 
     // A folder created by this command is empty, so opening it does not need
     // another whole-account `ls` (up to a minute on a large account).
+    // In the window's account, where it was made.
     let folder_path = join_path(&parent_path, &name);
-    let Some(service) = state.service() else {
-        return Ok(CreatedFolder { folder, created });
-    };
     if created {
         let empty = LsResponse {
             path: folder_path.clone(),
@@ -5456,6 +5473,7 @@ pub async fn delete_entries(
     state: State<'_, AppState>,
     files: Vec<FileToDelete>,
     folders: Vec<u64>,
+    service: Service,
 ) -> Result<(), String> {
     let cli_path = state.cli.path_or_err()?;
     let file_ids: HashSet<u64> = files
@@ -5463,13 +5481,14 @@ pub async fn delete_entries(
         .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
         .collect();
     let folder_ids: HashSet<u64> = folders.iter().copied().collect();
-    // No file goes by a folder's ID: `rm` would take the folder.
-    let mut known_folders = state.known_folder_ids();
-    known_folders.extend(&folder_ids);
-    let result = delete_entries_inner(&app, &cli_path, files, &known_folders, folders).await;
-    if result.is_ok()
-        && let Some(service) = state.service()
-    {
+    let result = for_window_service(&state, service, async {
+        // No file goes by a folder's ID: `rm` would take the folder.
+        let mut known_folders = state.known_folder_ids();
+        known_folders.extend(&folder_ids);
+        delete_entries_inner(&app, &cli_path, files, &known_folders, folders).await
+    })
+    .await;
+    if result.is_ok() {
         // Keep the other cached folders: only the deleted entries changed.
         state
             .listings
@@ -5493,16 +5512,31 @@ async fn delete_entries_inner(
     ensure_session(app, cli_path).await?;
 
     let mut errors = Vec::new();
+    // Each batch runs on a task of its own: for this work's service too.
+    let service = cli::run_service();
+    let other_service = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let rm = {
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
+        let other_service = other_service.clone();
         move |args: Vec<String>| {
             let app = app.clone();
             let cli_path = cli_path.clone();
-            async move { cli::run_envelope(&app, &cli_path, &args).await }
+            let other_service = other_service.clone();
+            async move {
+                let (run, other) =
+                    cli::spawned_for(service, cli::run_envelope(&app, &cli_path, &args)).await;
+                if other {
+                    other_service.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                run
+            }
         }
     };
     let files_done = delete_files(&files, known_folders, rm, &mut errors).await;
+    if other_service.load(std::sync::atomic::Ordering::SeqCst) {
+        cli::note_other_service();
+    }
     // Without a session the folders would fail the same way.
     if !files_done.session_ended {
         for id in folders {
@@ -5560,6 +5594,8 @@ async fn each_parallel(
 ) -> Option<HashSet<u64>> {
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
     let mut tasks = JoinSet::new();
+    // Each on a task of its own: for this work's service too.
+    let service = cli::run_service();
     for id in ids {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             break;
@@ -5569,7 +5605,10 @@ async fn each_parallel(
         let to = to.to_string();
         tasks.spawn(async move {
             let _permit = permit;
-            (id, mv(&app, &cli_path, id, &to).await)
+            (
+                id,
+                cli::spawned_for(service, mv(&app, &cli_path, id, &to)).await,
+            )
         });
     }
 
@@ -5577,10 +5616,14 @@ async fn each_parallel(
     let mut all_known = true;
     while let Some(joined) = tasks.join_next().await {
         match joined {
-            Ok((_, Ok(()))) => {}
-            Ok((id, Err(err))) => {
-                failed.insert(id);
-                errors.push(err);
+            Ok((id, (moved, other_service))) => {
+                if other_service {
+                    cli::note_other_service();
+                }
+                if let Err(err) = moved {
+                    failed.insert(id);
+                    errors.push(err);
+                }
             }
             Err(err) => {
                 all_known = false;
@@ -5676,21 +5719,26 @@ pub async fn rename_entry(
     id: u64,
     split_path: Option<String>,
     new_name: String,
+    service: Service,
 ) -> Result<(), String> {
     let new_name = new_name.trim().to_string();
     if let Some(problem) = name_problem(&new_name) {
         return Err(problem.into());
     }
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
     let target = split_path.unwrap_or_else(|| id.to_string());
     let args = vec!["rename".to_string(), target, new_name, "--json".to_string()];
-    let result = run_cli::<Item, serde_json::Value>(&app, &cli_path, &args).await;
+    let result = for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
+            .await
+            .map(|_| ())
+            .map_err(|err| explain_organize_error(&err))
+    })
+    .await;
     // Saved listings show it after «Recargar», as after an upload.
     invalidate_after_upload(&state);
     result
-        .map(|_| ())
-        .map_err(|err| explain_organize_error(&err))
 }
 
 /// `mv` a folder: true if it moved (or was there already), false if O2
@@ -5728,39 +5776,57 @@ pub async fn move_entries(
     files: Vec<FileToDelete>,
     folders: Vec<u64>,
     to: Option<u64>,
+    service: Service,
 ) -> Result<MovedEntries, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
-    let to_id = to;
-    let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
-    let mut moved = MovedEntries::default();
     let mut errors = Vec::new();
-    let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-    let failed = each_parallel(&app, &cli_path, ids, &to, &mut errors).await;
-    let manifests = match failed {
-        Some(failed) => files
-            .iter()
-            .filter(|f| f.ids.iter().all(|id| !failed.contains(id)))
-            .filter_map(|f| f.manifest_id)
-            .collect(),
-        None => Vec::new(),
-    };
-    each_parallel(&app, &cli_path, manifests, &to, &mut errors).await;
     let mut folder_ids: HashSet<u64> = folders.iter().copied().collect();
-    for id in folders {
-        match mv_folder(&app, &cli_path, id, &to).await {
-            Ok(true) => {}
-            // Still where it was until the job has moved all it has.
-            Ok(false) => match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
-                Ok(parts) => {
-                    folder_ids.remove(&id);
-                    moved.in_parts.push(parts);
+    let result = for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        let to_id = to;
+        let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
+        let mut moved = MovedEntries::default();
+        let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
+        let failed = each_parallel(&app, &cli_path, ids, &to, &mut errors).await;
+        let manifests = match failed {
+            Some(failed) => files
+                .iter()
+                .filter(|f| f.ids.iter().all(|id| !failed.contains(id)))
+                .filter_map(|f| f.manifest_id)
+                .collect(),
+            None => Vec::new(),
+        };
+        each_parallel(&app, &cli_path, manifests, &to, &mut errors).await;
+        for id in folders {
+            match mv_folder(&app, &cli_path, id, &to).await {
+                Ok(true) => {}
+                // Still where it was until the job has moved all it has.
+                Ok(false) => {
+                    match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
+                        Ok(parts) => {
+                            folder_ids.remove(&id);
+                            moved.in_parts.push(parts);
+                        }
+                        Err(err) => errors.push(err),
+                    }
                 }
                 Err(err) => errors.push(err),
-            },
-            Err(err) => errors.push(err),
+            }
         }
-    }
+        Ok(moved)
+    })
+    .await;
+    let moved = match result {
+        Ok(moved) => moved,
+        Err(error) => {
+            // Refused before anything was tried, or stopped partway.
+            if !errors.is_empty() {
+                state.listings.clear();
+                state.all_files.write().unwrap().at = None;
+            }
+            return Err(error);
+        }
+    };
     if errors.is_empty() {
         // Gone from where they were; where they went shows them after
         // «Recargar», as after an upload.
@@ -5768,11 +5834,9 @@ pub async fn move_entries(
             .iter()
             .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
             .collect();
-        if let Some(service) = state.service() {
-            state
-                .listings
-                .remove_entries(&file_ids, &folder_ids, service);
-        }
+        state
+            .listings
+            .remove_entries(&file_ids, &folder_ids, service);
         invalidate_after_upload(&state);
     } else {
         state.listings.clear();
@@ -5818,18 +5882,34 @@ pub async fn copy_entries(
     state: State<'_, AppState>,
     files: Vec<FileToCopy>,
     to: Option<u64>,
+    service: Service,
 ) -> Result<(), String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
+    let result = for_window_service(&state, service, copy_files(&app, &cli_path, files, to)).await;
+    // Where they went shows them after «Recargar», as after an upload.
+    invalidate_after_upload(&state);
+    result
+}
+
+/// `copy_entries`' copies, a few at a time, each on a task of its own for
+/// the service of the work running now.
+async fn copy_files(
+    app: &AppHandle,
+    cli_path: &Path,
+    files: Vec<FileToCopy>,
+    to: Option<u64>,
+) -> Result<(), String> {
+    ensure_session(app, cli_path).await?;
     let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
     let mut tasks = JoinSet::new();
+    let service = cli::run_service();
     for file in files {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             break;
         };
         let app = app.clone();
-        let cli_path = cli_path.clone();
+        let cli_path = cli_path.to_path_buf();
         let mut args = vec![
             "cp".to_string(),
             file.split_path.unwrap_or_else(|| file.id.to_string()),
@@ -5841,22 +5921,31 @@ pub async fn copy_entries(
         args.push("--json".to_string());
         tasks.spawn(async move {
             let _permit = permit;
-            run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
-                .await
+            let (copied, other_service) = cli::spawned_for(
+                service,
+                run_cli::<Item, serde_json::Value>(&app, &cli_path, &args),
+            )
+            .await;
+            let copied = copied
                 .map(|_| ())
-                .map_err(|err| format!("{}: {}", file.name, explain_organize_error(&err)))
+                .map_err(|err| format!("{}: {}", file.name, explain_organize_error(&err)));
+            (copied, other_service)
         });
     }
     let mut errors = Vec::new();
     while let Some(joined) = tasks.join_next().await {
         match joined {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => errors.push(err),
+            Ok((copied, other_service)) => {
+                if other_service {
+                    cli::note_other_service();
+                }
+                if let Err(err) = copied {
+                    errors.push(err);
+                }
+            }
             Err(err) => errors.push(err.to_string()),
         }
     }
-    // Where they went shows them after «Recargar», as after an upload.
-    invalidate_after_upload(&state);
     if errors.is_empty() {
         Ok(())
     } else {
@@ -6058,15 +6147,19 @@ pub async fn share_entry(
     state: State<'_, AppState>,
     id: u64,
     split_path: Option<String>,
+    service: Service,
 ) -> Result<SharedLink, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
     let target = split_path.unwrap_or_else(|| id.to_string());
     let args = vec!["share".to_string(), target, "--json".to_string()];
-    run_cli(&app, &cli_path, &args)
-        .await
-        .and_then(shared_link)
-        .map_err(|err| explain_organize_error(&err))
+    for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        run_cli(&app, &cli_path, &args)
+            .await
+            .and_then(shared_link)
+            .map_err(|err| explain_organize_error(&err))
+    })
+    .await
 }
 
 /// A public link `o2cloud shares --json` lists, as the front reads it: a
@@ -6230,25 +6323,29 @@ pub async fn unshare_link(
     state: State<'_, AppState>,
     link_id: u64,
     folder: Option<bool>,
+    service: Service,
 ) -> Result<(), String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
-    let shares = vec!["shares".to_string(), "--json".to_string()];
-    let links = listed_links(cli::run_envelope_ok(&app, &cli_path, &shares).await?);
-    let Some(link) = listed_link(&links, link_id, folder) else {
-        return Err(LINK_GONE.into());
-    };
-    let folder = link.folder;
-    let args = vec![
-        "unshare".to_string(),
-        link_id.to_string(),
-        "--json".to_string(),
-    ];
-    unshared(
-        cli::run_envelope(&app, &cli_path, &args).await?,
-        link_id,
-        folder,
-    )
+    for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        let shares = vec!["shares".to_string(), "--json".to_string()];
+        let links = listed_links(cli::run_envelope_ok(&app, &cli_path, &shares).await?);
+        let Some(link) = listed_link(&links, link_id, folder) else {
+            return Err(LINK_GONE.into());
+        };
+        let folder = link.folder;
+        let args = vec![
+            "unshare".to_string(),
+            link_id.to_string(),
+            "--json".to_string(),
+        ];
+        unshared(
+            cli::run_envelope(&app, &cli_path, &args).await?,
+            link_id,
+            folder,
+        )
+    })
+    .await
 }
 
 /// Something in O2's trash (`o2cloud trash --json`), as the front reads
@@ -6419,13 +6516,17 @@ pub async fn trash_restore(
     app: AppHandle,
     state: State<'_, AppState>,
     items: Vec<TrashRef>,
+    service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
     let mut args = vec!["trash".to_string(), "restore".to_string()];
     args.extend(trash_targets(&items)?);
     args.push("--json".into());
-    let result = trash_run(&app, &cli_path, &args).await;
+    let result = for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        trash_run(&app, &cli_path, &args).await
+    })
+    .await;
     // They're back in their folders.
     invalidate_after_upload(&state);
     result
@@ -6438,13 +6539,17 @@ pub async fn trash_delete(
     app: AppHandle,
     state: State<'_, AppState>,
     items: Vec<TrashRef>,
+    service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
     let mut args = vec!["trash".to_string(), "rm".to_string()];
     args.extend(trash_targets(&items)?);
     args.extend(["-y".to_string(), "--json".to_string()]);
-    let outcome = trash_run(&app, &cli_path, &args).await;
+    let outcome = for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        trash_run(&app, &cli_path, &args).await
+    })
+    .await;
     state.listings.forget_reads();
     outcome
 }
@@ -6536,18 +6641,22 @@ struct EmptySummary {
 pub async fn trash_empty(
     app: AppHandle,
     state: State<'_, AppState>,
+    service: Service,
 ) -> Result<TrashEmptied, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
     let args = vec![
         "trash".to_string(),
         "empty".to_string(),
         "-y".to_string(),
         "--json".to_string(),
     ];
-    let run = cli::run_envelope(&app, &cli_path, &args).await;
+    let run = for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        trash_emptied(cli::run_envelope(&app, &cli_path, &args).await?)
+    })
+    .await;
     state.listings.forget_reads();
-    trash_emptied(run?)
+    run
 }
 
 /// What `trash empty` did: its counts, and what it couldn't delete (exit 6);
@@ -8415,6 +8524,35 @@ mod tests {
         let gone: Envelope<Item, serde_json::Value> = cli2_envelope("unshare-not-found.json");
         let err = explain_organize_error(&action_ok(gone).unwrap_err());
         assert!(err.starts_with("Not found: '999'"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn changes_the_account_the_window_shows() {
+        // The session became Movistar Cloud's while the window showed O2
+        // Cloud's: refused, nothing run, in the words the app has for it.
+        let ran = std::cell::Cell::new(false);
+        let refused = for_service_of(Service::O2, Some(Service::Movistar), async {
+            ran.set(true);
+            Ok(())
+        })
+        .await;
+        assert_eq!(refused, Err(OTHER_SERVICE_NOW.to_string()));
+        assert!(!ran.get());
+        // The window's service, every CLI run in it saying `--service`, also
+        // before any `status`.
+        for session in [Some(Service::Movistar), None] {
+            let seen =
+                for_service_of(Service::Movistar, session, async { Ok(cli::run_service()) }).await;
+            assert_eq!(seen, Ok(Some(Service::Movistar)));
+        }
+        // The CLI refusing a session that became the other's meanwhile
+        // (`CliError::other_service`): said the same way.
+        let refused = for_service_of(Service::O2, Some(Service::O2), async {
+            cli::note_other_service();
+            Err::<(), _>(SESSION_EXPIRED.to_string())
+        })
+        .await;
+        assert_eq!(refused, Err(OTHER_SERVICE_NOW.to_string()));
     }
 
     #[test]

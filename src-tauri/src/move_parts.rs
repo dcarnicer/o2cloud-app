@@ -1175,7 +1175,8 @@ pub async fn queue_move(
         Some(to) => folder_path(app, cli_path, to).await?,
     };
     let name = last_segment(&path).to_string();
-    // Of the session's account, whose folder IDs these are.
+    // Of the account the move was asked for in (the window's, which the
+    // session's is), whose folder IDs these are.
     let job = Job::new(
         uuid::Uuid::new_v4().to_string(),
         JobSpec::MoveFolder {
@@ -1187,7 +1188,7 @@ pub async fn queue_move(
         },
         name.clone(),
         0,
-        state.service(),
+        state.work_service(),
     );
     let parts = InParts {
         job: job.id.clone(),
