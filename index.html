@@ -432,6 +432,33 @@
       </form>
     </div>
 
+    <div id="person-name-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="person-name-title">
+      <form id="person-name-form" class="modal-card">
+        <h2 id="person-name-title">Cambiar el nombre</h2>
+        <p class="muted">El nombre se guarda en tu cuenta, como en la web. Déjalo vacío para quitárselo.</p>
+        <input id="person-name" class="text-input" type="text" maxlength="100" autocomplete="off" spellcheck="false" aria-label="Nombre de la persona" />
+        <div id="person-name-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="person-name-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="person-name-ok" type="submit" class="primary-btn">Guardar</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="person-pick-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="person-pick-title">
+      <div class="modal-card wide">
+        <h2 id="person-pick-title">Elige la persona</h2>
+        <p id="person-pick-what" class="muted"></p>
+        <div id="person-pick-list" class="move-list person-pick-list" role="listbox" aria-labelledby="person-pick-title"></div>
+        <p id="person-pick-warning" class="muted person-pick-warning"></p>
+        <div id="person-pick-error" class="login-status error"></div>
+        <div class="modal-actions">
+          <button id="person-pick-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="person-pick-ok" type="button" class="primary-btn" disabled>Aceptar</button>
+        </div>
+      </div>
+    </div>
+
     <div id="move-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="move-title">
       <div class="modal-card wide">
         <h2 id="move-title">Mover a…</h2>

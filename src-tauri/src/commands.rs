@@ -52,7 +52,8 @@ pub struct AppState {
     pub cli: CliManager,
     pub settings: RwLock<AppSettings>,
     pub library: RwLock<UploadLibrary>,
-    listings: ListingCache,
+    /// The listings kept (see `ListingCache`); `people` forgets them too.
+    pub(crate) listings: ListingCache,
     /// Uploads and downloads, saved and run in order (see `queue`).
     pub queue: crate::queue::Queue,
     /// One library sync at a time.

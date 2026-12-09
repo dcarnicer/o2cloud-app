@@ -7,6 +7,7 @@ mod commands;
 mod download_dir;
 mod library;
 mod move_parts;
+mod people;
 mod photos;
 mod queue;
 mod rename;
@@ -81,6 +82,11 @@ pub fn run() {
             commands::logout,
             commands::get_faces,
             commands::set_faces,
+            people::rename_person,
+            people::merge_people,
+            people::remove_from_label,
+            people::move_to_person,
+            people::set_label_cover,
             commands::list_dir,
             commands::label_slides,
             commands::music_tracks,

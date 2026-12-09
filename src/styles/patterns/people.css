@@ -1,0 +1,43 @@
+/* Personas: cambiar el nombre, «Es la misma persona que…» y «Es otra
+ * persona…». El selector usa la lista de «Mover a…» (move-and-shares.css). */
+
+.person-pick-list .move-item[aria-selected="true"] {
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-fg);
+}
+
+.person-pick-list .move-item[aria-selected="true"] .icon {
+  color: inherit;
+}
+
+.person-pick-face {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--ui-surface-sunken);
+}
+
+.person-pick-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person-pick-count {
+  margin-left: auto;
+  color: var(--ui-text-secondary, inherit);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.person-pick-list .move-item[aria-selected="true"] .person-pick-count {
+  color: inherit;
+}
+
+.person-pick-warning:empty {
+  display: none;
+}
