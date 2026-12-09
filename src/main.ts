@@ -12,6 +12,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
+import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -3730,27 +3731,33 @@ function viewerStep(step: number) {
 function viewerKey(event: KeyboardEvent) {
   const player = $("#viewer-video") as HTMLVideoElement;
   switch (event.key) {
-    case " ":
-      // The video's own controls take it.
-      if (event.target === player) return;
-      // A video: Space plays and pauses it, as in any player.
-      if (viewerVideoShown()) {
-        event.preventDefault();
+    case " ": {
+      // A focused control first: the video's own controls take it, and a
+      // button presses (Descargar, Cerrar, ◀, ▶), but the video's ▶.
+      const target = event.target as HTMLElement | null;
+      const on: SpaceTarget =
+        target === player
+          ? "video"
+          : target?.closest("#viewer-play")
+            ? "play"
+            : target?.closest("button")
+              ? "button"
+              : "other";
+      const action = viewerSpace(on, viewerVideoShown(), !$("#viewer-play").classList.contains("hidden"));
+      if (action === "own") return;
+      event.preventDefault();
+      if (action === "toggle") {
+        // A video: Space plays and pauses it, as in any player.
         if (player.paused) void player.play().catch(() => {});
         else player.pause();
-        return;
-      }
-      if (!$("#viewer-play").classList.contains("hidden")) {
-        event.preventDefault();
+      } else if (action === "start") {
         void playViewerVideo();
-        return;
+      } else {
+        // Elsewhere it closes, as Quick Look's.
+        closeViewer();
       }
-      // On a button, Space presses it (Descargar); elsewhere it closes, as
-      // Quick Look's.
-      if ((event.target as HTMLElement | null)?.closest("button")) return;
-      event.preventDefault();
-      closeViewer();
       return;
+    }
     case "Escape":
       event.preventDefault();
       closeViewer();
