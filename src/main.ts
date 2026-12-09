@@ -13,6 +13,7 @@ import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { shareKey, trashKey } from "./row-keys";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -2352,7 +2353,7 @@ function visibleEntries(): Entry[] {
   if (listing.shares) {
     const entries = listing.shares
       .filter((link) => matches(shareName(link)) || matches(link.path ?? ""))
-      .map((link): Entry => ({ kind: "share", key: `share:${link.id}`, name: shareName(link), link }))
+      .map((link): Entry => ({ kind: "share", key: shareKey(link), name: shareName(link), link }))
       .sort(compareEntries);
     entriesCache = { listing, signature, entries };
     return entries;
@@ -11170,7 +11171,7 @@ async function unshareEntries(entries: ShareEntry[]) {
         state.working.delete(entry.key);
         // Out of the list at once; O2 has it gone too.
         if (state.listing?.shares) {
-          state.listing.shares = state.listing.shares.filter((link) => !gone.has(`share:${link.id}`));
+          state.listing.shares = state.listing.shares.filter((link) => !gone.has(shareKey(link)));
           entriesCache.listing = null;
         }
         for (const key of gone) state.selected.delete(key);
@@ -11226,8 +11227,6 @@ const trash = { busy: false, working: null as TrashWork | null };
  * until the next one, or until you leave it (the reload that follows
  * doesn't take it away). */
 let trashNotice: string | null = null;
-
-const trashKey = (item: { kind: string; id: number }) => `trash:${item.kind}:${item.id}`;
 
 /** Papelera's buttons say what is running. */
 function renderTrashButtons() {
