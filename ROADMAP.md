@@ -42,10 +42,39 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   archivos en «Enlaces compartidos».
 - Los 12 controles de accesibilidad que aún fallan
   (`scripts/ui-harness/a11y.mjs --strict`) y una pasada con VoiceOver.
+- **Visor:** reproducir un vídeo y leer un PDF entero (hoy, un fotograma y la
+  primera página). `thumbnails` no da el enlace al archivo; `media videos
+  --json` sí, para todos los vídeos a la vez, o el CLI podría añadirlo a
+  `thumbnails` (su petición ya se lo pide a O2).
+- **La cuadrícula de fotos en las carpetas normales**, no solo en Cámara,
+  momentos, lugares y personas.
+- **Descargar carpetas:** un paso «qué se descargaría» con `--dry-run` antes de
+  una carpeta grande, y descargar un momento o un lugar con
+  `download-dir --label`.
+- **Música:** una vista por artista, y el género.
+- **Fotos (macOS):** contar la fototeca con `PHFetchResult.count` y predicados
+  de `PHFetchOptions` en lugar de recorrer todos sus elementos: con 52.000, la
+  primera página de «Fotos y vídeos» tarda 1–2 minutos.
+- **Biblioteca de subidas:** vaciar de la papelera de O2 las instantáneas viejas
+  que deja la compactación.
 
 ## Más adelante
 
-- Validación completa en Windows y Linux nativo.
+- Validación completa en Windows y Linux nativo: además de lo de
+  [`PENDING_TESTS.md`](PENDING_TESTS.md) §38, cerrar la app a mitad de una
+  subida, una cola de miles de trabajos y un archivo de más de 4 GB (comparando
+  el uso de disco, el tiempo de subida y la reanudación con el troceado
+  `.o2part` antiguo).
 - Sincronización de la biblioteca entre dos equipos físicos.
+- **Actualizaciones de la app:** buscarlas de vez en cuando mientras la app
+  sigue abierta y descargarlas en segundo plano, para que reiniciar sea la única
+  espera; canales estable y beta, y conservar la versión anterior para volver
+  atrás; comprobar que la versión nueva lista archivos antes de cambiar a ella.
+  Probar el actualizador sin red, con la descarga cortada y con una firma mala.
+- **Archivos en partes:** quitar la vía de subida `.o2part` de reserva
+  (`PREFER_CLI_SPLIT` en `transfer.rs`), conservando la lectura y la descarga
+  de los `.o2part` antiguos; borrar un archivo en partes con un solo `rm` cuando
+  el CLI sepa borrar un grupo por su nombre base (hoy, uno por parte).
+- **Fotos:** probar a cancelar una descarga real de iCloud sin nada en caché.
 - Notarización de macOS y firma de los instaladores de Windows, si el
   proyecto deja de ser personal.

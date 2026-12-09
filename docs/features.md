@@ -1,0 +1,365 @@
+# Features in detail
+
+What Cúmulo 1.0 does, area by area. The short version is in the
+[README](../README.md); how it works underneath (the CLI, files in parts, the
+queue, the session) is in [how-it-works.md](how-it-works.md).
+
+The interface is in Spanish; labels are quoted as they appear in it
+(«Mover a…»).
+
+- [The window](#the-window)
+- [Signing in](#signing-in)
+- [Files and folders](#files-and-folders)
+- [Uploading](#uploading)
+- [Actividad and the transfer queue](#actividad-and-the-transfer-queue)
+- [Photos](#photos)
+- [Music and documents](#music-and-documents)
+- [The shared upload library](#the-shared-upload-library)
+- [Settings](#settings)
+- [Updates](#updates)
+- [Keyboard and accessibility](#keyboard-and-accessibility)
+
+## The window
+
+- A native Tauri app; no Docker, no browser. Since 1.0 it looks and works like
+  a Mac app («Finder de hoy»): the system font, line icons instead of emoji, a
+  list edge to edge with more rows in view, and light and dark themes whose
+  colours were measured for contrast (the table is in
+  [`design/prototipo/README.md`](../design/prototipo/README.md)).
+- **A sidebar by task**, always in view: Archivos («O2 Cloud», the account's
+  root, and the folders pinned with right-click › «Añadir a la barra
+  lateral»), Fotos (Cámara, Momentos, Lugares, Personas), Biblioteca (Música,
+  Documentos), Enlaces compartidos and Papelera. Its footer shows what is going
+  on (transfers running, what needs you) and the space used.
+- **One toolbar**, on macOS also the title bar: back and forward, the path,
+  «Subir», reload, the search box (which says where it looks, and offers the
+  whole account) and the Actividad button. The selection's actions are in a
+  status bar at the bottom.
+- **On macOS, a Spanish menu bar**: full screen with ⌃⌘F, zoom with ⌘+ ⌘− ⌘0,
+  Ajustes with ⌘,. Windows and Linux keep their own title bar and no menu bar.
+- **Narrow or zoomed windows:** the sidebar becomes a drawer opened from the
+  toolbar, and the date columns give way to the names.
+- Columns sortable by name, size, date or «Añadido», when each file was added
+  to the account (CLI 1.9's `added`, which a rename or move doesn't change).
+- Multiple selection with click, ⌘/Ctrl-click, ⇧-click and ⌘A/Ctrl+A, to
+  download, move or send to the O2 trash at once; a context menu on every row;
+  keyboard shortcuts, listed in Settings with the right symbols on each
+  platform (⌘ on macOS, Ctrl on Windows and Linux).
+- **Listings are cached for 5 minutes** while browsing: with CLI 1.2.1 the
+  first full `ls` of an account with 106,000 files took 12.1 s (CLI 0.12 took
+  24.6 s on the same account) and later ones about 0.5 s and 2 requests.
+  Startup asks the CLI for a fresh listing, which its own cache makes fast, so
+  the window never waits on a stale saved copy. The last few listings are
+  still saved on disk, for navigation and to keep the root visible after a
+  transfer; uploads mark that cache stale instead of deleting it.
+- Changes made elsewhere (the phone, the web) show up after the reload button,
+  or after 5 minutes.
+
+## Signing in
+
+- Log in and out through O2's own login window: phone number and SMS code. The
+  CLI validates the session and keeps it, its secrets in the system's keychain
+  ([Session and keychain](how-it-works.md#session-and-keychain)).
+- A session that ends (O2 ends web sessions after a while without use) is
+  noticed and the app asks to log in again; the transfer queue pauses until
+  then and carries on afterwards.
+
+## Files and folders
+
+- **Browse, download, send to the trash and create folders** («Subir › Nueva
+  carpeta…»). Several files download into a chosen folder without replacing
+  anything there.
+- **A whole folder downloads** with everything in it, through the CLI's
+  `download-dir`, as a folder of its name: files already there with the same
+  size are skipped, a cut download carries on, and files the app once uploaded
+  in `.o2part` parts are joined and checked against their SHA-256 afterwards.
+- Downloads go to `<name>.o2download` and are renamed into place only when
+  complete. Files in the app's old `.o2part` parts are checked part by part
+  and as a whole; files the CLI split are joined by the CLI and checked
+  against the whole-file SHA-256 of their manifest
+  ([files in parts](how-it-works.md#the-4-gb-limit-and-files-in-parts)).
+- **Previews:** photos, videos and PDFs show a thumbnail in the list (asked for
+  only for the rows in view, a batch at a time, through the CLI's
+  `thumbnails`). Space, a double click or Enter opens a large preview, with ← →
+  to go through the folder's ones and a download button. A video shows a
+  still and a PDF its first page. The signed links come straight from O2 into
+  the page; an expired one is asked for again.
+- **Organise:** «Renombrar» (a file the CLI uploaded in parts is renamed with
+  all its parts) and «Mover a…» (pick the folder from O2's tree; a folder
+  can't go inside itself), through the CLI's `rename` and `mv`, from the
+  selection bar or the row's menu. Files in the app's old `.o2part` format
+  can't be renamed. «Copiar a…» copies files (not folders) into another folder
+  on O2's side, with nothing downloaded (`cp`; a file in parts is copied with
+  all its parts); into its own folder, the copy is named «nombre (copia)».
+- **Moving big folders:** O2 won't move a folder with more than 1,000 items at
+  once (`FOL-1036`; `quota --json` gives the account's limits). Since 1.0
+  «Mover a…» then moves it in parts on its own, as a job in Actividad that
+  carries on after a pause, a restart or a new login, and never overwrites a
+  file with the same name ([how](how-it-works.md#moving-big-folders-in-parts)).
+  O2 won't send such a folder to the trash at once either: the app says so and
+  how to do it (what is in it first, then the empty folder).
+- **Search the whole account:** Enter in the search box looks up names in the
+  whole account with the CLI's `find`. The results show where each file and
+  folder is and work like any folder view (open, preview, download, rename,
+  move, share, trash). Typing without Enter filters the folder shown; the box
+  says where it looks, and offers «Buscar … en todo O2 Cloud ↵».
+- **Papelera** is a view (until 0.5.x, a dialog). It lists O2's trash: what
+  each item is, its size, when it was deleted and when O2 deletes it for good,
+  and restores or deletes for good what is ticked, or empties it, through the
+  CLI's `trash` (CLI 1.7.0, asked for in
+  [o2cloud-cli#79](https://github.com/danielperez9430/o2cloud-cli/issues/79)).
+  What was inside a trashed folder comes back with it. Deleting for good asks
+  first and can't be undone. On 2026-12-01 O2's «empty» left 66 big files
+  behind; since CLI 1.7.1 the CLI deletes what it leaves one by one, and the
+  app says what is still there, and why.
+- **Public links:** «Compartir enlace…» makes a link anyone can open (the CLI's
+  `share`) and copies it. «Enlaces compartidos», a view, lists the folders with
+  one, to copy or remove it (`shares`, `unshare`). It lists folder links only:
+  CLI 2.2 can list and remove links to single files too, but the app doesn't
+  use that yet; moving a file to the trash ends its link.
+
+## Uploading
+
+From «Subir» (files, a folder, «Carpeta como .zip…», «Sincronizar
+carpeta…», «Desde Fotos…» on macOS, «Nueva carpeta…») or by dragging files
+and folders onto the window.
+
+- **Nothing uploaded twice:** uploads skip files already in the folder with the
+  same name and size, so retrying a folder upload doesn't duplicate it. A
+  folder upload goes into a subfolder already there with its name: names are
+  compared however their accents are encoded (a disk from macOS has them
+  decomposed, NFD; the same folder uploaded from elsewhere may be in O2
+  composed, NFC, and O2 keeps names as sent), so it doesn't make a twin folder
+  and upload everything again.
+- Folder uploads leave out hidden files and what O2 always rejects (`.tmp`
+  files and FrontPage's `_vti_cnf` metadata folders); the row and the final
+  notice say how many were left out. On Windows, files with the *hidden* or
+  *system* attribute (`desktop.ini`, `Thumbs.db`) are left out too. By default
+  they don't create, in O2, subfolders with nothing to upload (Settings ›
+  «No crear carpetas vacías al subir»), since O2 allows about 10,000 folders an
+  account.
+- **Upload conflicts:** when O2 already has the same name with another size,
+  the app shows both sizes and dates and asks, per file, whether to overwrite
+  (the old copy goes to O2's trash) or skip, instead of silently creating
+  `name (1)`.
+- **Files over 4 GB** go up in parts, automatically: the CLI splits them
+  (`name.001`, `name.002`, …) and the app adds `name.o2split.json` with the
+  whole-file and per-part SHA-256. Files up to 4 GB go up as a single file. An
+  interrupted upload resumes from the parts already in O2
+  ([files in parts](how-it-works.md#the-4-gb-limit-and-files-in-parts)).
+- **Nothing left half-uploaded:** cancelling or removing an upload of a big file
+  in parts, or clearing it once it failed, takes the parts that upload had sent
+  (and its manifest) to O2's trash. Parts that were in the folder before, parts
+  another job of the queue may resume from, and a file that did go up whole
+  are never touched.
+- **The folder limit, checked first:** an O2 account holds 10,000 folders
+  besides the root, those in the trash included. Before a folder upload the app
+  counts the folders it would create (comparing names as they're compared on
+  upload, accents either way) against the account's (one `find ""`) and the
+  trash's, as the CLI's `upload-dir` does since 1.7.1. One that doesn't fit
+  doesn't start, and the row says how many it needs and suggests a .zip
+  ([the folder limit](how-it-works.md#the-folder-limit)).
+- **Files O2 would refuse, checked first:** before an upload, the app runs the
+  CLI's `fix` (it only reads) on what was chosen: photos, videos, audio and
+  PDFs whose extension isn't what they are, JPEGs whose colour profile O2 can't
+  read (`MED-1000`), and names O2 changes (quotes around them, a final dot). If
+  it finds any, it asks: «Reparar y subir» renames or repairs them on the disk
+  with `fix --apply` (contents and dates kept), «Subir sin reparar» or
+  «Cancelar». A failed upload O2 refused for what's in it has «Reparar…» on its
+  row: the same check and question, then it goes again (with its new name if it
+  had to change). Nothing on the disk changes without the user saying so. On a
+  real backup of 12,536 media files it found 13 wrong extensions.
+- **Folders as a .zip:** «Subir › Carpeta como .zip…» sends a folder as one
+  `.zip`, which uses no folders from O2's limit of about 10,000. The app makes
+  the zip itself in its cache on the computer (checking first there is room),
+  with progress: photos, videos, music and archives are stored as they are and
+  the rest deflated at a fast level, so it goes at disk speed rather than the
+  35 MB/s of the CLI's `upload-zip`; empty folders and hidden files are kept,
+  links left out. It keeps the zip until it's in O2 and uploads it as any file:
+  one over 4 GB goes in parts, and O2's 504s at the end of a big part (frequent
+  on 2026-12-01; O2 lists the part minutes later) are retried, resuming from
+  the parts O2 has. The zip comes out the same if made again (entries in order
+  with their files' dates, and the zip dated as the newest file), so the CLI
+  takes it for the same file and resumes even then. It's deleted once
+  uploaded, or when its job is removed; a light request every 5 minutes keeps
+  the O2 session alive while it's made.
+- **«Sincronizar carpeta…»** puts a local folder into the folder shown, as the
+  CLI's `upload-dir --update` does it: new files go up, changed ones (another
+  size, or newer on the disk) replace O2's copy, which goes to the trash, and
+  files newer in O2 are left alone. A dry run comes first and is shown; if O2
+  has files or folders the disk no longer has, the question offers
+  «Sincronizar y quitar lo borrado» (`--delete`, capped with `--delete-max` at
+  what was shown: if there is more by then, nothing is deleted) or
+  «Sincronizar sin quitar nada». Names are matched however their accents are
+  encoded (NFD on a macOS disk, NFC in O2) by the CLI since 1.8.2
+  ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84));
+  0.5.2, with CLI 1.8.1, refused syncs that would have uploaded such folders a
+  second time. It runs as a queue job, with CLI 1.8.1's waits after a 504, and
+  since 1.0 within the upload speed limit.
+- **«Desde Fotos…»** (macOS): see [Photos](#photos).
+
+## Actividad and the transfer queue
+
+- **Actividad** is a panel on the right (⌥⌘L, Ctrl+Alt+L on Windows and Linux,
+  or the toolbar button, which shows how many transfers there are). From 1100 px it sits beside the list;
+  in narrower windows it goes over it. It replaced 0.5.x's transfers popover.
+  It shows, in this order:
+  - **«Necesita tu atención»:** what needs you, with the whole message and one
+    action: «Elegir…» (files O2 has in another version), «Reparar…» (a file O2
+    refused for what's in it), «Reintentar». «Detalles» shows the technical
+    detail.
+  - **«En curso»:** what is running, with real progress, bytes, speed and time
+    left. Upload progress and the file's SHA-256 come from the CLI's
+    `--json-lines` events, so a completed upload isn't read a second time.
+  - **«En cola»** (with «Ver todo») and **«Terminadas»** (with «Limpiar»).
+  - A paused queue or an expired session is said once, at the top, with
+    «Reanudar» or «Iniciar sesión…».
+- **A queue that outlives the app:** every upload (file, folder, Photos item),
+  download (file, folder) and move in parts is a job saved in `queue.json` in
+  the app's data folder. Uploads run one at a time and downloads one at a
+  time, side by side, each in the order they were added. Closing the app
+  stops them; on the next start the queue carries on by itself where it was (a
+  file in parts resumes from its parts, a folder skips what's already in O2, a
+  folder download continues).
+- «Pausar»/«Reanudar» everything (the running job waits again at its place),
+  «Cancelar» the running job, «Quitar» any other, «Reintentar» a failed one (it
+  goes to the end of the queue; the button survives a restart) or all of them.
+  Pausing, removing a job or quitting asks the CLI to stop and only kills it
+  after 3 seconds.
+- An upload from a disk that isn't connected waits for it instead of failing,
+  and an O2 session that ends pauses the queue until you log in again.
+- Files O2 has in another version are asked about once nothing more is queued
+  for that folder; until you answer, the row says so with «Elegir…», also after
+  a restart.
+- **Speed limits:** Settings › «Velocidad de las transferencias» caps uploads and
+  downloads separately, in MB/s, through the CLI's `--bwlimit` (CLI 1.6.0, app
+  0.4.1). It applies from the next file; pausing and resuming the queue applies
+  it to the one in progress, which resumes from its parts.
+
+## Photos
+
+- **Cámara**, a virtual folder: everything that comes from a photo sync,
+  together and whatever the names, without moving anything in O2. That is what
+  the phone app syncs (files with no folder, which O2 lists in the root) and
+  what was uploaded from Fotos (known from the upload library, from any Mac
+  sharing it). Uploads from Fotos always go to the root for that, whatever
+  folder is open. Other photos and videos in the root folder itself stay in the
+  root. If the root folder can't be listed (`ls / --folder-only`), it goes by
+  names as before (screenshots, WhatsApp, Telegram, screen recordings and
+  wallpapers left out). Settings › «Agrupar fotos y vídeos en «Cámara»» turns it
+  off.
+- **Photos as photos (1.0):** Cámara, a moment, a place or a person open as a
+  grid by month, with the month's header fixed while scrolling, a rail of years
+  to jump, videos with their length, what is being uploaded from Fotos, and a
+  size slider in the status bar (remembered). «Lista»/«Galería» switches to a
+  list (Cámara's list groups by year) and is remembered for each kind of view.
+  It stays smooth with tens of thousands of photos: only the rows in view are
+  in the page, and only their thumbnails are asked for.
+- **Momentos, Lugares and Personas**, O2's own: each opens as a virtual folder
+  of its photos. Lugares opens on an OpenStreetMap map (with each place's photo
+  count) or as a list; the choice is remembered. Personas shows faces, cut from
+  the cover where O2 says the face is (CLI 2.1's `face`). A moment or a place
+  plays as a slideshow («Ver como pase»: 5 s per photo, keyboard controls,
+  optional CC0 piano music).
+- **Subir desde Fotos (macOS):** a view of the Photos library lists its videos,
+  photos or both; filters by name, type, album, favourites, date range and size
+  (including «más de 4 GB»); loads thumbnails and pages of 300; marks what is
+  already in O2; can select only the pending ones; and exports the selected
+  originals (iCloud-only ones included) straight into the upload in parts. The
+  date range is prefilled with the last month and enabled with the «Por fecha»
+  checkbox; «Limpiar» removes it. Files already in the target folder with the
+  same name and size are skipped before downloading them from iCloud, and a
+  download can be cancelled while it runs. Photos and videos edited in Fotos go
+  up under the original's name (`IMG_1234.jpeg`), as Fotos does when it exports
+  them (until 1.0 they went up as `FullSizeRender.jpeg`). It needs permission to
+  read the Photos library.
+
+## Music and documents
+
+- **Música** lists O2's music wherever the files live, by their tags: number,
+  title, artist, album and length. **«Álbumes»** shows covers (O2's, or one
+  made with the album's name), from the songs' tags: by album and artist, a
+  compilation once as «Varios artistas», songs without an album tag under «Sin
+  álbum». An album opens with its cover and length, and plays in track order.
+  **«Carpetas»** shows one entry per folder holding songs (by its name, with
+  where it is beside it, and a ▶ to play it); a folder plays through its own
+  songs.
+- **The player** runs across the bottom of the window with the cover: previous,
+  next, seek, media keys, and the song's title and artist, also in the system's
+  media controls. Songs stream from O2's signed links. Songs in any folder play
+  too (double click, Enter or ▶), going through that folder's songs. O2 doesn't
+  treat `.flac` or `.ogg` as music, so those only download.
+- **Documentos** lists O2's documents wherever they are, with «Ubicación», the
+  folder of each; they open and download like any file.
+- Uploads from these views go to the root, where O2 files them by kind.
+
+## The shared upload library
+
+- Every upload records its SHA-256 in a hidden `/.o2cloud-gui/library/` folder
+  in O2. Each device writes an immutable snapshot and merges the snapshots from
+  the others, so a photo or video uploaded from another computer is recognised
+  before exporting it again.
+- An optional setting («Hashear otros archivos antes de subir») also hashes
+  non-media files before upload, so renamed documents are matched by content
+  too.
+- If a match is only in another folder, the app lists the duplicates («Ya está
+  en O2») and asks, file by file, whether to skip each one or upload another
+  copy.
+- Settings › «Biblioteca de subidas» shows the library, syncs it, reconciles it
+  against the account, forgets this device's copy and can index
+  `.o2manifest.json` or `.o2split.json` files to recover their hashes.
+
+How it matches files, and its limits:
+[the shared upload library](how-it-works.md#the-shared-upload-library).
+
+## Settings
+
+- **Subidas y vista:** Cámara grouping, «No crear carpetas vacías al subir»,
+  the optional hashing of non-media files before upload, and the slideshow's
+  music (two CC0 piano pieces by Kistol, or none).
+- **Velocidad de las transferencias:** upload and download limits.
+- **Cúmulo:** the version, «Buscar actualización» and «Actualizar y
+  reiniciar».
+- **CLI de O2 Cloud:** the CLI's version and where it comes from; on Windows and
+  Linux, «Buscar actualización» and «Actualizar CLI» (on macOS the CLI comes with
+  the app: [the CLI](how-it-works.md#the-cli)).
+  **«Crear informe de fallo…»** saves the CLI's `debug-report` where you say: a
+  `.zip` with the version, the system, the settings without keys and the logs of
+  its last runs, with file and folder names replaced. Nothing is sent; review it
+  and attach it to an issue.
+- **Biblioteca de subidas**, **Sesión** and **Atajos de teclado**.
+
+## Updates
+
+- The app updates itself (since 0.2.5): on startup it reads `latest.json` from
+  the latest GitHub release and, if there is a newer version, offers it with a
+  notification and in Settings («Actualizar y reiniciar»).
+- The update is installed only if it is signed with the app's own updater key
+  (minisign, independent of code signing), never while a transfer runs, and
+  with the same kind of installer the app came from (`.app`, NSIS or MSI,
+  AppImage or `.deb`), so it leaves no second copy. Since 0.4.0 the transfer
+  queue pauses for the restart and carries on after it. Versions before 0.2.5
+  have no updater: install 0.2.5 or later by hand once.
+- On Windows and Linux, startup also asks GitHub for the latest CLI; if it's
+  newer, a notification links to Settings with «Actualizar CLI» ready (not when
+  `O2CLOUD_CLI` is set, and nothing is said offline). On macOS the CLI is
+  updated with the app.
+
+## Keyboard and accessibility
+
+- **Everything by keyboard:** rename, move, copy and share from the selection
+  bar or the row's menu (Shift+F10 or the menu key), arrows in lists and grids
+  (⇧ extends the selection), Space for the preview, F6 between the sidebar, the
+  content and Actividad, ⌥⌘L (Ctrl+Alt+L) for Actividad, ⌘F/Ctrl+F for search.
+- Dialogs trap focus and are announced; notifications are live regions; screen
+  readers get names, states and announcements of what finishes or needs
+  attention. Each photo in the grid is named by its file, kind, length and date
+  («IMG_….jpg, foto, 7 nov 2026»).
+- The window zooms (⌘+ ⌘− ⌘0) and stays usable at 200 %; forced colours
+  (Windows high contrast) and reduced motion are respected.
+- axe-core finds no WCAG 2.1 AA violations in the main screens and dialogs, in
+  light or dark, and 185 of the 197 checks of
+  `scripts/ui-harness/a11y.mjs` pass. It doesn't claim WCAG 2.1 AA yet: 12
+  checks still fail and it hasn't had a pass with VoiceOver
+  ([ROADMAP](../ROADMAP.md)). The audit before the redesign is in
+  [`design/diagnostico/accesibilidad.md`](../design/diagnostico/accesibilidad.md).

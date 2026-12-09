@@ -3,7 +3,7 @@
 //
 //   node scripts/ui-harness/capture.mjs [--only nombre[,nombre…]] [--width 1100]
 //        [--height 750] [--platform mac|windows|linux] [--scale 2] [--out carpeta]
-//        [--no-build] [--no-axe] [--osm-tiles] [--list] [--headed]
+//        [--scenarios archivo.mjs] [--no-build] [--no-axe] [--osm-tiles] [--list] [--headed]
 //
 // Compila el front (`npm run build`), lo sirve con `vite preview` en el
 // puerto 5199, abre el Chrome del sistema en headless con stable.js y
@@ -16,12 +16,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 
 import { buildFixture } from "./fixture.mjs";
 import { placeholderTile, silentWav } from "./media.mjs";
-import { NOT_CAPTURED, scenarios } from "./scenarios.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
@@ -80,7 +79,7 @@ const TRAFFIC_LIGHTS = `(() => {
 // ---------- Argumentos ----------
 
 function parseArgs(argv) {
-  const args = { only: null, width: null, height: null, platform: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false };
+  const args = { only: null, width: null, height: null, platform: null, scale: 1, build: true, axe: true, list: false, headed: false, out: null, osmTiles: false, scenarios: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -99,6 +98,7 @@ function parseArgs(argv) {
     else if (arg === "--headed") args.headed = true;
     else if (arg === "--out") args.out = value();
     else if (arg === "--osm-tiles") args.osmTiles = true;
+    else if (arg === "--scenarios") args.scenarios = value();
     else if (arg === "--help" || arg === "-h") {
       console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 7).join("\n"));
       process.exit(0);
@@ -110,6 +110,12 @@ function parseArgs(argv) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+
+// Los escenarios: los de scenarios.mjs o, con --scenarios, los de otro módulo
+// con la misma forma (docs-scenarios.mjs: las capturas de la documentación).
+const { scenarios, NOT_CAPTURED = [] } = await import(
+  args.scenarios ? pathToFileURL(resolve(args.scenarios)).href : "./scenarios.mjs"
+);
 
 // La línea base, salvo --out: entonces las capturas, INDEX.md y axe.json van allí.
 const OUT = args.out ? resolve(args.out) : join(REPO, "design", "diagnostico", "capturas");
@@ -189,6 +195,11 @@ function variantsOf(scenario) {
   }
   // Un escenario puede tener otro tamaño de ventana (`size`): sus variantes, también.
   const { width: W, height: H } = scenario.size ?? { width: 1280, height: 800 };
+  // Una sola ventana fija (`variant: { dark, platform }`), sin las demás
+  // variantes ni las partes de la principal: las capturas de la documentación.
+  if (scenario.variant) {
+    return [{ width: W, height: H, dark: !!scenario.variant.dark, base: false, platform: scenario.variant.platform ?? platform }];
+  }
   const list = [{ width: W, height: H, dark: false, base: true, platform }];
   for (const width of scenario.widths ?? []) list.push({ width, height: HEIGHTS[width], dark: false, base: false, platform });
   if (scenario.dark) list.push({ width: W, height: H, dark: true, base: false, platform });

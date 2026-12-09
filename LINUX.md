@@ -217,6 +217,8 @@ no admite la «ú». El lanzador muestra «Cúmulo» con la plantilla
   del menú, a `Cumulo.desktop`. Un anclaje al dock hay que rehacerlo.
 - El AppImage se actualiza en su sitio y conserva el nombre de archivo que
   tuviera.
+- Los archivos de la release: `Cumulo_1.0.0_amd64.deb` y
+  `Cumulo_1.0.0_amd64.AppImage` (hasta la 0.5.6, `O2.Cloud_…`).
 
 Las rutas `~/o2cloud-app-linux` de esta nota son las del clon del repo, no de
 la app.

@@ -4,6 +4,8 @@ Captura cada pantalla y estado del front de Cúmulo en Chrome headless, con el
 IPC de Tauri simulado y datos sintéticos. Sirve de línea base para el rediseño
 y, después, para comprobarlo: se vuelve a ejecutar y se comparan las capturas
 píxel a píxel con `compare.mjs` (ver [Cada cambio de la interfaz](#cada-cambio-de-la-interfaz)).
+También hace las capturas del README (ver
+[Las capturas de la documentación](#las-capturas-de-la-documentación-docs-shotsmjs)).
 
 Nunca abre la app real, ni `tauri dev`, ni el CLI, ni toca
 `~/Library/Application Support/es.dabi.o2cloud` (la cola, la sesión): todo lo que
@@ -32,6 +34,7 @@ Opciones:
 | `--no-build` | No ejecuta `npm run build`: usa el `dist/` que haya. |
 | `--no-axe` | No ejecuta axe-core. |
 | `--osm-tiles` | El mapa de Lugares con las teselas reales de `tile.openstreetmap.org` en lugar de las de relleno. Para mirarlo, no para comparar: dependen de la red y de cuándo se pidan. |
+| `--scenarios archivo.mjs` | Otros escenarios en lugar de los de `scenarios.mjs`: un módulo que exporte `scenarios` (y, si quiere, `NOT_CAPTURED`) con la misma forma. Lo usa `docs-shots.mjs` con `docs-scenarios.mjs`. Mejor con `--out`, para no mezclarlos con la línea base. |
 | `--list` | Lista los escenarios con su número. |
 | `--headed` | Abre Chrome con ventana (para depurar un escenario). |
 
@@ -89,6 +92,8 @@ Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código
 | `stable.js` | Reloj fijo y `performance.now()` controlable (se ejecuta en la página, antes que el mock). |
 | `fixture.mjs` | La cuenta sintética: carpetas, archivos, música, recuerdos, papelera, enlaces, Fotos. |
 | `media.mjs` | Imágenes PNG (miniaturas de Fotos, tesela de relleno del mapa) y el WAV de silencio, generados sin dependencias. |
+| `docs-shots.mjs` | Las capturas del README: hace las de `docs-scenarios.mjs` con `capture.mjs`, les pone el marco de ventana y las deja en `docs/screenshots/`. |
+| `docs-scenarios.mjs` | Qué captura `docs-shots.mjs`: una ventana por captura, casi todas reutilizando un escenario de `scenarios.mjs`. |
 | `a11y.mjs`, `a11y-page.js` | Las comprobaciones de accesibilidad y sus utilidades en la página. |
 
 ## Los datos
@@ -171,6 +176,7 @@ así que mejor al final para no renumerar los demás):
   dark: true,            // variante en oscuro, opcional
   platforms: ["linux"],  // variantes en Windows o Linux, opcional (-linux, -windows)
   size: { width: 550, height: 360 }, // otro tamaño de ventana para todas, opcional
+  variant: { dark: true },  // una sola ventana: sin las demás variantes ni las partes, opcional
   config: { emptyTrash: true },
   async run(h) {
     await h.ready();                       // arranque terminado
@@ -205,6 +211,46 @@ son de la app). La barra de menús de macOS tampoco se dibuja: sus órdenes se s
 contexto cambia el agente de usuario: la app deja su barra de título al sistema (que el
 arnés no dibuja), no deja sitio a los semáforos y muestra los atajos con Ctrl. Las fuentes
 siguen siendo las del Mac.
+
+## Las capturas de la documentación (`docs-shots.mjs`)
+
+Las capturas de `README.md` y `README.es.md` (`docs/screenshots/`) salen de aquí, con los
+mismos datos inventados: ninguna cuenta real, nunca. Se rehacen en cada versión que cambie
+la interfaz (`RELEASING.md`, paso 3):
+
+```sh
+node scripts/ui-harness/docs-shots.mjs              # compila, captura, enmarca
+node scripts/ui-harness/docs-shots.mjs --only camera,people --no-build
+```
+
+| Opción | Qué hace |
+| --- | --- |
+| `--only nombre[,nombre…]` | Solo esas capturas (por su nombre en `docs-scenarios.mjs`: `main-window`, `activity`…). |
+| `--no-build` | No ejecuta `npm run build`. |
+| `--no-capture` | No vuelve a capturar: enmarca lo que haya en `out/docs/` (para retocar el marco). |
+| `--scale 2` | La escala de las capturas (2 por defecto, como una pantalla retina). |
+
+Lo que hace:
+
+1. Ejecuta `capture.mjs --scenarios docs-scenarios.mjs --scale 2 --no-axe --out
+   scripts/ui-harness/out/docs` (más `--only` y `--no-build` si se piden). Cada escenario de
+   `docs-scenarios.mjs` tiene `variant`: se captura una sola ventana (macOS en claro, o la que
+   diga: `{ dark: true }`, `{ platform: "windows" }`), sin las variantes ni las partes que
+   tenga en `scenarios.mjs`. Si alguno falla, no toca `docs/screenshots/`.
+2. Pone cada captura en una página con el marco de una ventana y la captura con Chrome, con el
+   fondo transparente: esquinas redondeadas (12 px en macOS, 8 en Windows), un borde fino (y
+   el claro de dentro en las oscuras) y una sombra suave, como una captura de ventana de macOS.
+   A la de Windows le dibuja la barra de título de Windows 11 (icono de la app, «Cúmulo» y los
+   tres botones), que el arnés no pinta. La página no sale a la red.
+3. Recomprime el PNG con `pngjs` (zlib al máximo y el mejor filtro por línea; sin pérdida) y lo
+   deja en `docs/screenshots/<nombre>.png`. Avisa de las que pasen de 600 KB o, entre todas,
+   de 5 MB (el 9 dic 2026: 7 capturas, 2,6 MB, la mayor 491 KB).
+
+Las capturas son de 1280×800 a 2× (Personas, de 1024×640: con seis caras, la ventana
+grande queda casi en blanco), y con el marco miden unos 2800×1800 px. Para añadir una: un
+escenario más en `docs-scenarios.mjs` (con `reuse("nombre", { name: … })` si ya hay uno en
+`scenarios.mjs`), y su imagen y su texto alternativo, en inglés y en castellano, en los dos
+README. Antes de hacer commit, mírala entera: solo datos de `fixture.mjs`.
 
 ## Comparar capturas (`compare.mjs`)
 

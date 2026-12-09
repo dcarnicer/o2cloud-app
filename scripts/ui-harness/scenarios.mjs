@@ -1770,3 +1770,6 @@ export const NOT_CAPTURED = [
     why: "Solo se captura el estado «sin decidir»; los otros cambian solo el texto del mismo panel.",
   },
 ];
+
+// Para las capturas de la documentación (docs-scenarios.mjs).
+export { DOWN_PROGRESS, MIXED_QUEUE, UP_PROGRESS, closeToasts, openActivity };

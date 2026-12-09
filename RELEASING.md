@@ -117,6 +117,13 @@ APPLE_SIGNING_IDENTITY="O2 Cloud self-signed (dcarnicer)" \
 The CI workflow is the source of truth for Windows and Linux; they cannot be
 built on macOS.
 
+If the interface changed, refresh the README's screenshots (invented data, never
+a real account) and commit `docs/screenshots/` with the release:
+
+```bash
+node scripts/ui-harness/docs-shots.mjs
+```
+
 ## 4. Commit and push
 
 ```bash
@@ -372,15 +379,17 @@ To change the CLI version:
    (`gh attestation verify <file> -R danielperez9430/o2cloud-cli`: built by
    the CLI's release workflow from the tag). Update the version and hashes in
    `.github/workflows/release.yml`, and rebuild `src-tauri/bin/macos/o2cloud`
-   as in [the README](README.md#building-the-bundled-cli).
+   as in [`docs/development.md`](docs/development.md#building-the-bundled-cli).
 2. Set `MIN_VERSION` in `src-tauri/src/cli.rs` to the version being bundled:
    the app always requires the latest CLI, so a CLI updated from Settings or
    `O2CLOUD_CLI` that is older isn't used, and Settings offers the update
    (Windows and Linux; on macOS the app release is the update).
    Update `SUPPORTED_MAJOR` when moving to a new major version (Settings only
    offers updates within it).
-3. Update the CLI section in `README.md` and `THIRD_PARTY_NOTICES.md` if
-   licenses or notices changed.
+3. Update the CLI's version and what it brings in
+   [`docs/how-it-works.md`](docs/how-it-works.md#the-cli), the commands in
+   `docs/development.md`, `LINUX.md` and `WINDOWS.md`, and
+   `THIRD_PARTY_NOTICES.md` if licenses or notices changed.
 4. Run the smoke test and a full release build on all three platforms.
 5. If the Linux step refuses the new CLI's glibc needs, build it from source
    at its tag on the Ubuntu 22.04 runner instead (as 0.5.x did; see
@@ -514,6 +523,7 @@ Copy this into the release pull request or issue:
 - [ ] npm run release:version -- X.Y.Z (five files match)
 - [ ] npm run build
 - [ ] cargo test --locked
+- [ ] docs/screenshots/ refreshed if the interface changed (docs-shots.mjs)
 - [ ] commit "Release X.Y.Z" pushed to main
 - [ ] gitleaks green on that commit
 - [ ] annotated tag vX.Y.Z pushed

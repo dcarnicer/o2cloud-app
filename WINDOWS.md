@@ -21,7 +21,7 @@ que dependen del sistema operativo.
 > pide volver a entrar. `O2CLOUD_KEYCHAIN=0` lo deja todo en `auth.json`. Las
 > pruebas de este documento se hicieron con 0.8.0; la actualización y las
 > pasadas de humo con 0.12.0 y 1.2.1 están en `PENDING_TESTS.md`; las de
-> 1.3.1 a 2.2.0 están pendientes.
+> 1.3.1 a 2.2.1 están pendientes (§38, con el paso de «O2 Cloud» a Cúmulo).
 
 Las pruebas se hicieron con una cuenta real de O2 España, además de con un CLI
 simulado. Se probaron compilación, tests, arranque, instaladores, descarga del
@@ -59,14 +59,21 @@ actualizarse en disco. Ahora se elimina el destino antes del rename, y el test
 
 ### Progreso de subida y watchdog
 
-macOS y Linux pueden leer el offset del archivo que el CLI tiene abierto. Windows
-no expone los handles de otro proceso a un proceso normal, así que la barra se
-quedaba sin porcentaje y el watchdog podía no detectar una subida atascada.
+Ahora el progreso y el SHA-256 de una subida salen de los eventos
+`--json-lines` del CLI, igual en Windows, macOS y Linux, y el watchdog cuenta
+esos eventos (también los `waiting`, cuando el CLI espera a O2) como
+actividad. `progress.rs` ya no existe: desapareció al pasar al CLI 1.x, antes
+de la 0.2.0.
 
-- `progress.rs` usa `OpenProcess` + `GetProcessIoCounters` y toma los bytes
+Lo que había antes, como referencia: macOS y Linux leían el offset del archivo
+que el CLI tenía abierto, y Windows no expone los handles de otro proceso a un
+proceso normal, así que la barra se quedaba sin porcentaje y el watchdog podía
+no detectar una subida atascada.
+
+- `progress.rs` usaba `OpenProcess` + `GetProcessIoCounters` y tomaba los bytes
   leídos por el proceso del CLI, limitados al tamaño del archivo.
-- Es una estimación (el CLI puede leer por delante de la red), pero suficiente
-  para mostrar avance y para que el watchdog corte una subida parada.
+- Era una estimación (el CLI puede leer por delante de la red), pero suficiente
+  para mostrar avance y para que el watchdog cortara una subida parada.
 - El watchdog ya no se desactiva cuando no hay un `FileId`; si la plataforma no
   puede medir, sigue aplicando el límite de espera.
 
@@ -97,9 +104,11 @@ también se omiten los que tienen el atributo *hidden* o *system* (`desktop.ini`
 
 - El asset de Windows de `o2cloud-cli` existe y se probó:
   `o2cloud-x86_64-pc-windows-msvc.zip`, versión 0.8.0.
-- No se añade el binario de Windows al repositorio. En el primer arranque, si no
-  hay CLI, la app abre Ajustes y **Buscar actualización** descarga, extrae y
-  prueba el binario publicado por `o2cloud-cli`.
+- No se añade el binario de Windows al repositorio. En el primer arranque de una
+  compilación local, si no hay CLI, la app abre Ajustes y **Buscar
+  actualización** descarga, extrae y prueba el binario publicado por
+  `o2cloud-cli`. Los instaladores de las releases sí lo llevan (la 2.2.1), con
+  `tauri.windows.release.conf.json`.
 - La extracción `.zip`, la comprobación de `--version` y el guardado en
   `%APPDATA%\es.dabi.o2cloud\cli\` se probaron de extremo a extremo: la app
   descargó el `.zip` de `o2cloud-cli`, extrajo `o2cloud.exe`, escribió
@@ -158,6 +167,9 @@ src-tauri\target\release\o2cloud-app.exe
 src-tauri\target\release\bundle\nsis\Cúmulo_<versión>_x64-setup.exe
 src-tauri\target\release\bundle\msi\Cúmulo_<versión>_x64_en-US.msi
 ```
+
+Los de la release llevan el nombre en ASCII: `Cumulo_1.0.0_x64-setup.exe` y
+`Cumulo_1.0.0_x64.msi` (hasta la 0.5.6, `O2.Cloud_…`).
 
 ## Resultados en esta máquina
 
@@ -261,7 +273,7 @@ Las comprobaciones, en `PENDING_TESTS.md` §38.
 - [ ] Descargar un archivo troceado de más de 3,5 GB y verificar el SHA-256
       (el circuito ya se probó con 300 MB).
 - [ ] Cancelar una descarga a mitad y comprobar que no queda el `.o2download`.
-- [ ] Cancelar una transferencia desde el panel de transferencias.
+- [ ] Cancelar una transferencia desde Actividad.
 - [ ] Descargar un nombre real con `:`, `?`, `*`, `CON.txt`, puntos finales o
       más de 255 caracteres (el saneado se probó con el CLI simulado).
 - [ ] Mover algo a la papelera y restaurarlo desde la web de O2.
@@ -280,8 +292,6 @@ Las comprobaciones, en `PENDING_TESTS.md` §38.
 
 ## Limitaciones conocidas
 
-- El progreso de subida en Windows es aproximado (bytes leídos por el proceso
-  del CLI, no el offset exacto del archivo).
 - Los instaladores no están firmados; SmartScreen puede avisar.
 - Las compilaciones locales no incluyen el binario de Windows: la primera vez
   hay que descargarlo desde Ajustes o definir `O2CLOUD_CLI`. Los instaladores
