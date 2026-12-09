@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-09 18:00 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-09 18:21 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-170 capturas.
+177 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -191,6 +191,13 @@ idéntico al de la app.
 | [82-persona-fotos-movidas-dark.png](82-persona-fotos-movidas-dark.png) | Dentro de una persona, con fotos elegidas: «Es otra persona…» y «No es esta persona» en la barra de estado; la de una foto, en su menú — tras moverlas: dos fotos menos en «Persona 2», y el aviso (modo oscuro) | Personas → «Persona 2» → clic en una foto → ⌘-clic en otra; luego «Es otra persona…» → «Persona 4» → «Mover»; después, clic derecho en una foto → «No es esta persona». |  |
 | [82-persona-fotos-menu.png](82-persona-fotos-menu.png) | Dentro de una persona, con fotos elegidas: «Es otra persona…» y «No es esta persona» en la barra de estado; la de una foto, en su menú — el menú de una sola foto: «Usar como foto principal», «Es otra persona…», «No es esta persona» | Personas → «Persona 2» → clic en una foto → ⌘-clic en otra; luego «Es otra persona…» → «Persona 4» → «Mover»; después, clic derecho en una foto → «No es esta persona». |  |
 | [83-persona-mover-falla.png](83-persona-mover-falla.png) | «Es otra persona…» cuando O2 no las quita de esta: el diálogo lo dice y las fotos vuelven a la vista | Personas → «Persona 2» → clic en una foto → «Es otra persona…» → «Persona 4» → «Mover» (el arnés hace fallar el cambio). | El error es el que da people.rs cuando la foto ya está en la otra persona pero no se ha podido quitar de esta. |
+| [84-lugares-mapa-tarjeta.png](84-lugares-mapa-tarjeta.png) | Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás | Lugares (mapa) → clic en «Lisboa»; luego, con el teclado: Esc (el foco vuelve a su marcador), Intro (la tarjeta, con el foco en «Ver fotos»), Tab e Intro en «Ver como pase». | Teselas de relleno del arnés; en oscuro, oscurecidas con el mismo filtro que las de OpenStreetMap. |
+| [84-lugares-mapa-tarjeta-dark.png](84-lugares-mapa-tarjeta-dark.png) | Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás (modo oscuro) | Lugares (mapa) → clic en «Lisboa»; luego, con el teclado: Esc (el foco vuelve a su marcador), Intro (la tarjeta, con el foco en «Ver fotos»), Tab e Intro en «Ver como pase». | Teselas de relleno del arnés; en oscuro, oscurecidas con el mismo filtro que las de OpenStreetMap. |
+| [84-lugares-mapa-tarjeta-pase.png](84-lugares-mapa-tarjeta-pase.png) | Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás — «Ver como pase» desde la tarjeta: el pase de «Lisboa» sin entrar en el lugar | Lugares (mapa) → clic en «Lisboa»; luego, con el teclado: Esc (el foco vuelve a su marcador), Intro (la tarjeta, con el foco en «Ver fotos»), Tab e Intro en «Ver como pase». | Teselas de relleno del arnés; en oscuro, oscurecidas con el mismo filtro que las de OpenStreetMap. |
+| [85-lugares-mapa-grupo.png](85-lugares-mapa-grupo.png) | Lugares cercanos juntos en un marcador (Madrid, Toledo y Salamanca: 443 fotos); Intro acerca el mapa y se separan; «Ver todos» los junta otra vez | Lugares (mapa) → el foco en el marcador de 443 fotos → Intro; luego «Ver todos». |  |
+| [85-lugares-mapa-grupo-cerca.png](85-lugares-mapa-grupo-cerca.png) | Lugares cercanos juntos en un marcador (Madrid, Toledo y Salamanca: 443 fotos); Intro acerca el mapa y se separan; «Ver todos» los junta otra vez — tras Intro: el mapa más cerca, cada lugar con su marcador y el foco en el de Madrid | Lugares (mapa) → el foco en el marcador de 443 fotos → Intro; luego «Ver todos». |  |
+| [86-lugares-mapa-mismo-sitio.png](86-lugares-mapa-mismo-sitio.png) | Dos lugares en el mismo sitio: el mapa no puede separarlos, así que su marcador abre la lista de los dos | Lugares (mapa) con dos lugares más en el mismo punto («Centro» y «Puerto») → clic en su marcador; luego «Puerto». | Los dos lugares los añade el escenario (`extraPlaces`), en A Coruña. |
+| [86-lugares-mapa-mismo-sitio-puerto.png](86-lugares-mapa-mismo-sitio-puerto.png) | Dos lugares en el mismo sitio: el mapa no puede separarlos, así que su marcador abre la lista de los dos — tras elegir «Puerto»: su tarjeta | Lugares (mapa) con dos lugares más en el mismo punto («Centro» y «Puerto») → clic en su marcador; luego «Puerto». | Los dos lugares los añade el escenario (`extraPlaces`), en A Coruña. |
 
 ## No capturado
 

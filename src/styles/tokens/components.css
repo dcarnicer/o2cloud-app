@@ -71,4 +71,10 @@
   --ui-map-marker-fg: var(--ui-neutral-0);
   --ui-map-marker-border: var(--ui-neutral-0);
   --ui-map-marker-focus: var(--ui-neutral-1000);
+  --ui-map-marker-size: 44px; /* PLACE_MARKER_PX en main.ts: la portada redonda */
+  --ui-map-marker-count-height: 18px; /* el número de fotos, en su esquina */
+  --ui-map-marker-stack: 4px; /* cuánto asoma el segundo de varios lugares juntos */
+  /* La tarjeta de un lugar sobre el mapa */
+  --ui-place-card-width: 264px; /* PLACE_CARD_PX en main.ts */
+  --ui-place-card-cover-height: 132px;
 }

@@ -22,3 +22,173 @@
   font-size: var(--ui-font-size-sm);
   color: var(--ui-text-secondary);
 }
+
+/* OpenStreetMap's tiles are made for a light page: darkened in the dark
+   theme (--ui-map-tiles-filter), the markers and cards as they are. */
+.map-tiles {
+  filter: var(--ui-map-tiles-filter);
+}
+
+#map.leaflet-container {
+  background: var(--ui-surface-sunken);
+}
+
+/* With a card open, the places' names don't show behind it (from
+   danielperez9430's PR #4). */
+.leaflet-container:has(.leaflet-popup) .leaflet-tooltip {
+  display: none;
+}
+
+/* «Ver todos», over the map (main.ts, addFitAllControl). */
+.map-fit-all {
+  height: var(--ui-control-height-sm);
+  font-family: var(--ui-font-sans);
+  padding: 0 var(--ui-control-padding-x-sm);
+  gap: var(--ui-space-1);
+  font-size: var(--ui-font-size-sm);
+  box-shadow: var(--ui-elevation-menu);
+}
+
+/* A place's card, over the map, as a menu is: the app's surface and type,
+   not Leaflet's bubble (main.ts, openPlaceCard). */
+.place-card-popup .leaflet-popup-content-wrapper,
+.place-card-popup .leaflet-popup-tip {
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-primary);
+  box-shadow: var(--ui-elevation-menu);
+}
+
+.place-card-popup .leaflet-popup-content-wrapper {
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--ui-radius-xl);
+}
+
+.place-card-popup .leaflet-popup-content {
+  margin: 0;
+  font: var(--ui-font-size-md) / var(--ui-line-height-normal) var(--ui-font-sans);
+}
+
+.place-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: var(--ui-place-card-width);
+  box-sizing: border-box;
+  padding-bottom: var(--ui-space-3);
+}
+
+.place-card__cover {
+  display: block;
+  width: 100%;
+  height: var(--ui-place-card-cover-height);
+  margin-bottom: var(--ui-space-2);
+  object-fit: cover;
+  background: var(--ui-photo-placeholder);
+}
+
+.place-card__name {
+  padding: var(--ui-space-3) var(--ui-space-3) 0;
+  padding-right: calc(var(--ui-control-height-md) + var(--ui-space-2));
+  font-size: var(--ui-font-size-lg);
+  font-weight: var(--ui-font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.place-card__cover + .place-card__name {
+  padding-top: 0;
+  padding-right: var(--ui-space-3);
+}
+
+.place-card__count {
+  padding: 0 var(--ui-space-3);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.place-card__actions {
+  display: flex;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-3) 0;
+}
+
+/* Halves: the same width whatever their words. */
+.place-card__actions > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: var(--ui-space-2);
+}
+
+/* Top right; over the cover, on a dark disc so it shows on any photo. */
+.place-card__close {
+  position: absolute;
+  top: var(--ui-space-1-5);
+  right: var(--ui-space-1-5);
+}
+
+.place-card__cover ~ .place-card__close {
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-on-photo-control-bg);
+  color: var(--ui-text-on-media);
+}
+
+.place-card__cover ~ .place-card__close:hover:not(:disabled) {
+  background: var(--ui-on-photo-control-bg-hover);
+  color: var(--ui-text-on-media);
+}
+
+.place-card__cover ~ .place-card__close:focus-visible {
+  outline-color: var(--ui-focus-color-on-media);
+}
+
+/* Places in the same spot: each, to open its card. */
+.place-card__list {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--ui-place-card-cover-height);
+  margin: var(--ui-space-2) 0 0;
+  padding: 0 var(--ui-space-1-5);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.place-card__item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  width: 100%;
+  min-height: var(--ui-control-height-sm);
+  padding: var(--ui-space-0-5) var(--ui-space-1-5);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+  text-align: left;
+}
+
+.place-card__item .place-card__count {
+  padding: 0;
+}
+
+.place-card__item:hover,
+.place-card__item:focus-visible {
+  outline: 0;
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-fg);
+}
+
+.place-card__item:is(:hover, :focus-visible) .place-card__count {
+  color: inherit;
+}
+
+@media (forced-colors: active) {
+  .place-card-popup .leaflet-popup-content-wrapper {
+    border: 1px solid CanvasText;
+  }
+
+  .place-card__item:focus-visible {
+    outline: var(--ui-focus-width) solid Highlight;
+  }
+}

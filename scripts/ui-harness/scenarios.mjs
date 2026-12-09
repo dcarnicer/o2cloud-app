@@ -2018,11 +2018,140 @@ export const scenarios = [
       if (!/1 seleccionado de 132/.test(text ?? "")) throw new Error(`Tras fallar, la barra de estado dice «${text}»: la foto no volvió elegida`);
     },
   },
+  // ---------- The map of places (from danielperez9430's PR #4) ----------
+  {
+    name: "lugares-mapa-tarjeta",
+    title: "Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás",
+    how:
+      "Lugares (mapa) → clic en «Lisboa»; luego, con el teclado: Esc (el foco vuelve a su marcador), Intro (la tarjeta, con el foco en «Ver fotos»), " +
+      "Tab e Intro en «Ver como pase».",
+    caveat: "Teselas de relleno del arnés; en oscuro, oscurecidas con el mismo filtro que las de OpenStreetMap.",
+    parts: { pase: "«Ver como pase» desde la tarjeta: el pase de «Lisboa» sin entrar en el lugar" },
+    dark: true,
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await openMap(h);
+      const lisboa = placeMarker(h, "Lisboa");
+      await lisboa.click();
+      await h.page.waitForSelector("#map .place-card");
+      const tipShown = await h.page.evaluate(() =>
+        [...document.querySelectorAll(".leaflet-tooltip")].some((tip) => getComputedStyle(tip).display !== "none"),
+      );
+      if (tipShown) throw new Error("El nombre del lugar asoma detrás de su tarjeta");
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#map .place-card", "tarjeta");
+      if (!h.base) return;
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#map .place-card", { state: "detached" });
+      if (!(await focusedPlaces(h)).includes(placeKey("Lisboa"))) throw new Error("Esc no devuelve el foco al marcador de «Lisboa»");
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForSelector("#map .place-card");
+      const first = await h.page.evaluate(() => document.activeElement?.textContent);
+      if (first !== "Ver fotos") throw new Error(`Al abrir la tarjeta con Intro el foco está en «${first}»`);
+      await h.page.keyboard.press("Tab");
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForSelector("#slideshow:not(.hidden) .slide.shown", { timeout: 10000 });
+      await h.settle(300);
+      await h.shot("pase");
+      const asked = await peopleCalls(h, "label_slides");
+      if (asked.length !== 1 || String(asked[0].id) !== String(placeId("Lisboa"))) throw new Error(`label_slides: ${JSON.stringify(asked)}`);
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#slideshow.hidden", { state: "attached" });
+      if (!(await focusedPlaces(h)).includes(placeKey("Lisboa"))) throw new Error("Al cerrar el pase el foco no vuelve al marcador de «Lisboa»");
+    },
+  },
+  {
+    name: "lugares-mapa-grupo",
+    title: "Lugares cercanos juntos en un marcador (Madrid, Toledo y Salamanca: 443 fotos); Intro acerca el mapa y se separan; «Ver todos» los junta otra vez",
+    how: "Lugares (mapa) → el foco en el marcador de 443 fotos → Intro; luego «Ver todos».",
+    parts: { cerca: "tras Intro: el mapa más cerca, cada lugar con su marcador y el foco en el de Madrid" },
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await openMap(h);
+      const madrid = placeKey("Madrid");
+      const together = await placeMarker(h, "Madrid").getAttribute("data-places");
+      if (!together.includes(placeKey("Toledo")) || !together.includes(placeKey("Salamanca"))) {
+        throw new Error(`Madrid no está con Toledo y Salamanca: ${together}`);
+      }
+      await placeMarker(h, "Madrid").focus();
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForFunction(
+        ([madrid, toledo]) => {
+          const marker = document.querySelector(`#map .place-marker[data-places~="${madrid}"]`);
+          return marker && !marker.dataset.places.includes(toledo);
+        },
+        [madrid, placeKey("Toledo")],
+        { timeout: 10000 },
+      );
+      await h.settle(800);
+      if ((await focusedPlaces(h))[0] !== madrid) throw new Error("Tras acercar, el foco no está en el marcador de Madrid");
+      await h.shot("cerca", { keepMouse: true });
+      await h.page.click("#map .map-fit-all");
+      await h.page.waitForFunction(
+        ([madrid, toledo]) => document.querySelector(`#map .place-marker[data-places~="${madrid}"]`)?.dataset.places.includes(toledo),
+        [madrid, placeKey("Toledo")],
+        { timeout: 10000 },
+      );
+      await h.settle(800);
+      await h.shot();
+    },
+  },
+  {
+    name: "lugares-mapa-mismo-sitio",
+    title: "Dos lugares en el mismo sitio: el mapa no puede separarlos, así que su marcador abre la lista de los dos",
+    how: "Lugares (mapa) con dos lugares más en el mismo punto («Centro» y «Puerto») → clic en su marcador; luego «Puerto».",
+    caveat: "Los dos lugares los añade el escenario (`extraPlaces`), en A Coruña.",
+    parts: { puerto: "tras elegir «Puerto»: su tarjeta" },
+    config: {
+      extraPlaces: [
+        { name: "Centro", lat: 43.3623, lon: -8.4115, files: 14 },
+        { name: "Puerto", lat: 43.3623, lon: -8.4115, files: 6 },
+      ],
+    },
+    allow: ["Failed to load resource", "tile.openstreetmap.org"],
+    async run(h) {
+      await openMap(h);
+      await placeMarker(h, "Centro").click();
+      await h.page.waitForSelector("#map .place-card.is-list");
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#map .place-card", "lista");
+      const items = await h.page.locator("#map .place-card__item").allInnerTexts();
+      if (items.length !== 2) throw new Error(`La lista tiene ${items.length} lugares`);
+      await h.page.locator("#map .place-card__item", { hasText: "Puerto" }).click();
+      await h.page.waitForSelector("#map .place-card:not(.is-list)");
+      await h.settle(300);
+      await h.shot("puerto");
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */
 async function peopleCalls(h, cmd) {
   return h.page.evaluate((cmd) => window.__harness.calls.filter((call) => call.cmd === cmd).map((call) => call.args), cmd);
+}
+
+/** Lugares, on the map, with its tiles. */
+async function openMap(h) {
+  await h.ready();
+  await closeToasts(h);
+  await h.sidebar("Lugares", "photos");
+  await h.page.waitForFunction(() => document.querySelectorAll(".leaflet-tile-loaded").length >= 4, null, { timeout: 15000 });
+  await h.settle(400);
+}
+
+const placeId = (name) => FIXTURE.labels.places.find((place) => place.name === name)?.id ?? 780_000 + ["Centro", "Puerto"].indexOf(name);
+const placeKey = (name) => `label:${placeId(name)}`;
+
+/** The marker on the map that has the place `name`. */
+function placeMarker(h, name) {
+  return h.page.locator(`#map .place-marker[data-places~="${placeKey(name)}"]`);
+}
+
+/** The places of the marker with the focus. */
+async function focusedPlaces(h) {
+  return h.page.evaluate(() => document.activeElement?.dataset?.places?.split(" ") ?? []);
 }
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

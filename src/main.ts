@@ -3737,6 +3737,8 @@ function renderLabelViews() {
   document.querySelector(".file-table")?.classList.toggle("hidden", special);
   $("#cards").classList.toggle("hidden", !moments || statesOnly);
   $("#map-wrap").classList.toggle("hidden", !showMap || statesOnly);
+  // A place's card doesn't wait, open, for the map to come back.
+  if (!showMap || statesOnly) closePlaceCard();
   if (special) $("#load-more-wrap").classList.add("hidden");
   if (moments && !statesOnly) renderCards();
   if (showMap && !statesOnly) renderMap();
@@ -3780,16 +3782,46 @@ function renderCards() {
   );
 }
 
+// The map of places (from danielperez9430's PR #4, on main's markers):
+// places close together on screen are one marker, with the cover of the one
+// with most photos and the photos of all; a place opens a card with «Ver
+// fotos» and «Ver como pase»; «Ver todos» brings every place back in view.
+
+/** A marker's size (--ui-map-marker-size, components/map-marker.css). */
+const PLACE_MARKER_PX = 44;
+/** Places this close on screen (px) are one marker. */
+const PLACE_CLUSTER_PX = 54;
+/** A place's card (--ui-place-card-width, patterns/places.css). */
+const PLACE_CARD_PX = 264;
+
+/** The places on the map now: grouped again at each zoom. */
+let mapPlaces: VirtualFolder[] = [];
+/** What the markers show (the zoom and its groups): drawn again only when
+ * it changes, so a card stays open while the window does other things. */
+let drawnPlaces = "";
+/** The card open over the map, and the place whose marker it came from. */
+let placeCard: { popup: L.Popup; lead: string } | null = null;
+
+const latLngOf = (place: VirtualFolder) => L.latLng(place.location!.lat, place.location!.lon);
+
 function renderMap() {
   if (!map) {
     map = L.map("map", { worldCopyJump: true, keyboard: true });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
+      // Darkened in the dark theme (patterns/places.css): OpenStreetMap's are
+      // made for a light page.
+      className: "map-tiles",
       // Plain text: a link would load the site in the app's own window.
       attribution: "© colaboradores de OpenStreetMap",
     }).addTo(map);
     map.attributionControl.setPrefix(false);
     markers = L.layerGroup().addTo(map);
+    map.on("zoomend", drawPlaces);
+    map.on("popupclose", (event: L.PopupEvent) => {
+      if (placeCard?.popup === event.popup) placeCard = null;
+    });
+    addFitAllControl(map);
     // Actividad docked or closed changes the map's width, not the window's
     // (which is all Leaflet follows by itself).
     const box = $("#map");
@@ -3799,48 +3831,280 @@ function renderMap() {
   }
   // The container was hidden: Leaflet measures it again.
   map.invalidateSize();
-  markers!.clearLayers();
   const filter = normalize(state.filter.trim());
-  const located = labelFolders().filter(
-    (f) => f.location && (!filter || normalize(f.name).includes(filter)),
-  );
+  mapPlaces = labelFolders().filter((f) => f.location && (!filter || normalize(f.name).includes(filter)));
   // The map needs a view before its markers get their elements. It is
   // fitted to the places only when they change, so a pan or zoom stays.
-  const points = located.map((f) => L.latLng(f.location!.lat, f.location!.lon));
-  const placesKey = located.map((f) => f.key).join(",");
+  const placesKey = mapPlaces.map((f) => f.key).join(",");
   if (placesKey !== fittedPlaces || !mapHasView) {
-    if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 12 });
-    else map.setView([40.4, -3.7], 5);
+    fitAllPlaces(false);
     fittedPlaces = placesKey;
     mapHasView = true;
   }
-  for (const folder of located) {
-    const at = L.latLng(folder.location!.lat, folder.location!.lon);
-    const label = `${folder.name}: ${folder.files} ${folder.files === 1 ? "foto" : "fotos"}`;
-    const count = folder.files > 999 ? "999+" : String(folder.files);
-    // Wide enough for its digits: a circle up to 2, a pill beyond.
-    const width = Math.max(28, 12 + count.length * 7);
-    const icon = L.divIcon({
-      className: "place-marker",
-      html: `<span aria-hidden="true">${count}</span>`,
-      iconSize: [width, 28],
-      iconAnchor: [width / 2, 14],
-    });
-    const marker = L.marker(at, { icon, title: label, alt: label, keyboard: true });
-    marker.on("click", () => openVirtualFolder(folder));
-    marker.on("keypress", (event: L.LeafletKeyboardEvent) => {
-      if (event.originalEvent.key === "Enter" || event.originalEvent.key === " ") openVirtualFolder(folder);
-    });
-    // Names come from O2: as text, never as HTML.
-    const tip = document.createElement("span");
-    tip.textContent = label;
-    marker.bindTooltip(tip);
-    markers!.addLayer(marker);
-    // Leaflet's marker is a focusable image: name it as a link to the place.
-    const element = marker.getElement();
-    element?.setAttribute("role", "button");
-    element?.setAttribute("aria-label", `Abrir ${label}`);
+  drawPlaces();
+}
+
+/** Every place in view, or Spain without any. */
+function fitAllPlaces(animate: boolean) {
+  if (!map) return;
+  const points = mapPlaces.map(latLngOf);
+  if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 12, animate });
+  else map.setView([40.4, -3.7], 5, { animate });
+}
+
+/** «Ver todos», over the map: every place in view again after moving around. */
+function addFitAllControl(on: L.Map) {
+  const FitAll = L.Control.extend({
+    onAdd() {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary-btn map-fit-all";
+      button.title = "Ver todos los lugares en el mapa";
+      button.append(icon("scan"), "Ver todos");
+      L.DomEvent.disableClickPropagation(button);
+      button.addEventListener("click", () => fitAllPlaces(!reducedMotion()));
+      return button;
+    },
+  });
+  new FitAll({ position: "topright" }).addTo(on);
+}
+
+/** The places as they look at this zoom: the one with most photos first,
+ * and those near it on screen with it. */
+function placeClusters(on: L.Map): VirtualFolder[][] {
+  const zoom = on.getZoom();
+  const clusters: { at: L.Point; places: VirtualFolder[] }[] = [];
+  for (const place of [...mapPlaces].sort((a, b) => b.files - a.files)) {
+    const at = on.project(latLngOf(place), zoom);
+    const near = clusters.find((cluster) => cluster.at.distanceTo(at) < PLACE_CLUSTER_PX);
+    if (near) near.places.push(place);
+    else clusters.push({ at, places: [place] });
   }
+  return clusters.map((cluster) => cluster.places);
+}
+
+/** How close the map must come for a group's places to come apart, or
+ * null if they never do (the same spot, or almost). */
+function groupZoom(on: L.Map, places: VirtualFolder[]): number | null {
+  const max = on.getMaxZoom();
+  const lead = on.project(latLngOf(places[0]), max);
+  if (places.every((place) => on.project(latLngOf(place), max).distanceTo(lead) < PLACE_CLUSTER_PX)) return null;
+  const bounds = L.latLngBounds(places.map(latLngOf));
+  const room = L.point(PLACE_CLUSTER_PX * 2, PLACE_CLUSTER_PX * 2);
+  return Math.max(on.getZoom() + 1, Math.min(on.getBoundsZoom(bounds, false, room), max));
+}
+
+/** The markers: each place, or places together, with its cover. */
+function drawPlaces() {
+  if (!map || !markers) return;
+  const clusters = placeClusters(map);
+  const key = JSON.stringify([
+    map.getZoom(),
+    clusters.map((places) => places.map((place) => [place.key, place.name, place.files, place.thumbnail ?? ""])),
+  ]);
+  if (key === drawnPlaces && markers.getLayers().length) return;
+  drawnPlaces = key;
+  // A marker with the focus (a group just opened by the keyboard) comes
+  // back as the marker of its place at this zoom.
+  const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("#map .place-marker");
+  const keep = focused?.dataset.places?.split(" ")[0];
+  markers.clearLayers();
+  for (const places of clusters) markers.addLayer(placeMarker(map, places));
+  if (keep) placeMarkerOf(keep)?.focus({ preventScroll: true });
+}
+
+function placeMarker(on: L.Map, places: VirtualFolder[]): L.Marker {
+  const lead = places[0];
+  const files = places.reduce((sum, place) => sum + place.files, 0);
+  const group = places.length > 1;
+  const photos = plural(files, "foto", "fotos");
+  const label = group ? `${places.length} lugares cerca de ${lead.name}: ${photos}` : `${lead.name}: ${photos}`;
+  const zoom = group ? groupZoom(on, places) : null;
+  // Its cover, round (the pin under it, if there's none or it doesn't
+  // load), and how many photos.
+  const pin = document.createElement("span");
+  pin.className = "place-marker__pin";
+  const cover = document.createElement("span");
+  cover.className = "place-marker__cover";
+  cover.append(icon("map-pin"));
+  if (lead.thumbnail) {
+    const image = new Image();
+    image.alt = "";
+    image.decoding = "async";
+    image.referrerPolicy = "no-referrer";
+    image.onerror = () => image.remove();
+    image.src = lead.thumbnail;
+    cover.append(image);
+  }
+  const count = document.createElement("span");
+  count.className = "place-marker__count";
+  count.textContent = files > 999 ? "999+" : String(files);
+  pin.append(cover, count);
+  const markerIcon = L.divIcon({
+    className: group ? "place-marker is-group" : "place-marker",
+    html: pin,
+    iconSize: [PLACE_MARKER_PX, PLACE_MARKER_PX],
+    iconAnchor: [PLACE_MARKER_PX / 2, PLACE_MARKER_PX / 2],
+  });
+  const marker = L.marker(latLngOf(lead), { icon: markerIcon, keyboard: true, riseOnHover: true });
+  const open = () => {
+    if (!group) openPlaceCard(lead);
+    else if (zoom == null) openPlaceList(places);
+    else zoomTo(places, zoom);
+  };
+  marker.on("click", open);
+  marker.on("keypress", (event: L.LeafletKeyboardEvent) => {
+    if (event.originalEvent.key !== "Enter" && event.originalEvent.key !== " ") return;
+    event.originalEvent.preventDefault();
+    open();
+  });
+  // Names come from O2: as text, never as HTML.
+  const tip = document.createElement("span");
+  tip.textContent = label;
+  marker.bindTooltip(tip, { direction: "top", offset: [0, -PLACE_MARKER_PX / 2] });
+  marker.on("add", () => {
+    // Leaflet's marker is a focusable element: a button, named by its place.
+    const element = marker.getElement();
+    if (!element) return;
+    element.dataset.places = places.map((place) => place.key).join(" ");
+    element.setAttribute("role", "button");
+    element.setAttribute("aria-label", zoom == null ? label : `Acercar a ${label}`);
+    if (zoom == null) element.setAttribute("aria-haspopup", "dialog");
+  });
+  return marker;
+}
+
+function placeMarkerOf(key: string): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`#map .place-marker[data-places~="${CSS.escape(key)}"]`);
+}
+
+/** A group's places, closer: they come apart. */
+function zoomTo(places: VirtualFolder[], zoom: number) {
+  if (!map) return;
+  const bounds = L.latLngBounds(places.map(latLngOf));
+  const options = { padding: L.point(PLACE_CLUSTER_PX, PLACE_CLUSTER_PX), maxZoom: zoom };
+  if (reducedMotion()) map.fitBounds(bounds, { ...options, animate: false });
+  else map.flyToBounds(bounds, { ...options, duration: 0.5 });
+}
+
+/** A place's card: its cover, its name and photos, and what to do with them. */
+function openPlaceCard(place: VirtualFolder) {
+  const card = document.createElement("div");
+  card.className = "place-card";
+  if (place.thumbnail) {
+    const cover = new Image();
+    cover.className = "place-card__cover";
+    cover.alt = "";
+    cover.referrerPolicy = "no-referrer";
+    cover.onerror = () => cover.remove();
+    cover.src = place.thumbnail;
+    card.append(cover);
+  }
+  const name = document.createElement("strong");
+  name.className = "place-card__name";
+  name.textContent = place.name;
+  const count = document.createElement("span");
+  count.className = "place-card__count";
+  count.textContent = plural(place.files, "foto", "fotos");
+  const actions = document.createElement("div");
+  actions.className = "place-card__actions";
+  const see = document.createElement("button");
+  see.type = "button";
+  see.className = "primary-btn";
+  see.textContent = "Ver fotos";
+  see.addEventListener("click", () => {
+    closePlaceCard();
+    openVirtualFolder(place);
+  });
+  const show = document.createElement("button");
+  show.type = "button";
+  show.className = "secondary-btn";
+  show.title = "Pase de fotos con música";
+  show.append(icon("images"), "Ver como pase");
+  show.addEventListener("click", () => {
+    // The slideshow gives the focus back to the marker when it closes.
+    closePlaceCard(true);
+    void openSlideshow({ id: labelIdOf(place), name: place.name });
+  });
+  actions.append(see, show);
+  card.append(name, count, actions);
+  showPlaceCard(card, place.name, latLngOf(place), place.key);
+  see.focus({ preventScroll: true });
+}
+
+/** Places in the same spot: each, to open its card. */
+function openPlaceList(places: VirtualFolder[]) {
+  const card = document.createElement("div");
+  card.className = "place-card is-list";
+  const title = `${places.length} lugares aquí`;
+  const name = document.createElement("strong");
+  name.className = "place-card__name";
+  name.textContent = title;
+  const list = document.createElement("ul");
+  list.className = "place-card__list";
+  for (const place of places) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "place-card__item";
+    const placeName = document.createElement("span");
+    placeName.className = "place-card__item-name";
+    placeName.textContent = place.name;
+    const placeCount = document.createElement("span");
+    placeCount.className = "place-card__count";
+    placeCount.textContent = plural(place.files, "foto", "fotos");
+    button.append(placeName, placeCount);
+    button.addEventListener("click", () => openPlaceCard(place));
+    item.append(button);
+    list.append(item);
+  }
+  card.append(name, list);
+  showPlaceCard(card, title, latLngOf(places[0]), places[0].key);
+  list.querySelector("button")?.focus({ preventScroll: true });
+}
+
+/** `content` over the map, above the marker of `lead`, with a way to close
+ * it (its button, Esc, or a click on the map). */
+function showPlaceCard(content: HTMLElement, name: string, at: L.LatLng, lead: string) {
+  if (!map) return;
+  content.setAttribute("role", "dialog");
+  content.setAttribute("aria-label", name);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "icon-btn place-card__close";
+  close.title = "Cerrar (Esc)";
+  close.setAttribute("aria-label", "Cerrar");
+  close.append(icon("x"));
+  close.addEventListener("click", () => closePlaceCard(true));
+  content.append(close);
+  content.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePlaceCard(true);
+  });
+  const popup = L.popup({
+    className: "place-card-popup",
+    closeButton: false,
+    minWidth: PLACE_CARD_PX,
+    maxWidth: PLACE_CARD_PX,
+    offset: [0, -PLACE_MARKER_PX / 2],
+    autoPanPadding: [PLACE_CLUSTER_PX, PLACE_CLUSTER_PX],
+  })
+    .setLatLng(at)
+    .setContent(content);
+  // Set first: the card it replaces, if any, closes as this one opens.
+  placeCard = { popup, lead };
+  popup.openOn(map);
+}
+
+/** Close the card; `refocus`, the focus back to its marker. */
+function closePlaceCard(refocus = false) {
+  const card = placeCard;
+  if (!card) return;
+  placeCard = null;
+  map?.closePopup(card.popup);
+  if (refocus) (placeMarkerOf(card.lead) ?? $("#map")).focus({ preventScroll: true });
 }
 
 function setPlacesView(view: "list" | "map") {
@@ -3885,10 +4149,11 @@ function reducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-async function openSlideshow() {
+/** The slideshow of the label open, or of `label` (a place on the map). */
+async function openSlideshow(label?: { id: string; name: string }) {
   if (slideshow.opening) return;
   const crumb = currentCrumb();
-  const id = crumb.virtual?.replace(/^label:/, "");
+  const id = label?.id ?? crumb.virtual?.replace(/^label:/, "");
   if (!id) return;
   const button = $("#slideshow-btn") as HTMLButtonElement;
   slideshow.opening = true;
@@ -3920,7 +4185,7 @@ async function openSlideshow() {
     img.classList.remove("shown");
   }
   slideshow.opener = document.activeElement as HTMLElement | null;
-  $("#slideshow-title").textContent = crumb.name.split(" · ")[0] || "Pase de fotos";
+  $("#slideshow-title").textContent = label?.name ?? (crumb.name.split(" · ")[0] || "Pase de fotos");
   // One music at a time; the player goes on after.
   const audio = playerAudio();
   slideshow.resumePlayer = !audio.paused;

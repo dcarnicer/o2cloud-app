@@ -37,10 +37,16 @@
       services: ["o2", "movistar"],
       faces: "on",
       renewing: false,
+      // More places than the fixture's: {name, lat, lon, files} (several in
+      // the same spot make a marker the map can't take apart).
+      extraPlaces: [],
     },
     window.__HARNESS_CONFIG__ || {},
   );
   if (!F) throw new Error("harness: falta __HARNESS_FIXTURE__");
+  for (const [index, place] of C.extraPlaces.entries()) {
+    F.labels.places.push({ id: 780_000 + index, name: place.name, location: { lat: place.lat, lon: place.lon }, files: place.files });
+  }
 
   /** Comandos contestándose ahora (sin contar los que no acaban nunca). */
   const state = { pending: 0 };

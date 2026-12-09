@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 18:00",
+  "generated": "2026-12-09 18:21",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -293,12 +293,12 @@
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
           "count": 1,
           "targets": [
-            "div[title=\"Madrid: 412 fotos\"] > span[aria-hidden=\"true\"]"
+            "div[data-places=\"label:700034\"] > .place-marker__pin > .place-marker__count"
           ],
           "nodes": [
             {
-              "target": "div[title=\"Madrid: 412 fotos\"] > span[aria-hidden=\"true\"]",
-              "html": "<span aria-hidden=\"true\">412</span>",
+              "target": "div[data-places=\"label:700034\"] > .place-marker__pin > .place-marker__count",
+              "html": "<span class=\"place-marker__count\">999+</span>",
               "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
             }
           ]
@@ -1131,6 +1131,54 @@
       "scope": "#person-modal",
       "violations": [],
       "incomplete": []
+    },
+    "84-lugares-mapa-tarjeta-tarjeta": {
+      "title": "Un lugar del mapa abierto: su tarjeta con la portada, «Ver fotos» y «Ver como pase»; su nombre no asoma detrás (tarjeta)",
+      "scope": "#map .place-card",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".place-card__name"
+          ],
+          "nodes": [
+            {
+              "target": ".place-card__name",
+              "html": "<strong class=\"place-card__name\">Lisboa</strong>",
+              "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
+            }
+          ]
+        }
+      ]
+    },
+    "86-lugares-mapa-mismo-sitio-lista": {
+      "title": "Dos lugares en el mismo sitio: el mapa no puede separarlos, así que su marcador abre la lista de los dos (lista)",
+      "scope": "#map .place-card",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".place-card__name"
+          ],
+          "nodes": [
+            {
+              "target": ".place-card__name",
+              "html": "<strong class=\"place-card__name\">2 lugares aquí</strong>",
+              "failure": "Fix all of the following: Axe encountered an error; test the page for this type of problem manually"
+            }
+          ]
+        }
+      ]
     }
   }
 }
