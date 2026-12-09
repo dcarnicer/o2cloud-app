@@ -2100,6 +2100,86 @@ export const scenarios = [
       await h.shot("vaciada");
     },
   },
+  {
+    name: "aviso-detalles",
+    title: "Aviso de error largo: su primera línea, el resto tras «Ver detalles»; abierto, no se va",
+    how: "Raíz → menú contextual de «Léeme.pdf» → «Compartir enlace…» (share_entry falla con un error de varias líneas).",
+    caveat: "Mientras se lee el detalle, el aviso no caduca: la línea del tiempo que le queda está llena y quieta.",
+    parts: { abierto: "tras «Ver detalles»" },
+    dark: true,
+    config: {
+      fail: {
+        share_entry:
+          "No se ha podido crear el enlace de «Léeme.pdf».\n" +
+          "El CLI respondió: HTTP 500 (Internal Server Error)\n" +
+          "POST /sapi/link/create\nrequest-id: 4c1f-90ab-77e2",
+      },
+    },
+    async run(h) {
+      await h.ready();
+      await contextMenu(h, "Léeme.pdf");
+      await menuItem(h, "Compartir enlace…");
+      await waitToast(h, "error");
+      const closed = await h.page.evaluate(() => {
+        const notice = document.querySelector(".toast.error");
+        return {
+          text: notice.querySelector(".toast-text").textContent,
+          details: notice.querySelector(".toast-details").hidden,
+          timer: !!notice.querySelector(".toast-timer"),
+        };
+      });
+      if (closed.text !== "No se ha podido crear el enlace de «Léeme.pdf»." || !closed.details || !closed.timer) {
+        throw new Error(`El aviso no resume el error: ${JSON.stringify(closed)}`);
+      }
+      await h.shot();
+      await h.axe("#toast-container");
+      await h.page.click(".toast.error .toast-more");
+      await h.page.mouse.move(120, 30);
+      await h.wait(200);
+      const open = await h.page.evaluate(() => {
+        const notice = document.querySelector(".toast.error");
+        return {
+          expanded: notice.querySelector(".toast-more").getAttribute("aria-expanded"),
+          shown: !notice.querySelector(".toast-details").hidden,
+          held: notice.classList.contains("held"),
+        };
+      });
+      if (open.expanded !== "true" || !open.shown || !open.held) throw new Error(`«Ver detalles» no abre ni retiene: ${JSON.stringify(open)}`);
+      await h.page.evaluate(() => document.activeElement.blur());
+      await h.wait(200);
+      await h.shot("abierto");
+      await h.axe("#toast-container");
+    },
+  },
+  {
+    name: "avisos-limite",
+    title: "Muchos avisos: cuatro a la vez, sin echar nunca el que pide una respuesta",
+    how: "Arranque con una versión nueva de la app (aviso con botón) → crear cuatro carpetas seguidas (cuatro avisos de éxito).",
+    caveat: "El quinto echa al más antiguo de los que no piden nada; el de la actualización se queda arriba.",
+    config: { appUpdate: "0.5.7" },
+    async run(h) {
+      await h.ready();
+      await h.page.waitForSelector(".toast.actionable");
+      for (const name of ["Notas", "Facturas 2026", "Escaneos viejos", "Para imprimir"]) {
+        await newFolder(h);
+        await h.page.keyboard.type(name);
+        await h.page.keyboard.press("Enter");
+        await h.page.waitForFunction((n) => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes(n)), name);
+      }
+      await h.wait(400);
+      const shown = await h.page.evaluate(() =>
+        [...document.querySelectorAll(".toast:not(.leaving)")].map((t) => ({
+          actionable: t.classList.contains("actionable"),
+          text: t.querySelector(".toast-text")?.textContent ?? t.className,
+        })),
+      );
+      if (shown.length !== 4 || !shown[0].actionable || shown.some((t) => t.text.includes("«Notas»"))) {
+        throw new Error(`Avisos a la vez: ${JSON.stringify(shown)}`);
+      }
+      await h.settle(200);
+      await h.shot();
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

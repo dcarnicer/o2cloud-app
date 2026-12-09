@@ -11,6 +11,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
+import { noticeText, noticesToClose } from "./notices";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -776,11 +777,24 @@ interface ToastAction {
   run: () => void;
 }
 
+/** What `toast` can do with a notice on screen. */
+const shownToasts = new WeakMap<
+  HTMLElement,
+  { dismiss: () => void; restart: () => void; stays: () => boolean }
+>();
+let toastsMade = 0;
+
 /**
  * Show a notification, with a button to close it (and `action`'s, if
  * given). `timeout` 0 keeps it until it's closed: one with a button mustn't
  * vanish before it can be reached, nor one that may come while a system
  * dialog covers the window.
+ *
+ * From PR #4: a bar shows the time it has left; a long error shows its
+ * first line and the rest behind «Ver detalles» (`noticeText`); the same
+ * notice again starts the one shown over; and past `NOTICES_SHOWN` the
+ * oldest goes, but never one with a button, one kept until closed, nor
+ * one being read (`noticesToClose`).
  */
 function toast(
   message: string,
@@ -791,8 +805,19 @@ function toast(
   // An error is often the backend's or the CLI's, which name O2.
   if (type === "error") message = forService(message);
   const container = $("#toast-container");
+  if (!action) {
+    const same = [...container.querySelectorAll<HTMLElement>(".toast:not(.leaving):not(.actionable)")].find(
+      (shown) => shown.classList.contains(type) && shown.dataset.message === message,
+    );
+    const again = same && shownToasts.get(same);
+    if (again) {
+      again.restart();
+      return again.dismiss;
+    }
+  }
   const el = document.createElement("div");
   el.className = `toast ${type}`;
+  el.dataset.message = message;
   // The kind, as an icon in its colour (decoration: the message says it,
   // and errors are alerts).
   const glyph = icon(type === "error" ? "circle-alert" : type === "success" ? "circle-check" : "info", "md");
@@ -802,18 +827,47 @@ function toast(
   // container is a polite live region).
   if (type === "error") el.setAttribute("role", "alert");
   let leaving = false;
+  let timer: number | undefined;
   const dismiss = () => {
     if (leaving) return;
     leaving = true;
+    window.clearTimeout(timer);
     el.classList.add("leaving");
     window.setTimeout(() => el.remove(), 250);
   };
+  const body = document.createElement("div");
+  body.className = "toast-body";
+  const { summary, details } = type === "error" ? noticeText(message) : { summary: message, details: null };
+  const text = document.createElement("div");
+  text.className = "toast-text";
+  text.textContent = summary;
+  body.appendChild(text);
+  // Open, the details keep the notice on screen until they are closed.
+  let reading = false;
+  if (details) {
+    const more = document.createElement("pre");
+    more.id = `toast-details-${++toastsMade}`;
+    more.className = "toast-details";
+    more.textContent = details;
+    more.hidden = true;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "link-btn toast-more";
+    toggle.textContent = "Ver detalles";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", more.id);
+    toggle.addEventListener("click", () => {
+      reading = !reading;
+      more.hidden = !reading;
+      toggle.textContent = reading ? "Ocultar detalles" : "Ver detalles";
+      toggle.setAttribute("aria-expanded", String(reading));
+      if (reading) hold();
+      else release();
+    });
+    body.append(toggle, more);
+  }
   if (action) {
     el.classList.add("actionable");
-    const body = document.createElement("div");
-    body.className = "toast-body";
-    const text = document.createElement("div");
-    text.textContent = message;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary-btn";
@@ -822,14 +876,9 @@ function toast(
       dismiss();
       action.run();
     });
-    body.append(text, button);
-    el.appendChild(body);
-  } else {
-    const text = document.createElement("div");
-    text.className = "toast-body";
-    text.textContent = message;
-    el.appendChild(text);
+    body.appendChild(button);
   }
+  el.appendChild(body);
   // Every notification can be closed, not only those with a button.
   const close = document.createElement("button");
   close.type = "button";
@@ -838,22 +887,54 @@ function toast(
   close.appendChild(icon("x"));
   close.addEventListener("click", dismiss);
   el.appendChild(close);
-  container.appendChild(el);
+  // The time it has left, as a bar that empties (decoration: it goes on
+  // its own, and stays while it's pointed at, focused or read).
   if (timeout > 0) {
-    // It doesn't go while the pointer or the focus is on it: it starts
-    // over when they leave.
-    let timer = window.setTimeout(dismiss, timeout);
-    const hold = () => window.clearTimeout(timer);
-    const release = () => {
-      if (el.matches(":hover") || el.contains(document.activeElement)) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(dismiss, timeout);
-    };
-    el.addEventListener("pointerenter", hold);
-    el.addEventListener("focusin", hold);
-    el.addEventListener("pointerleave", release);
-    el.addEventListener("focusout", () => window.setTimeout(release));
+    const bar = document.createElement("div");
+    bar.className = "toast-timer";
+    bar.setAttribute("aria-hidden", "true");
+    bar.style.animationDuration = `${timeout}ms`;
+    el.appendChild(bar);
   }
+  // It doesn't go while the pointer or the focus is on it, nor while its
+  // details are open: it starts over when they leave.
+  const held = () => reading || el.matches(":hover") || el.contains(document.activeElement);
+  function hold() {
+    window.clearTimeout(timer);
+    el.classList.add("held");
+  }
+  function release() {
+    if (leaving || held()) return;
+    restart();
+  }
+  function restart() {
+    window.clearTimeout(timer);
+    el.classList.remove("held");
+    if (timeout <= 0) return;
+    // The bar fills again (its animation starts over).
+    const bar = el.querySelector<HTMLElement>(".toast-timer");
+    if (bar) {
+      bar.style.animationName = "none";
+      void bar.offsetWidth;
+      bar.style.animationName = "";
+    }
+    timer = window.setTimeout(dismiss, timeout);
+  }
+  shownToasts.set(el, {
+    dismiss,
+    restart: () => (held() ? hold() : restart()),
+    stays: () => !!action || timeout <= 0 || held(),
+  });
+  container.appendChild(el);
+  if (timeout > 0) timer = window.setTimeout(dismiss, timeout);
+  el.addEventListener("pointerenter", hold);
+  el.addEventListener("focusin", hold);
+  el.addEventListener("pointerleave", release);
+  el.addEventListener("focusout", () => window.setTimeout(release));
+  // Too many: the oldest that needn't stay go.
+  const shown = [...container.querySelectorAll<HTMLElement>(".toast:not(.leaving)")];
+  const stay = shown.map((notice) => shownToasts.get(notice)?.stays() ?? true);
+  for (const index of noticesToClose(stay)) shownToasts.get(shown[index])?.dismiss();
   return dismiss;
 }
 
