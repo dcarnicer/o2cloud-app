@@ -2237,6 +2237,11 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   glyph.className = `row-icon${kind.folder ? " is-folder" : ""}`;
   glyph.appendChild(icon(kind.icon));
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
+  // A moment, a place or a person: its cover, as on Momentos' cards (from
+  // danielperez9430's PR #4).
+  if (entry.kind === "virtual" && entry.folder.kind.startsWith("label-") && entry.folder.thumbnail) {
+    showRowImage(glyph, entry.folder.thumbnail, { cover: true });
+  }
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = song ? songTitle(entry) : entry.name;
@@ -2880,21 +2885,28 @@ function watchRowThumbnail(row: HTMLTableRowElement, icon: HTMLElement, file: Lo
 }
 
 function showRowThumbnail(icon: HTMLElement, thumbnail: FileThumbnail | null, id: number) {
+  if (!thumbnail?.thumbnail) return;
+  // An expired link: asked for again the next time the row is drawn.
+  showRowImage(icon, thumbnail.thumbnail, { onError: () => thumbnails.delete(id) });
+}
+
+/** A row's picture in place of its icon, once it loads (the icon stays if
+ * it doesn't). A label's `cover` is asked for as the cards ask for theirs. */
+function showRowImage(icon: HTMLElement, url: string, { onError, cover = false }: { onError?: () => void; cover?: boolean }) {
   // One known already (the grid, or the list drawn again) comes while its row
   // is being made, not yet on the page: whether it still is, once it loads.
-  if (!thumbnail?.thumbnail) return;
   const image = new Image();
   image.className = "row-thumb";
   image.alt = "";
   image.decoding = "async";
+  if (cover) image.referrerPolicy = "no-referrer";
   image.onload = () => {
     if (!icon.isConnected) return;
     icon.replaceChildren(image);
     icon.classList.add("has-thumb");
   };
-  // An expired link: asked for again the next time the row is drawn.
-  image.onerror = () => thumbnails.delete(id);
-  image.src = thumbnail.thumbnail;
+  if (onError) image.onerror = onError;
+  image.src = url;
 }
 
 const viewer = {
