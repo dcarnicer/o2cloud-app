@@ -2009,6 +2009,34 @@ export const scenarios = [
       await h.shot("dias");
     },
   },
+  {
+    name: "camara-vacia",
+    title: "Cámara vacía: qué hay ahí y el botón para subir desde Fotos",
+    how: "Cuenta sin fotos en la raíz → barra lateral → «Cámara».",
+    config: { emptyCamera: true },
+    dark: true,
+    parts: { filtro: "un filtro sin coincidencias, con «Quitar el filtro»" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      await h.page.waitForSelector("#empty-state:not(.hidden)");
+      const action = await h.page.locator("#empty-action").innerText();
+      if (action !== "Subir desde Fotos…") throw new Error(`Cámara vacía ofrece subir desde Fotos: «${action}»`);
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      await h.sidebar("Música", "library");
+      await h.page.click("#search");
+      await h.page.keyboard.type("zz", { delay: 20 });
+      await h.settle();
+      if ((await h.page.locator("#empty-action").innerText()) !== "Quitar el filtro") throw new Error("Un filtro sin nada ofrece quitarlo");
+      await h.shot("filtro");
+      await h.page.click("#empty-action");
+      await h.settle();
+      if (await h.page.locator("#search").inputValue()) throw new Error("«Quitar el filtro» vacía el buscador");
+      if (await h.page.locator("#empty-state").isVisible()) throw new Error("Sin filtro, Música tiene canciones");
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

@@ -31,6 +31,7 @@
       settings: null,
       latency: 25,
       cameraCount: null,
+      emptyCamera: false,
       // CLI 2.3: the session's service, the services the CLI can log in
       // to, face recognition (`faces`) and a session that renews itself.
       service: "o2",
@@ -264,9 +265,10 @@
 
   // ---------- Cámara ----------
 
-  /** Los años de Cámara: los de fixture.mjs o, con `cameraCount`, una
+  /** Los años de Cámara: los de fixture.mjs, ninguno con `emptyCamera` o, con `cameraCount`, una
    * cuenta grande (como la de verdad, decenas de miles) repartida de 2012 a 2026. */
   function cameraPlan() {
+    if (C.emptyCamera) return [];
     const total = Number(C.cameraCount) || 0;
     if (!total) return F.cameraYears;
     const years = [];

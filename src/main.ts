@@ -2701,27 +2701,18 @@ function renderListing() {
   if (empty) {
     const filtering = state.filter.trim();
     const view = currentCrumb().virtual ?? "";
-    const [title, hint] = emptyTexts(view);
+    const [title, hint, viewIcon] = emptyTexts(view);
     $("#empty-title").textContent = filtering ? `Nada coincide con «${filtering}».` : title;
     $("#empty-hint").textContent = filtering ? "Prueba con otro nombre." : hint;
-    // Papelera and Enlaces say it with their own icon; a search, with a
-    // magnifier; the rest, with the cloud.
+    // Each view says it with its own icon; a filter, with a magnifier.
     const glyph = $("#empty-icon");
-    const own: IconName =
-      filtering || view.startsWith(SEARCH)
-        ? "search"
-        : view === TRASH_VIEW
-          ? "trash-2"
-          : view === SHARES_VIEW
-            ? "link"
-            : view === RECENT.virtual
-              ? "clock"
-              : "cloud";
+    const own: IconName = filtering ? "search" : viewIcon;
     if (glyph.dataset.icon !== own) {
       glyph.dataset.icon = own;
       glyph.replaceChildren(icon(own, "lg"));
     }
   }
+  renderEmptyAction(empty);
   $("#load-more-wrap").classList.toggle("hidden", shown.length >= entries.length);
   status.listing = describeListing(entries, shown.length);
   // Papelera's rules, above its list.
@@ -2756,49 +2747,94 @@ function renderAlbumHeader(entries: Entry[]) {
   );
 }
 
-/** What an empty view says: its title and a hint. */
-function emptyTexts(view: string): [string, string] {
+/** What an empty view says: its title, a hint and its icon. */
+function emptyTexts(view: string): [string, string, IconName] {
   if (view.startsWith(SEARCH)) {
-    return [`Nada en ${serviceName()} se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre."];
+    return [`Nada en ${serviceName()} se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre.", "search"];
+  }
+  if (view === CAMERA.virtual || view.startsWith("camera/")) {
+    return [
+      "No hay fotos en Cámara.",
+      `Aquí están las fotos y los vídeos de la raíz de ${serviceName()}: los que sube la app del móvil y los que subas ${
+        state.photos.available ? "desde Fotos" : "aquí"
+      }.`,
+      "camera",
+    ];
   }
   switch (view) {
     case TRASH_VIEW:
       return [
         "La papelera está vacía.",
         `Lo que muevas a la papelera se queda aquí hasta que ${serviceShort()} lo borre para siempre.`,
+        "trash-2",
       ];
     case SHARES_VIEW:
       return [
         "No hay carpetas compartidas.",
         "Comparte una con clic derecho › Compartir enlace…. Los enlaces a archivos sueltos no se listan.",
+        "link",
       ];
     case "labels:moments":
-      return [`${serviceShort()} no ha creado momentos todavía.`, "Los crea a partir de las fechas de tus fotos."];
+      return [`${serviceShort()} no ha creado momentos todavía.`, "Los crea a partir de las fechas de tus fotos.", "sparkles"];
     case "labels:places":
-      return ["Ningún lugar todavía.", `${serviceShort()} agrupa las fotos que tienen ubicación GPS.`];
+      return ["Ningún lugar todavía.", `${serviceShort()} agrupa las fotos que tienen ubicación GPS.`, "map-pin"];
     case "labels:people":
       return faces?.state === "off"
-        ? ["Ninguna persona.", "El reconocimiento de caras está desactivado."]
+        ? ["Ninguna persona.", "El reconocimiento de caras está desactivado.", "users-round"]
         : faces?.state === "turning_on"
-          ? ["Ninguna persona todavía.", `${serviceShort()} está buscando caras en tus fotos.`]
-          : ["Ninguna persona.", `${serviceShort()} las agrupa con el reconocimiento de caras (Ajustes › Personas).`];
+          ? ["Ninguna persona todavía.", `${serviceShort()} está buscando caras en tus fotos.`, "users-round"]
+          : ["Ninguna persona.", `${serviceShort()} las agrupa con el reconocimiento de caras (Ajustes › Personas).`, "users-round"];
     case "media:music":
-      return [`No hay música en ${serviceName()}.`, "Usa «Subir»: aparecerá aquí en unos segundos."];
+      return [`No hay música en ${serviceName()}.`, "Sube canciones: aparecerán aquí en unos segundos.", "music"];
     case "media:documents":
-      return [`No hay documentos en ${serviceName()}.`, "Usa «Subir»: aparecerán aquí en unos segundos."];
+      return [`No hay documentos en ${serviceName()}.`, "Sube documentos: aparecerán aquí en unos segundos.", "file-text"];
     case RECENT.virtual:
-      return [`Todavía no hay archivos en ${serviceName()}.`, "Lo que subas aparecerá aquí, lo último primero."];
+      return [`Todavía no hay archivos en ${serviceName()}.`, "Lo que subas aparecerá aquí, lo último primero.", "clock"];
     default:
       if (view.startsWith(MUSIC_FOLDER)) {
-        return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado."];
+        return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado.", "music"];
       }
       if (view.startsWith(MUSIC_ALBUM)) {
-        return ["No hay canciones en este álbum.", "Puede que se hayan borrado o cambiado sus etiquetas."];
+        return ["No hay canciones en este álbum.", "Puede que se hayan borrado o cambiado sus etiquetas.", "disc-3"];
       }
-      return view.startsWith("label:")
-        ? ["No hay fotos aquí.", `${serviceShort()} puede haberlas quitado de este grupo.`]
-        : ["Esta carpeta está vacía.", "Arrastra archivos aquí o usa «Subir»."];
+      if (view.startsWith("label:")) {
+        return ["No hay fotos aquí.", `${serviceShort()} puede haberlas quitado de este grupo.`, "images"];
+      }
+      // The account's root: the cloud; a folder, open.
+      return state.stack.length === 1
+        ? [`${serviceName()} está vacío.`, "Arrastra archivos aquí o súbelos con el botón.", "cloud"]
+        : ["Esta carpeta está vacía.", "Arrastra archivos aquí o súbelos con el botón.", "folder-open"];
   }
+}
+
+/** What the empty view's button does now, if it has one. */
+let emptyActionRun: (() => void) | null = null;
+
+/** What can be done about an empty view: with a filter, take it away;
+ * where uploads go, upload (Cámara, from Fotos on a Mac); nothing where
+ * nothing goes in (Papelera, Enlaces, what O2 groups, a search). */
+function renderEmptyAction(empty: boolean) {
+  const button = $("#empty-action");
+  const view = currentCrumb().virtual ?? "";
+  let action: { label: string; glyph: IconName; run: () => void } | null = null;
+  if (!empty) action = null;
+  else if (state.filter.trim()) action = { label: "Quitar el filtro", glyph: "x", run: clearFilter };
+  else if (groupedView() === "labels" || view === HOME.virtual) action = null;
+  else if ((view === CAMERA.virtual || view.startsWith("camera/")) && state.photos.available) {
+    action = { label: "Subir desde Fotos…", glyph: "image", run: () => void openPhotos() };
+  } else action = { label: "Subir archivos…", glyph: "file-up", run: () => void chooseFiles(false) };
+  emptyActionRun = action?.run ?? null;
+  button.classList.toggle("hidden", !action);
+  if (action && button.textContent !== action.label) button.replaceChildren(icon(action.glyph), action.label);
+}
+
+/** The search box empty again, and the view whole. */
+function clearFilter() {
+  ($("#search") as HTMLInputElement).value = "";
+  state.filter = "";
+  state.visibleLimit = PAGE;
+  renderListing();
+  renderSearchScope();
 }
 
 // ---------- Previews: thumbnails in the rows, and a viewer ----------
@@ -11757,6 +11793,7 @@ async function bootstrap() {
   $("#selection-copy-link").addEventListener("click", () => void copyLinks(selectedShares()));
   $("#selection-unshare").addEventListener("click", () => void unshareEntries(selectedShares()));
   $("#signed-out-login").addEventListener("click", showLoginModal);
+  $("#empty-action").addEventListener("click", () => emptyActionRun?.());
   // Inicio's cards open what they tell of.
   $("#home-folders").addEventListener("click", () => navigate([ROOT]));
   $("#home-trash").addEventListener("click", () => navigate([ROOT, TRASH]));

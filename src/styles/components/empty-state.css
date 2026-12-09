@@ -9,7 +9,8 @@
   text-align: center;
 }
 
-#loading-retry {
+#loading-retry,
+#empty-action {
   margin-top: var(--ui-space-3);
 }
 
