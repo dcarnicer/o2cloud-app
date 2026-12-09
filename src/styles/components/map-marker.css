@@ -1,28 +1,66 @@
 /*
- * Leaflet sizes and places the marker; the number is centred inside it
- * whatever Leaflet's own styles say. (Leaflet está en la capa vendor, por
- * debajo: ya no hace falta !important.)
+ * A place on the map: its cover photo in a circle, with how many photos
+ * in a badge. A group of places nearby has a second ring behind it.
+ * (Leaflet está en la capa vendor, por debajo: no hace falta !important.)
  */
 
 .leaflet-marker-icon.place-marker {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--ui-radius-full);
-  /* The same in both themes: white on it is 5.4:1. */
-  background: var(--ui-map-marker-bg);
-  color: var(--ui-map-marker-fg);
-  border: 2px solid var(--ui-map-marker-border);
-  box-shadow: var(--ui-shadow-marker);
+  background: none;
+  border: 0;
 }
 
-.place-marker span {
+.place-pin {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 46px;
+}
+
+.place-cover {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--ui-map-marker-border);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-map-marker-bg) center / cover no-repeat;
+  color: var(--ui-map-marker-fg);
+  box-shadow: var(--ui-shadow-marker);
+  transition: transform 140ms ease;
+}
+
+.place-marker:hover .place-cover,
+.place-marker:focus-visible .place-cover {
+  transform: scale(1.08);
+}
+
+/* Several places together: a second ring, as a stack. */
+.place-marker.group .place-cover {
+  box-shadow:
+    var(--ui-shadow-marker),
+    0 0 0 4px color-mix(in srgb, var(--ui-map-marker-bg) 55%, white);
+}
+
+.place-count {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 22px;
+  padding: 2px 6px;
+  border: 2px solid var(--ui-map-marker-border);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-map-marker-bg);
+  color: var(--ui-map-marker-fg);
   font: var(--ui-font-weight-bold) var(--ui-font-size-xs) / var(--ui-line-height-tight) var(--ui-font-sans);
+  text-align: center;
   white-space: nowrap;
 }
 
 .place-marker:focus-visible {
+  outline: none;
+}
+
+.place-marker:focus-visible .place-cover {
   outline: var(--ui-focus-width) solid var(--ui-map-marker-focus);
   outline-offset: var(--ui-focus-offset);
 }

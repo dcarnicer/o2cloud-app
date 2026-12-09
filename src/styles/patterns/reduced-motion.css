@@ -17,4 +17,14 @@
   .toast {
     animation: none;
   }
+
+  /* The map's markers don't grow under the pointer. */
+  .place-cover {
+    transition: none;
+  }
+
+  .place-marker:hover .place-cover,
+  .place-marker:focus-visible .place-cover {
+    transform: none;
+  }
 }

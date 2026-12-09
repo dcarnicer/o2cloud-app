@@ -22,3 +22,149 @@
   font-size: var(--ui-font-size-sm);
   color: var(--ui-text-secondary);
 }
+
+/* The tiles, darkened in the dark theme: OpenStreetMap's are made for a
+ * light page and dazzle on a dark one. */
+@media (prefers-color-scheme: dark) {
+  .map-tiles {
+    filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.7);
+  }
+}
+
+/* «Ver todos», over the map. */
+.map-fit-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  height: 32px;
+  padding: 0 var(--ui-space-3);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-primary);
+  font: var(--ui-font-weight-semibold, 600) var(--ui-font-size-sm) / 1 var(--ui-font-sans);
+  box-shadow: var(--ui-shadow-control);
+  cursor: pointer;
+}
+
+.map-fit-all:hover {
+  color: var(--ui-accent-text);
+}
+
+/* A place's card, over the map, in the app's own colours. With a card
+ * open, the places' names don't show behind it. */
+.leaflet-container:has(.leaflet-popup) .leaflet-tooltip {
+  display: none;
+}
+
+.place-card-popup .leaflet-popup-content-wrapper,
+.place-card-popup .leaflet-popup-tip {
+  background: var(--ui-surface-raised);
+  color: var(--ui-text-primary);
+}
+
+.place-card-popup .leaflet-popup-content-wrapper {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-lg);
+}
+
+.place-card-popup .leaflet-popup-content {
+  margin: 0;
+  width: auto !important;
+  min-width: 290px;
+}
+
+.place-card-popup a.leaflet-popup-close-button {
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--ui-radius-full);
+  background: rgb(0 0 0 / 0.45);
+  color: white;
+  font: 18px/22px var(--ui-font-sans);
+}
+
+.place-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--ui-space-3);
+}
+
+.place-card-cover {
+  width: 100%;
+  height: 130px;
+  margin-bottom: var(--ui-space-2);
+  object-fit: cover;
+}
+
+.place-card-name,
+.place-card-count {
+  padding: 0 var(--ui-space-3);
+}
+
+.place-card-name {
+  padding-top: var(--ui-space-2);
+  font-size: var(--ui-font-size-md);
+}
+
+.place-card-cover + .place-card-name {
+  padding-top: 0;
+}
+
+.place-card-count {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.place-card-actions {
+  display: flex;
+  gap: var(--ui-space-1-5);
+  padding: var(--ui-space-2) var(--ui-space-3) 0;
+}
+
+/* Halves of the same size, whatever their words. */
+.place-card-actions button {
+  display: inline-flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--ui-space-2);
+  font-size: var(--ui-font-size-sm);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Places in the same spot: each one, to open it. */
+.place-card-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  padding: 30px var(--ui-space-1-5) var(--ui-space-1-5);
+  overflow-y: auto;
+}
+
+.place-card-item {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: 7px var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.place-card-item:hover {
+  background: var(--ui-hover-bg);
+}
