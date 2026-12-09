@@ -4036,6 +4036,36 @@ pub async fn file_thumbnails(
     Ok(only_o2_links(file_thumbnails_of(thumbnails.items)))
 }
 
+/// The account's videos' links, by file ID, to play one in the viewer.
+/// They are signed and serve ranges: the video streams, nothing is saved.
+#[tauri::command]
+pub async fn video_urls(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<HashMap<u64, String>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let args = vec![
+        "media".to_string(),
+        "videos".to_string(),
+        "--json".to_string(),
+    ];
+    let videos: Envelope<serde_json::Value, serde_json::Value> =
+        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    Ok(video_links(videos.items))
+}
+
+/// Each video's ID and link, only the services' own HTTPS ones.
+fn video_links(videos: Vec<serde_json::Value>) -> HashMap<u64, String> {
+    videos
+        .iter()
+        .filter_map(|video| {
+            let id = video["ids"].get(0)?.as_u64()?;
+            let url = video["url"].as_str()?;
+            service::is_cloud_url(url).then(|| (id, url.to_string()))
+        })
+        .collect()
+}
+
 /// Only the services' own HTTPS links reach the page, as for the slideshow.
 fn only_o2_links(thumbnails: Vec<FileThumbnail>) -> Vec<FileThumbnail> {
     let o2 = |url: Option<String>| url.filter(|u| service::is_cloud_url(u));
@@ -7474,6 +7504,22 @@ mod tests {
         );
         let none = search_result(FindOutput::from_envelope(cli2_envelope("find-none.json")));
         assert!(none.folders.is_empty() && none.files.is_empty());
+    }
+
+    #[test]
+    fn video_links_for_the_viewer() {
+        let videos = vec![
+            serde_json::json!({"kind": "file", "ids": [7], "url": "https://cloud.o2online.es/sapi/download/video?k=a"}),
+            serde_json::json!({"kind": "file", "ids": [8], "url": "https://micloud.movistar.es/sapi/download/video?k=b"}),
+            // Another host, plain HTTP, or no link: left out.
+            serde_json::json!({"kind": "file", "ids": [9], "url": "https://evil.example/v.mp4"}),
+            serde_json::json!({"kind": "file", "ids": [10], "url": "http://cloud.o2online.es/sapi/x"}),
+            serde_json::json!({"kind": "file", "ids": [11]}),
+        ];
+        let links = video_links(videos);
+        assert_eq!(links.len(), 2);
+        assert!(links[&7].starts_with("https://cloud.o2online.es/"));
+        assert!(links[&8].starts_with("https://micloud.movistar.es/"));
     }
 
     #[test]

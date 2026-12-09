@@ -106,6 +106,7 @@ pub fn run() {
             commands::library_match_photos,
             commands::library_check_paths,
             commands::file_thumbnails,
+            commands::video_urls,
             commands::queue_view,
             commands::queue_add,
             commands::queue_pause,

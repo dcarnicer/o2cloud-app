@@ -2934,6 +2934,8 @@ const viewer = {
   /** Bumped on every change: a late answer for another file is ignored. */
   generation: 0,
   retried: false,
+  /** The music was playing when a video started: it goes on at the close. */
+  resumePlayer: false,
 };
 
 function viewerOpen(): boolean {
@@ -2960,6 +2962,9 @@ function openViewer(file: LogicalFile) {
 
 function closeViewer() {
   viewer.generation++;
+  stopViewerVideo();
+  if (viewer.resumePlayer && playerAudio().getAttribute("src")) void playerAudio().play();
+  viewer.resumePlayer = false;
   $("#viewer").classList.add("hidden");
   ($("#viewer-image") as HTMLImageElement).removeAttribute("src");
   const opener = viewer.opener;
@@ -2975,8 +2980,13 @@ async function showViewerFile() {
   $("#viewer-title").textContent = file.name;
   $("#viewer-count").textContent =
     viewer.files.length > 1 ? `${viewer.index + 1} de ${viewer.files.length}` : "";
-  $("#viewer-note").textContent = VIDEO_NAME.test(file.name)
-    ? "Es un vídeo: aquí se ve un fotograma. Descárgalo para verlo entero."
+  const video = VIDEO_NAME.test(file.name) && !file.chunked;
+  stopViewerVideo();
+  $("#viewer-play").classList.toggle("hidden", !video);
+  $("#viewer-note").textContent = video
+    ? `Es un vídeo: pulsa ▶ para verlo aquí. Se reproduce desde ${serviceShort()}, sin descargarlo.`
+    : VIDEO_NAME.test(file.name)
+      ? "Es un vídeo en partes: descárgalo para verlo entero."
     : PDF_NAME.test(file.name)
       ? "La primera página del PDF. Descárgalo para leerlo entero."
       : "";
@@ -3022,6 +3032,119 @@ async function showViewerFile() {
     const next = viewer.files[viewer.index + step];
     if (next?.normal_id != null) void fileThumbnail(next.normal_id);
   }
+  // A video's link, asked for now so its play starts at once.
+  if (video) void videoLink(id).catch(() => undefined);
+}
+
+/** The videos' links (signed, for a while), asked for once and again when
+ * one stops opening. */
+let videoLinks: { urls: Map<number, string>; at: number } | null = null;
+const VIDEO_LINKS_FOR = 20 * 60 * 1000;
+/** The list being asked for: one at a time, shared by whoever waits. */
+let videoLinksLoading: Promise<void> | null = null;
+/** A list newer than this isn't asked for again for an ID not in it. */
+const VIDEO_LINKS_MISS_AFTER = 30 * 1000;
+
+async function videoLink(id: number, fresh = false): Promise<string | null> {
+  const age = videoLinks ? Date.now() - videoLinks.at : Infinity;
+  const stale = age > VIDEO_LINKS_FOR || (!videoLinks?.urls.has(id) && age > VIDEO_LINKS_MISS_AFTER);
+  if (fresh || stale) {
+    videoLinksLoading ??= invoke<Record<string, string>>("video_urls")
+      .then((urls) => {
+        videoLinks = {
+          urls: new Map(Object.entries(urls).map(([key, url]) => [Number(key), url])),
+          at: Date.now(),
+        };
+      })
+      .finally(() => (videoLinksLoading = null));
+    await videoLinksLoading;
+  }
+  return videoLinks?.urls.get(id) ?? null;
+}
+
+/** Play the video on screen in the viewer, streamed from the service: the
+ * player asks for the parts it needs, and nothing is written to disk. */
+async function playViewerVideo() {
+  const generation = viewer.generation;
+  const file = viewer.files[viewer.index];
+  if (!file?.normal_id) return;
+  const id = file.normal_id;
+  const play = $("#viewer-play") as HTMLButtonElement;
+  const player = $("#viewer-video") as HTMLVideoElement;
+  const empty = $("#viewer-empty");
+  play.disabled = true;
+  play.classList.add("loading");
+  // One sound at a time: the music waits for the viewer to close.
+  const music = playerAudio();
+  if (!music.paused) {
+    viewer.resumePlayer = true;
+    music.pause();
+  }
+  let retried = false;
+  const fail = (text: string) => {
+    if (generation !== viewer.generation) return;
+    // An expired session: the login, as anywhere else.
+    if (isSessionError(text)) reportError(text);
+    stopViewerVideo();
+    play.classList.remove("hidden");
+    empty.textContent = text;
+    empty.classList.remove("hidden");
+  };
+  const start = async (fresh: boolean) => {
+    const url = await videoLink(id, fresh);
+    if (generation !== viewer.generation) return;
+    if (!url) {
+      fail(`${serviceShort()} no tiene este vídeo listo para verlo (puede que aún lo esté procesando).`);
+      return;
+    }
+    player.src = url;
+    // Refused without an error event (no autoplay, say): the button again.
+    void player.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (generation !== viewer.generation || !player.paused) return;
+      play.classList.remove("loading");
+      play.disabled = false;
+    });
+  };
+  player.onplaying = () => {
+    if (generation !== viewer.generation) return;
+    play.classList.add("hidden");
+    play.classList.remove("loading");
+    play.disabled = false;
+    ($("#viewer-image") as HTMLElement).classList.add("hidden");
+    empty.classList.add("hidden");
+    player.classList.remove("hidden");
+  };
+  player.onerror = () => {
+    if (generation !== viewer.generation) return;
+    // The link may have expired: ask for new ones, once. A format WebKit
+    // can't play (some .avi or .mkv) fails again: then it's to download.
+    if (!retried) {
+      retried = true;
+      void start(true).catch((error) => fail(String(error).split("\n")[0]));
+    } else {
+      fail("Este vídeo no se puede reproducir aquí. Descárgalo para verlo.");
+    }
+  };
+  try {
+    await start(false);
+  } catch (error) {
+    fail(String(error).split("\n")[0]);
+  }
+}
+
+/** Stop the viewer's video and its download. */
+function stopViewerVideo() {
+  const player = $("#viewer-video") as HTMLVideoElement;
+  player.onplaying = null;
+  player.onerror = null;
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  player.classList.add("hidden");
+  const play = $("#viewer-play") as HTMLButtonElement;
+  play.disabled = false;
+  play.classList.remove("loading");
 }
 
 function viewerStep(step: number) {
@@ -3033,13 +3156,22 @@ function viewerStep(step: number) {
 /** Keys while the viewer is open. */
 function viewerKey(event: KeyboardEvent) {
   switch (event.key) {
-    case " ":
-      // On a button, Space presses it (Descargar); elsewhere it closes, as
-      // Quick Look's.
+    case " ": {
+      // On a button, Space presses it (Descargar); a video plays and
+      // pauses, as in any player; elsewhere it closes, as Quick Look's.
       if ((event.target as HTMLElement | null)?.closest("button")) return;
       event.preventDefault();
-      closeViewer();
+      const player = $("#viewer-video") as HTMLVideoElement;
+      if (!player.classList.contains("hidden")) {
+        if (player.paused) void player.play();
+        else player.pause();
+      } else if (!$("#viewer-play").classList.contains("hidden")) {
+        void playViewerVideo();
+      } else {
+        closeViewer();
+      }
       return;
+    }
     case "Escape":
       event.preventDefault();
       closeViewer();
@@ -3077,6 +3209,7 @@ function viewerKey(event: KeyboardEvent) {
 
 function bindViewer() {
   $("#viewer-close").addEventListener("click", closeViewer);
+  $("#viewer-play").addEventListener("click", () => void playViewerVideo());
   $("#viewer-prev").addEventListener("click", () => viewerStep(-1));
   $("#viewer-next").addEventListener("click", () => viewerStep(1));
   $("#viewer-download").addEventListener("click", () => {
