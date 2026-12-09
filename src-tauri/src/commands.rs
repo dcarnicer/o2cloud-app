@@ -255,6 +255,26 @@ pub fn get_settings(state: State<'_, AppState>) -> AppSettings {
     state.settings.read().unwrap().clone()
 }
 
+/// The window in the chosen theme: its title bar and what the page sees as
+/// the system's (`prefers-color-scheme`), which the styles follow.
+pub fn apply_theme(app: &AppHandle, settings: &AppSettings) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_theme(settings.window_theme());
+        // The window's own colour, under the page while it loads: the
+        // theme's (`--ui-surface-app`), so a light one doesn't flash dark.
+        let light = match settings.window_theme() {
+            Some(theme) => theme == tauri::Theme::Light,
+            None => window.theme().is_ok_and(|theme| theme == tauri::Theme::Light),
+        };
+        let background = if light {
+            tauri::window::Color(0xff, 0xff, 0xff, 0xff)
+        } else {
+            tauri::window::Color(0x1e, 0x1e, 0x1e, 0xff)
+        };
+        let _ = window.set_background_color(Some(background));
+    }
+}
+
 #[tauri::command]
 pub fn save_settings(
     app: AppHandle,
@@ -272,9 +292,13 @@ pub fn save_settings(
             );
         }
     }
+    if !matches!(settings.theme.as_str(), "auto" | "light" | "dark") {
+        return Err("Tema no válido.".into());
+    }
     let raw = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(settings_path(&app)?, raw).map_err(|e| e.to_string())?;
     cli::set_speed_limits(settings.upload_limit, settings.download_limit);
+    apply_theme(&app, &settings);
     *state.settings.write().unwrap() = settings.clone();
     Ok(settings)
 }

@@ -297,6 +297,8 @@ interface Settings {
   download_limit?: number | null;
   /** The sidebar's pinned folders, in their order (none before 1.0). */
   pinned_folders?: PinnedFolder[];
+  /** "auto" (the system's), "light" or "dark". */
+  theme?: string;
 }
 
 interface CliRelease {
@@ -10579,6 +10581,7 @@ async function switchFaces(on: boolean) {
 function populateSettings() {
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  ($("#theme") as HTMLSelectElement).value = state.settings.theme || "auto";
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
   ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -10703,6 +10706,20 @@ function parseSpeedLimit(text: string, what: string): number | null {
   return Math.round(mb * 1e6);
 }
 
+/** Another theme, at once: the window's (and so the page's
+ * `prefers-color-scheme`, which the styles follow). Only the theme is
+ * saved; the dialog's other changes wait for «Guardar». */
+async function changeTheme(theme: string) {
+  try {
+    state.settings = await invoke<Settings>("save_settings", {
+      settings: { ...state.settings, theme, pinned_folders: allPins() },
+    });
+  } catch (error) {
+    ($("#theme") as HTMLSelectElement).value = state.settings.theme || "auto";
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+}
+
 async function saveSettings() {
   const groupCamera = ($("#group-camera") as HTMLInputElement).checked;
   const hashNonMedia = ($("#hash-non-media") as HTMLInputElement).checked;
@@ -10721,6 +10738,7 @@ async function saveSettings() {
         download_limit: downloadLimit,
         // Not in this dialog: kept as they are.
         pinned_folders: allPins(),
+        theme: state.settings.theme ?? "auto",
       },
     });
     ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -11938,6 +11956,7 @@ async function bootstrap() {
   });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
+  $("#theme").addEventListener("change", (event) => void changeTheme((event.target as HTMLSelectElement).value));
   numericSpeedInput($("#upload-limit") as HTMLInputElement);
   numericSpeedInput($("#download-limit") as HTMLInputElement);
   $("#settings-library-sync").addEventListener("click", () => void syncUploadLibrary(false));

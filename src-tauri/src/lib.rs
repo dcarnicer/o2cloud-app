@@ -64,7 +64,10 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
+            let settings = state.settings.read().unwrap().clone();
             app.manage(state);
+            // The chosen theme from the start.
+            commands::apply_theme(app.handle(), &settings);
             // Zips of folders no job will upload any more go.
             commands::prune_zip_cache(app.handle());
             // The transfer queue carries on where it was, by itself.

@@ -341,6 +341,25 @@ pub struct AppSettings {
     /// the settings of 0.5.6 and before: then none.
     #[serde(default)]
     pub pinned_folders: Vec<PinnedFolder>,
+    /// The app's theme: "auto" (the system's), "light" or "dark".
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+impl AppSettings {
+    /// The theme for the window: a chosen one, or none to follow the
+    /// system's. The page's `prefers-color-scheme` follows the window's.
+    pub fn window_theme(&self) -> Option<tauri::Theme> {
+        match self.theme.as_str() {
+            "light" => Some(tauri::Theme::Light),
+            "dark" => Some(tauri::Theme::Dark),
+            _ => None,
+        }
+    }
+}
+
+fn default_theme() -> String {
+    "auto".to_string()
 }
 
 /// A folder pinned to the sidebar: O2's ID, which stays when it's renamed
@@ -376,6 +395,7 @@ impl Default for AppSettings {
             download_limit: None,
             skip_empty_folders: true,
             pinned_folders: Vec::new(),
+            theme: default_theme(),
         }
     }
 }
@@ -748,6 +768,18 @@ fn tag_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Optio
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_theme_follows_the_system_unless_chosen() {
+        // Settings saved before the choice existed: the system's.
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.theme, "auto");
+        assert_eq!(old.window_theme(), None);
+        let light = AppSettings { theme: "light".into(), ..AppSettings::default() };
+        assert_eq!(light.window_theme(), Some(tauri::Theme::Light));
+        let dark = AppSettings { theme: "dark".into(), ..AppSettings::default() };
+        assert_eq!(dark.window_theme(), Some(tauri::Theme::Dark));
+    }
+
     use super::*;
 
     /// What CLI 2.2.0 wrote (tests/fixtures/cli2, MANIFEST.md there).
