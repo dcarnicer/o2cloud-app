@@ -3060,7 +3060,9 @@ fn is_hidden(entry: &walkdir::DirEntry) -> bool {
 /// failed) instead of sending each file to be rejected: FrontPage's
 /// `_vti_cnf` folders, whose files are a few lines of metadata named like
 /// the page or image they're about (O2 checks that an image is one:
-/// MED-1050), and `.tmp` files (MED-1000, whatever is in them).
+/// MED-1050), and `.tmp` files (MED-1000, whatever is in them; since CLI
+/// 2.4.2 `upload` refuses them before sending, whatever their size, and
+/// `upload-dir` fails them, which holds back a sync's `--delete`).
 fn o2_refuses(name: &std::ffi::OsStr, is_dir: bool) -> bool {
     if is_dir {
         name.eq_ignore_ascii_case(FRONTPAGE_METADATA)
@@ -3283,9 +3285,10 @@ fn left_out_note(left_out: u64) -> String {
     } else {
         (format!("{left_out} archivos"), "los")
     };
+    let cloud = crate::service::of_work().short();
     format!(
-        "No se han subido {files} que O2 no acepta: temporales .tmp y metadatos de \
-         FrontPage (carpetas {FRONTPAGE_METADATA}). O2 {them} rechaza siempre."
+        "No se han subido {files} que {cloud} no acepta: temporales .tmp y metadatos de \
+         FrontPage (carpetas {FRONTPAGE_METADATA}). {cloud} {them} rechaza siempre."
     )
 }
 

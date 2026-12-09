@@ -408,9 +408,10 @@ impl Progress {
         let error = || match &item.error {
             Some(error) => transfer::explain(error),
             // A conflict (not with `--update`) says it in `existing`.
-            None if item.action == Some(Action::Conflict) => {
-                "ya hay uno de otro tamaño en O2".to_string()
-            }
+            None if item.action == Some(Action::Conflict) => format!(
+                "ya hay uno de otro tamaño en {}",
+                crate::service::of_work().short()
+            ),
             None => "error".to_string(),
         };
         // `--delete`: a cloud file or folder (with what it held).
@@ -1076,6 +1077,31 @@ mod tests {
                 "old.txt: ya hay uno de otro tamaño en O2"
             ]
         );
+    }
+
+    #[test]
+    fn a_tmp_file_is_left_out_and_holds_delete_back() {
+        // CLI 2.4.2 doesn't send a file whose name ends in .tmp: the dry
+        // run counts it beyond the limits, among what goes up as planned…
+        let plan = dry("upload-dir-tmp-dry-run.jsonl", 0).unwrap();
+        assert_eq!(plan.beyond_limits, 1);
+        assert_eq!((plan.upload, plan.update, plan.unchanged), (2, 1, 1));
+        assert_eq!((plan.delete_files, plan.delete_folders), (2, 1));
+        // …and the run fails it, which holds back `--delete` (exit 6), said
+        // in Spanish with the CLI's words below.
+        let (_, outcome) = run_of(&fixture("upload-dir-tmp.jsonl"), 6);
+        let outcome = outcome.unwrap();
+        assert_eq!(outcome.failed.len(), 1);
+        assert!(
+            outcome.failed[0].starts_with(
+                "borrador.tmp: O2 no acepta archivos cuyo nombre acaba en .tmp: cámbiale el \
+                 nombre para subirlo.\n"
+            ),
+            "{:?}",
+            outcome.failed
+        );
+        assert!(outcome.withheld.as_deref().is_some_and(|w| w.contains("left out")));
+        assert_eq!((outcome.deleted, outcome.uploaded), (0, 2));
     }
 
     #[test]

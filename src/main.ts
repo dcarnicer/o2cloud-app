@@ -9669,13 +9669,20 @@ async function chooseSyncFolder() {
   if (plan.resume) lines.push(`• ${plural(plan.resume, "archivo", "archivos")} a medias que terminar.`);
   if (plan.unchanged) lines.push(`• ${plural(plan.unchanged, "archivo igual", "archivos iguales")}: no se tocan.`);
   if (plan.older) lines.push(`• ${plural(plan.older, "archivo más nuevo", "archivos más nuevos")} en ${serviceShort()} que en el disco: no se tocan.`);
-  if (plan.beyond_limits) lines.push(`• ${plural(plan.beyond_limits, "archivo", "archivos")} por encima de los límites de ${serviceShort()}: no se suben.`);
+  // Names it never takes (a .tmp since CLI 2.4.2, one too long…) and
+  // folders too deep: left out by the CLI.
+  if (plan.beyond_limits) lines.push(`• ${plural(plan.beyond_limits, "archivo", "archivos")} por encima de los límites de ${serviceShort()} (de nombre, como los .tmp, o de carpetas): no se suben.`);
   if (deletions) {
     const examples = plan.delete_examples.join(", ");
     lines.push(
       "",
       `Y en ${serviceShort()} hay ${plural(plan.delete_files, "archivo", "archivos")} y ${plural(plan.delete_folders, "carpeta", "carpetas")} que ya no están en el disco (p. ej. ${examples}). «Sincronizar y quitar lo borrado» los manda a la papelera de ${serviceShort()} (60 días); «Sincronizar sin quitar nada» los deja.`,
     );
+    // The CLI holds every deletion back while a file is left out
+    // (`delete_withheld`), so as not to take its old copy.
+    if (plan.beyond_limits) {
+      lines.push(`Pero mientras quede algún archivo sin subir por los límites de ${serviceShort()}, no se quita nada: cámbiale el nombre o sácalo de la carpeta antes.`);
+    }
     if (plan.duplicates) {
       lines.push(
         `Con eso también irían a la papelera ${plural(plan.duplicates, "copia repetida", "copias repetidas")} (iguales) de archivos que están más de una vez con su nombre.`,

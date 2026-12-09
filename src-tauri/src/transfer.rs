@@ -678,7 +678,10 @@ pub(crate) fn read_upload(
         )),
         // O2 refuses an empty image: the CLI doesn't send it.
         (Some(Action::Skipped), Some(Reason::Empty)) => Err(Failed::new(
-            format!("O2 no acepta imágenes vacías: {name} no se ha subido."),
+            format!(
+                "{} no acepta imágenes vacías: {name} no se ha subido.",
+                crate::service::of_work().short()
+            ),
             false,
         )),
         // Already there as it is: the cloud's IDs.
@@ -729,22 +732,67 @@ pub(crate) fn explain(error: &CliError) -> String {
     }
 }
 
-/// O2 refusing a file for what's in it, told by O2's own code
-/// (`sapi_code`; the CLI keeps it out of the message's text): `MED-1050`
-/// (empty or damaged, or not what its extension says) or `MED-1000` (it
-/// couldn't read it, e.g. a colour profile the CLI found damaged), whether
-/// O2 said it with a 400 or in an error envelope with a 200. Said in
-/// Spanish, with what matters: trying again won't change it.
+/// The CLI's words for a name the service never takes: one ending in
+/// `.tmp`, which `upload` refuses before sending it (2.4.2; `upload-dir`
+/// leaves it out, as a file that failed) or after O2's `MED-1000` for it
+/// (2.4.1), and one starting with a dot (`COM-1011`, 2.4.1). Without the
+/// service's name, which the CLI says (O2 Cloud or Movistar Cloud, 2.3.1).
+const NAME_ENDS_IN_TMP: &str = "doesn't take files whose name ends in .tmp";
+const NAME_STARTS_WITH_DOT: &str = "doesn't take a file name that starts with a dot";
+
+/// The CLI's note on a Movistar Cloud upload that stalled before all of it
+/// was sent (2.4.1): Movistar stops reading one rather than refuse it while
+/// it limits the size of an account's uploads (`MED-1048`).
+const STALLED_AT_LIMIT: &str = "stops reading an upload when it limits the size";
+
+/// The service refusing a file, told by the CLI's words for a name it never
+/// takes or by its own code (`sapi_code`; the CLI keeps it out of the
+/// message's text): `MED-1050` (empty or damaged, or not what its extension
+/// says), `MED-1000` (it couldn't read it, e.g. a colour profile the CLI
+/// found damaged), whether said with a 400 or in an error envelope with a
+/// 200, and Movistar Cloud's `MED-1048` (the size of this account's uploads
+/// limited for now). Said in Spanish, naming the service the work is for,
+/// with what matters: renaming it, a smaller file, or trying again won't
+/// change it.
 fn refused(error: &CliError) -> Option<String> {
+    let cloud = crate::service::of_work().short();
+    let message = &error.message;
+    if message.contains(NAME_ENDS_IN_TMP) {
+        return Some(format!(
+            "{cloud} no acepta archivos cuyo nombre acaba en .tmp: cámbiale el nombre para \
+             subirlo."
+        ));
+    }
+    if message.contains(NAME_STARTS_WITH_DOT) {
+        return Some(format!(
+            "{cloud} no acepta nombres de archivo que empiezan por un punto: cámbiale el \
+             nombre para subirlo."
+        ));
+    }
+    if message.contains(STALLED_AT_LIMIT) {
+        return Some(format!(
+            "{cloud} ha dejado de recibir el archivo a medias. Lo hace también mientras limita \
+             el tamaño de las subidas de esta cuenta (pasa un tiempo tras subir mucho): un \
+             archivo más pequeño puede subir."
+        ));
+    }
     let code = error.sapi_code.as_deref()?;
-    let what = if code == "MED-1000" && error.message.contains("colour profile") {
-        "O2 no acepta esta imagen: su perfil de color está dañado y no puede leerlo."
+    if code == "MED-1048" {
+        return Some(format!(
+            "{cloud} limita por ahora el tamaño de las subidas de esta cuenta (pasa tras subir \
+             mucho): los archivos más pequeños pueden seguir subiendo; vuelve a intentarlo con \
+             este más tarde."
+        ));
+    }
+    let what = if code == "MED-1000" && message.contains("colour profile") {
+        format!("{cloud} no acepta esta imagen: su perfil de color está dañado y no puede leerlo.")
     } else if code == "MED-1050" {
-        "O2 no acepta este archivo: está vacío o dañado, o lo que contiene no es lo \
-         que dice su extensión."
+        format!(
+            "{cloud} no acepta este archivo: está vacío o dañado, o lo que contiene no es lo \
+             que dice su extensión."
+        )
     } else if code == "MED-1000" {
-        "O2 no ha podido leer este archivo: puede estar dañado o incompleto, o ser \
-         un temporal (.tmp)."
+        format!("{cloud} no ha podido leer este archivo: puede estar dañado o incompleto.")
     } else {
         return None;
     };
@@ -799,8 +847,9 @@ fn wrong_extension(message: &str) -> Option<String> {
         (!name.is_empty()).then(|| format!("{es} {name}"))
     })?;
     Some(format!(
-        "O2 no lo acepta: es {kind}, aunque su nombre acabe en .{named}. \
-         Cambia la extensión del archivo a .{right} y vuelve a subirlo."
+        "{} no lo acepta: es {kind}, aunque su nombre acabe en .{named}. \
+         Cambia la extensión del archivo a .{right} y vuelve a subirlo.",
+        crate::service::of_work().short()
     ))
 }
 
@@ -3178,6 +3227,98 @@ mod tests {
     }
 
     #[test]
+    fn names_the_service_never_takes_say_why() {
+        // Ending in .tmp: refused before it's sent (CLI 2.4.2, `invalid`,
+        // exit 2), or after O2's MED-1000 for it (2.4.1).
+        let failed = upload("upload-tmp.jsonl", 2).unwrap_err();
+        assert!(!failed.retry);
+        assert_eq!(
+            first_line(&failed.message),
+            "O2 no acepta archivos cuyo nombre acaba en .tmp: cámbiale el nombre para subirlo."
+        );
+        assert!(failed.message.ends_with("rename it first"));
+        let after_med_1000 = CliError {
+            code: "api_error".into(),
+            message: "API error: Upload rejected: Invalid media content (MED-1000) — O2 Cloud \
+                      doesn't take files whose name ends in .tmp: rename it"
+                .into(),
+            sapi_code: Some("MED-1000".into()),
+            ..CliError::default()
+        };
+        assert_eq!(
+            first_line(&explain(&after_med_1000)),
+            first_line(&failed.message)
+        );
+        // Starting with a dot: O2's COM-1011 (2.4.1).
+        let failed = upload("upload-dot-name.jsonl", 1).unwrap_err();
+        assert!(!failed.retry);
+        assert_eq!(
+            first_line(&failed.message),
+            "O2 no acepta nombres de archivo que empiezan por un punto: cámbiale el nombre \
+             para subirlo."
+        );
+        // MED-1000 without the CLI's words for a .tmp doesn't blame one.
+        let unread = CliError {
+            sapi_code: Some("MED-1000".into()),
+            message: "API error: Upload rejected: Invalid media content (MED-1000)".into(),
+            ..CliError::default()
+        };
+        assert!(!explain(&unread).contains(".tmp"));
+    }
+
+    #[tokio::test]
+    async fn movistar_clouds_upload_limit_says_a_smaller_file_may_go() {
+        // MED-1048, which Movistar Cloud answers for a while after a lot of
+        // uploading (CLI 2.4.1): not the file's fault, so not «trying again
+        // won't help».
+        let (failed, _) = cli::for_service(crate::service::Service::Movistar, async {
+            upload("upload-med-1048-movistar.jsonl", 1).unwrap_err()
+        })
+        .await;
+        assert!(!failed.retry);
+        assert_eq!(
+            first_line(&failed.message),
+            "Movistar Cloud limita por ahora el tamaño de las subidas de esta cuenta (pasa \
+             tras subir mucho): los archivos más pequeños pueden seguir subiendo; vuelve a \
+             intentarlo con este más tarde."
+        );
+        // Or it stops reading the file, which the CLI gives up as stalled
+        // and notes (2.4.1): a network error, retried.
+        let stalled = CliError {
+            code: "network".into(),
+            message: "The upload stalled: nothing arrived or left for 120 s (the connection \
+                      seems dead); run the command again to carry on (Movistar Cloud also \
+                      stops reading an upload when it limits the size of this account's \
+                      uploads, as it does for a while after a lot of uploading: a smaller \
+                      file may still go up)"
+                .into(),
+            retryable: true,
+            ..CliError::default()
+        };
+        let (failed, _) = cli::for_service(crate::service::Service::Movistar, async {
+            Failed::of(&stalled)
+        })
+        .await;
+        assert!(failed.retry);
+        assert!(
+            first_line(&failed.message)
+                .starts_with("Movistar Cloud ha dejado de recibir el archivo a medias."),
+            "{}",
+            failed.message
+        );
+        assert!(failed.message.ends_with(&stalled.message));
+        // The service's own name in what the app says, for both.
+        let (tmp, _) = cli::for_service(crate::service::Service::Movistar, async {
+            upload("upload-tmp.jsonl", 2).unwrap_err()
+        })
+        .await;
+        assert!(
+            tmp.message
+                .starts_with("Movistar Cloud no acepta archivos cuyo nombre acaba en .tmp")
+        );
+    }
+
+    #[test]
     fn says_when_the_parts_there_are_not_this_files() {
         let error = |message: &str| CliError {
             code: "conflict".into(),
@@ -3200,8 +3341,14 @@ mod tests {
 
     #[test]
     fn retries_what_may_pass() {
-        // O2 didn't answer (504) and never listed it; a dropped connection.
-        for name in ["upload-unanswered-not-found.jsonl", "upload-dropped.jsonl"] {
+        // O2 didn't answer (504) and never listed it; a 503 once all of it
+        // was sent, which the CLI looks for too since 2.3.2 (it may have
+        // been stored), and didn't find; a dropped connection.
+        for name in [
+            "upload-unanswered-not-found.jsonl",
+            "upload-503-not-found.jsonl",
+            "upload-dropped.jsonl",
+        ] {
             let failed = upload(name, 7).unwrap_err();
             assert!(failed.retry, "{name}: {}", failed.message);
         }
@@ -3479,6 +3626,15 @@ mod tests {
                 .as_deref()
                 .is_some_and(|n| n.starts_with("O2 no ha contestado al recibirlo"))
         }));
+        // A 503 once all was sent is looked for the same way (CLI 2.3.2):
+        // noted as unanswered, so that a failed run waits longer to retry.
+        let watched = cli::Watched::default();
+        let mut watch = UploadWatch::new(0);
+        for line in fixture("upload-503-not-found.jsonl").lines() {
+            watched.read(line);
+            let _ = watch.look(&watched, &mut |_, _| {});
+        }
+        assert_eq!(watch.unanswered, Some(Duration::from_secs(120)));
         // Nothing at all for longer than the limit: stopped, to try again.
         let watched = cli::Watched::default();
         let mut watch = UploadWatch::new(0);
