@@ -104,7 +104,7 @@ impl AppState {
 
     /// Forget what the app keeps of the account's listings: after a login
     /// or a logout (it may be another account, of another service, next).
-    fn forget_listings(&self) {
+    pub(crate) fn forget_listings(&self) {
         self.listings.clear();
         *self.all_files.write().unwrap() = AllFilesCache::default();
         *self.root_folder_files.write().unwrap() = None;

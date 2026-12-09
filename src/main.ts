@@ -10578,7 +10578,54 @@ async function switchFaces(on: boolean) {
 
 // ---------- Settings ----------
 
+/** What the app keeps on disk, in bytes (`local_cache.rs`). */
+interface CacheUsage {
+  listings: number;
+  temporary: number;
+  manifests: number;
+  webview: number;
+}
+
+function showCacheUsage(usage: CacheUsage) {
+  const total = usage.listings + usage.temporary + usage.manifests + usage.webview;
+  const box = $("#settings-cache-info");
+  box.replaceChildren();
+  for (const [label, bytes] of [
+    ["Listados de carpetas", usage.listings],
+    ["Transferencias a medias", usage.temporary],
+    ["Manifiestos de la biblioteca", usage.manifests],
+    ["Miniaturas (del sistema)", usage.webview],
+    ["Total", total],
+  ] as const) {
+    const line = document.createElement("div");
+    line.textContent = `${label}: ${formatSize(bytes)}`;
+    box.appendChild(line);
+  }
+}
+
+async function refreshCacheUsage() {
+  try {
+    showCacheUsage(await invoke<CacheUsage>("cache_usage"));
+  } catch (error) {
+    $("#settings-cache-info").textContent = `No se ha podido medir: ${String(error)}`;
+  }
+}
+
+async function clearCache() {
+  const button = $("#settings-clear-cache") as HTMLButtonElement;
+  button.disabled = true;
+  try {
+    showCacheUsage(await invoke<CacheUsage>("clear_cache"));
+    toast("Caché vaciada", "success");
+  } catch (error) {
+    toast(`No se ha podido vaciar la caché: ${String(error)}`, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function populateSettings() {
+  void refreshCacheUsage();
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
   ($("#theme") as HTMLSelectElement).value = state.settings.theme || "auto";
@@ -11956,6 +12003,7 @@ async function bootstrap() {
   });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
+  $("#settings-clear-cache").addEventListener("click", () => void clearCache());
   $("#theme").addEventListener("change", (event) => void changeTheme((event.target as HTMLSelectElement).value));
   numericSpeedInput($("#upload-limit") as HTMLInputElement);
   numericSpeedInput($("#download-limit") as HTMLInputElement);
