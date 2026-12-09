@@ -420,7 +420,9 @@ const shareToken = () =>
 const folderByPath = (path) => [...folders.values()].find((f) => f.path === path);
 // `ListedLink` (commands.rs): cuatro carpetas y, desde el CLI 2.2, tres
 // enlaces a archivos (varias fotos, un PDF y un vídeo que el CLI subió en
-// partes). La miniatura la pone mock-tauri.js (`thumbnailSeed`).
+// partes). La miniatura la pone mock-tauri.js (`thumbnailSeed`). Sus
+// tokens van fijos, no de `rnd`: así lo que se saca después (Fotos) sigue
+// igual que antes de tenerlos.
 const noFiles = { count: null, created: null, thumbnail: null, parts: false };
 const shares = [
   ...["/Viajes/Lisboa 2024", "/Recetas", "/Casa/Reforma cocina", "/Trabajo/Presentaciones"].map((path, index) => {
@@ -437,12 +439,12 @@ const shares = [
     };
   }),
   ...[
-    { name: "IMG_2042.jpg", count: 6, created: "2026-11-28T19:05:00Z", thumbnailSeed: 2042 },
-    { name: "Billetes tren Madrid-Lisboa.pdf", count: 1, created: "2026-12-03T10:20:00Z" },
-    { name: "Ruta en bici 4K.mp4", count: 3, created: "2026-12-05T17:40:00Z", parts: true },
-  ].map((link, index) => ({
+    { token: "f7KqW2xPnB", name: "IMG_2042.jpg", count: 6, created: "2026-11-28T19:05:00Z", thumbnailSeed: 2042 },
+    { token: "R4tmZ8cHvL", name: "Billetes tren Madrid-Lisboa.pdf", count: 1, created: "2026-12-03T10:20:00Z" },
+    { token: "pX9dN3sQeY", name: "Ruta en bici 4K.mp4", count: 3, created: "2026-12-05T17:40:00Z", parts: true },
+  ].map(({ token, ...link }, index) => ({
     id: 611_000 + index,
-    url: `https://cloud.o2online.es/s/${shareToken()}`,
+    url: `https://cloud.o2online.es/s/${token}`,
     folder: false,
     uses: null,
     folderid: null,
