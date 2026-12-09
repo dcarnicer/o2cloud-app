@@ -1338,6 +1338,15 @@ Borrador de la release:
       Cloud»; `dpkg-deb -c` contiene `usr/share/applications/Cumulo.desktop`
       (con `Name=Cúmulo`) y `usr/lib/Cumulo/bin/linux-x86_64/o2cloud`.
 
+Publicada (9 dic 2026, 10:12 UTC): `gh release edit v1.0.0 --draft=false --latest`.
+El `latest.json` público (`releases/latest/download/latest.json`, el que mira la
+0.5.6) da la 1.0.0; una descarga pública coincide con `SHA256SUMS.txt`. Cuarto
+borrador: los tres anteriores se rehicieron por el aviso del nombre (tapado por el
+diálogo del llavero, luego sin ✕) y por las fotos editadas.
+
+- [ ] Una 0.5.6 en otro equipo ofrece la 1.0.0 al arrancar y «Actualizar y
+      reiniciar» deja Cúmulo sin segunda copia (macOS, Windows NSIS y MSI, Linux).
+
 Fotos editadas (9 dic): 6 subidas desde Fotos fallaron como «Ya hay un
 FullSizeRender.jpeg de otro tamaño en O2»: PhotoKit llama a la versión editada de
 una foto o un vídeo `FullSizeRender.<ext>`, la app subía con ese nombre y la

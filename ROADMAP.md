@@ -1,10 +1,10 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.0.0
+## Ahora: Cúmulo 1.0.0, publicada (9 dic 2026)
 
-La rama `cli-v2-ux` (desde el 7 dic 2026) pasa a `main` y sale entera como
-**Cúmulo 1.0.0**, sin versiones RC; la actualización desde la 0.5.6 se prueba
-con el borrador de la release antes de publicarla.
+La rama `cli-v2-ux` (desde el 7 dic 2026) pasó a `main` y salió entera como
+**Cúmulo 1.0.0**. En macOS se probó con el borrador la actualización desde la
+0.5.6; Windows y Linux, con el actualizador real.
 
 - **Nombre nuevo: Cúmulo** («Cliente para O2 Cloud y Movistar Cloud»), con el
   icono C «Ventana», para no usar la marca de Telefónica como nombre ni como
