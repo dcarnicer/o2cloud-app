@@ -26,7 +26,7 @@
   with the next command once it expires: the app no longer pauses the queue or
   asks you to log in for it, and Ajustes says «Se renueva sola». Only if the
   renewal fails does it ask for a login.
-- **CLI 2.3.0**, bundled and required (it brings Movistar Cloud and `faces`).
+- **CLI 2.5.0**, bundled and required (it brings Movistar Cloud and `faces`).
 
 Coming from 1.0.0? 1.0.1 below applies too. Coming from 0.5.x? Everything
 below, from 1.0.0, applies too.
@@ -109,7 +109,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 since 1.1.0). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.5.0 since 1.1.0). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -149,7 +149,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.3.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.5.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.
