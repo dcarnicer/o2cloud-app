@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 15:37",
+  "generated": "2026-12-09 18:33",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -584,13 +584,13 @@
       "incomplete": []
     },
     "43-enlaces": {
-      "title": "Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos",
+      "title": "Vista «Enlaces compartidos» (4 carpetas y 3 enlaces a archivos: varias fotos con miniatura, un PDF y un vídeo en partes): Nombre · Ruta · Usos · Creado",
       "scope": "document",
       "violations": [],
       "incomplete": []
     },
     "45-papelera": {
-      "title": "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra",
+      "title": "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra (en ámbar, lo que O2 borra en 3 días o menos)",
       "scope": "document",
       "violations": [],
       "incomplete": []
@@ -1099,6 +1099,79 @@
     "79-actividad-espera-servicio": {
       "title": "Actividad con sesión de Movistar Cloud: los trabajos de O2 Cloud esperan a una sesión de O2 Cloud (sin «Reintentar»), y el de Movistar Cloud sigue",
       "scope": "#activity",
+      "violations": [],
+      "incomplete": []
+    },
+    "80-enlaces-dejar-de-compartir": {
+      "title": "Enlaces compartidos: dejar de compartir dos enlaces; uno no se puede quitar y se queda, seleccionado, con el porqué",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "81-visor-video": {
+      "title": "Un vídeo reproduciéndose en el visor, desde su enlace firmado, mientras la música espera",
+      "scope": "#viewer",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#viewer-title",
+            "#viewer-note"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-title",
+              "html": "<h2 id=\"viewer-title\" class=\"viewer-title\">Tranvía 28.mp4</h2>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-note",
+              "html": "<p id=\"viewer-note\" class=\"viewer-note\">Se reproduce desde O2, sin descargarlo. Espacio lo pausa.</p>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            }
+          ]
+        },
+        {
+          "id": "video-caption",
+          "impact": "critical",
+          "help": "<video> elements must have captions",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/video-caption?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#viewer-video"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-video",
+              "html": "<video id=\"viewer-video\" class=\"viewer-video\" controls=\"\" playsinline=\"\" preload=\"none\" poster=\"data:image/svg+xml;c...\" src=\"https://media.harnes...\" aria-labe",
+              "failure": "Fix all of the following: Check that captions are available for the element"
+            }
+          ]
+        }
+      ]
+    },
+    "82-papelera-acciones": {
+      "title": "Papelera: restaurando tres elementos; al acabar, el que no se pudo se queda, seleccionado, con el porqué",
+      "scope": "document",
       "violations": [],
       "incomplete": []
     }
