@@ -624,6 +624,8 @@ const PLACES_VIEW_STORAGE = "o2cloud.placesView";
 const MUSIC_VIEW_STORAGE = "o2cloud.musicView";
 /** Lista or Galería, per kind of photo view (`layoutKey`). */
 const LAYOUT_STORAGE = "o2cloud.layout";
+/** Cámara's grid by years, months or days. */
+const CAMERA_GROUPING_STORAGE = "o2cloud.cameraGrouping";
 /** The photo grid's cell size (the status bar's slider). */
 const GRID_SIZE_STORAGE = "o2cloud.gridSize";
 /** Música's folders open as `media:music-folder:<folder>`. */
@@ -3265,27 +3267,68 @@ function photosText(total: number, videos: number): string {
   return `${total.toLocaleString("es-ES")} fotos y vídeos`;
 }
 
-/** The grid's months, newest first and «Sin fecha» last (the entries come
- * in that order); the first month of each year starts it on the rail. */
+/** How Cámara's grid groups its photos: by year, month (as a moment's, a
+ * place's or a person's) or day; remembered. */
+type PhotoGrouping = "years" | "months" | "days";
+const PHOTO_GROUPINGS = ["years", "months", "days"] as const;
+let cameraGrouping: PhotoGrouping = loadChoice(CAMERA_GROUPING_STORAGE, PHOTO_GROUPINGS, "months");
+
+/** A photo's group in the grid: its year, its month or its day. */
+function periodKey(date: Date, grouping: PhotoGrouping): string {
+  const year = date.getFullYear();
+  if (grouping === "years") return String(year);
+  if (grouping === "months") return `${year}-${date.getMonth()}`;
+  return `${year}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/** «2026», «Noviembre de 2026», «Martes, 3 de noviembre de 2026». */
+function periodLabel(date: Date, grouping: PhotoGrouping): string {
+  const year = String(date.getFullYear());
+  if (grouping === "years") return year;
+  if (grouping === "months") return `${MONTHS[date.getMonth()]} de ${year}`;
+  const day = date.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return day.charAt(0).toUpperCase() + day.slice(1);
+}
+
+/** Años, Meses or Días in Cámara: the photos at the top stay in view. */
+function setCameraGrouping(grouping: PhotoGrouping) {
+  if (grouping === cameraGrouping) return;
+  const shown = photoGrid?.inView() ?? [];
+  const first = shown.length ? Math.min(...shown) : -1;
+  cameraGrouping = grouping;
+  saveChoice(CAMERA_GROUPING_STORAGE, grouping);
+  renderListing();
+  if (first > 0 && gridShown === "photos") {
+    // From below it, `reveal` puts it at the top, under its header.
+    const wrap = $("#table-wrap");
+    wrap.scrollTop = wrap.scrollHeight;
+    photoGrid?.reveal(first);
+  }
+}
+
+/** The grid's groups, newest first and «Sin fecha» last (the entries come
+ * in that order): Cámara's by the chosen period, the rest by month; the
+ * first group of each year starts it on the rail. */
 function photoGroups(uploads: UploadCell[], entries: Entry[]): GridGroup[] {
   const groups: GridGroup[] = [];
   if (uploads.length) {
     const videos = uploads.filter((cell) => VIDEO_NAME.test(cell.job.name)).length;
     groups.push({ key: "uploads", label: `Subiendo a ${serviceName()}`, meta: photosText(uploads.length, videos), rail: "", count: uploads.length });
   }
+  const grouping = layoutKey() === "camera" ? cameraGrouping : "months";
   const months: { group: GridGroup; videos: number }[] = [];
   let lastYear = "";
   for (const entry of entries) {
     const time = entry.kind === "file" ? timeOf(entry.file.date) : null;
     const date = time == null ? null : new Date(time);
-    const key = date ? `${date.getFullYear()}-${date.getMonth()}` : "none";
+    const key = date ? periodKey(date, grouping) : "none";
     let current = months[months.length - 1];
     if (current?.group.key !== key) {
       const year = date ? String(date.getFullYear()) : "Sin fecha";
       current = {
         group: {
           key,
-          label: date ? `${MONTHS[date.getMonth()]} de ${year}` : "Sin fecha",
+          label: date ? periodLabel(date, grouping) : "Sin fecha",
           meta: "",
           rail: year !== lastYear ? year : "",
           count: 0,
@@ -3823,6 +3866,11 @@ function renderLabelViews() {
   $("#music-toggle").classList.toggle("hidden", view !== "media:music");
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === musicView));
+  }
+  // Años, Meses, Días: Cámara's grid.
+  $("#camera-grouping").classList.toggle("hidden", !(gridShown === "photos" && layoutKey() === "camera"));
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#camera-grouping button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.grouping === cameraGrouping));
   }
   const music = inMusic();
   // Recientes is for finding what came last, not a playlist.
@@ -4786,6 +4834,11 @@ function bindLabelViews() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.addEventListener("click", () =>
       setMusicView(MUSIC_VIEWS.find((view) => view === button.dataset.view) ?? "songs"),
+    );
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>("#camera-grouping button")) {
+    button.addEventListener("click", () =>
+      setCameraGrouping(PHOTO_GROUPINGS.find((grouping) => grouping === button.dataset.grouping) ?? "months"),
     );
   }
   $("#slide-prev").addEventListener("click", () => showSlide(slideshow.index - 1, true));

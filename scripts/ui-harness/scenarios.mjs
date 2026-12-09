@@ -1980,6 +1980,35 @@ export const scenarios = [
       await h.shot("raiz");
     },
   },
+  {
+    name: "camara-agrupar",
+    title: "Cámara por años o por días (Años, Meses, Días en la barra de la vista; se recuerda)",
+    how: "Barra lateral → «Cámara» → «Años»; luego «Días»; luego «Momentos» y vuelta a «Cámara».",
+    caveat: "Fotos: degradados del arnés.",
+    dark: true,
+    parts: { dias: "por días, recordado al volver a Cámara" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      const pressed = () => h.page.locator('#camera-grouping button[aria-pressed="true"]').innerText();
+      if ((await pressed()) !== "Meses") throw new Error(`Cámara va por meses de serie: ${await pressed()}`);
+      await h.page.click('#camera-grouping button[data-grouping="years"]');
+      await h.settle(200);
+      const header = await h.page.locator(".photo-grid__canvas .photo-grid__title").first().innerText();
+      if (!/^2026/.test(header)) throw new Error(`Por años, la cabecera es el año: «${header}»`);
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      await h.page.click('#camera-grouping button[data-grouping="days"]');
+      await h.settle(200);
+      await h.sidebar("Momentos", "photos");
+      await h.sidebar("Cámara", "photos");
+      if ((await pressed()) !== "Días") throw new Error(`Cámara debía recordar «Días»: ${await pressed()}`);
+      const day = await h.page.locator(".photo-grid__canvas .photo-grid__title").first().innerText();
+      if (!/^[A-ZÁÉÍÓÚ][a-záéíóú]+, \d+ de [a-z]+ de 2026/.test(day)) throw new Error(`Por días, la cabecera es el día: «${day}»`);
+      await h.shot("dias");
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

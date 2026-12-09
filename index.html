@@ -138,13 +138,19 @@
           </header>
 
           <!-- What only some views have, under the toolbar: Música's
-               songs/albums/folders and «Reproducir», a group's slideshow,
-               Papelera's rules and «Vaciar papelera» (renderViewbar). -->
+               songs/albums/folders and «Reproducir», Cámara's grid by
+               years/months/days, a group's slideshow, Papelera's rules and
+               «Vaciar papelera» (renderViewbar). -->
           <div id="viewbar" class="viewbar hidden">
             <div id="music-toggle" class="segmented hidden" role="group" aria-label="Vista de música">
               <button type="button" data-view="songs" aria-pressed="true">Canciones</button>
               <button type="button" data-view="albums" aria-pressed="false">Álbumes</button>
               <button type="button" data-view="folders" aria-pressed="false">Carpetas</button>
+            </div>
+            <div id="camera-grouping" class="segmented hidden" role="group" aria-label="Agrupar las fotos por">
+              <button type="button" data-grouping="years" aria-pressed="false">Años</button>
+              <button type="button" data-grouping="months" aria-pressed="true">Meses</button>
+              <button type="button" data-grouping="days" aria-pressed="false">Días</button>
             </div>
             <p id="viewbar-text" class="viewbar-text"></p>
             <div class="spacer"></div>
