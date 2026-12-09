@@ -11,6 +11,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
+import { cleanSpeedText } from "./speed";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
 const IS_MAC = /Mac/i.test(navigator.userAgent);
@@ -10109,6 +10110,20 @@ function formatSpeedLimit(limit?: number | null): string {
   return (limit / 1e6).toLocaleString("es-ES", { maximumFractionDigits: 2, useGrouping: false });
 }
 
+/** Only a number of MB/s gets typed in a speed limit (`cleanSpeedText`):
+ * letters and signs go as they are typed or pasted, the caret stays. */
+function numericSpeedInput(input: HTMLInputElement) {
+  input.addEventListener("input", () => {
+    const clean = cleanSpeedText(input.value);
+    if (clean === input.value) return;
+    const caret = input.selectionStart ?? clean.length;
+    const removed = input.value.length - clean.length;
+    input.value = clean;
+    const at = Math.max(0, Math.min(clean.length, caret - removed));
+    input.setSelectionRange(at, at);
+  });
+}
+
 /** A speed limit typed in MB/s ("2,5" or "2.5"), in bytes a second; null
  * for none. Throws if it isn't one. */
 function parseSpeedLimit(text: string, what: string): number | null {
@@ -11350,6 +11365,8 @@ async function bootstrap() {
   });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
+  numericSpeedInput($("#upload-limit") as HTMLInputElement);
+  numericSpeedInput($("#download-limit") as HTMLInputElement);
   $("#settings-library-sync").addEventListener("click", () => void syncUploadLibrary(false));
   $("#settings-library-reconcile").addEventListener("click", () =>
     void syncUploadLibrary(true),
