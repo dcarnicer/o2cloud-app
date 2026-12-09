@@ -1139,12 +1139,20 @@ export const scenarios = [
   {
     name: "modal-login",
     title: "Diálogo de login abierto desde Ajustes",
-    how: "⚙ → «Iniciar sesión» (sección Sesión).",
+    how: "Sin sesión, «Ahora no» → ⚙ → «Iniciar sesión» (sección Sesión).",
+    caveat: "Ajustes ofrece «Iniciar sesión» solo sin sesión (con sesión, «Cerrar sesión»).",
     parts: { abriendo: "tras pulsar «Iniciar sesión»: esperando la ventana de O2" },
-    config: { delays: { login: "never" } },
+    config: { session: "out", delays: { login: "never" } },
     async run(h) {
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
       await h.ready();
+      await h.page.click("#login-cancel");
       await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const shown = await h.page.evaluate(() =>
+        ["#settings-login", "#settings-logout"].map((id) => !document.querySelector(id).classList.contains("hidden")),
+      );
+      if (shown.join() !== "true,false") throw new Error(`Sin sesión, Ajustes ofrece (login, logout) = ${shown}`);
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
       await h.page.click("#settings-login");
       await h.page.waitForSelector("#login-modal:not(.hidden)");
@@ -1857,6 +1865,10 @@ export const scenarios = [
       await h.settle(200);
       await h.page.click("#settings-btn");
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const shown = await h.page.evaluate(() =>
+        ["#settings-login", "#settings-logout"].map((id) => !document.querySelector(id).classList.contains("hidden")),
+      );
+      if (shown.join() !== "false,true") throw new Error(`Con sesión, Ajustes ofrece (login, logout) = ${shown}`);
       await Promise.all([h.page.waitForEvent("load"), h.page.click("#settings-logout")]);
       await h.ready();
       await h.page.waitForSelector("#login-modal:not(.hidden)");

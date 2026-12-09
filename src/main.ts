@@ -10133,6 +10133,10 @@ function populateSettings() {
   } else {
     sessionDetails.textContent = "No hay sesión iniciada.";
   }
+  // One or the other (from PR #4): another account's login goes through
+  // «Cerrar sesión» first.
+  $("#settings-login").classList.toggle("hidden", !!state.session?.logged_in);
+  $("#settings-logout").classList.toggle("hidden", !state.session?.logged_in);
 }
 
 /** A speed limit (bytes a second) as Settings shows it, in MB/s. */
