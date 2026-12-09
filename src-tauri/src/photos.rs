@@ -35,6 +35,47 @@ pub struct PhotoAsset {
     pub width: u32,
     #[serde(default)]
     pub height: u32,
+    /// The unedited original's filename, when the file to upload is the
+    /// edited version (see `name_after_original`). Not sent to the front.
+    #[serde(default, skip_serializing)]
+    pub original_name: Option<String>,
+}
+
+impl PhotoAsset {
+    /// The name to upload under: an edited photo or video's file is
+    /// PhotoKit's render, always named `FullSizeRender.<ext>`, so every
+    /// edited item would get the same name in O2 and collide with the
+    /// first one. Use the original's name with the render's extension
+    /// (`IMG_1234.HEIC` edited → `IMG_1234.jpeg`), as Photos does when it
+    /// exports an edited item.
+    fn name_after_original(&mut self) {
+        self.name = upload_name(&self.name, self.original_name.as_deref());
+    }
+}
+
+/// `name_after_original`, as a pure function.
+fn upload_name(render: &str, original: Option<&str>) -> String {
+    let Some(original) = original.map(str::trim).filter(|o| !o.is_empty()) else {
+        return render.to_string();
+    };
+    let (original_stem, original_ext) = split_name(original);
+    // Nothing to name it after (or only an extension, like `.HEIC`).
+    if original_stem.is_empty() || original_stem.starts_with('.') {
+        return render.to_string();
+    }
+    let (_, render_ext) = split_name(render);
+    match render_ext.or(original_ext) {
+        Some(ext) => format!("{original_stem}.{ext}"),
+        None => original_stem.to_string(),
+    }
+}
+
+/// A file name's stem and extension (none for `.hidden` or `name.`).
+fn split_name(name: &str) -> (&str, Option<&str>) {
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && dot + 1 < name.len() => (&name[..dot], Some(&name[dot + 1..])),
+        _ => (name, None),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -144,7 +185,9 @@ pub async fn list(
         })
         .await
         .map_err(|err| err.to_string())??;
-        parse_payload(&raw)
+        let mut list: PhotoList = parse_payload(&raw)?;
+        list.assets.iter_mut().for_each(PhotoAsset::name_after_original);
+        Ok(list)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -222,7 +265,9 @@ pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
         })
         .await
         .map_err(|err| err.to_string())??;
-        parse_payload(&raw)
+        let mut asset: PhotoAsset = parse_payload(&raw)?;
+        asset.name_after_original();
+        Ok(asset)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -425,7 +470,7 @@ fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_file_name;
+    use super::{safe_file_name, upload_name};
     #[cfg(target_os = "macos")]
     use super::{PhotoList, parse_payload};
 
@@ -448,6 +493,43 @@ mod tests {
 
         let error: Result<PhotoList, String> = parse_payload(r#"{"error":"Sin acceso"}"#);
         assert_eq!(error.unwrap_err(), "Sin acceso");
+    }
+
+    #[test]
+    fn edited_items_take_the_original_name() {
+        // Photos' render of an edited item, named after the original.
+        assert_eq!(upload_name("FullSizeRender.jpeg", Some("IMG_1234.HEIC")), "IMG_1234.jpeg");
+        assert_eq!(upload_name("FullSizeRender.heic", Some("IMG_0042.HEIC")), "IMG_0042.heic");
+        assert_eq!(upload_name("FullSizeRender.mov", Some("IMG_0007.MOV")), "IMG_0007.mov");
+        // Distinct edited photos no longer share a name.
+        assert_ne!(
+            upload_name("FullSizeRender.jpeg", Some("IMG_0001.HEIC")),
+            upload_name("FullSizeRender.jpeg", Some("IMG_0002.HEIC"))
+        );
+        // Not edited, or no original to name it after: as it was.
+        assert_eq!(upload_name("IMG_1234.HEIC", None), "IMG_1234.HEIC");
+        assert_eq!(upload_name("FullSizeRender.jpeg", Some("  ")), "FullSizeRender.jpeg");
+        assert_eq!(upload_name("FullSizeRender.jpeg", Some(".HEIC")), "FullSizeRender.jpeg");
+        // A render without an extension keeps the original's.
+        assert_eq!(upload_name("FullSizeRender", Some("IMG_9.HEIC")), "IMG_9.HEIC");
+        assert_eq!(upload_name("FullSizeRender", Some("Escaneo")), "Escaneo");
+        // Only the last dot separates the extension.
+        assert_eq!(upload_name("FullSizeRender.jpeg", Some("viaje.2024.HEIC")), "viaje.2024.jpeg");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn listed_edited_items_are_named_after_the_original() {
+        let mut list: PhotoList = parse_payload(
+            r#"{"assets":[{"id":"L0/1","name":"FullSizeRender.jpeg","original_name":"IMG_0001.HEIC"},{"id":"L0/2","name":"IMG_0002.HEIC","original_name":null}]}"#,
+        )
+        .unwrap();
+        list.assets.iter_mut().for_each(super::PhotoAsset::name_after_original);
+        assert_eq!(list.assets[0].name, "IMG_0001.jpeg");
+        assert_eq!(list.assets[1].name, "IMG_0002.HEIC");
+        // The front never sees the original's name.
+        let sent = serde_json::to_value(&list.assets[0]).unwrap();
+        assert!(sent.get("original_name").is_none());
     }
 
     #[test]

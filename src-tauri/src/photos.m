@@ -156,8 +156,29 @@ static PHAssetResource *O2PhotosBestResource(PHAsset *asset) {
     return best;
 }
 
+/// When `resource` is the render of an edited item (always named
+/// `FullSizeRender.<ext>`), the unedited original's filename, for the app to
+/// upload it under (see `PhotoAsset::name_after_original` in photos.rs).
+static NSString *O2PhotosOriginalName(PHAsset *asset, PHAssetResource *resource) {
+    PHAssetResourceType original;
+    if (resource.type == PHAssetResourceTypeFullSizePhoto) {
+        original = PHAssetResourceTypePhoto;
+    } else if (resource.type == PHAssetResourceTypeFullSizeVideo) {
+        original = PHAssetResourceTypeVideo;
+    } else {
+        return nil;
+    }
+    for (PHAssetResource *candidate in [PHAssetResource assetResourcesForAsset:asset]) {
+        if (candidate.type == original && candidate.originalFilename.length > 0) {
+            return candidate.originalFilename;
+        }
+    }
+    return nil;
+}
+
 static NSDictionary *O2PhotosAssetDictionary(PHAsset *asset) {
     PHAssetResource *resource = O2PhotosBestResource(asset);
+    NSString *original_name = O2PhotosOriginalName(asset, resource);
     NSString *name = resource.originalFilename;
     if (name.length == 0) {
         name = asset.localIdentifier.lastPathComponent;
@@ -187,6 +208,7 @@ static NSDictionary *O2PhotosAssetDictionary(PHAsset *asset) {
         @"media_type": media_type,
         @"width": @(asset.pixelWidth),
         @"height": @(asset.pixelHeight),
+        @"original_name": original_name ?: [NSNull null],
     };
 }
 

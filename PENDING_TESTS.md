@@ -1338,6 +1338,21 @@ Borrador de la release:
       Cloud»; `dpkg-deb -c` contiene `usr/share/applications/Cumulo.desktop`
       (con `Name=Cúmulo`) y `usr/lib/Cumulo/bin/linux-x86_64/o2cloud`.
 
+Fotos editadas (9 dic): 6 subidas desde Fotos fallaron como «Ya hay un
+FullSizeRender.jpeg de otro tamaño en O2»: PhotoKit llama a la versión editada de
+una foto o un vídeo `FullSizeRender.<ext>`, la app subía con ese nombre y la
+segunda editada chocaba con la primera (sobrescribir habría perdido una foto). Ya
+pasaba en la 0.5.6. Ahora sube con el nombre del original y la extensión de la
+editada (`IMG_1234.HEIC` editada → `IMG_1234.jpeg`), como Fotos al exportar.
+
+- [x] `photos.rs`: `upload_name` con tests (editadas distintas, sin original, sin
+      extensión, varios puntos, un original que es solo `.HEIC`); el listado y la
+      ficha de un elemento lo aplican; el front no recibe el nombre original.
+- [ ] Con la release: «Reintentar» en las 6 subidas que chocaron; se suben como
+      `IMG_….jpeg`/`.heic` sin conflicto, y la vista Fotos muestra esos nombres.
+      Las dos que ya subieron como `FullSizeRender.*` se quedan así (renombrarlas a
+      mano si se quiere).
+
 macOS, 0.5.6 → 1.0.0 imitando el actualizador. Con la app cerrada, copia de
 seguridad de `/Applications/O2 Cloud.app`; `mkdir -p /tmp/x /tmp/backup &&
 tar -xzf Cumulo_<v>_universal.app.tar.gz -C /tmp/x`; cambia el **contenido**

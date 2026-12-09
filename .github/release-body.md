@@ -93,7 +93,12 @@ file with the same name.
 - **Fixes.** A session that expired, or a conflict that showed up, after a
   retry marked the job as failed instead of waiting for the login or asking;
   the Papelera failed to list when O2 didn't say its size; the Lugares map
-  drew over dialogs.
+  drew over dialogs; photos and videos edited in Fotos were uploaded as
+  `FullSizeRender.jpeg` (or `.heic`, `.mov`), so a second edited one collided
+  with the first as «another version»: they now take the original's name
+  (`IMG_1234.jpeg`), as Fotos does when it exports them. Edited items already
+  uploaded keep their old name; retry the conflicts in Actividad and they go up
+  under the right one.
 - **Linux:** the bundled CLI is now the official build, which runs on Ubuntu
   22.04 and later.
 
