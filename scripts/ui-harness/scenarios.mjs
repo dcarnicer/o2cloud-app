@@ -1845,6 +1845,37 @@ export const scenarios = [
       if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
     },
   },
+  {
+    name: "papelera-mientras-borra",
+    title: "Mover a la papelera no quita la selección hecha mientras iba",
+    how:
+      "«Viajes» → seleccionar «Entradas museo.pdf» → Supr (el arnés contesta «Ok»; delete_entries tarda 1,5 s) → " +
+      "mientras, clic en «IMG_2042.jpg».",
+    caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura.",
+    config: { dialogAnswer: "Ok", delays: { delete_entries: 1500 } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.row("Entradas museo.pdf").click();
+      await h.page.keyboard.press("Delete");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "delete_entries"));
+      await h.row("IMG_2042.jpg").click();
+      await waitToast(h, "success");
+      await closeToasts(h);
+      await h.settle(200);
+      await h.shot();
+      const selected = await h.page.locator("#file-list tr.selected").allInnerTexts();
+      if (selected.length !== 1 || !selected[0].includes("IMG_2042.jpg")) {
+        throw new Error(`La selección hecha mientras borraba debía quedar: ${JSON.stringify(selected)}`);
+      }
+      // Y no solo pintada: Supr la lleva a la papelera.
+      const asked = await h.page.evaluate(() => window.__harness.dialogs.length);
+      await h.page.keyboard.press("Delete");
+      await h.wait(300);
+      const next = await h.page.evaluate((asked) => JSON.stringify(window.__harness.dialogs.slice(asked)), asked);
+      if (!next.includes("IMG_2042.jpg")) throw new Error(`Supr no pidió mover la selección que quedó: ${next}`);
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

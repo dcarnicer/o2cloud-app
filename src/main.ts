@@ -9182,7 +9182,9 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
     if (crumb.virtual) forgetRemovals(crumbKey(ROOT), keys);
   } finally {
     for (const entry of entries) state.trashing.delete(entry.key);
-    state.selected.clear();
+    // Only these: what was selected while they went stays selected.
+    for (const key of keys) state.selected.delete(key);
+    updateSelection();
     if (!deleted) {
       // O2 rejected the delete (or only part of it): restore the real rows.
       void refresh({ fresh: true });

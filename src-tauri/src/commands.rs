@@ -4181,10 +4181,14 @@ async fn trash_partial(
     let Ok(files) = transfer::current_folder_files(app, cli_path, partial.folder_id).await else {
         return 0;
     };
+    // In batches as `rm_files` does, but one after another, in this task:
+    // `for_service`'s `--service` is this task's only.
     let mut trashed = 0;
-    for id in parts_to_trash(&files, partial) {
-        if rm(app, cli_path, id, false).await.is_ok() {
-            trashed += 1;
+    for batch in parts_to_trash(&files, partial).chunks(RM_BATCH) {
+        let left = rm_left(batch, cli::run_envelope(app, cli_path, &rm_args(batch)).await);
+        trashed += batch.len() - left.failed.len();
+        if left.session_ended {
+            break;
         }
     }
     trashed
@@ -4872,18 +4876,191 @@ pub async fn queue_remove(
     Ok(cleanup)
 }
 
-/// Move `id` to O2's trash (a folder, `recursive`, with what it has). One
+/// Move the folder `id` to O2's trash, with what it has (`rm -r`). One
 /// target: if it fails, the run fails with its error.
-async fn rm(app: &AppHandle, cli_path: &Path, id: u64, recursive: bool) -> Result<(), String> {
-    let mut args = vec!["rm".to_string(), id.to_string()];
-    if recursive {
-        args.push("-r".into());
-        args.push("-y".into());
-    }
-    args.push("--json".into());
+async fn rm_folder(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
+    let args = vec![
+        "rm".to_string(),
+        id.to_string(),
+        "-r".to_string(),
+        "-y".to_string(),
+        "--json".to_string(),
+    ];
     run_cli::<Item, serde_json::Value>(app, cli_path, &args)
         .await
         .map(|_| ())
+}
+
+/// How many files one `rm` takes at most. The CLI lists the account's
+/// folders once for all its targets, then takes them to the trash one by
+/// one, going on past one that fails and saying which
+/// (`rm-batch-partial.json`); a process per file listed them every time.
+const RM_BATCH: usize = 200;
+
+/// The batches the files `ids` go to the trash in, in their order (a file's
+/// parts stay next to each other): as many as `PARALLEL_DELETES` while that
+/// keeps them within `RM_BATCH`, so they run side by side as the one-file
+/// `rm`s did; `RM_BATCH` each beyond that.
+fn rm_batches(ids: &[u64]) -> Vec<Vec<u64>> {
+    let size = ids.len().div_ceil(PARALLEL_DELETES).clamp(1, RM_BATCH);
+    ids.chunks(size).map(<[u64]>::to_vec).collect()
+}
+
+/// `rm <ids…> --json`, no `-r`: files only.
+fn rm_args(batch: &[u64]) -> Vec<String> {
+    let mut args = vec!["rm".to_string()];
+    args.extend(batch.iter().map(u64::to_string));
+    args.push("--json".into());
+    args
+}
+
+/// An item of `rm --json`: a target that failed is named as it was given
+/// (`target`, the ID as text), since the CLI couldn't tell what it was.
+#[derive(Deserialize)]
+struct RmItem {
+    #[serde(flatten)]
+    item: Item,
+    #[serde(default)]
+    target: Option<String>,
+}
+
+/// What one `rm <ids…>` didn't take to the trash.
+#[derive(Debug, Default, PartialEq)]
+struct RmLeft {
+    /// The IDs that may still be where they were.
+    failed: Vec<u64>,
+    /// Why, each failure once: an item's error, or the run's for the IDs
+    /// it stopped before.
+    errors: Vec<String>,
+    /// The session ended (or is another service's): the rest would fail
+    /// the same way.
+    session_ended: bool,
+}
+
+/// Read one batch's run. An ID went to the trash only if the CLI says so
+/// (an item `deleted` with it among its `ids`); the others failed, with
+/// their item's error (`failed`, by `target`), or the run's when it stopped
+/// before them (an ended session, exit 4, after the ones it did), or the
+/// CLI's words when there was no output to read.
+fn rm_left(batch: &[u64], run: Result<Envelope<RmItem, serde_json::Value>, String>) -> RmLeft {
+    let run = match run {
+        Ok(run) => run,
+        Err(error) => {
+            return RmLeft {
+                failed: batch.to_vec(),
+                session_ended: error == SESSION_EXPIRED,
+                errors: vec![error],
+            };
+        }
+    };
+    let deleted: HashSet<u64> = run
+        .items
+        .iter()
+        .filter(|rm| rm.item.action == Some(Action::Deleted))
+        .flat_map(|rm| rm.item.ids.iter().copied())
+        .collect();
+    let why: HashMap<u64, String> = run
+        .items
+        .iter()
+        .filter(|rm| rm.item.action == Some(Action::Failed))
+        .filter_map(|rm| {
+            let id = rm.target.as_deref()?.parse().ok()?;
+            let error = rm.item.error.as_ref().map(cli_error_text);
+            Some((id, error.unwrap_or_else(|| "El CLI no dijo por qué.".into())))
+        })
+        .collect();
+    // The run's own error, unless it only sums up the items' (exit 6).
+    let stopped = run
+        .error
+        .as_ref()
+        .filter(|error| !partial_failure(error))
+        .map(cli_error_text);
+    let mut left = RmLeft {
+        session_ended: stopped.as_deref() == Some(SESSION_EXPIRED),
+        ..RmLeft::default()
+    };
+    let mut unsaid = false;
+    for &id in batch.iter().filter(|id| !deleted.contains(id)) {
+        left.failed.push(id);
+        match why.get(&id) {
+            Some(error) => left.errors.push(error.clone()),
+            None => unsaid = true,
+        }
+    }
+    if unsaid {
+        left.errors.push(
+            stopped.unwrap_or_else(|| "El CLI no llevó todo a la papelera sin decir por qué.".into()),
+        );
+    }
+    left
+}
+
+/// What `rm_files` didn't take to the trash.
+#[derive(Debug, Default, PartialEq)]
+struct RmDone {
+    failed: HashSet<u64>,
+    session_ended: bool,
+}
+
+/// Take the files `ids` to the trash in batches (`rm_batches`),
+/// `PARALLEL_DELETES` at a time: `rm` runs one batch's `rm` (its
+/// arguments) and reads it. Errors go to `errors`. Once the session has
+/// ended no other batch starts: they count as failed, said once.
+async fn rm_files<R, F>(ids: Vec<u64>, rm: R, errors: &mut Vec<String>) -> RmDone
+where
+    R: Fn(Vec<String>) -> F + Clone + Send + 'static,
+    F: std::future::Future<Output = Result<Envelope<RmItem, serde_json::Value>, String>>
+        + Send
+        + 'static,
+{
+    let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut tasks = JoinSet::new();
+    let mut running = HashMap::new();
+    let mut done = RmDone::default();
+    for batch in rm_batches(&ids) {
+        let Ok(permit) = semaphore.clone().acquire_owned().await else {
+            done.failed.extend(batch);
+            continue;
+        };
+        if ended.load(std::sync::atomic::Ordering::SeqCst) {
+            done.failed.extend(batch);
+            continue;
+        }
+        let rm = rm.clone();
+        let ended = ended.clone();
+        let ids = batch.clone();
+        let task = tasks.spawn(async move {
+            let _permit = permit;
+            let left = rm_left(&ids, rm(rm_args(&ids)).await);
+            if left.session_ended {
+                ended.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            left
+        });
+        running.insert(task.id(), batch);
+    }
+    while let Some(joined) = tasks.join_next_with_id().await {
+        match joined {
+            Ok((task, left)) => {
+                running.remove(&task);
+                done.failed.extend(left.failed);
+                done.session_ended |= left.session_ended;
+                // The ended session is said once, not by each batch.
+                for error in left.errors {
+                    if error != SESSION_EXPIRED || !errors.contains(&error) {
+                        errors.push(error);
+                    }
+                }
+            }
+            // A task that died: what it had may still be there.
+            Err(error) => {
+                done.failed.extend(running.remove(&error.id()).unwrap_or_default());
+                errors.push(error.to_string());
+            }
+        }
+    }
+    done
 }
 
 /// A file to move to the trash: its ID, or a chunked file's part IDs and
@@ -4894,9 +5071,10 @@ pub struct FileToDelete {
     manifest_id: Option<u64>,
 }
 
-/// Move files and folders to the O2 trash. Files go a few at a time; a
-/// chunked file's manifest only after all its parts, so if a part fails the
-/// file stays listed and the delete can be retried. Folders go last.
+/// Move files and folders to the O2 trash. Files go in batches, a few
+/// batches at a time (`rm_files`); a chunked file's manifest only after all
+/// its parts, so if a part fails the file stays listed and the delete can
+/// be retried. Folders go last, one by one.
 #[tauri::command]
 pub async fn delete_entries(
     app: AppHandle,
@@ -4936,21 +5114,22 @@ async fn delete_entries_inner(
     ensure_session(app, cli_path).await?;
 
     let mut errors = Vec::new();
-    let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-    let failed = rm_parallel(app, cli_path, ids, &mut errors).await;
-    let manifests = match failed {
-        Some(failed) => files
-            .iter()
-            .filter(|f| f.ids.iter().all(|id| !failed.contains(id)))
-            .filter_map(|f| f.manifest_id)
-            .collect(),
-        // A task died without saying which part: keep every manifest.
-        None => Vec::new(),
+    let rm = {
+        let app = app.clone();
+        let cli_path = cli_path.to_path_buf();
+        move |args: Vec<String>| {
+            let app = app.clone();
+            let cli_path = cli_path.clone();
+            async move { cli::run_envelope(&app, &cli_path, &args).await }
+        }
     };
-    rm_parallel(app, cli_path, manifests, &mut errors).await;
-    for id in folders {
-        if let Err(err) = rm(app, cli_path, id, true).await {
-            errors.push(explain_delete_error(&err));
+    let files_done = delete_files(&files, rm, &mut errors).await;
+    // Without a session the folders would fail the same way.
+    if !files_done.session_ended {
+        for id in folders {
+            if let Err(err) = rm_folder(app, cli_path, id).await {
+                errors.push(explain_delete_error(&err));
+            }
         }
     }
 
@@ -4961,25 +5140,39 @@ async fn delete_entries_inner(
     }
 }
 
-/// `rm` each of `ids`, `PARALLEL_DELETES` at a time (each `rm` lists the
-/// whole account first). Errors go to `errors`; returns the IDs that
-/// failed, or `None` if a task died and the failures aren't all known.
-async fn rm_parallel(
-    app: &AppHandle,
-    cli_path: &Path,
-    ids: Vec<u64>,
-    errors: &mut Vec<String>,
-) -> Option<HashSet<u64>> {
-    each_parallel(app, cli_path, ids, None, errors).await
+/// The files of a delete to the trash (`rm_files`): every part first, then
+/// the manifest of each chunked file all of whose parts went.
+async fn delete_files<R, F>(files: &[FileToDelete], rm: R, errors: &mut Vec<String>) -> RmDone
+where
+    R: Fn(Vec<String>) -> F + Clone + Send + 'static,
+    F: std::future::Future<Output = Result<Envelope<RmItem, serde_json::Value>, String>>
+        + Send
+        + 'static,
+{
+    let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
+    let mut done = rm_files(ids, rm.clone(), errors).await;
+    if done.session_ended {
+        return done;
+    }
+    let manifests = files
+        .iter()
+        .filter(|f| f.ids.iter().all(|id| !done.failed.contains(id)))
+        .filter_map(|f| f.manifest_id)
+        .collect();
+    let last = rm_files(manifests, rm, errors).await;
+    done.failed.extend(last.failed);
+    done.session_ended = last.session_ended;
+    done
 }
 
-/// `rm` (with no `to`) or `mv … <to>` each of `ids`, `PARALLEL_DELETES`
-/// at a time, as `rm_parallel` says.
+/// `mv … <to>` each of `ids`, `PARALLEL_DELETES` at a time. Errors go to
+/// `errors`; returns the IDs that failed, or `None` if a task died and the
+/// failures aren't all known.
 async fn each_parallel(
     app: &AppHandle,
     cli_path: &Path,
     ids: Vec<u64>,
-    to: Option<String>,
+    to: &str,
     errors: &mut Vec<String>,
 ) -> Option<HashSet<u64>> {
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
@@ -4990,14 +5183,10 @@ async fn each_parallel(
         };
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let to = to.clone();
+        let to = to.to_string();
         tasks.spawn(async move {
             let _permit = permit;
-            let result = match to {
-                Some(to) => mv(&app, &cli_path, id, &to).await,
-                None => rm(&app, &cli_path, id, false).await,
-            };
-            (id, result)
+            (id, mv(&app, &cli_path, id, &to).await)
         });
     }
 
@@ -5164,7 +5353,7 @@ pub async fn move_entries(
     let mut moved = MovedEntries::default();
     let mut errors = Vec::new();
     let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-    let failed = each_parallel(&app, &cli_path, ids, Some(to.clone()), &mut errors).await;
+    let failed = each_parallel(&app, &cli_path, ids, &to, &mut errors).await;
     let manifests = match failed {
         Some(failed) => files
             .iter()
@@ -5173,7 +5362,7 @@ pub async fn move_entries(
             .collect(),
         None => Vec::new(),
     };
-    each_parallel(&app, &cli_path, manifests, Some(to.clone()), &mut errors).await;
+    each_parallel(&app, &cli_path, manifests, &to, &mut errors).await;
     let mut folder_ids: HashSet<u64> = folders.iter().copied().collect();
     for id in folders {
         match mv_folder(&app, &cli_path, id, &to).await {
@@ -7596,6 +7785,178 @@ mod tests {
             ..CliError::default()
         };
         assert_eq!(cli_error_text(&said), "Create folder failed (FOL-1035)");
+    }
+
+    #[test]
+    fn sends_files_to_the_trash_in_batches() {
+        let sizes = |n: u64| -> Vec<usize> {
+            rm_batches(&(1..=n).collect::<Vec<_>>())
+                .iter()
+                .map(Vec::len)
+                .collect()
+        };
+        // Side by side while each stays within RM_BATCH, as the one-file
+        // `rm`s did; then RM_BATCH each.
+        assert_eq!(sizes(0), Vec::<usize>::new());
+        assert_eq!(sizes(1), [1]);
+        assert_eq!(sizes(4), [2, 2]);
+        assert_eq!(sizes(30), [10, 10, 10]);
+        assert_eq!(sizes(600), [200, 200, 200]);
+        assert_eq!(sizes(601), [200, 200, 200, 1]);
+        // In order: a file's parts stay together.
+        assert_eq!(rm_batches(&[7, 8, 9, 10]), [vec![7, 8], vec![9, 10]]);
+        // Files only: never `-r`, which would take a folder of that ID.
+        assert_eq!(rm_args(&[101, 102]), ["rm", "101", "102", "--json"]);
+    }
+
+    #[test]
+    fn says_which_files_an_rm_left() {
+        let read = |name: &str, batch: &[u64]| rm_left(batch, Ok(cli2_envelope(name)));
+        // All went.
+        assert_eq!(read("rm-batch.json", &[101, 102, 103]), RmLeft::default());
+        // One not there (exit 6): only that one, with the CLI's words.
+        let partly = read("rm-batch-partial.json", &[105, 100, 112]);
+        assert_eq!(partly.failed, [100]);
+        assert_eq!(
+            partly.errors,
+            ["Not found: '100'. Use a numeric ID, a folder path, or a file path."]
+        );
+        assert!(!partly.session_ended);
+        // The session ending after the first (exit 4): the rest didn't go,
+        // and the session is said once.
+        let ended = read("rm-batch-session-expired.json", &[101, 102, 103]);
+        assert_eq!(
+            ended,
+            RmLeft {
+                failed: vec![102, 103],
+                errors: vec![SESSION_EXPIRED.into()],
+                session_ended: true,
+            }
+        );
+        // Nothing to read: the whole batch, with the CLI's words.
+        let lost = rm_left(&[1, 2], Err("boom".into()));
+        assert_eq!((lost.failed, lost.errors), (vec![1, 2], vec!["boom".to_string()]));
+        assert!(rm_left(&[1], Err(SESSION_EXPIRED.into())).session_ended);
+        // An ID it didn't mention, though it said nothing failed: not taken
+        // for gone.
+        let silent = rm_left(&[101, 999], Ok(cli2_envelope("rm.json")));
+        assert_eq!(silent.failed, [101, 999]);
+        assert_eq!(silent.errors.len(), 1);
+    }
+
+    /// What `rm <ids…> --json` prints, as `rm-batch*.json`: each ID
+    /// deleted, but those in `missing` (not found, exit 6); an ended
+    /// session (exit 4) before any if `expired`.
+    fn rm_output(
+        ids: &[u64],
+        missing: &[u64],
+        expired: bool,
+    ) -> Result<Envelope<RmItem, serde_json::Value>, String> {
+        let mut out = serde_json::json!({"schema": 2, "command": "rm", "run": "r", "items": [], "summary": {}});
+        if expired {
+            out["error"] = serde_json::json!({"code": "session_expired", "message": "Session expired", "exit_code": 4});
+        } else {
+            for id in ids {
+                out["items"].as_array_mut().unwrap().push(if missing.contains(id) {
+                    serde_json::json!({"kind": null, "action": "failed", "target": id.to_string(),
+                        "error": {"code": "not_found", "message": format!("Not found: '{id}'")}})
+                } else {
+                    serde_json::json!({"kind": "file", "action": "deleted", "ids": [id]})
+                });
+            }
+            if ids.iter().any(|id| missing.contains(id)) {
+                out["error"] = serde_json::json!({"code": "partial_failure", "message": "some", "exit_code": 6});
+            }
+        }
+        crate::cli_schema::parse_envelope(&out.to_string())
+    }
+
+    /// An `rm` for `delete_files`, of a fake O2: the runs it got, in order.
+    /// `answer` gives each run's output, from its IDs and its number.
+    fn fake_rm(
+        answer: fn(&[u64], usize) -> Result<Envelope<RmItem, serde_json::Value>, String>,
+    ) -> (
+        Arc<std::sync::Mutex<Vec<String>>>,
+        impl Fn(
+            Vec<String>,
+        ) -> std::future::Ready<Result<Envelope<RmItem, serde_json::Value>, String>>
+        + Clone
+        + Send
+        + 'static,
+    ) {
+        let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = runs.clone();
+        let rm = move |args: Vec<String>| {
+            let ids: Vec<u64> = args.iter().filter_map(|a| a.parse().ok()).collect();
+            let number = {
+                let mut runs = seen.lock().unwrap();
+                runs.push(args.join(" "));
+                runs.len()
+            };
+            std::future::ready(answer(&ids, number))
+        };
+        (runs, rm)
+    }
+
+    fn to_delete(ids: &[u64], manifest_id: Option<u64>) -> FileToDelete {
+        FileToDelete {
+            ids: ids.to_vec(),
+            manifest_id,
+        }
+    }
+
+    #[tokio::test]
+    async fn trashes_the_manifests_after_all_their_parts() {
+        // Two files in the app's parts and a whole one; part 5 isn't there.
+        let files = [
+            to_delete(&[1, 2], Some(3)),
+            to_delete(&[4], None),
+            to_delete(&[5, 6], Some(7)),
+        ];
+        let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[5], false));
+        let mut errors = Vec::new();
+        let done = delete_files(&files, rm, &mut errors).await;
+        // The parts in batches, side by side; then the manifest of the file
+        // all of whose parts went: the other file stays listed, whole.
+        let mut runs = runs.lock().unwrap().clone();
+        let last = runs.pop().unwrap();
+        runs.sort();
+        assert_eq!(runs, ["rm 1 2 --json", "rm 4 5 --json", "rm 6 --json"]);
+        assert_eq!(last, "rm 3 --json");
+        assert_eq!(done.failed, HashSet::from([5]));
+        assert!(!done.session_ended);
+        assert_eq!(errors, ["Not found: '5'"]);
+    }
+
+    #[tokio::test]
+    async fn stops_trashing_when_the_session_ends() {
+        // 700 parts: four batches, three at a time; the session ends with
+        // the first run.
+        let ids: Vec<u64> = (1..=700).collect();
+        let files = [to_delete(&ids, Some(701))];
+        let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[], true));
+        let mut errors = Vec::new();
+        let done = delete_files(&files, rm, &mut errors).await;
+        // The three running end the same way; the fourth and the manifest
+        // never start.
+        assert_eq!(runs.lock().unwrap().len(), 3);
+        assert!(done.session_ended);
+        assert_eq!(done.failed.len(), 700);
+        // Said once.
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn a_batch_that_dies_counts_as_failed() {
+        let (_, rm) = fake_rm(|ids, _| {
+            assert!(!ids.contains(&3), "boom");
+            rm_output(ids, &[], false)
+        });
+        let mut errors = Vec::new();
+        let done = rm_files(vec![1, 2, 3], rm, &mut errors).await;
+        // Its file may still be there: its manifest would stay.
+        assert_eq!(done.failed, HashSet::from([3]));
+        assert!(errors[0].contains("panic"), "{errors:?}");
     }
 
     #[test]
