@@ -4236,7 +4236,10 @@ async fn trash_partial(
     // `for_service`'s `--service` is this task's only.
     let mut trashed = 0;
     for batch in parts_to_trash(&files, partial).chunks(RM_BATCH) {
-        let left = rm_left(batch, cli::run_envelope(app, cli_path, &rm_args(batch)).await);
+        let left = rm_left(
+            batch,
+            cli::run_envelope(app, cli_path, &rm_args(batch)).await,
+        );
         trashed += batch.len() - left.failed.len();
         if left.session_ended {
             break;
@@ -4975,6 +4978,10 @@ struct RmItem {
     target: Option<String>,
 }
 
+/// One `rm <ids…> --json`, read; or the CLI's words when it printed
+/// nothing to read.
+type RmRun = Result<Envelope<RmItem, serde_json::Value>, String>;
+
 /// What one `rm <ids…>` didn't take to the trash.
 #[derive(Debug, Default, PartialEq)]
 struct RmLeft {
@@ -4993,7 +5000,7 @@ struct RmLeft {
 /// their item's error (`failed`, by `target`), or the run's when it stopped
 /// before them (an ended session, exit 4, after the ones it did), or the
 /// CLI's words when there was no output to read.
-fn rm_left(batch: &[u64], run: Result<Envelope<RmItem, serde_json::Value>, String>) -> RmLeft {
+fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
     let run = match run {
         Ok(run) => run,
         Err(error) => {
@@ -5017,7 +5024,10 @@ fn rm_left(batch: &[u64], run: Result<Envelope<RmItem, serde_json::Value>, Strin
         .filter_map(|rm| {
             let id = rm.target.as_deref()?.parse().ok()?;
             let error = rm.item.error.as_ref().map(cli_error_text);
-            Some((id, error.unwrap_or_else(|| "El CLI no dijo por qué.".into())))
+            Some((
+                id,
+                error.unwrap_or_else(|| "El CLI no dijo por qué.".into()),
+            ))
         })
         .collect();
     // The run's own error, unless it only sums up the items' (exit 6).
@@ -5040,7 +5050,8 @@ fn rm_left(batch: &[u64], run: Result<Envelope<RmItem, serde_json::Value>, Strin
     }
     if unsaid {
         left.errors.push(
-            stopped.unwrap_or_else(|| "El CLI no llevó todo a la papelera sin decir por qué.".into()),
+            stopped
+                .unwrap_or_else(|| "El CLI no llevó todo a la papelera sin decir por qué.".into()),
         );
     }
     left
@@ -5060,9 +5071,7 @@ struct RmDone {
 async fn rm_files<R, F>(ids: Vec<u64>, rm: R, errors: &mut Vec<String>) -> RmDone
 where
     R: Fn(Vec<String>) -> F + Clone + Send + 'static,
-    F: std::future::Future<Output = Result<Envelope<RmItem, serde_json::Value>, String>>
-        + Send
-        + 'static,
+    F: std::future::Future<Output = RmRun> + Send + 'static,
 {
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
     let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -5106,7 +5115,8 @@ where
             }
             // A task that died: what it had may still be there.
             Err(error) => {
-                done.failed.extend(running.remove(&error.id()).unwrap_or_default());
+                done.failed
+                    .extend(running.remove(&error.id()).unwrap_or_default());
                 errors.push(error.to_string());
             }
         }
@@ -5196,9 +5206,7 @@ async fn delete_entries_inner(
 async fn delete_files<R, F>(files: &[FileToDelete], rm: R, errors: &mut Vec<String>) -> RmDone
 where
     R: Fn(Vec<String>) -> F + Clone + Send + 'static,
-    F: std::future::Future<Output = Result<Envelope<RmItem, serde_json::Value>, String>>
-        + Send
-        + 'static,
+    F: std::future::Future<Output = RmRun> + Send + 'static,
 {
     let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
     let mut done = rm_files(ids, rm.clone(), errors).await;
@@ -7242,7 +7250,11 @@ mod tests {
             let (code, out) = run(&["shares", "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
             let links = listed_links(crate::cli_schema::parse_envelope(&out.stdout).unwrap());
-            assert!(links.iter().any(|listed| listed.id == link.id && !listed.folder));
+            assert!(
+                links
+                    .iter()
+                    .any(|listed| listed.id == link.id && !listed.folder)
+            );
             // Removed by its ID, as 2.2 can.
             let (code, out) = run(&["unshare", &link.id.to_string(), "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
@@ -7844,12 +7856,19 @@ mod tests {
         );
         let second = &listed_links(raw("notas.002", 3, "http://cloud.o2online.es/t.jpg"))[0];
         assert_eq!(
-            (second.name.as_deref(), second.parts, second.thumbnail.as_deref()),
+            (
+                second.name.as_deref(),
+                second.parts,
+                second.thumbnail.as_deref()
+            ),
             (Some("notas.002"), false, None)
         );
         let own = &listed_links(raw("serie.mkv.001", 3, "https://micloud.movistar.es/t.jpg"))[0];
         assert_eq!((own.name.as_deref(), own.parts), (Some("serie.mkv"), true));
-        assert_eq!(own.thumbnail.as_deref(), Some("https://micloud.movistar.es/t.jpg"));
+        assert_eq!(
+            own.thumbnail.as_deref(),
+            Some("https://micloud.movistar.es/t.jpg")
+        );
 
         // `unshare`: done, or the CLI's words for a link that isn't there.
         let removed: Envelope<Item, serde_json::Value> = cli2_envelope("unshare-folder-link.json");
@@ -7976,11 +7995,20 @@ mod tests {
         };
         let links = video_links_of(
             videos(&[
-                (Some(1), "https://micloud.movistar.es/sapi/download/video?k=1"),
+                (
+                    Some(1),
+                    "https://micloud.movistar.es/sapi/download/video?k=1",
+                ),
                 (Some(2), "https://cloud.o2online.es/sapi/download/video?k=2"),
-                (Some(3), "http://micloud.movistar.es/sapi/download/video?k=3"),
+                (
+                    Some(3),
+                    "http://micloud.movistar.es/sapi/download/video?k=3",
+                ),
                 (Some(4), "https://micloud.movistar.es.example.com/video?k=4"),
-                (Some(5), "https://evil.example/https://micloud.movistar.es/v"),
+                (
+                    Some(5),
+                    "https://evil.example/https://micloud.movistar.es/v",
+                ),
                 (None, "https://micloud.movistar.es/sapi/download/video?k=6"),
             ]),
             Service::Movistar,
@@ -8046,7 +8074,10 @@ mod tests {
         );
         // Nothing to read: the whole batch, with the CLI's words.
         let lost = rm_left(&[1, 2], Err("boom".into()));
-        assert_eq!((lost.failed, lost.errors), (vec![1, 2], vec!["boom".to_string()]));
+        assert_eq!(
+            (lost.failed, lost.errors),
+            (vec![1, 2], vec!["boom".to_string()])
+        );
         assert!(rm_left(&[1], Err(SESSION_EXPIRED.into())).session_ended);
         // An ID it didn't mention, though it said nothing failed: not taken
         // for gone.
@@ -8058,11 +8089,7 @@ mod tests {
     /// What `rm <ids…> --json` prints, as `rm-batch*.json`: each ID
     /// deleted, but those in `missing` (not found, exit 6); an ended
     /// session (exit 4) before any if `expired`.
-    fn rm_output(
-        ids: &[u64],
-        missing: &[u64],
-        expired: bool,
-    ) -> Result<Envelope<RmItem, serde_json::Value>, String> {
+    fn rm_output(ids: &[u64], missing: &[u64], expired: bool) -> RmRun {
         let mut out = serde_json::json!({"schema": 2, "command": "rm", "run": "r", "items": [], "summary": {}});
         if expired {
             out["error"] = serde_json::json!({"code": "session_expired", "message": "Session expired", "exit_code": 4});
@@ -8082,18 +8109,16 @@ mod tests {
         crate::cli_schema::parse_envelope(&out.to_string())
     }
 
-    /// An `rm` for `delete_files`, of a fake O2: the runs it got, in order.
+    /// The `rm` runs a fake O2 got, in order, each as its arguments.
+    type Runs = Arc<std::sync::Mutex<Vec<String>>>;
+
+    /// An `rm` for `delete_files`, of a fake O2, and the runs it got.
     /// `answer` gives each run's output, from its IDs and its number.
     fn fake_rm(
-        answer: fn(&[u64], usize) -> Result<Envelope<RmItem, serde_json::Value>, String>,
+        answer: fn(&[u64], usize) -> RmRun,
     ) -> (
-        Arc<std::sync::Mutex<Vec<String>>>,
-        impl Fn(
-            Vec<String>,
-        ) -> std::future::Ready<Result<Envelope<RmItem, serde_json::Value>, String>>
-        + Clone
-        + Send
-        + 'static,
+        Runs,
+        impl Fn(Vec<String>) -> std::future::Ready<RmRun> + Clone + Send + 'static,
     ) {
         let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = runs.clone();
