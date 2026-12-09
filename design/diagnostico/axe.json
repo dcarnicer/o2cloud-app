@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 18:21",
+  "generated": "2026-12-09 18:57",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -68,6 +68,112 @@
     },
     "09-busqueda": {
       "title": "Búsqueda en toda la cuenta: «factura»",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "101-recientes": {
+      "title": "Recientes: lo último que se añadió a la cuenta, esté donde esté, con su «Ubicación»; lo más nuevo primero",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "102-inicio": {
+      "title": "Inicio: el espacio, las carpetas del límite de O2 y la papelera; lo último añadido y qué ocupa espacio",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "103-inicio-cargando": {
+      "title": "Inicio mientras lee la cuenta: formas grises donde irán sus datos",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "104-inicio-vacio": {
+      "title": "Inicio de una cuenta sin archivos: qué hacer",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "105-iconos": {
+      "title": "Una carpeta como iconos: sus subcarpetas y archivos con su miniatura, su nombre y su tamaño",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "106-camara-agrupar": {
+      "title": "Cámara por años o por días (Años, Meses, Días en la barra de la vista; se recuerda)",
+      "scope": "document",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 4,
+          "targets": [
+            "div[data-index=\"11\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"13\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"21\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+            "div[data-index=\"29\"] > .photo-cell__badge[aria-hidden=\"true\"]"
+          ],
+          "nodes": [
+            {
+              "target": "div[data-index=\"11\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:53</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"13\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>6:30</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"21\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>1:33</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            },
+            {
+              "target": "div[data-index=\"29\"] > .photo-cell__badge[aria-hidden=\"true\"]",
+              "html": "<span class=\"photo-cell__badge\" aria-hidden=\"true\"><svg class=\"icon icon-xs\" aria-hidden=\"true\" focusable=\"false\"><use href=\"#i-play\"></use></svg>1:50</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined due to a background gradient",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "8.3pt (11px)",
+                "fontWeight": "normal",
+                "messageKey": "bgGradient"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "107-camara-vacia": {
+      "title": "Cámara vacía: qué hay ahí y el botón para subir desde Fotos",
       "scope": "document",
       "violations": [],
       "incomplete": []
@@ -584,13 +690,13 @@
       "incomplete": []
     },
     "43-enlaces": {
-      "title": "Vista «Enlaces compartidos» (4 carpetas): Carpeta · Ruta · Usos",
+      "title": "Vista «Enlaces compartidos» (4 carpetas y 3 enlaces a archivos: varias fotos con miniatura, un PDF y un vídeo en partes): Nombre · Ruta · Usos · Creado",
       "scope": "document",
       "violations": [],
       "incomplete": []
     },
     "45-papelera": {
-      "title": "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra",
+      "title": "Vista «Papelera» con 15 elementos: Nombre · Tamaño · Borrado · Se borra (en ámbar, lo que O2 borra en 3 días o menos)",
       "scope": "document",
       "violations": [],
       "incomplete": []
@@ -1071,11 +1177,11 @@
           "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
           "count": 1,
           "targets": [
-            ".settings-section:nth-child(5) > .help"
+            ".settings-section:nth-child(6) > .help"
           ],
           "nodes": [
             {
-              "target": ".settings-section:nth-child(5) > .help",
+              "target": ".settings-section:nth-child(6) > .help",
               "html": "<p class=\"help\">",
               "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
               "contrast": {
@@ -1179,6 +1285,141 @@
           ]
         }
       ]
+    },
+    "90-ajustes-musica-escuchar": {
+      "title": "Ajustes › Música del pase de fotos: «Escuchar la música» suena y pasa a «Pausar la música»",
+      "scope": "#settings-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "91-tema-oscuro-elegido": {
+      "title": "Ajustes › Apariencia: «Oscuro» elegido con el sistema en claro, también desde el arranque",
+      "scope": "#settings-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "93-ajustes-cache": {
+      "title": "Ajustes › Caché: lo que la app guarda por tipo, y «Vaciar caché», que deja lo que necesita la cola",
+      "scope": "#settings-modal",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            ".settings-section:nth-child(7) > .help[data-service-names=\"\"]",
+            ".settings-section:nth-child(8) > h3"
+          ],
+          "nodes": [
+            {
+              "target": ".settings-section:nth-child(7) > .help[data-service-names=\"\"]",
+              "html": "<p class=\"help\" data-service-names=\"\">",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": ".settings-section:nth-child(8) > h3",
+              "html": "<h3>Personas</h3>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "94-aviso-detalles": {
+      "title": "Aviso de error largo: su primera línea, el resto tras «Ver detalles»; abierto, no se va",
+      "scope": "#toast-container",
+      "violations": [],
+      "incomplete": []
+    },
+    "97-enlaces-dejar-de-compartir": {
+      "title": "Enlaces compartidos: dejar de compartir dos enlaces; uno no se puede quitar y se queda, seleccionado, con el porqué",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "98-visor-video": {
+      "title": "Un vídeo reproduciéndose en el visor, desde su enlace firmado, mientras la música espera",
+      "scope": "#viewer",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 2,
+          "targets": [
+            "#viewer-title",
+            "#viewer-note"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-title",
+              "html": "<h2 id=\"viewer-title\" class=\"viewer-title\">Tranvía 28.mp4</h2>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-note",
+              "html": "<p id=\"viewer-note\" class=\"viewer-note\">Se reproduce desde O2, sin descargarlo. Espacio lo pausa.</p>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            }
+          ]
+        },
+        {
+          "id": "video-caption",
+          "impact": "critical",
+          "help": "<video> elements must have captions",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/video-caption?application=axeAPI",
+          "count": 1,
+          "targets": [
+            "#viewer-video"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-video",
+              "html": "<video id=\"viewer-video\" class=\"viewer-video\" controls=\"\" playsinline=\"\" preload=\"none\" poster=\"data:image/svg+xml;c...\" src=\"https://media.harnes...\" aria-labe",
+              "failure": "Fix all of the following: Check that captions are available for the element"
+            }
+          ]
+        }
+      ]
+    },
+    "99-papelera-acciones": {
+      "title": "Papelera: restaurando tres elementos; al acabar, el que no se pudo se queda, seleccionado, con el porqué",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
     }
   }
 }
