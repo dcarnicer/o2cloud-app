@@ -46,6 +46,7 @@
      celda la mide photo-grid.ts; aquí, lo que la rodea */
   --ui-grid-rail-width: 48px; /* el raíl de años, a la derecha */
   --ui-face-size: 112px; /* la cara redonda de una persona */
+  --ui-face-size-sm: 32px; /* la de la lista para elegir a una persona */
   --ui-album-header-cover: 120px; /* la portada de un álbum abierto */
   --ui-player-height: 64px; /* el reproductor, a lo ancho de la ventana */
   --ui-player-art: 44px; /* su portada */

@@ -3515,7 +3515,7 @@ function syncGridUploads() {
 
 /** A person without a name goes by its ID: «Sin nombre». */
 function personName(folder: VirtualFolder): string {
-  return folder.name === folder.key.replace(/^label:/, "") ? "Sin nombre" : folder.name;
+  return personUnnamed(folder) ? "Sin nombre" : folder.name;
 }
 
 /**
@@ -3538,15 +3538,13 @@ function cutFace(image: HTMLImageElement, box: FaceBox) {
   image.classList.add("is-cut");
 }
 
-function renderPersonCell(cell: HTMLElement, entry: VirtualEntry) {
-  const folder = entry.folder;
-  const name = personName(folder);
-  cell.classList.add("person-cell");
-  cell.setAttribute("aria-label", `${name}, ${plural(folder.files, "foto", "fotos")}`);
+/** A person's round picture: the face cut out of the large cover; without
+ * one, the cover as it is. One that doesn't load (an expired link) falls
+ * back to the cover, whole, and that to the icon. */
+function personFace(folder: VirtualFolder, className: string, size: "md" | "lg" | null = "lg"): HTMLElement {
   const face = document.createElement("span");
-  face.className = "person-cell__face";
-  face.appendChild(icon("user-round", "lg"));
-  // The face cut out of the large cover; without one, the cover as it is.
+  face.className = className;
+  face.appendChild(icon("user-round", size ?? undefined));
   const cut = !!(folder.face && folder.preview);
   const url = cut ? folder.preview : folder.thumbnail;
   if (url) {
@@ -3567,6 +3565,15 @@ function renderPersonCell(cell: HTMLElement, entry: VirtualEntry) {
     image.src = url;
     face.appendChild(image);
   }
+  return face;
+}
+
+function renderPersonCell(cell: HTMLElement, entry: VirtualEntry) {
+  const folder = entry.folder;
+  const name = personName(folder);
+  cell.classList.add("person-cell");
+  cell.setAttribute("aria-label", `${name}, ${plural(folder.files, "foto", "fotos")}`);
+  const face = personFace(folder, "person-cell__face");
   const title = document.createElement("strong");
   title.className = "grid-caption__title";
   title.textContent = name;
@@ -4513,6 +4520,12 @@ function updateSelection() {
   bar.classList.toggle("hidden", !entries.length);
   const show = (id: string, shown: boolean) => $(id).classList.toggle("hidden", !shown);
   for (const id of ["#selection-download", "#selection-move", "#selection-trash"]) show(id, kind === "files");
+  // Inside a person, with photos selected: «Es otra persona…», «No es esta persona».
+  const person = kind === "files" && !!personShown() && entries.length > 0 && entries.every((entry) => entry.kind === "file");
+  for (const id of ["#selection-other-person", "#selection-not-person"]) {
+    show(id, person);
+    ($(id) as HTMLButtonElement).disabled = peopleBusy;
+  }
   // ⋯ only when it has something (several folders: nothing beyond the bar's).
   show("#selection-more", kind === "files" && entries.length > 0 && selectionMoreMenu().length > 0);
   show("#selection-restore", kind === "trash");
@@ -4748,6 +4761,10 @@ function selectionMenu(): MenuEntry[] {
     });
   }
   if (items.length) items.push("separator");
+  // Inside a person: its photos are someone else, or nobody it knows.
+  if (personShown() && files.length && files.length === entries.length) {
+    items.push(...personPhotosMenu(files), "separator");
+  }
   if (entries.length === 1) {
     const entry = entries[0];
     const why = cantAddress(entry);
@@ -4883,7 +4900,9 @@ function viewSelectionMenu(): MenuEntry[] {
 /** A row's menu: a virtual row's (open it), or the selection's, with the
  * row in it (it alone, if it wasn't). */
 function rowMenu(entry: Entry): MenuEntry[] {
-  if (entry.kind === "virtual") return [{ label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(entry) }];
+  if (entry.kind === "virtual") {
+    return isPerson(entry) ? personMenu(entry) : [{ label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(entry) }];
+  }
   if (!state.selected.has(entry.key)) {
     state.selected = new Set([entry.key]);
     state.anchor = entry.key;
@@ -9233,7 +9252,9 @@ let renaming: FolderEntry | FileEntry | null = null;
 function openRename(entry: FolderEntry | FileEntry) {
   if (cantAddress(entry)) return;
   renaming = entry;
+  namingPerson = null;
   $("#rename-title").textContent = entry.kind === "folder" ? "Renombrar carpeta" : "Renombrar archivo";
+  $("#rename-ok").textContent = "Renombrar";
   $("#rename-where").textContent = `«${entry.name}»`;
   const input = $("#rename-name") as HTMLInputElement;
   input.value = entry.name;
@@ -9248,10 +9269,15 @@ function openRename(entry: FolderEntry | FileEntry) {
 function hideRename() {
   $("#rename-modal").classList.add("hidden");
   renaming = null;
+  namingPerson = null;
 }
 
 async function submitRename(event: SubmitEvent) {
   event.preventDefault();
+  if (namingPerson) {
+    await submitPersonName(namingPerson);
+    return;
+  }
   const entry = renaming;
   if (!entry) return;
   const name = ($("#rename-name") as HTMLInputElement).value.trim();
@@ -9971,6 +9997,473 @@ async function switchFaces(on: boolean) {
   } finally {
     facesBusy = false;
     renderFaces();
+  }
+}
+
+// ---------- People, changed in the service ----------
+//
+// As the service's website does (`labels rename|merge|add|remove|cover`:
+// people.rs; from danielperez9430's PR #4). Personas' menu names a person
+// or merges it into another; inside a person, the selection's bar and menu
+// move photos to another person, take them out of this one, or make one
+// its picture. Nothing of Personas is kept (each listing is a `labels`
+// run): the views are listed again afterwards.
+
+/** A person's, place's or moment's label ID (`label:<id>`). */
+function labelIdOf(folder: VirtualFolder): string {
+  return folder.key.replace(/^label:/, "");
+}
+
+/** A person of Personas. */
+function isPerson(entry: VirtualEntry): boolean {
+  return entry.folder.kind === "label-people";
+}
+
+/** One the service hasn't named: it goes by its ID. */
+function personUnnamed(folder: VirtualFolder): boolean {
+  return folder.name === labelIdOf(folder);
+}
+
+/** The person open (its label ID), or null. */
+function personShown(crumb: Crumb = currentCrumb()): string | null {
+  const view = crumb.virtual ?? "";
+  return crumb.group === "label-people" && view.startsWith("label:") ? view.slice("label:".length) : null;
+}
+
+/** A change to people on its way: no other is asked for until it ends, so
+ * a double click or Enter twice never sends one twice (people.rs refuses
+ * a second one too). */
+let peopleBusy = false;
+
+function setPeopleBusy(busy: boolean) {
+  peopleBusy = busy;
+  updateSelection();
+}
+
+/** The selected photos and videos, when only those are selected. */
+function selectedFiles(): FileEntry[] {
+  const entries = selectedEntries();
+  return entries.every((entry) => entry.kind === "file") ? (entries as FileEntry[]) : [];
+}
+
+function fileIdsOf(entries: FileEntry[]): number[] {
+  return entries.map((entry) => entry.file.normal_id).filter((id): id is number => id != null);
+}
+
+/** «esta foto», «estas 3 fotos», «estos 2 vídeos». */
+function thesePhotos(entries: FileEntry[]): string {
+  const videos = entries.filter((entry) => VIDEO_NAME.test(entry.name)).length;
+  const count = entries.length;
+  if (count === 1) return videos ? "este vídeo" : "esta foto";
+  if (videos === count) return `estos ${count} vídeos`;
+  return videos ? `estas ${count} fotos y vídeos` : `estas ${count} fotos`;
+}
+
+/** «Movida», «Movido» (a video), «3 fotos movidas», «2 vídeos movidos». */
+function donePhotos(entries: FileEntry[], photo: string, video: string, photos: string, videos: string): string {
+  const allVideos = entries.every((entry) => VIDEO_NAME.test(entry.name));
+  const one = allVideos ? video : photo;
+  if (entries.length === 1) return `${one.charAt(0).toUpperCase()}${one.slice(1)}`;
+  return allVideos ? `${entries.length} vídeos ${videos}` : `${entries.length} fotos ${photos}`;
+}
+
+/** A person's menu in Personas: open it, name it, or say who else it is. */
+function personMenu(entry: VirtualEntry): MenuEntry[] {
+  return [
+    { label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(entry) },
+    "separator",
+    {
+      label: personUnnamed(entry.folder) ? "Ponerle nombre…" : "Cambiar el nombre…",
+      icon: "pencil",
+      disabled: peopleBusy,
+      run: () => openPersonName(entry),
+    },
+    { label: "Es la misma persona que…", icon: "users-round", disabled: peopleBusy, run: () => openMergePeople(entry) },
+  ];
+}
+
+/** Inside a person, for the selected photos: what the service's website
+ * offers on them. */
+function personPhotosMenu(files: FileEntry[]): MenuEntry[] {
+  const items: MenuEntry[] = [];
+  if (files.length === 1 && IMAGE_NAME.test(files[0].name)) {
+    const file = files[0];
+    items.push({ label: "Usar como foto principal", icon: "circle-user-round", disabled: peopleBusy, run: () => void setPersonCover(file) });
+  }
+  items.push(
+    { label: "Es otra persona…", icon: "user-round-search", inBar: true, disabled: peopleBusy, run: () => openMoveToPerson(files) },
+    { label: "No es esta persona", icon: "user-round-x", inBar: true, disabled: peopleBusy, run: () => void removeFromPerson(files) },
+  );
+  return items;
+}
+
+// «Ponerle nombre» / «Cambiar el nombre»: the dialog of Renombrar.
+
+let namingPerson: VirtualEntry | null = null;
+
+function openPersonName(entry: VirtualEntry) {
+  if (peopleBusy) return;
+  renaming = null;
+  namingPerson = entry;
+  const unnamed = personUnnamed(entry.folder);
+  $("#rename-title").textContent = unnamed ? "Ponerle nombre" : "Cambiar el nombre";
+  $("#rename-where").textContent = `Se guarda en ${serviceName()}. Si lo dejas vacío, se queda sin nombre.`;
+  $("#rename-ok").textContent = "Guardar";
+  const input = $("#rename-name") as HTMLInputElement;
+  input.value = unnamed ? "" : entry.folder.name;
+  $("#rename-error").textContent = "";
+  $("#rename-modal").classList.remove("hidden");
+  input.focus();
+  input.select();
+}
+
+async function submitPersonName(entry: VirtualEntry) {
+  if (peopleBusy) return;
+  const name = ($("#rename-name") as HTMLInputElement).value.trim().replace(/\s+/g, " ");
+  const error = $("#rename-error");
+  const before = personUnnamed(entry.folder) ? "" : entry.folder.name;
+  if (name === before) {
+    hideRename();
+    return;
+  }
+  if ([...name].length > 100) {
+    error.textContent = "El nombre puede tener como mucho 100 caracteres.";
+    return;
+  }
+  const button = $("#rename-ok") as HTMLButtonElement;
+  button.disabled = true;
+  button.textContent = "Guardando…";
+  error.textContent = "";
+  setPeopleBusy(true);
+  try {
+    await invoke("rename_person", { id: labelIdOf(entry.folder), name });
+    hideRename();
+    namePersonInView(entry.folder, name);
+    toast(
+      name ? (before ? `«${before}» ahora se llama «${name}»` : `Ahora se llama «${name}»`) : `«${before}» ya no tiene nombre`,
+      "success",
+    );
+  } catch (err) {
+    const message = String(err);
+    if (isSessionError(message)) {
+      hideRename();
+      reportError(err);
+    } else {
+      error.textContent = message.split("\n")[0];
+      error.title = message;
+    }
+  } finally {
+    setPeopleBusy(false);
+    button.disabled = false;
+    button.textContent = "Guardar";
+  }
+}
+
+/** The new name at once, in Personas and in the path if it's open. */
+function namePersonInView(folder: VirtualFolder, name: string) {
+  const shown = name || labelIdOf(folder);
+  for (const listed of state.listing?.virtual_folders ?? []) {
+    if (listed.key === folder.key) listed.name = shown;
+  }
+  for (const crumb of state.stack) {
+    if (crumb.virtual === folder.key) crumb.name = shown;
+  }
+  entriesCache.listing = null;
+  renderPathbar();
+  renderListing();
+}
+
+// «Es la misma persona que…» and «Es otra persona…»: a person to pick.
+
+interface PersonPick {
+  title: string;
+  what: string;
+  ok: string;
+  working: string;
+  /** What choosing `other` will do, said under the list. */
+  outcome: (other: VirtualFolder) => string;
+  /** Asked before (a merge can't be undone): false, nothing is done. */
+  confirm?: (other: VirtualFolder) => Promise<boolean>;
+  run: (other: VirtualFolder) => Promise<void>;
+}
+
+const picker = {
+  pick: null as PersonPick | null,
+  people: [] as VirtualFolder[],
+  chosen: null as VirtualFolder | null,
+  /** From the OK to the end of what it does: nothing else is picked or sent. */
+  busy: false,
+  seq: 0,
+};
+
+/** The people `pick` offers: `people`, or what they load into. */
+async function openPersonPicker(pick: PersonPick, people: VirtualFolder[] | Promise<VirtualFolder[]>) {
+  if (peopleBusy || picker.busy) return;
+  const seq = ++picker.seq;
+  Object.assign(picker, { pick, people: [], chosen: null });
+  $("#person-title").textContent = pick.title;
+  $("#person-what").textContent = pick.what;
+  $("#person-outcome").textContent = "";
+  $("#person-error").textContent = "";
+  const filter = $("#person-filter") as HTMLInputElement;
+  filter.value = "";
+  filter.classList.add("hidden");
+  renderPickerButtons();
+  const list = $("#person-list");
+  list.replaceChildren();
+  list.dataset.empty = "Cargando personas…";
+  $("#person-modal").classList.remove("hidden");
+  try {
+    const loaded = await people;
+    if (seq !== picker.seq) return;
+    picker.people = loaded;
+  } catch (error) {
+    if (seq !== picker.seq) return;
+    list.dataset.empty = "";
+    $("#person-error").textContent = String(error).split("\n")[0];
+    return;
+  }
+  // Many people: a field to find one by name.
+  filter.classList.toggle("hidden", picker.people.length <= 8);
+  renderPersonOptions();
+  // Into the list (or its field) once there is one, unless the focus went
+  // somewhere in the dialog on purpose.
+  const active = document.activeElement;
+  if (active === $("#person-modal") || active === $("#person-cancel") || !$("#person-modal").contains(active)) {
+    (filter.classList.contains("hidden") ? list.querySelector<HTMLInputElement>("input") : filter)?.focus();
+  }
+}
+
+function renderPickerButtons() {
+  const pick = picker.pick;
+  const ok = $("#person-ok") as HTMLButtonElement;
+  ok.disabled = !picker.chosen || picker.busy;
+  setText(ok, pick ? (picker.busy ? pick.working : pick.ok) : "");
+  ($("#person-cancel") as HTMLButtonElement).disabled = picker.busy;
+  ($("#person-pick") as HTMLFieldSetElement).disabled = picker.busy;
+  ($("#person-filter") as HTMLInputElement).disabled = picker.busy;
+  $("#person-modal").setAttribute("aria-busy", String(picker.busy));
+}
+
+function renderPersonOptions() {
+  const list = $("#person-list");
+  const filter = normalize(($("#person-filter") as HTMLInputElement).value.trim());
+  const shown = picker.people.filter((folder) => !filter || normalize(personName(folder)).includes(filter));
+  list.dataset.empty = picker.people.length ? "Nadie se llama así." : "No hay otras personas.";
+  list.replaceChildren(
+    ...shown.map((folder) => {
+      const option = document.createElement("label");
+      option.className = "person-option";
+      const chosen = picker.chosen?.key === folder.key;
+      option.classList.toggle("is-chosen", chosen);
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "person-pick";
+      radio.value = folder.key;
+      radio.className = "sr-only";
+      radio.checked = chosen;
+      radio.addEventListener("change", () => choosePerson(folder));
+      // Intro on the chosen one does what OK does.
+      radio.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        if (picker.chosen?.key !== folder.key) choosePerson(folder);
+        void submitPersonPick();
+      });
+      const name = document.createElement("span");
+      name.className = "person-option__name";
+      name.textContent = personName(folder);
+      const count = document.createElement("span");
+      count.className = "person-option__count";
+      count.textContent = plural(folder.files, "foto", "fotos");
+      option.append(radio, personFace(folder, "person-option__face", null), name, count);
+      return option;
+    }),
+  );
+}
+
+function choosePerson(folder: VirtualFolder) {
+  if (picker.busy || !picker.pick) return;
+  picker.chosen = folder;
+  for (const option of document.querySelectorAll<HTMLElement>("#person-list .person-option")) {
+    option.classList.toggle("is-chosen", option.querySelector("input")?.value === folder.key);
+  }
+  $("#person-outcome").textContent = picker.pick.outcome(folder);
+  $("#person-error").textContent = "";
+  renderPickerButtons();
+}
+
+async function submitPersonPick() {
+  const { pick, chosen } = picker;
+  if (!pick || !chosen || picker.busy || peopleBusy) return;
+  picker.busy = true;
+  const error = $("#person-error");
+  error.textContent = "";
+  let done = false;
+  try {
+    // While it asks, the OK can't be pressed again either.
+    ($("#person-ok") as HTMLButtonElement).disabled = true;
+    if (pick.confirm && !(await pick.confirm(chosen))) return;
+    renderPickerButtons();
+    setPeopleBusy(true);
+    await pick.run(chosen);
+    done = true;
+  } catch (err) {
+    const message = String(err);
+    if (isSessionError(message)) {
+      done = true;
+      reportError(err);
+    } else {
+      error.textContent = message.split("\n")[0];
+      error.title = message;
+    }
+  } finally {
+    picker.busy = false;
+    if (peopleBusy) setPeopleBusy(false);
+    renderPickerButtons();
+  }
+  if (done) hidePersonPicker();
+}
+
+function hidePersonPicker() {
+  // Not while it runs: it could be started again.
+  if (picker.busy) return;
+  $("#person-modal").classList.add("hidden");
+  picker.seq++;
+  Object.assign(picker, { pick: null, people: [], chosen: null });
+}
+
+/** The people of Personas as they are now, but `except` (its label ID),
+ * the ones with most photos first. */
+async function otherPeople(except: string): Promise<VirtualFolder[]> {
+  const listing =
+    currentCrumb().virtual === PEOPLE.virtual && state.listing
+      ? state.listing
+      : await invoke<LogicalListing>("list_dir", { folderId: null, path: "/", virtualPath: PEOPLE.virtual, fresh: false });
+  return listing.virtual_folders
+    .filter((folder) => folder.kind === "label-people" && labelIdOf(folder) !== except)
+    .sort((a, b) => b.files - a.files);
+}
+
+/** «Es la misma persona que…»: the two become one. The one with a name
+ * stays (the one picked, if both have one), so no name is lost. */
+function openMergePeople(entry: VirtualEntry) {
+  const person = entry.folder;
+  const name = personName(person);
+  const merged = (other: VirtualFolder) => {
+    const keepThis = !personUnnamed(person) && personUnnamed(other);
+    return keepThis ? { from: other, into: person } : { from: person, into: other };
+  };
+  void openPersonPicker(
+    {
+      title: "Es la misma persona que…",
+      what: `Elige quién es «${name}»: sus ${plural(person.files, "foto", "fotos")} y las de esa persona quedarán juntas.`,
+      ok: "Fusionar…",
+      working: "Fusionando…",
+      outcome: (other) => {
+        const { into } = merged(other);
+        return `Quedará una sola persona, «${personName(into)}», con ${plural(person.files + other.files, "foto", "fotos")}. ${serviceShort()} no permite deshacerlo.`;
+      },
+      confirm: (other) => {
+        const { into } = merged(other);
+        return confirm(
+          `¿Fusionar «${name}» y «${personName(other)}»? Quedará una sola persona, «${personName(into)}», con las fotos de las dos. ${serviceShort()} no permite deshacerlo.`,
+          { title: "Es la misma persona", kind: "warning", okLabel: "Fusionar", cancelLabel: "Cancelar" },
+        );
+      },
+      run: async (other) => {
+        const { from, into } = merged(other);
+        await invoke("merge_people", { ids: [labelIdOf(from)], into: labelIdOf(into) });
+        // At once in Personas; then as the service lists it.
+        if (state.listing && currentCrumb().virtual === PEOPLE.virtual) {
+          state.listing.virtual_folders = state.listing.virtual_folders.filter((folder) => folder.key !== from.key);
+          const kept = state.listing.virtual_folders.find((folder) => folder.key === into.key);
+          if (kept) kept.files += from.files;
+          entriesCache.listing = null;
+          renderListing();
+        }
+        toast(`«${name}» y «${personName(other)}» ya son la misma persona`, "success");
+        if (currentCrumb().virtual === PEOPLE.virtual) void refresh({ fresh: true });
+      },
+    },
+    otherPeople(labelIdOf(person)),
+  );
+}
+
+/** «Es otra persona…»: the selected photos, to another person. */
+function openMoveToPerson(files: FileEntry[]) {
+  const person = personShown();
+  if (!person || !files.length) return;
+  const name = currentCrumb().name;
+  const what = thesePhotos(files);
+  const many = files.length > 1;
+  void openPersonPicker(
+    {
+      title: "Es otra persona",
+      what: `¿Quién sale en ${what}? ${many ? "Pasarán" : "Pasará"} a la persona que elijas y ${many ? "saldrán" : "saldrá"} de «${name}».`,
+      ok: "Mover",
+      working: "Moviendo…",
+      outcome: (other) => `${what.charAt(0).toUpperCase()}${what.slice(1)} ${many ? "pasarán" : "pasará"} de «${name}» a «${personName(other)}».`,
+      run: async (other) => {
+        await takeOutOfPerson(files, () =>
+          invoke("move_to_person", { from: person, to: labelIdOf(other), files: fileIdsOf(files) }),
+        );
+        toast(`${donePhotos(files, "movida", "movido", "movidas", "movidos")} a «${personName(other)}»`, "success");
+      },
+    },
+    otherPeople(person),
+  );
+}
+
+/** Run `change`, which takes `files` out of the person open: they go from
+ * the view at once, and come back (still selected) if it fails. */
+async function takeOutOfPerson(files: FileEntry[], change: () => Promise<unknown>) {
+  const view = crumbKey(currentCrumb());
+  const keys = new Set(files.map((entry) => entry.key));
+  rememberRemovals(view, keys);
+  removeEntriesFromView(view, keys);
+  state.selected.clear();
+  try {
+    await change();
+  } catch (error) {
+    forgetRemovals(view, keys);
+    if (crumbKey(currentCrumb()) === view) for (const key of keys) state.selected.add(key);
+    throw error;
+  } finally {
+    if (crumbKey(currentCrumb()) === view) void refresh({ fresh: true });
+  }
+}
+
+/** «No es esta persona»: the selected photos, out of the person open
+ * (they stay in their folders). */
+async function removeFromPerson(files: FileEntry[]) {
+  const person = personShown();
+  if (!person || !files.length || peopleBusy) return;
+  const name = currentCrumb().name;
+  setPeopleBusy(true);
+  try {
+    await takeOutOfPerson(files, () => invoke("remove_from_person", { id: person, files: fileIdsOf(files) }));
+    toast(`${donePhotos(files, "quitada", "quitado", "quitadas", "quitados")} de «${name}»`, "success");
+  } catch (error) {
+    reportError(error);
+  } finally {
+    setPeopleBusy(false);
+  }
+}
+
+/** «Usar como foto principal»: the person's picture in Personas. */
+async function setPersonCover(file: FileEntry) {
+  const person = personShown();
+  if (!person || file.file.normal_id == null || peopleBusy) return;
+  const name = currentCrumb().name;
+  setPeopleBusy(true);
+  try {
+    await invoke("set_person_cover", { id: person, file: file.file.normal_id });
+    toast(`Es la foto principal de «${name}»`, "success");
+  } catch (error) {
+    reportError(error);
+  } finally {
+    setPeopleBusy(false);
   }
 }
 
@@ -10715,6 +11208,7 @@ function closeDialogs() {
     hideFolderModal();
     hideRename();
     hideMove();
+    hidePersonPicker();
     hideShare();
     hidePhotos();
     if (state.session?.logged_in) hideLoginModal();
@@ -11301,6 +11795,22 @@ async function bootstrap() {
   $("#rename-form").addEventListener("submit", (event) => void submitRename(event as SubmitEvent));
   $("#rename-cancel").addEventListener("click", hideRename);
   $("#move-cancel").addEventListener("click", hideMove);
+  $("#person-cancel").addEventListener("click", hidePersonPicker);
+  $("#person-ok").addEventListener("click", () => void submitPersonPick());
+  $("#person-filter").addEventListener("input", renderPersonOptions);
+  $("#person-filter").addEventListener("keydown", (event) => {
+    // Intro in the field: the only one left is the one chosen.
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const options = $("#person-list").querySelectorAll<HTMLInputElement>("input");
+    if (options.length !== 1) return;
+    options[0].focus();
+    const folder = picker.people.find((person) => person.key === options[0].value);
+    if (folder) choosePerson(folder);
+    options[0].checked = true;
+  });
+  $("#selection-other-person").addEventListener("click", () => openMoveToPerson(selectedFiles()));
+  $("#selection-not-person").addEventListener("click", () => void removeFromPerson(selectedFiles()));
   $("#move-ok").addEventListener("click", () => void submitMove());
   $("#share-copy").addEventListener("click", () => void copyFrom($("#share-url") as HTMLInputElement));
   $("#share-close").addEventListener("click", hideShare);

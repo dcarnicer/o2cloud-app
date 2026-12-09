@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 15:37",
+  "generated": "2026-12-09 18:00",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -1099,6 +1099,36 @@
     "79-actividad-espera-servicio": {
       "title": "Actividad con sesión de Movistar Cloud: los trabajos de O2 Cloud esperan a una sesión de O2 Cloud (sin «Reintentar»), y el de Movistar Cloud sigue",
       "scope": "#activity",
+      "violations": [],
+      "incomplete": []
+    },
+    "80-persona-menu-menu": {
+      "title": "El menú de una persona en Personas: «Cambiar el nombre…» y «Es la misma persona que…»; el nombre se guarda en O2 (menu)",
+      "scope": "#menu",
+      "violations": [],
+      "incomplete": []
+    },
+    "80-persona-menu-nombre": {
+      "title": "El menú de una persona en Personas: «Cambiar el nombre…» y «Es la misma persona que…»; el nombre se guarda en O2 (nombre)",
+      "scope": "#rename-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "81-persona-fusionar": {
+      "title": "«Es la misma persona que…»: elegir a quién, con el teclado; lo que quedará; una confirmación; y una sola fusión",
+      "scope": "#person-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "82-persona-fotos-barra": {
+      "title": "Dentro de una persona, con fotos elegidas: «Es otra persona…» y «No es esta persona» en la barra de estado; la de una foto, en su menú (barra)",
+      "scope": "#statusbar",
+      "violations": [],
+      "incomplete": []
+    },
+    "83-persona-mover-falla": {
+      "title": "«Es otra persona…» cuando O2 no las quita de esta: el diálogo lo dice y las fotos vuelven a la vista",
+      "scope": "#person-modal",
       "violations": [],
       "incomplete": []
     }

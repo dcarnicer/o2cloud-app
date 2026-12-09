@@ -252,6 +252,14 @@
               <button id="selection-download" class="secondary-btn small" type="button" title="Descargar lo seleccionado">
                 <span data-icon="download"></span>Descargar
               </button>
+              <!-- Inside a person (Personas): its photos are someone else's, or
+                   nobody it knows (main.ts, personPhotosMenu). -->
+              <button id="selection-other-person" class="secondary-btn small hidden" type="button" title="Pasar lo seleccionado a otra persona">
+                <span data-icon="user-round-search"></span>Es otra persona…
+              </button>
+              <button id="selection-not-person" class="secondary-btn small hidden" type="button" title="Quitar lo seleccionado de esta persona">
+                <span data-icon="user-round-x"></span>No es esta persona
+              </button>
               <button id="selection-move" class="secondary-btn small" type="button" title="Mover lo seleccionado a otra carpeta">
                 <span data-icon="folder-input"></span>Mover a…
               </button>
@@ -442,6 +450,27 @@
         <div class="modal-actions">
           <button id="move-cancel" type="button" class="secondary-btn">Cancelar</button>
           <button id="move-ok" type="button" class="primary-btn">Mover aquí</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- «Es la misma persona que…» and «Es otra persona…»: a person to pick
+         (main.ts, openPersonPicker). The people are radios: one Tab stop,
+         the arrows go from one to the next, Intro does what OK does. -->
+    <div id="person-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="person-title" aria-describedby="person-what">
+      <div class="modal-card wide">
+        <h2 id="person-title">Es la misma persona que…</h2>
+        <p id="person-what" class="muted"></p>
+        <input id="person-filter" class="text-input person-filter hidden" type="search" placeholder="Buscar por nombre" aria-label="Buscar una persona por su nombre" autocomplete="off" spellcheck="false" />
+        <fieldset id="person-pick" class="person-pick">
+          <legend class="sr-only">Personas</legend>
+          <div id="person-list" class="person-list"></div>
+        </fieldset>
+        <p id="person-outcome" class="person-outcome" aria-live="polite"></p>
+        <div id="person-error" class="login-status error" role="alert"></div>
+        <div class="modal-actions">
+          <button id="person-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="person-ok" type="button" class="primary-btn" disabled>Fusionar…</button>
         </div>
       </div>
     </div>

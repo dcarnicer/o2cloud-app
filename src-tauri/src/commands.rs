@@ -209,6 +209,26 @@ async fn for_library_service<T>(
     }
 }
 
+/// Run the front's `work` for the account on show: the session's service
+/// as the last `status` said (`cli::for_service`). A session that has
+/// become the other service's since (a login to it in a terminal, before
+/// the window loaded again) is refused and said so: this account's IDs are
+/// never sent to the other one. Without a `status` yet, as it is.
+pub(crate) async fn for_shown_service<T>(
+    state: &AppState,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let Some(service) = state.service() else {
+        return work.await;
+    };
+    let (result, other_service) = cli::for_service(service, work).await;
+    if other_service {
+        Err(session_of_another_service())
+    } else {
+        result
+    }
+}
+
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -373,7 +393,7 @@ async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String
 /// `cli::for_service`) with a session of the other stops here too, and
 /// waits for its service: the `status` has also told the queue, which
 /// stops the jobs of the other service.
-async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
+pub(crate) async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
     let status = fetch_session_status(app, cli_path).await?;
     if let (Some(run), Some(session)) = (cli::run_service(), status.service)
         && run != session

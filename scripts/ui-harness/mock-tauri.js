@@ -476,6 +476,17 @@
     return list;
   }
 
+  /** `labels remove`: takes those photos out of a person. */
+  function takeFromPerson(id, out) {
+    const found = findLabel(id);
+    if (found?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
+    const gone = new Set(out.map(Number));
+    const list = labelFiles(String(id)).filter((f) => !gone.has(f.normal_id));
+    labelFileCache.set(String(id), list);
+    found.label.files = list.length;
+    return null;
+  }
+
   // ---------- Listados ----------
 
   const listing = (extra) => ({ path: "/", folders: [], files: [], warnings: [], virtual_folders: [], stale: false, ...extra });
@@ -828,6 +839,43 @@
         .filter((f) => IMAGE.test(f.name))
         .slice(0, 40)
         .map((f) => ({ id: f.normal_id, name: f.name, date: f.date, preview: sceneSvg(f.normal_id, 1440, 1080) })),
+    // People changed in the service (people.rs, `labels rename|merge|add|
+    // remove|cover`): the fixture's people change as O2 would change them.
+    rename_person: ({ id, name }) => {
+      const found = findLabel(id);
+      if (found?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
+      found.label.name = name.trim().replace(/\s+/g, " ");
+      return null;
+    },
+    merge_people: ({ ids, into }) => {
+      const target = findLabel(into);
+      if (target?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
+      for (const id of ids) {
+        const found = findLabel(id);
+        if (found?.kind !== "people" || String(id) === String(into)) continue;
+        target.label.files += found.label.files;
+        F.labels.people = F.labels.people.filter((l) => l !== found.label);
+        labelFileCache.delete(String(id));
+      }
+      labelFileCache.delete(String(into));
+      return null;
+    },
+    remove_from_person: ({ id, files: out }) => takeFromPerson(id, out),
+    move_to_person: ({ from, to, files: moved }) => {
+      const target = findLabel(to);
+      if (target?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
+      const list = labelFiles(String(to));
+      for (const id of moved) {
+        const file = files.get(Number(id))?.file;
+        if (file && !list.includes(file)) list.push(file);
+      }
+      target.label.files = list.length;
+      return takeFromPerson(from, moved);
+    },
+    set_person_cover: ({ id }) => {
+      if (findLabel(id)?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
+      return null;
+    },
     music_tracks: tracks,
     // `media videos --json`: how long each video lasts (from its ID).
     video_durations: () => {
