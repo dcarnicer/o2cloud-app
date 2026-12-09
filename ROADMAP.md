@@ -1,6 +1,9 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.0.0, publicada (9 dic 2026)
+## Ahora: Cúmulo 1.0.1, publicada (9 dic 2026)
+
+La 1.0.1 solo corrige que Cúmulo es para O2 Cloud, no para Movistar Cloud. Lo que
+trajo la 1.0.0:
 
 La rama `cli-v2-ux` (desde el 7 dic 2026) pasó a `main` y salió entera como
 **Cúmulo 1.0.0**. En macOS se probó con el borrador la actualización desde la

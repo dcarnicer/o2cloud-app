@@ -1345,6 +1345,10 @@ para O2 Cloud» en el inicio de sesión, Ajustes, la descripción del paquete y 
 documentación; los README dicen que Movistar Cloud no se puede usar. Pregunta al CLI
 por Movistar Cloud: [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99).
 
+- [x] Publicada el 9 dic: el `latest.json` público da la 1.0.1; borrador verificado
+      (13 archivos con sus sumas, firmas, `.deb` «Cliente para O2 Cloud»).
+- [ ] Actualizar desde la app de 1.0.0 a 1.0.1 con el actualizador de verdad: sin
+      segunda copia, la cola y la sesión siguen, sin pedir el llavero (mismo CLI).
 - [x] `cargo test` (219), `npm run build`; arnés: cambian solo el inicio de sesión
       y Ajustes (el texto), y el diálogo de Fotos, que salía distinto también sin
       este cambio (una fila de filtros desplazada unos píxeles; el código no ha
