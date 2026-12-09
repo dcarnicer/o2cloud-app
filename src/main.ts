@@ -11483,11 +11483,13 @@ async function bootstrap() {
 
   try {
     state.settings = await invoke<Settings>("get_settings");
+    // The theme the backend keeps, kept here too for the next start
+    // (without it, the one public/theme.js applied stays).
+    applyTheme(state.settings.theme);
   } catch {
     // defaults
   }
   settingsLoaded = true;
-  applyTheme(state.settings.theme);
   renderPlaces();
 
   try {
