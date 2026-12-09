@@ -38,6 +38,14 @@
   font-size: var(--ui-font-size-md);
 }
 
+/* A field's control with a button after it (Ajustes: the slideshow's
+   music and its «Escuchar»). */
+.field-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+}
+
 .field input:not([type="checkbox"]) {
   width: 120px;
   height: var(--ui-control-height-md);

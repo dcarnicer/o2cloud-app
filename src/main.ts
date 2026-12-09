@@ -952,6 +952,91 @@ function showSettings() {
 
 function hideSettings() {
   $("#settings-modal").classList.add("hidden");
+  stopMusicPreview();
+}
+
+// ---------- Ajustes: listening to the slideshow's music ----------
+
+/** The slideshow's music, played from Ajustes to choose it (from PR #4). */
+let musicPreview: HTMLAudioElement | null = null;
+/** The preview paused Música's player: it goes on when the preview stops. */
+let previewPausedPlayer = false;
+
+function musicPreviewPlaying(): boolean {
+  return !!musicPreview && !musicPreview.paused;
+}
+
+/** The preview's button: «Escuchar» or «Pausar», and off with no music. */
+function renderMusicPreview() {
+  const button = $("#slideshow-music-preview") as HTMLButtonElement;
+  const none = ($("#slideshow-music") as HTMLSelectElement).value === "none";
+  const playing = musicPreviewPlaying();
+  const glyph = playing ? "pause" : "play";
+  button.disabled = none;
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.replaceChildren(icon(glyph));
+  }
+  const label = none ? "Sin música" : playing ? "Pausar la música" : "Escuchar la música";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+/** Play the chosen music from its start, or stop it. */
+function toggleMusicPreview() {
+  const track = ($("#slideshow-music") as HTMLSelectElement).value;
+  if (musicPreviewPlaying() || track === "none") {
+    stopMusicPreview();
+    return;
+  }
+  stopMusicPreview(false);
+  // One music at a time: Música's song waits (as in the slideshow).
+  const player = playerAudio();
+  if (!player.paused) {
+    player.pause();
+    previewPausedPlayer = true;
+  }
+  const audio = new Audio(`/music/${track}.mp3`);
+  // As loud as the slideshow plays it.
+  audio.volume = 0.6;
+  audio.addEventListener("play", renderMusicPreview);
+  audio.addEventListener("pause", renderMusicPreview);
+  audio.addEventListener("ended", () => {
+    if (musicPreview === audio) stopMusicPreview();
+  });
+  musicPreview = audio;
+  audio.play().catch(() => {
+    if (musicPreview === audio) stopMusicPreview();
+  });
+  renderMusicPreview();
+}
+
+/** Another music chosen: it plays instead, if one was playing. */
+function changeMusicPreview() {
+  if (!musicPreviewPlaying()) {
+    renderMusicPreview();
+    return;
+  }
+  stopMusicPreview(false);
+  toggleMusicPreview();
+}
+
+/** Stop the preview (Ajustes closed, the button, its end), and let the
+ * song it paused go on (unless another music plays instead). */
+function stopMusicPreview(resumePlayer = true) {
+  const audio = musicPreview;
+  musicPreview = null;
+  if (audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  if (resumePlayer && previewPausedPlayer) {
+    previewPausedPlayer = false;
+    const player = playerAudio();
+    if (player.getAttribute("src")) void player.play().catch(() => updatePlayButton());
+  }
+  renderMusicPreview();
 }
 
 function anyModalOpen(): boolean {
@@ -10043,6 +10128,7 @@ async function switchFaces(on: boolean) {
 function populateSettings() {
   ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
   ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  renderMusicPreview();
   ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
   ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
   ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -11388,6 +11474,8 @@ async function bootstrap() {
   });
   $("#save-settings").addEventListener("click", () => void saveSettings());
   $("#save-speed").addEventListener("click", () => void saveSettings());
+  $("#slideshow-music-preview").addEventListener("click", toggleMusicPreview);
+  $("#slideshow-music").addEventListener("change", changeMusicPreview);
   numericSpeedInput($("#upload-limit") as HTMLInputElement);
   numericSpeedInput($("#download-limit") as HTMLInputElement);
   $("#settings-library-sync").addEventListener("click", () => void syncUploadLibrary(false));

@@ -1955,6 +1955,43 @@ export const scenarios = [
       await h.shot();
     },
   },
+  {
+    name: "ajustes-musica-escuchar",
+    title: "Ajustes › Música del pase de fotos: «Escuchar la música» suena y pasa a «Pausar la música»",
+    how: "⚙ → botón ▶ junto a «Música del pase de fotos»; luego «Sin música»; luego cerrar Ajustes.",
+    caveat: "Chrome sin cabeza la reproduce de verdad (sin altavoces). Con «Sin música» el botón queda apagado; al cerrar Ajustes se calla.",
+    parts: { "sin-musica": "con «Sin música» elegida: el botón apagado" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      const button = "#slideshow-music-preview";
+      const label = () => h.page.getAttribute(button, "aria-label");
+      if ((await label()) !== "Escuchar la música") throw new Error(`Al abrir: ${await label()}`);
+      await h.page.click(button);
+      await h.page.waitForFunction((b) => document.querySelector(b).getAttribute("aria-label") === "Pausar la música", button);
+      await h.page.hover(button);
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#settings-modal");
+      await h.page.selectOption("#slideshow-music", "none");
+      const off = await h.page.evaluate((b) => {
+        const node = document.querySelector(b);
+        return { disabled: node.disabled, label: node.getAttribute("aria-label") };
+      }, button);
+      if (!off.disabled || off.label !== "Sin música") throw new Error(`Con «Sin música»: ${JSON.stringify(off)}`);
+      await h.page.mouse.move(0, 0);
+      await h.wait(150);
+      await h.shot("sin-musica");
+      await h.page.selectOption("#slideshow-music", "bluebonnet");
+      await h.page.click(button);
+      await h.page.waitForFunction((b) => document.querySelector(b).getAttribute("aria-label") === "Pausar la música", button);
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#settings-modal.hidden", { state: "attached" });
+      const after = await label();
+      if (after !== "Escuchar la música") throw new Error(`Sigue sonando al cerrar Ajustes: ${after}`);
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

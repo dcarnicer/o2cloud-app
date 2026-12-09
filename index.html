@@ -503,14 +503,17 @@
             tamaño; si no, se comparan por nombre y tamaño, y su hash se guarda
             al terminar la subida.
           </p>
-          <label class="field">
-            <span>Música del pase de fotos</span>
-            <select id="slideshow-music">
-              <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
-              <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
-              <option value="none">Sin música</option>
-            </select>
-          </label>
+          <div class="field">
+            <label for="slideshow-music">Música del pase de fotos</label>
+            <span class="field-controls">
+              <select id="slideshow-music">
+                <option value="forget-me-not">Forget Me Not (piano, nostálgica)</option>
+                <option value="bluebonnet">Bluebonnet (piano, alegre)</option>
+                <option value="none">Sin música</option>
+              </select>
+              <button id="slideshow-music-preview" class="icon-btn" type="button" aria-label="Escuchar la música" title="Escuchar la música" data-icon="play"></button>
+            </span>
+          </div>
           <p class="help">Piezas de Kistol en dominio público (CC0), incluidas en la app.</p>
           <div class="modal-actions left">
             <button id="save-settings" class="primary-btn">Guardar</button>
