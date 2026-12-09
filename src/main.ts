@@ -10743,15 +10743,17 @@ function cantAddress(entry: FolderEntry | FileEntry): string | null {
   return null;
 }
 
-/** What the CLI takes for an entry: its ID, or a file in parts by its path
- * (the CLI then acts on every part). */
-function addressOf(entry: FolderEntry | FileEntry): { id: number; splitPath: string | null } {
-  if (entry.kind === "folder") return { id: entry.folder.id, splitPath: null };
+/** What the CLI takes for an entry: its ID, a folder's or a file's
+ * (`folder`: the backend names it `folder:<id>` or `file:<id>`, as O2's
+ * files and folders number apart), or a file in parts by its path (the CLI
+ * then acts on every part). */
+function addressOf(entry: FolderEntry | FileEntry): { id: number; folder: boolean; splitPath: string | null } {
+  if (entry.kind === "folder") return { id: entry.folder.id, folder: true, splitPath: null };
   const file = entry.file;
   if (file.cli_split) {
-    return { id: file.parts[0]?.id ?? 0, splitPath: joinPath(folderPathOf(file) ?? "/", file.name) };
+    return { id: file.parts[0]?.id ?? 0, folder: false, splitPath: joinPath(folderPathOf(file) ?? "/", file.name) };
   }
-  return { id: file.normal_id ?? 0, splitPath: null };
+  return { id: file.normal_id ?? 0, folder: false, splitPath: null };
 }
 
 /** The IDs a file goes by, as `delete_entries` and `move_entries` take them. */
@@ -10816,8 +10818,8 @@ async function submitRename(event: SubmitEvent) {
   button.textContent = "Renombrando…";
   error.textContent = "";
   try {
-    const { id, splitPath } = addressOf(entry);
-    await invoke("rename_entry", { id, splitPath, newName: name, service: currentService });
+    const { id, folder, splitPath } = addressOf(entry);
+    await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService });
     if (entry.kind === "folder") {
       const from = folderPin(entry)?.path ?? null;
       if (from || pinOf(entry.folder.id)) {
@@ -11070,10 +11072,10 @@ let sharedLink: { id: number; name: string; folder: boolean } | null = null;
 
 async function shareEntry(entry: FolderEntry | FileEntry) {
   if (cantAddress(entry)) return;
-  const { id, splitPath } = addressOf(entry);
+  const { id, folder, splitPath } = addressOf(entry);
   const operation = queueOperation("cli", entry.name, "Creando el enlace…");
   try {
-    const link = await invoke<SharedLink>("share_entry", { id, splitPath, service: currentService });
+    const link = await invoke<SharedLink>("share_entry", { id, folder, splitPath, service: currentService });
     finishOperation(operation, "Enlace creado");
     sharedLink = { id: link.id, name: entry.name, folder: link.folder };
     $("#share-what").textContent = `«${entry.name}»`;

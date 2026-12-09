@@ -60,6 +60,16 @@ impl Service {
         }
     }
 
+    /// How the app's shorter texts name it («O2 no acepta…»): O2, as they
+    /// always have, for O2 Cloud; Movistar Cloud by its whole name
+    /// («Movistar» alone is the company). As the front's `serviceShort`.
+    pub fn short(self) -> &'static str {
+        match self {
+            Service::O2 => "O2",
+            Service::Movistar => "Movistar Cloud",
+        }
+    }
+
     /// The website and its API.
     pub fn base_url(self) -> &'static str {
         match self {

@@ -202,7 +202,7 @@ fn sync_args(local: &Path, folder_id: Option<u64>, spec: &SyncSpec, dry_run: boo
         "--update".to_string(),
     ];
     if let Some(id) = folder_id {
-        args.extend(["-f".to_string(), id.to_string()]);
+        args.extend(["-f".to_string(), crate::target::folder(id)]);
     }
     args.extend([
         "--on-conflict".to_string(),
@@ -693,7 +693,7 @@ mod tests {
     /// nothing to upload again); a changed file is updated and a deleted
     /// one goes to the trash with `--delete`. It works in
     /// `/o2app-live-sync`, deleted for good at the end. Run with
-    /// `O2CLOUD_LIVE_CLI=<o2cloud 2.2.0+> cargo test live_sync -- --ignored
+    /// `O2CLOUD_LIVE_CLI=<o2cloud 2.5.0+> cargo test live_sync -- --ignored
     /// --nocapture`.
     #[test]
     #[ignore]
@@ -820,7 +820,7 @@ mod tests {
         let local = Path::new("/Volumes/X/fotos");
         let only = SyncSpec::default();
         // `--on-conflict fail` and `-j 2` always: a config.toml of the
-        // user's CLI mustn't change them.
+        // user's CLI mustn't change them. The folder by its typed ID.
         assert_eq!(
             sync_args(local, Some(7), &only, true),
             [
@@ -828,7 +828,7 @@ mod tests {
                 "/Volumes/X/fotos",
                 "--update",
                 "-f",
-                "7",
+                "folder:7",
                 "--on-conflict",
                 "fail",
                 "-j",

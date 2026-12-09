@@ -15,6 +15,7 @@ mod queue;
 mod rename;
 mod service;
 mod sync_dir;
+mod target;
 mod transfer;
 mod types;
 mod zipper;

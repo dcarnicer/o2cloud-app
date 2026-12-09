@@ -203,26 +203,6 @@ impl ListingCache {
         self.save();
     }
 
-    /// The IDs of the folders `service`'s listings show (in them, or as
-    /// the folder listed by ID), stale ones too: a file can have a folder's
-    /// ID, and `rm <id>` takes the folder (see `commands::rm_left`).
-    pub fn folder_ids(&self, service: Service) -> HashSet<u64> {
-        let inner = self.inner.lock().unwrap();
-        let mut ids = HashSet::new();
-        for (key, entry) in inner
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.service == service)
-        {
-            ids.extend(
-                key.strip_prefix("id:")
-                    .and_then(|id| id.parse::<u64>().ok()),
-            );
-            ids.extend(entry.listing.folders.iter().map(|folder| folder.id));
-        }
-        ids
-    }
-
     /// Forget every listing. Called after anything that can affect the
     /// account, such as login or logout.
     pub fn clear(&self) {
@@ -450,43 +430,6 @@ mod tests {
         assert!(root.files.is_empty());
         assert!(cache.get("id:1", Service::O2).is_none());
         assert!(cache.get("path:/Otra", Service::O2).is_some());
-    }
-
-    #[test]
-    fn knows_the_folder_ids_its_listings_show() {
-        let cache = ListingCache::default();
-        let mut root = listing("/");
-        root.folders.push(RemoteFolder {
-            id: 150,
-            name: "Vacía".into(),
-            files: 0,
-            size: 0,
-        });
-        root.files.push(RemoteFile {
-            id: 151,
-            name: "foto.jpg".into(),
-            size: Some(4),
-            date: None,
-            added: None,
-            path: None,
-        });
-        cache.put("path:/".into(), root, Service::O2);
-        cache.put("id:7".into(), listing("/Viajes"), Service::O2);
-        let mut other = listing("/");
-        other.folders.push(RemoteFolder {
-            id: 9,
-            name: "Otra".into(),
-            files: 0,
-            size: 0,
-        });
-        cache.put("path:/Otra".into(), other, Service::Movistar);
-        cache.put("id:8".into(), listing("/Otra"), Service::Movistar);
-        // Its own service's folders, listed or listed by ID; no file.
-        assert_eq!(cache.folder_ids(Service::O2), HashSet::from([150, 7]));
-        cache.mark_all_stale();
-        assert_eq!(cache.folder_ids(Service::O2), HashSet::from([150, 7]));
-        cache.clear();
-        assert!(cache.folder_ids(Service::O2).is_empty());
     }
 
     #[test]

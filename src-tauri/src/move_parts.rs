@@ -35,11 +35,16 @@ use crate::cli::{self, SESSION_EXPIRED};
 use crate::cli_schema::{Action, CliError, Envelope, Item, Kind};
 use crate::commands::{AppState, cli_error_text, explain_folder_limit, explain_organize_error};
 use crate::queue::{Job, JobSpec, Outcome};
+use crate::target;
 use crate::transfer;
 use crate::types::TransferProgress;
 
 /// O2's code for a folder move (or delete) with too many items.
 pub const TOO_MANY_ITEMS: &str = "FOL-1036";
+
+/// The CLI's code for a run that did part of what it was asked: for `rm`, a
+/// folder that went to the trash only in part (CLI 2.4.0).
+const PARTLY_DONE: &str = "partial_failure";
 
 /// Files moved at once. The app has moved a selection's files 3 at a time
 /// (`PARALLEL_DELETES`) since 0.5.0 without O2 minding; 2 leaves room for
@@ -254,7 +259,7 @@ struct Entry {
     name: String,
 }
 
-/// What `ls <id> --json` says of a folder: its path, and its folders and
+/// What `ls folder:<id> --json` says of a folder: its path, and its folders and
 /// files (a file stored in parts as its parts, each moved on its own).
 #[derive(Debug, Default)]
 struct Listing {
@@ -316,13 +321,22 @@ fn args(list: &[&str]) -> Vec<String> {
 }
 
 /// `ls` of a folder by its ID: only that folder's own files (no listing
-/// of the whole account), as the CLI's `mv` looks for a name taken.
+/// of the whole account), as the CLI's `mv` looks for a name taken. By its
+/// typed ID, as every target here (`crate::target`): a folder gone isn't
+/// taken for a folder or file named like its number.
 fn ls(id: u64) -> Vec<String> {
-    args(&["ls", &id.to_string(), "--folder-only", "--json"])
+    args(&["ls", &target::folder(id), "--folder-only", "--json"])
 }
 
-fn mv(id: u64, to: u64) -> Vec<String> {
-    args(&["mv", &id.to_string(), &to.to_string(), "--json"])
+/// `mv` of the folder `id` into the folder `to`.
+fn mv_folder(id: u64, to: u64) -> Vec<String> {
+    args(&["mv", &target::folder(id), &target::folder(to), "--json"])
+}
+
+/// `mv` of the file `id` into the folder `to`: a file and a folder can have
+/// the same ID, and a plain number is the folder's.
+fn mv_file(id: u64, to: u64) -> Vec<String> {
+    args(&["mv", &target::file(id), &target::folder(to), "--json"])
 }
 
 pub(crate) fn last_segment(path: &str) -> &str {
@@ -503,7 +517,9 @@ impl<O: MoveOps> Mover<'_, O> {
     /// Run the CLI, trying again what may pass as transfers do (the CLI
     /// says it may, or O2's front gave up waiting: 408) with their waits.
     /// A move that O2 did despite the error is found done the next time
-    /// (`skipped`), so trying again is safe.
+    /// (`skipped`), so trying again is safe. Not a `partial_failure`: only an
+    /// `rm` that took some of a folder to the trash says it (CLI 2.4.0), and
+    /// that is told, not done again.
     async fn run(&self, args: Vec<String>) -> Result<Envelope<Item, Value>, Failure> {
         let mut retries = 0;
         loop {
@@ -517,7 +533,9 @@ impl<O: MoveOps> Mover<'_, O> {
                 },
             };
             let delay = match &failure {
-                Failure::Cli { error, .. } if transfer::worth_retrying(error) => {
+                Failure::Cli { error, .. }
+                    if transfer::worth_retrying(error) && error.code != PARTLY_DONE =>
+                {
                     transfer::RETRY_DELAYS.get(retries).copied()
                 }
                 _ => None,
@@ -784,7 +802,7 @@ impl<O: MoveOps> Mover<'_, O> {
         let Some(target_id) = target.id else {
             return Err(Stop::Failed("La carpeta de destino no tiene ID.".into()));
         };
-        match self.run(mv(sub.id, target_id)).await {
+        match self.run(mv_folder(sub.id, target_id)).await {
             Ok(envelope) => self.moved(&envelope),
             Err(Failure::Cli { error, .. }) if too_many_items(&error) => {
                 self.dealt_with();
@@ -840,7 +858,7 @@ impl<O: MoveOps> Mover<'_, O> {
             }
             let next = todo.lock().unwrap().pop_front();
             let Some(file) = next else { return };
-            let result = match self.run(mv(file.id, target)).await {
+            let result = match self.run(mv_file(file.id, target)).await {
                 Ok(envelope) => {
                     self.moved(&envelope);
                     Ok(())
@@ -890,14 +908,28 @@ impl<O: MoveOps> Mover<'_, O> {
     }
 
     /// `source`, found empty: to the trash with `rm` (without `-r`, which
-    /// refuses a folder with anything in it), then deleted for good.
+    /// refuses a folder with anything in it), then deleted for good. By its
+    /// typed ID: a folder gone meanwhile is never taken for a file of that
+    /// ID, or for something named like the number.
     async fn remove(&self, source: &Entry, path: &str) -> Result<Removal, Stop> {
         match self
-            .run(args(&["rm", &source.id.to_string(), "--json"]))
+            .run(args(&["rm", &target::folder(source.id), "--json"]))
             .await
         {
             Ok(_) => {}
             Err(failure) if failure.code() == "invalid" => return Ok(Removal::NotEmpty),
+            // Without `-r` the CLI refuses a folder with anything in it
+            // before anything goes, so this isn't expected; but were it to
+            // say it took some of it to the trash and then failed, that is
+            // what the user reads (with its counts, below), not a retry.
+            Err(failure) if failure.code() == PARTLY_DONE => {
+                return Err(failure.stop(&format!(
+                    "Todo lo de «{}» está ya en su sitio nuevo, pero al quitar la carpeta vacía \
+                     el CLI dice que llevó algo a la papelera antes de fallar (abajo, qué): \
+                     mira la Papelera antes de pulsar «Reintentar».",
+                    self.rel(path)
+                )));
+            }
             Err(failure) if failure.code() == "not_found" => {
                 // Gone already, and it was empty: nothing to delete.
                 self.update(|state| state.removed.push(source.id));
@@ -922,9 +954,8 @@ impl<O: MoveOps> Mover<'_, O> {
     /// trash. Not there any more (deleted already), or restored meanwhile
     /// (in use: `trash rm` refuses it): left alone.
     async fn purge(&self, id: u64, name: &str) -> Result<(), Stop> {
-        let target = format!("folder:{id}");
         match self
-            .run(args(&["trash", "rm", &target, "-y", "--json"]))
+            .run(args(&["trash", "rm", &target::folder(id), "-y", "--json"]))
             .await
         {
             Ok(_) => {}
@@ -1293,6 +1324,16 @@ mod tests {
 
     struct Fake(Mutex<O2>);
 
+    /// The ID of a typed target (`folder:12`), which every run of the move
+    /// must use: a plain number fails the test.
+    fn typed(target: &str, kind: &str) -> u64 {
+        target
+            .strip_prefix(kind)
+            .and_then(|id| id.strip_prefix(':'))
+            .and_then(|id| id.parse().ok())
+            .unwrap_or_else(|| panic!("«{target}» isn't a {kind}:<id>"))
+    }
+
     impl O2 {
         fn new(limit: usize) -> Self {
             let mut o2 = Self {
@@ -1356,7 +1397,7 @@ mod tests {
                 .map(|(k, _)| *k)
         }
 
-        /// `ls <id> --folder-only --json` (`ls-folder.json`,
+        /// `ls folder:<id> --folder-only --json` (`ls-folder.json`,
         /// `ls-root-folder-only.json`, `error-not-found.json`).
         fn ls(&self, id: u64) -> (Value, i32) {
             if !self.folders.contains_key(&id) {
@@ -1389,10 +1430,12 @@ mod tests {
             )
         }
 
-        /// `mv <id> <dest> --json` (`mv.json`, `mv-same.json`,
-        /// `mv-folder.json`, `cp-conflict.json`'s conflict).
-        fn mv(&mut self, id: u64, dest: u64) -> (Value, i32) {
-            if let Some((name, parent)) = self.folders.get(&id).cloned() {
+        /// `mv folder:<id>|file:<id> folder:<dest> --json` (`mv.json`,
+        /// `mv-same.json`, `mv-folder.json`, `cp-conflict.json`'s conflict).
+        /// Only the kind named: as the CLI 2.5.0, a folder and a file of the
+        /// same ID are told apart, and none of that kind is not found.
+        fn mv(&mut self, id: u64, folder: bool, dest: u64) -> (Value, i32) {
+            if let Some((name, parent)) = self.folders.get(&id).cloned().filter(|_| folder) {
                 let item = |action: &str| json!({"kind":"folder","action":action,"ids":[id],"name":name,"path":join_path(&self.path(dest), &name),"folderid":dest,"from":{"path":self.path(id),"name":name}});
                 if parent == dest {
                     return (
@@ -1421,12 +1464,13 @@ mod tests {
                 self.folders.get_mut(&id).unwrap().1 = dest;
                 return (out, 0);
             }
-            let Some((name, folder)) = self.files.get(&id).cloned() else {
+            let Some((name, folder)) = self.files.get(&id).cloned().filter(|_| !folder) else {
+                let kind = if folder { "folder" } else { "file" };
                 return (
                     error(
                         "mv",
                         "not_found",
-                        &format!("Not found: '{id}'"),
+                        &format!("Not found: there is no {kind} with the ID {id}"),
                         false,
                         None,
                         3,
@@ -1493,8 +1537,8 @@ mod tests {
             )
         }
 
-        /// `rm <id> --json`, no `-r` (`rm-folder.json`; one with something
-        /// in it is refused, as the CLI's `delete_folder` does).
+        /// `rm folder:<id> --json`, no `-r` (`rm-folder.json`; one with
+        /// something in it is refused, as the CLI's `delete_folder` does).
         fn rm(&mut self, id: u64) -> (Value, i32) {
             let Some((name, _)) = self.folders.get(&id).cloned() else {
                 return (
@@ -1502,7 +1546,7 @@ mod tests {
                         "rm",
                         "not_found",
                         &format!(
-                            "Not found: '{id}'. Use a numeric ID, a folder path, or a file path."
+                            "Not found: there is no folder with the ID {id}"
                         ),
                         false,
                         None,
@@ -1541,7 +1585,7 @@ mod tests {
         /// `trash rm folder:<id> -y --json` (`trash-rm.json`,
         /// `trash-restore-not-found.json`'s not found).
         fn purge(&mut self, target: &str) -> (Value, i32) {
-            let id: u64 = target.strip_prefix("folder:").unwrap().parse().unwrap();
+            let id = typed(target, "folder");
             if !self.trash.contains(&id) {
                 return (
                     error(
@@ -1580,17 +1624,19 @@ mod tests {
                 Some(Answer::Out(out, code)) => return Ok((out, code)),
                 Some(Answer::Session) => return Err(SESSION_EXPIRED.into()),
                 Some(Answer::AddFile(id, name)) => {
-                    let folder: u64 = args[1].parse().unwrap();
+                    let folder = typed(&args[1], "folder");
                     self.files.insert(id, (name.into(), folder));
                 }
                 None => {}
             }
-            let id = |i: usize| args[i].parse::<u64>().unwrap();
             Ok(match args[0].as_str() {
-                "ls" => self.ls(id(1)),
-                "mv" => self.mv(id(1), id(2)),
+                "ls" => self.ls(typed(&args[1], "folder")),
+                "mv" if args[1].starts_with("folder:") => {
+                    self.mv(typed(&args[1], "folder"), true, typed(&args[2], "folder"))
+                }
+                "mv" => self.mv(typed(&args[1], "file"), false, typed(&args[2], "folder")),
                 "mkdir" => self.mkdir(&args[3]),
-                "rm" => self.rm(id(1)),
+                "rm" => self.rm(typed(&args[1], "folder")),
                 "trash" => self.purge(&args[2]),
                 other => panic!("unexpected command {other}"),
             })
@@ -1808,10 +1854,10 @@ mod tests {
                 "trash rm folder:10 -y --json"
             ]
         );
-        assert_eq!(fake.ran("rm"), ["rm 12 --json", "rm 10 --json"]);
+        assert_eq!(fake.ran("rm"), ["rm folder:12 --json", "rm folder:10 --json"]);
         // Each subfolder whole first (the big one in parts), then the files.
         let moves = fake.ran("mv");
-        assert_eq!(&moves[..2], ["mv 11 5001 --json", "mv 12 5001 --json"]);
+        assert_eq!(&moves[..2], ["mv folder:11 folder:5001 --json", "mv folder:12 folder:5001 --json"]);
         assert_eq!(moves.len(), 2 + 1 + 6 + 6);
         // What the frontend needs for the pins: S → T, and the big subfolder.
         let detail = finished.detail;
@@ -1854,7 +1900,7 @@ mod tests {
     fn carries_on_after_an_interruption() {
         let (fake, plan) = account();
         // The session ends at the 4th move of Viaje's own files.
-        fake.fault("mv 103 ", 0, Answer::Session);
+        fake.fault("mv file:103 ", 0, Answer::Session);
         let stopped = run(&fake, &plan, MoveState::default());
         assert_eq!(stopped.unwrap_err(), Stop::Session);
         let state = fake.last_save();
@@ -1905,7 +1951,7 @@ mod tests {
         }
         let mut stale = fake.o2().ls(10).0;
         stale["items"].as_array_mut().unwrap().push(json!({"kind":"file","ids":[100],"name":"IMG_100.jpg","path":"/Fotos/Viaje/IMG_100.jpg","folderid":10,"size":1000}));
-        fake.fault("ls 10 ", 0, Answer::Out(stale, 0));
+        fake.fault("ls folder:10 ", 0, Answer::Out(stale, 0));
         let state = MoveState {
             made: vec![MadeFolder {
                 from: 10,
@@ -1921,9 +1967,9 @@ mod tests {
         assert_eq!(
             fake.ran("mv"),
             [
-                "mv 103 5001 --json",
-                "mv 104 5001 --json",
-                "mv 105 5001 --json"
+                "mv file:103 folder:5001 --json",
+                "mv file:104 folder:5001 --json",
+                "mv file:105 folder:5001 --json"
             ]
         );
         assert!(fake.ran("mkdir").is_empty());
@@ -1944,7 +1990,7 @@ mod tests {
             o2.files.insert(900, ("IMG_101.jpg".into(), 5001));
         }
         fake.fault(
-            "mv 104 ",
+            "mv file:104 ",
             0,
             Answer::Out(
                 error(
@@ -2063,7 +2109,7 @@ mod tests {
         let (fake, plan) = account();
         // A file shows up in S as `rm` comes to it: `rm` (without -r)
         // refuses, the file is moved, and then S goes.
-        fake.fault("rm 10 ", 0, Answer::AddFile(777, "llegó tarde.jpg"));
+        fake.fault("rm folder:10 ", 0, Answer::AddFile(777, "llegó tarde.jpg"));
         // And the session ends just as S was sent to the trash.
         fake.fault("trash rm folder:10", 0, Answer::Session);
         assert_eq!(
@@ -2096,12 +2142,59 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_a_folders_id_is_that_file() {
+        // A file of S with the ID of a folder elsewhere (Cumbre, 13): O2's
+        // files and folders number apart. By its typed ID (CLI 2.5.0) the
+        // file moves, and the folder stays where it was.
+        let (fake, plan) = account();
+        fake.o2().files.insert(13, ("nota.txt".into(), 10));
+        let finished = run(&fake, &plan, MoveState::default()).unwrap();
+        assert!(finished.ok, "{}", finished.message);
+        assert!(fake.ran("mv").contains(&"mv file:13 folder:5001 --json".to_string()));
+        let o2 = fake.o2();
+        assert_eq!(o2.files[&13].1, 5001);
+        let montana = o2.child_named(5001, "Montaña").unwrap();
+        assert_eq!(o2.child_named(montana, "Cumbre"), Some(13));
+        assert_eq!(o2.files_in(13), ["IMG_400.jpg"]);
+    }
+
+    #[test]
+    fn a_folder_trashed_in_part_is_said_not_retried() {
+        // `rm folder:<id>` without `-r` refuses a folder with something in
+        // it before anything goes; were it still to take part of it to the
+        // trash and fail (CLI 2.4.0's `partial_failure`, exit 6, retryable),
+        // the move stops and says so: trying again wouldn't undo it.
+        let (fake, plan) = account();
+        let partly = cli2_fixture("rm-folder-partly-trashed.json")
+            .replace("folder:2", "folder:10")
+            .replace("[2]", "[10]");
+        let partly: Value = serde_json::from_str(&partly).unwrap();
+        fake.fault("rm folder:10 ", 0, Answer::Out(partly, 6));
+        let Err(Stop::Failed(said)) = run(&fake, &plan, MoveState::default()) else {
+            panic!("a stop");
+        };
+        assert!(
+            said.starts_with(
+                "Todo lo de «Viaje» está ya en su sitio nuevo, pero al quitar la carpeta vacía \
+                 el CLI dice que llevó algo a la papelera antes de fallar"
+            ),
+            "{said}"
+        );
+        assert!(said.contains("6 file(s) and 1 folder(s) went to the trash"), "{said}");
+        // Tried once, never purged, nothing waited for.
+        assert_eq!(fake.ran("rm folder:10 ").len(), 1);
+        assert!(!fake.ran("trash").iter().any(|l| l.contains("folder:10")));
+        assert!(fake.o2().sleeps.iter().all(|d| *d < transfer::RETRY_DELAYS[0]));
+        assert!(!fake.last_save().trashed.contains(&10));
+    }
+
+    #[test]
     fn what_may_pass_is_tried_again() {
         let (fake, plan) = account();
         // O2 busy (the CLI says it may pass), and its front giving up
         // waiting (408, which the CLI doesn't call retryable).
         fake.fault(
-            "mv 100 ",
+            "mv file:100 ",
             0,
             Answer::Out(
                 error(
@@ -2116,7 +2209,7 @@ mod tests {
             ),
         );
         fake.fault(
-            "mv 101 ",
+            "mv file:101 ",
             0,
             Answer::Out(
                 error(
@@ -2148,7 +2241,7 @@ mod tests {
         drop(o2);
         let (fake, plan) = account();
         fake.fault(
-            "mv 105 ",
+            "mv file:105 ",
             0,
             Answer::Out(
                 error(
@@ -2183,7 +2276,7 @@ mod tests {
         let (fake, plan) = account();
         for nth in 0..=transfer::RETRY_DELAYS.len() {
             fake.fault(
-                "mv 100 ",
+                "mv file:100 ",
                 nth,
                 Answer::Out(
                     error(

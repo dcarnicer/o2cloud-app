@@ -660,7 +660,7 @@ pub async fn list_snapshots(
     let args = vec![
         "ls".to_string(),
         "--json".to_string(),
-        folder_id.to_string(),
+        crate::target::folder(folder_id),
     ];
     let listing = LsResponse::from_envelope(cli::run_envelope_ok(app, cli_path, &args).await?);
     Ok(listing
@@ -681,7 +681,7 @@ pub async fn download_snapshot(
     let _ = std::fs::remove_file(&destination);
     let args = vec![
         "download".to_string(),
-        file.id.to_string(),
+        crate::target::file(file.id),
         "-o".to_string(),
         destination.to_string_lossy().to_string(),
         "--json".to_string(),
@@ -735,7 +735,7 @@ fn snapshot_upload_args(path: &Path, folder_id: u64) -> Vec<String> {
         "upload".to_string(),
         path.to_string_lossy().to_string(),
         "--folder".to_string(),
-        folder_id.to_string(),
+        crate::target::folder(folder_id),
         "--on-conflict".to_string(),
         "fail".to_string(),
         "--json".to_string(),
@@ -827,7 +827,7 @@ mod tests {
                 "upload",
                 "/c/library-d-1-ab.json",
                 "--folder",
-                "7",
+                "folder:7",
                 "--on-conflict",
                 "fail",
                 "--json"

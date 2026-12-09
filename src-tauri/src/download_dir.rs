@@ -192,7 +192,7 @@ fn download_args(target: &str, dest: &Path) -> Vec<String> {
     ]
 }
 
-/// Download the cloud folder `target` (its ID) into the local folder `dest`,
+/// Download the cloud folder `target` (`folder:<id>`) into the local folder `dest`,
 /// where the CLI creates a folder of its name. Shown as the transfer
 /// `transfer_id`, named `name`. Files already there with the same size are
 /// skipped and cut downloads resumed; nothing local is overwritten.
@@ -470,11 +470,12 @@ mod tests {
 
     #[test]
     fn follows_download_dir_events() {
+        // The folder by its typed ID (CLI 2.5.0), as the queue's job gives it.
         assert_eq!(
-            download_args("2", Path::new("/d/out")),
+            download_args(&crate::target::folder(2), Path::new("/d/out")),
             [
                 "download-dir",
-                "2",
+                "folder:2",
                 "-o",
                 "/d/out",
                 "-j",
@@ -499,6 +500,10 @@ mod tests {
             q.take_item(item);
         }
         assert_eq!((q.files_done, q.downloaded, q.skipped), (3, 2, 1));
+        // The same folder named `folder:2` (CLI 2.5.0): the same run.
+        let (p, ended) = run_of(&fixture("download-dir-folder-id.jsonl"), 0);
+        assert_eq!(ended, Ok(()));
+        assert_eq!((p.files_done, p.downloaded, p.skipped), (3, 2, 1));
     }
 
     #[test]
@@ -698,7 +703,7 @@ mod tests {
     }
 
     /// `download-dir` against a real account, read as the app reads it, then
-    /// the app's parts joined. Run with `O2CLOUD_LIVE_CLI=<o2cloud 2.2.0+>
+    /// the app's parts joined. Run with `O2CLOUD_LIVE_CLI=<o2cloud 2.5.0+>
     /// cargo test live_download_dir -- --ignored --nocapture`. It works in a
     /// folder `/o2app-live-dl` it creates and moves to O2's trash.
     #[tokio::test]
@@ -731,7 +736,7 @@ mod tests {
         assert_eq!(code, 0, "{stderr}");
         // `mkdir -p`: an item per folder of the path, the last one's.
         let created: cli_schema::Envelope<Item> = cli_schema::parse_envelope(&stdout).unwrap();
-        let folder = created.items.last().and_then(Item::id).unwrap().to_string();
+        let folder = crate::target::folder(created.items.last().and_then(Item::id).unwrap());
 
         // A plain file, one with emoji (O2 drops them from the name), one the
         // CLI splits, and two in the app's own parts with their manifests:

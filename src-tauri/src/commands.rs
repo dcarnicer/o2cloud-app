@@ -102,15 +102,6 @@ impl AppState {
         cli::run_service().or_else(|| self.service())
     }
 
-    /// The IDs of the folders the app has listed in the account the work
-    /// running now is for (`ListingCache::folder_ids`): no file of one of
-    /// these IDs is sent to `rm` (`rm_files`).
-    pub(crate) fn known_folder_ids(&self) -> HashSet<u64> {
-        self.work_service()
-            .map(|service| self.listings.folder_ids(service))
-            .unwrap_or_default()
-    }
-
     /// Something in the account changed: a file or folder made, renamed,
     /// moved, copied, deleted or restored, an upload done, people changed.
     /// The listings kept stay, stale (the window shows them and asks again);
@@ -759,7 +750,7 @@ async fn fetch_listing(
 ) -> Result<CachedListing, String> {
     let mut args = vec!["ls".to_string(), "--json".to_string()];
     let key = if let Some(id) = folder_id {
-        args.push(id.to_string());
+        args.push(crate::target::folder(id));
         format!("id:{id}")
     } else {
         let path = normalize_path(path.unwrap_or("/"));
@@ -1524,7 +1515,7 @@ async fn index_manifests(
         let destination = cache_root.join(format!("{}.json", file.id));
         let args = vec![
             "download".to_string(),
-            file.id.to_string(),
+            crate::target::file(file.id),
             "-o".to_string(),
             destination.to_string_lossy().to_string(),
         ];
@@ -4226,10 +4217,7 @@ async fn download_file(
     let result = if !overwrite.unwrap_or(false) && dest.exists() {
         Err(format!("{} ya existe en esa carpeta", dest.display()))
     } else if cli_split.unwrap_or(false) {
-        let target = match folder_path {
-            Some(folder) if !folder.trim().is_empty() => transfer::join_remote_path(&folder, &name),
-            _ => name.clone(),
-        };
+        let target = transfer::split_target(folder_id, folder_path.as_deref(), &name);
         let parts = parts.unwrap_or_default();
         transfer::download_cli_split(
             app,
@@ -4474,13 +4462,13 @@ fn parts_to_trash(files: &[RemoteFile], partial: &crate::queue::PartialUpload) -
 struct PartsTrashed {
     /// How many went to the trash.
     trashed: usize,
-    /// Why some stay: a folder has their ID (`folder_id_refused`,
-    /// `taken_instead`).
+    /// Why some stay although they could go: the CLI took something else of
+    /// their ID (`taken_instead`).
     left: Vec<String>,
 }
 
-/// Move to O2's trash what `partial`'s upload sent: its parts, but those
-/// of a folder's ID the app knows (`known_folders`), never sent.
+/// Move to O2's trash what `partial`'s upload sent: its parts, each by its
+/// file ID (`file:<id>`).
 async fn trash_partial(
     app: &AppHandle,
     cli_path: &Path,
@@ -4489,9 +4477,8 @@ async fn trash_partial(
     let Ok(files) = transfer::current_folder_files(app, cli_path, partial.folder_id).await else {
         return PartsTrashed::default();
     };
-    let known_folders = app.state::<AppState>().known_folder_ids();
     let parts = parts_to_trash(&files, partial);
-    trash_parts(&parts, &known_folders, |args| async move {
+    trash_parts(&parts, |args| async move {
         cli::run_envelope(app, cli_path, &args).await
     })
     .await
@@ -4500,17 +4487,12 @@ async fn trash_partial(
 /// `trash_partial`'s `rm`s, each run by `rm` (its arguments): in batches as
 /// `rm_files` does, but one after another, in this task (`for_service`'s
 /// `--service` is this task's only).
-async fn trash_parts<R, F>(parts: &[u64], known_folders: &HashSet<u64>, rm: R) -> PartsTrashed
+async fn trash_parts<R, F>(parts: &[u64], rm: R) -> PartsTrashed
 where
     R: Fn(Vec<String>) -> F,
     F: std::future::Future<Output = RmRun>,
 {
-    let (refused, parts): (Vec<u64>, Vec<u64>) =
-        parts.iter().partition(|id| known_folders.contains(id));
-    let mut done = PartsTrashed {
-        trashed: 0,
-        left: refused.into_iter().map(folder_id_refused).collect(),
-    };
+    let mut done = PartsTrashed::default();
     for batch in parts.chunks(RM_BATCH) {
         let left = rm_left(batch, rm(rm_args(batch)).await);
         done.trashed += batch.len() - left.failed.len();
@@ -4536,8 +4518,8 @@ pub struct Cleanup {
     /// take them to its trash.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_in: Option<Service>,
-    /// Why some parts stay although they could go: a folder has their ID,
-    /// and `rm` would take (or took) the folder instead (`trash_parts`).
+    /// Why some parts stay although they could go: the CLI took something
+    /// else of their ID (`trash_parts`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     left: Vec<String>,
 }
@@ -5010,7 +4992,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 let result = crate::download_dir::download_folder(
                     app,
                     &cli_path,
-                    &id.to_string(),
+                    &crate::target::folder(*id),
                     name,
                     Path::new(dest),
                     &job.id,
@@ -5185,19 +5167,85 @@ pub async fn queue_remove(
     Ok(cleanup)
 }
 
-/// Move the folder `id` to O2's trash, with what it has (`rm -r`). One
-/// target: if it fails, the run fails with its error.
+/// Move the folder `id` to O2's trash, with what it has (`rm folder:<id>
+/// -r`), and read what the CLI says it did (`folder_trashed`). The error
+/// is said in Spanish where the app knows it (`explain_delete_error`).
 async fn rm_folder(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
-    let args = vec![
+    folder_trashed(
+        id,
+        cli::run_envelope(app, cli_path, &rm_folder_args(id)).await?,
+    )
+}
+
+/// `rm folder:<id> -r -y --json`: that folder only, never a file of its ID;
+/// `-y` because without a terminal the CLI won't ask (and refuses).
+fn rm_folder_args(id: u64) -> Vec<String> {
+    vec![
         "rm".to_string(),
-        id.to_string(),
+        crate::target::folder(id),
         "-r".to_string(),
         "-y".to_string(),
         "--json".to_string(),
-    ];
-    run_cli::<Item, serde_json::Value>(app, cli_path, &args)
-        .await
-        .map(|_| ())
+    ]
+}
+
+/// What `rm_folder`'s run did. The folder went only if the CLI says so: an
+/// item `deleted`, of kind `folder`, of its ID. One that failed partway is
+/// `failed`, with what went to the trash before in `trashed` (CLI 2.4.0;
+/// the run ends `partial_failure`, exit 6): that is said, as what is in
+/// the trash now. Any other error is the run's.
+fn folder_trashed(id: u64, run: Envelope<RmItem, serde_json::Value>) -> Result<(), String> {
+    let item = run.items.iter().find(|rm| rm.item.ids.contains(&id));
+    match item {
+        Some(rm) if rm.item.action == Some(Action::Deleted) && rm.item.kind == Some(Kind::Folder) => {
+            Ok(())
+        }
+        Some(rm) if rm.item.action == Some(Action::Failed) => Err(partly_trashed(id, rm)),
+        Some(rm) if rm.item.action == Some(Action::Deleted) => Err(format!(
+            "La carpeta {id} sigue donde estaba: el CLI ha llevado a la papelera en su lugar {} \
+             (restáuralo desde la Papelera si hace falta).",
+            rm.item
+                .path
+                .as_deref()
+                .map_or_else(|| "otra cosa de su mismo ID".to_string(), |p| format!("«{p}»"))
+        )),
+        _ => Err(match &run.error {
+            Some(error) => explain_delete_error(&cli_error_text(error)),
+            None => "El CLI no dijo que llevara la carpeta a la papelera.".into(),
+        }),
+    }
+}
+
+/// What a folder's `rm -r` that failed partway left (`folder_trashed`): it
+/// is still there, with what didn't go; what did is in the trash. Then why
+/// it failed, in Spanish where the app knows it.
+fn partly_trashed(id: u64, rm: &RmItem) -> String {
+    let folder = rm
+        .item
+        .path
+        .as_deref()
+        .map_or_else(|| format!("La carpeta {id}"), |path| format!("«{path}»"));
+    let why = rm.item.error.as_ref().map_or_else(
+        || "El CLI no dijo por qué.".to_string(),
+        |error| explain_delete_error(&cli_error_text(error)),
+    );
+    let gone = rm.trashed.unwrap_or_default();
+    let mut went = Vec::new();
+    if gone.files > 0 {
+        went.push(plural_es(gone.files, "archivo", "archivos"));
+    }
+    if gone.folders > 0 {
+        went.push(plural_es(gone.folders, "carpeta", "carpetas"));
+    }
+    if went.is_empty() {
+        format!("{folder} no ha ido a la papelera; sigue donde estaba.\n{why}")
+    } else {
+        format!(
+            "{folder} no ha ido entera a la papelera: antes de fallar se llevó {} de lo que \
+             tenía (están en la Papelera); la carpeta sigue donde estaba, con lo demás.\n{why}",
+            went.join(" y ")
+        )
+    }
 }
 
 /// How many files one `rm` takes at most. The CLI lists the account's
@@ -5215,22 +5263,36 @@ fn rm_batches(ids: &[u64]) -> Vec<Vec<u64>> {
     ids.chunks(size).map(<[u64]>::to_vec).collect()
 }
 
-/// `rm <ids…> --json`, no `-r`: files only.
+/// `rm file:<id>… --json`, no `-r`: those files only (CLI 2.5.0), never a
+/// folder of one of their IDs, which a plain number would be first.
 fn rm_args(batch: &[u64]) -> Vec<String> {
     let mut args = vec!["rm".to_string()];
-    args.extend(batch.iter().map(u64::to_string));
+    args.extend(batch.iter().copied().map(crate::target::file));
     args.push("--json".into());
     args
 }
 
 /// An item of `rm --json`: a target that failed is named as it was given
-/// (`target`, the ID as text), since the CLI couldn't tell what it was.
+/// (`target`, `file:<id>`), since the CLI couldn't tell what it was. A
+/// folder's `rm -r` that failed partway says what went to the trash before
+/// (`trashed`, CLI 2.4.0).
 #[derive(Deserialize)]
 struct RmItem {
     #[serde(flatten)]
     item: Item,
     #[serde(default)]
     target: Option<String>,
+    #[serde(default)]
+    trashed: Option<Trashed>,
+}
+
+/// What a folder's `rm -r` took to the trash before it failed.
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
+struct Trashed {
+    #[serde(default)]
+    files: usize,
+    #[serde(default)]
+    folders: usize,
 }
 
 /// One `rm <ids…> --json`, read; or the CLI's words when it printed
@@ -5248,23 +5310,14 @@ struct RmLeft {
     /// The session ended (or is another service's): the rest would fail
     /// the same way.
     session_ended: bool,
-    /// Of `errors`, those of files a folder of their ID went to the trash
-    /// in place of (`taken_instead`).
+    /// Of `errors`, those of files something else of their ID went to the
+    /// trash in place of (`taken_instead`).
     taken_instead: Vec<String>,
 }
 
-/// Why the file `id` isn't sent to `rm`: a folder the app knows has its
-/// ID. CLI 2.3.0 takes a numeric target for a folder's ID first (its
-/// `resolve_item`), and trashes an empty folder even without `-r`.
-fn folder_id_refused(id: u64) -> String {
-    format!(
-        "El archivo {id} sigue donde estaba: una carpeta tiene su mismo ID, y el CLI llevaría a \
-         la papelera la carpeta en su lugar. Llévalo a la papelera desde la web de O2."
-    )
-}
-
-/// What `rm <id>` did in place of trashing the file `id`: it trashed
-/// `folder`, a folder of that ID the app didn't know of.
+/// What `rm` did in place of trashing the file `id`: it trashed `folder`,
+/// a folder of that ID. `file:<id>` names only the file (CLI 2.5.0), so
+/// only a CLI that didn't keep to it would; it is said all the same.
 fn taken_instead(id: u64, folder: &Item) -> String {
     let what = match folder.path.as_deref() {
         Some(path) => format!("la carpeta «{path}»"),
@@ -5279,11 +5332,11 @@ fn taken_instead(id: u64, folder: &Item) -> String {
 
 /// Read one batch's run. An ID went to the trash only if the CLI says a
 /// file of it did (an item `deleted`, of kind `file`, with it among its
-/// `ids`); one it took for a folder's ID (an item `deleted` of kind
-/// `folder`) is still there. The others failed, with their item's error
-/// (`failed`, by `target`), or the run's when it stopped before them (an
-/// ended session, exit 4, after the ones it did), or the CLI's words when
-/// there was no output to read.
+/// `ids`); one it took for something else's ID (an item `deleted` of
+/// another kind) is still there. The others failed, with their item's
+/// error (`failed`, by `target`), or the run's when it stopped before them
+/// (an ended session, exit 4, after the ones it did), or the CLI's words
+/// when there was no output to read.
 fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
     let run = match run {
         Ok(run) => run,
@@ -5309,7 +5362,7 @@ fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
         .iter()
         .filter(|rm| rm.item.action == Some(Action::Failed))
         .filter_map(|rm| {
-            let id = rm.target.as_deref()?.parse().ok()?;
+            let id = crate::target::file_id(rm.target.as_deref()?)?;
             let error = rm.item.error.as_ref().map(cli_error_text);
             Some((
                 id,
@@ -5358,13 +5411,9 @@ fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
     left
 }
 
-/// Take the file `id` to the trash (`rm <id>`), as `rm_files` takes each:
-/// never by the ID of a folder the app knows, and done only if the CLI
-/// says that a file of that ID went.
+/// Take the file `id` to the trash (`rm file:<id>`), as `rm_files` takes
+/// each: done only if the CLI says that a file of that ID went.
 pub(crate) async fn rm_file(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
-    if app.state::<AppState>().known_folder_ids().contains(&id) {
-        return Err(folder_id_refused(id));
-    }
     let left = rm_left(
         &[id],
         cli::run_envelope(app, cli_path, &rm_args(&[id])).await,
@@ -5386,15 +5435,8 @@ struct RmDone {
 /// Take the files `ids` to the trash in batches (`rm_batches`),
 /// `PARALLEL_DELETES` at a time: `rm` runs one batch's `rm` (its
 /// arguments) and reads it. Errors go to `errors`. Once the session has
-/// ended no other batch starts: they count as failed, said once. An ID of
-/// `folders` (a folder's the app knows) is never sent: it fails, and says
-/// why (`folder_id_refused`).
-async fn rm_files<R, F>(
-    ids: Vec<u64>,
-    folders: &HashSet<u64>,
-    rm: R,
-    errors: &mut Vec<String>,
-) -> RmDone
+/// ended no other batch starts: they count as failed, said once.
+async fn rm_files<R, F>(ids: Vec<u64>, rm: R, errors: &mut Vec<String>) -> RmDone
 where
     R: Fn(Vec<String>) -> F + Clone + Send + 'static,
     F: std::future::Future<Output = RmRun> + Send + 'static,
@@ -5404,11 +5446,6 @@ where
     let mut tasks = JoinSet::new();
     let mut running = HashMap::new();
     let mut done = RmDone::default();
-    let (refused, ids): (Vec<u64>, Vec<u64>) = ids.into_iter().partition(|id| folders.contains(id));
-    for id in refused {
-        done.failed.insert(id);
-        errors.push(folder_id_refused(id));
-    }
     for batch in rm_batches(&ids) {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             done.failed.extend(batch);
@@ -5481,12 +5518,11 @@ pub async fn delete_entries(
         .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
         .collect();
     let folder_ids: HashSet<u64> = folders.iter().copied().collect();
-    let result = for_window_service(&state, service, async {
-        // No file goes by a folder's ID: `rm` would take the folder.
-        let mut known_folders = state.known_folder_ids();
-        known_folders.extend(&folder_ids);
-        delete_entries_inner(&app, &cli_path, files, &known_folders, folders).await
-    })
+    let result = for_window_service(
+        &state,
+        service,
+        delete_entries_inner(&app, &cli_path, files, folders),
+    )
     .await;
     if result.is_ok() {
         // Keep the other cached folders: only the deleted entries changed.
@@ -5505,7 +5541,6 @@ async fn delete_entries_inner(
     app: &AppHandle,
     cli_path: &Path,
     files: Vec<FileToDelete>,
-    known_folders: &HashSet<u64>,
     folders: Vec<u64>,
 ) -> Result<(), String> {
     // With an expired session, `rm` would open a login window and wait.
@@ -5533,7 +5568,7 @@ async fn delete_entries_inner(
             }
         }
     };
-    let files_done = delete_files(&files, known_folders, rm, &mut errors).await;
+    let files_done = delete_files(&files, rm, &mut errors).await;
     if other_service.load(std::sync::atomic::Ordering::SeqCst) {
         cli::note_other_service();
     }
@@ -5541,7 +5576,7 @@ async fn delete_entries_inner(
     if !files_done.session_ended {
         for id in folders {
             if let Err(err) = rm_folder(app, cli_path, id).await {
-                errors.push(explain_delete_error(&err));
+                errors.push(err);
             }
         }
     }
@@ -5554,20 +5589,14 @@ async fn delete_entries_inner(
 }
 
 /// The files of a delete to the trash (`rm_files`): every part first, then
-/// the manifest of each chunked file all of whose parts went. None of an ID
-/// of `folders` is sent.
-async fn delete_files<R, F>(
-    files: &[FileToDelete],
-    folders: &HashSet<u64>,
-    rm: R,
-    errors: &mut Vec<String>,
-) -> RmDone
+/// the manifest of each chunked file all of whose parts went.
+async fn delete_files<R, F>(files: &[FileToDelete], rm: R, errors: &mut Vec<String>) -> RmDone
 where
     R: Fn(Vec<String>) -> F + Clone + Send + 'static,
     F: std::future::Future<Output = RmRun> + Send + 'static,
 {
     let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-    let mut done = rm_files(ids, folders, rm.clone(), errors).await;
+    let mut done = rm_files(ids, rm.clone(), errors).await;
     if done.session_ended {
         return done;
     }
@@ -5576,15 +5605,15 @@ where
         .filter(|f| f.ids.iter().all(|id| !done.failed.contains(id)))
         .filter_map(|f| f.manifest_id)
         .collect();
-    let last = rm_files(manifests, folders, rm, errors).await;
+    let last = rm_files(manifests, rm, errors).await;
     done.failed.extend(last.failed);
     done.session_ended = last.session_ended;
     done
 }
 
-/// `mv … <to>` each of `ids`, `PARALLEL_DELETES` at a time. Errors go to
-/// `errors`; returns the IDs that failed, or `None` if a task died and the
-/// failures aren't all known.
+/// `mv file:<id> <to>` each of the files `ids`, `PARALLEL_DELETES` at a
+/// time. Errors go to `errors`; returns the IDs that failed, or `None` if a
+/// task died and the failures aren't all known.
 async fn each_parallel(
     app: &AppHandle,
     cli_path: &Path,
@@ -5607,7 +5636,7 @@ async fn each_parallel(
             let _permit = permit;
             (
                 id,
-                cli::spawned_for(service, mv(&app, &cli_path, id, &to)).await,
+                cli::spawned_for(service, mv_file(&app, &cli_path, id, &to)).await,
             )
         });
     }
@@ -5634,16 +5663,10 @@ async fn each_parallel(
     all_known.then_some(failed)
 }
 
-/// Move `id` into the folder `to` (an ID, or `/`). Already there is fine
-/// (`skipped`).
-async fn mv(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<(), String> {
-    let args = vec![
-        "mv".to_string(),
-        id.to_string(),
-        to.to_string(),
-        "--json".to_string(),
-    ];
-    run_cli::<Item, serde_json::Value>(app, cli_path, &args)
+/// Move the file `id` into the folder `to` (`target::folder_or_root`).
+/// Already there is fine (`skipped`).
+async fn mv_file(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<(), String> {
+    run_cli::<Item, serde_json::Value>(app, cli_path, &mv_args(&crate::target::file(id), to))
         .await
         .map(|_| ())
         .map_err(|err| explain_organize_error(&err))
@@ -5708,8 +5731,20 @@ fn name_problem(name: &str) -> Option<&'static str> {
     }
 }
 
+/// What `rename` and `share` take for an entry of the window: a folder
+/// (`folder`) or a file by its typed ID, so a file whose ID a folder also
+/// has is never taken for it; a file the CLI uploaded in parts by its path
+/// from the root (`split_path`), so the CLI acts on every part.
+fn entry_target(id: u64, folder: bool, split_path: Option<&str>) -> String {
+    match split_path {
+        _ if folder => crate::target::folder(id),
+        Some(path) => crate::target::path(path),
+        None => crate::target::file(id),
+    }
+}
+
 /// Rename a file or folder (`o2cloud rename`). A file the CLI uploaded in
-/// parts goes by its path (`split_path`), so the CLI renames every part;
+/// parts goes by its path (`entry_target`), so the CLI renames every part;
 /// the app's own chunked files can't be renamed (their manifest holds the
 /// parts' names).
 #[tauri::command]
@@ -5717,6 +5752,7 @@ pub async fn rename_entry(
     app: AppHandle,
     state: State<'_, AppState>,
     id: u64,
+    folder: bool,
     split_path: Option<String>,
     new_name: String,
     service: Service,
@@ -5726,7 +5762,7 @@ pub async fn rename_entry(
         return Err(problem.into());
     }
     let cli_path = state.cli.path_or_err()?;
-    let target = split_path.unwrap_or_else(|| id.to_string());
+    let target = entry_target(id, folder, split_path.as_deref());
     let args = vec!["rename".to_string(), target, new_name, "--json".to_string()];
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
@@ -5741,15 +5777,22 @@ pub async fn rename_entry(
     result
 }
 
-/// `mv` a folder: true if it moved (or was there already), false if O2
-/// won't move it whole (FOL-1036, more than 1,000 items: see `move_parts`).
-async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<bool, String> {
-    let args = vec![
+/// `mv <what> <to> --json`: `what` and the folder `to` as `target` names
+/// them.
+fn mv_args(what: &str, to: &str) -> Vec<String> {
+    vec![
         "mv".to_string(),
-        id.to_string(),
+        what.to_string(),
         to.to_string(),
         "--json".to_string(),
-    ];
+    ]
+}
+
+/// `mv` the folder `id` into `to` (`target::folder_or_root`): true if it
+/// moved (or was there already), false if O2 won't move it whole
+/// (FOL-1036, more than 1,000 items: see `move_parts`).
+async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<bool, String> {
+    let args = mv_args(&crate::target::folder(id), to);
     let envelope = cli::run_envelope::<Item, serde_json::Value>(app, cli_path, &args).await?;
     match &envelope.error {
         Some(error) if crate::move_parts::too_many_items(error) => Ok(false),
@@ -5784,7 +5827,7 @@ pub async fn move_entries(
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         let to_id = to;
-        let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
+        let to = crate::target::folder_or_root(to);
         let mut moved = MovedEntries::default();
         let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
         let failed = each_parallel(&app, &cli_path, ids, &to, &mut errors).await;
@@ -5900,7 +5943,7 @@ async fn copy_files(
     to: Option<u64>,
 ) -> Result<(), String> {
     ensure_session(app, cli_path).await?;
-    let to = to.map_or_else(|| "/".to_string(), |id| id.to_string());
+    let to = crate::target::folder_or_root(to);
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
     let mut tasks = JoinSet::new();
     let service = cli::run_service();
@@ -5912,7 +5955,7 @@ async fn copy_files(
         let cli_path = cli_path.to_path_buf();
         let mut args = vec![
             "cp".to_string(),
-            file.split_path.unwrap_or_else(|| file.id.to_string()),
+            entry_target(file.id, false, file.split_path.as_deref()),
             to.clone(),
         ];
         if file.same_folder {
@@ -6139,18 +6182,19 @@ fn shared_link(shared: Envelope<LinkItem, serde_json::Value>) -> Result<SharedLi
 }
 
 /// Make a public link to a file or folder (`o2cloud share`). Anyone with
-/// it can open what it points to. A file the CLI uploaded in parts goes by
-/// its path, as in `rename_entry`.
+/// it can open what it points to. Named as in `rename_entry`
+/// (`entry_target`).
 #[tauri::command]
 pub async fn share_entry(
     app: AppHandle,
     state: State<'_, AppState>,
     id: u64,
+    folder: bool,
     split_path: Option<String>,
     service: Service,
 ) -> Result<SharedLink, String> {
     let cli_path = state.cli.path_or_err()?;
-    let target = split_path.unwrap_or_else(|| id.to_string());
+    let target = entry_target(id, folder, split_path.as_deref());
     let args = vec!["share".to_string(), target, "--json".to_string()];
     for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
@@ -6234,31 +6278,9 @@ pub async fn list_shares(
     ))
 }
 
-/// What `unshare_link` says of a link `shares` no longer lists (the front
+/// What `unshare_link` says of a link that isn't there any more (the front
 /// lists them again on it).
 const LINK_GONE: &str = "Ese enlace ya no existe.";
-
-/// The link `link_id` as `shares` lists it now, of the kind the window
-/// showed (`folder`: a folder's link; else one to files), if it is still
-/// there. A link of the other kind with that ID is not it.
-fn listed_link(links: &[ListedLink], link_id: u64, folder: Option<bool>) -> Option<&ListedLink> {
-    links
-        .iter()
-        .find(|link| link.id == link_id && folder.is_none_or(|folder| link.folder == folder))
-}
-
-/// Whether CLI 2.3.0 could take a link to files with this ID for a folder's:
-/// a folder link has the same ID, or a shared folder has it as its own. If
-/// its own list of links to files then failed, it would go on and remove
-/// that folder's links, so the app doesn't send it.
-fn file_link_clashes(links: &[ListedLink], link_id: u64) -> bool {
-    links
-        .iter()
-        .any(|link| link.folder && (link.id == link_id || link.folderid == Some(link_id)))
-}
-
-const LINK_CLASH: &str = "Ese número es a la vez el de un enlace a archivos y el de una carpeta \
-     compartida, y el CLI podría quitar el de la carpeta: quítalo desde la web de O2.";
 
 /// The links an `unshare` removed, named as the user knows them.
 fn removed_links(links: &[&LinkItem]) -> String {
@@ -6277,25 +6299,31 @@ fn removed_links(links: &[&LinkItem]) -> String {
     names.join(", ")
 }
 
-/// What `unshare <link_id>` did: removed that link (of the kind `folder`
-/// says), or an error that says what it did instead. CLI 2.3.0 takes an ID
-/// that no link has (any more) for a shared folder's ID, or a folder's, and
-/// removes that folder's links: its items then have the folder's `path`
-/// and `target_ids`, and other `ids`.
+/// What `unshare link:<link_id>` did: removed that link (of the kind
+/// `folder` says, if known), or an error that says what it did instead.
+/// `link:<id>` is only a link's ID (CLI 2.5.0): one that is gone fails
+/// (`not_found`, said as `LINK_GONE`), never a folder of that ID; and one
+/// that both a link to files and a folder's link have is refused. A link
+/// of the other kind than the window showed, if the one shown went and
+/// another has its ID, is said as what it is.
 fn unshared(
     run: Envelope<LinkItem, serde_json::Value>,
     link_id: u64,
-    folder: bool,
+    folder: Option<bool>,
 ) -> Result<(), String> {
     if let Some(error) = &run.error {
+        if error.code == "not_found" {
+            return Err(LINK_GONE.into());
+        }
         let text = cli_error_text(error);
         if error
             .message
-            .contains("is the ID of a link to files and of")
+            .contains("is the ID of a link to files and of a link to a folder")
         {
             return Err(format!(
-                "Ese número es a la vez el de un enlace a archivos y el de una carpeta \
-                 compartida, y el CLI no sabe cuál quitar: quítalo desde la web de O2.\n{text}"
+                "Ese número es el de un enlace a archivos y también el de un enlace a una \
+                 carpeta, y el CLI no sabe cuál quitar: quítalo desde la web de {}.\n{text}",
+                service::of_work().short()
             ));
         }
         return Err(explain_organize_error(&text));
@@ -6308,7 +6336,9 @@ fn unshared(
         })
         .collect();
     let asked = |link: &LinkItem| {
-        link.item.ids == [link_id] && link.target_ids.is_empty() && link.is_folder_link() == folder
+        link.item.ids == [link_id]
+            && link.target_ids.is_empty()
+            && folder.is_none_or(|folder| link.is_folder_link() == folder)
     };
     match removed.as_slice() {
         [link] if asked(link) => Ok(()),
@@ -6325,11 +6355,18 @@ fn unshared(
     }
 }
 
+/// `unshare link:<link_id> --json`: that link only (CLI 2.5.0).
+fn unshare_args(link_id: u64) -> Vec<String> {
+    vec![
+        "unshare".to_string(),
+        crate::target::link(link_id),
+        "--json".to_string(),
+    ]
+}
+
 /// Remove a public link, a folder's or one to files (`folder`, as the
-/// window showed it), by the link's ID (`o2cloud unshare`). What it
-/// pointed to stays. Only a link `shares` still lists is sent: CLI 2.3.0
-/// takes an ID that no link has for a folder's, and would remove that
-/// folder's links (`unshared` checks what it did all the same).
+/// window showed it), by the link's ID (`o2cloud unshare link:<id>`). What
+/// it pointed to stays. `unshared` checks it was that link.
 #[tauri::command]
 pub async fn unshare_link(
     app: AppHandle,
@@ -6341,37 +6378,8 @@ pub async fn unshare_link(
     let cli_path = state.cli.path_or_err()?;
     for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        let shares = vec!["shares".to_string(), "--json".to_string()];
-        let folder = match cli::run_envelope_ok(&app, &cli_path, &shares).await {
-            Ok(listed) => {
-                let links = listed_links(listed);
-                let Some(link) = listed_link(&links, link_id, folder) else {
-                    return Err(LINK_GONE.into());
-                };
-                if !link.folder && file_link_clashes(&links, link_id) {
-                    return Err(LINK_CLASH.into());
-                }
-                link.folder
-            }
-            // `shares` fails whole when O2's list of links to files does;
-            // a folder's link is removed all the same, as before 1.2
-            // (`unshared` checks it was that one), not a link to files.
-            Err(error)
-                if folder == Some(true)
-                    && error != SESSION_EXPIRED
-                    && error != session_of_another_service() =>
-            {
-                true
-            }
-            Err(error) => return Err(error),
-        };
-        let args = vec![
-            "unshare".to_string(),
-            link_id.to_string(),
-            "--json".to_string(),
-        ];
         unshared(
-            cli::run_envelope(&app, &cli_path, &args).await?,
+            cli::run_envelope(&app, &cli_path, &unshare_args(link_id)).await?,
             link_id,
             folder,
         )
@@ -7830,6 +7838,8 @@ mod tests {
         let (code, out) = run(&["upload", zip_path.to_str().unwrap(), "--json-lines"]);
         let uploaded = transfer::upload_result(code, &out).expect(&out.stderr);
         let id = uploaded.id.expect("one file");
+        // By its typed ID, as the app names it (CLI 2.5.0).
+        let file = crate::target::file(id);
         let _ = std::fs::remove_dir_all(zip_path.parent().unwrap());
 
         let copy_id = std::cell::Cell::new(None::<u64>);
@@ -7837,7 +7847,7 @@ mod tests {
             // To the trash, and out of it: test files shouldn't linger there.
             let ids: Vec<u64> = std::iter::once(id).chain(copy_id.get()).collect();
             for id in &ids {
-                let _ = run(&["rm", &id.to_string(), "--json"]);
+                let _ = run(&["rm", &crate::target::file(*id), "--json"]);
             }
             // O2 may take some seconds to list them there (until then,
             // exit 3: nothing is deleted).
@@ -7871,12 +7881,12 @@ mod tests {
             assert_eq!(found.folder_path, "/");
             assert_eq!(found.file.normal_id, Some(id));
 
-            // Rename, by ID.
+            // Rename, by its typed ID.
             let renamed = format!("{tag}-renombrado.zip");
-            let (code, out) = run(&["rename", &id.to_string(), &renamed, "--json"]);
+            let (code, out) = run(&["rename", &file, &renamed, "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
             // To the name it has: skipped (`same`), not an error.
-            let (code, out) = run(&["rename", &id.to_string(), &renamed, "--json"]);
+            let (code, out) = run(&["rename", &file, &renamed, "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
             let same: Envelope<Item, serde_json::Value> =
                 crate::cli_schema::parse_envelope(&out.stdout).unwrap();
@@ -7885,7 +7895,7 @@ mod tests {
             // A copy, on O2's side, as «Copiar a…» makes one in the file's
             // own folder: under «nombre (copia)». Again, it's refused.
             let copy = copy_name(&renamed);
-            let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
+            let (code, out) = run(&["cp", &file, "/", "--name", &copy, "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
             #[derive(Deserialize)]
             struct Copied {
@@ -7900,7 +7910,7 @@ mod tests {
             copy_id.set(copied.item.id());
             assert_eq!(copied.item.name.as_deref(), Some(copy.as_str()));
             assert_eq!(copied.source_ids, [id]);
-            let (code, out) = run(&["cp", &id.to_string(), "/", "--name", &copy, "--json"]);
+            let (code, out) = run(&["cp", &file, "/", "--name", &copy, "--json"]);
             assert_eq!(code, 5, "{}", out.stdout);
             let refused = crate::cli_schema::parse_envelope::<Item, serde_json::Value>(&out.stdout);
             let err = explain_organize_error(&action_ok(refused.unwrap()).unwrap_err());
@@ -7910,7 +7920,7 @@ mod tests {
             );
 
             // A public link to the file.
-            let (code, out) = run(&["share", &id.to_string(), "--json"]);
+            let (code, out) = run(&["share", &file, "--json"]);
             assert_eq!(code, 0, "{}", out.stderr);
             let link =
                 shared_link(crate::cli_schema::parse_envelope(&out.stdout).unwrap()).unwrap();
@@ -7918,7 +7928,7 @@ mod tests {
             assert!(!link.folder);
 
             // Moving to where it is already is fine; the root is `/`.
-            let (code, out) = run(&["mv", &id.to_string(), "/", "--json"]);
+            let (code, out) = run(&["mv", &file, "/", "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
 
             // The links read as the app expects; the file's (CLI 2.2) is
@@ -7931,8 +7941,8 @@ mod tests {
                     .iter()
                     .any(|listed| listed.id == link.id && !listed.folder)
             );
-            // Removed by its ID, as 2.2 can.
-            let (code, out) = run(&["unshare", &link.id.to_string(), "--json"]);
+            // Removed by its typed ID, as the app does (CLI 2.5.0).
+            let (code, out) = run(&["unshare", &crate::target::link(link.id), "--json"]);
             assert_eq!(code, 0, "{}", out.stdout);
         }));
         cleanup();
@@ -8418,30 +8428,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_link_whose_number_a_shared_folder_has_isnt_sent() {
-        let link = |id: u64, folder: bool, folderid: Option<u64>| ListedLink {
-            id,
-            url: String::new(),
-            folder,
-            name: None,
-            uses: None,
-            folderid,
-            path: None,
-            count: None,
-            created: None,
-            thumbnail: None,
-            parts: false,
-        };
-        // Link to files 402; folder 402 shared by link 404.
-        let links = [link(402, false, None), link(404, true, Some(402))];
-        assert!(file_link_clashes(&links, 402));
-        // A folder link with the same number.
-        assert!(file_link_clashes(&[link(7, false, None), link(7, true, Some(70))], 7));
-        // No folder has it: sent.
-        assert!(!file_link_clashes(&[link(9, false, None), link(10, true, Some(11))], 9));
-    }
-
-    #[test]
     fn reads_links_as_cli_2_2_gives_them() {
         // `share`: a folder's link can be removed from the app; one to a
         // file (or a file in parts, by its path) is only shown.
@@ -8612,30 +8598,70 @@ mod tests {
 
     #[test]
     fn removes_only_the_link_asked_for() {
-        // Sent only while `shares` lists it, as the kind the window showed.
-        let links = listed_links(cli2_envelope("shares.json"));
-        assert_eq!(listed_link(&links, 401, Some(true)).unwrap().id, 401);
-        assert_eq!(listed_link(&links, 402, Some(false)).unwrap().id, 402);
-        assert!(listed_link(&links, 401, Some(false)).is_none());
-        assert!(listed_link(&links, 402, Some(true)).is_none());
-        assert!(listed_link(&links, 999, None).is_none());
-        assert!(listed_link(&[], 401, Some(true)).is_none());
+        // By the link's typed ID (CLI 2.5.0): only ever a link, never the
+        // folder of that ID; no `shares` asked first.
+        assert_eq!(unshare_args(402), ["unshare", "link:402", "--json"]);
 
-        // Done: that link, of that kind.
+        // Done: that link, of that kind (or of either, unknown).
         assert_eq!(
-            unshared(cli2_envelope("unshare-folder-link.json"), 401, true),
+            unshared(cli2_envelope("unshare-link-folder.json"), 401, Some(true)),
             Ok(())
         );
         assert_eq!(
-            unshared(cli2_envelope("unshare-file-link.json"), 402, false),
+            unshared(cli2_envelope("unshare-link-files.json"), 402, Some(false)),
             Ok(())
         );
-        // The link to files 402 gone meanwhile: the CLI took 402 for the
-        // shared folder of that ID and removed its link, 404. Said so.
+        assert_eq!(
+            unshared(cli2_envelope("unshare-link-files.json"), 402, None),
+            Ok(())
+        );
+        // Beside the shared folder 402 (its link 404): only the link went.
+        assert_eq!(
+            unshared(
+                cli2_envelope("unshare-link-beside-folder-id.json"),
+                402,
+                Some(false)
+            ),
+            Ok(())
+        );
+        // Gone meanwhile: not found, said as the front knows it (it drops
+        // the row); the folder 402's link stays (2.3.0 removed it).
+        assert_eq!(
+            unshared(cli2_envelope("unshare-link-gone.json"), 402, Some(false)),
+            Err(LINK_GONE.to_string())
+        );
+        // A folder link and a link to files with that ID: refused, nothing
+        // removed, in the app's words with the CLI's below.
+        let both = unshared(cli2_envelope("unshare-link-both.json"), 401, Some(true)).unwrap_err();
+        assert!(
+            both.starts_with(
+                "Ese número es el de un enlace a archivos y también el de un enlace a una \
+                 carpeta"
+            ),
+            "{both}"
+        );
+        assert!(both.contains("desde la web de O2.\n"), "{both}");
+        assert!(
+            both.ends_with("remove it from the O2 Cloud website"),
+            "{both}"
+        );
+        // The link of the other kind with that ID, if the one shown went:
+        // not the one asked for, and said what it was.
+        let other =
+            unshared(cli2_envelope("unshare-link-folder.json"), 401, Some(false)).unwrap_err();
+        assert!(
+            other.starts_with(
+                "Ese enlace ya no existía, y el CLI ha quitado en su lugar el enlace 401, a una \
+                 carpeta"
+            ),
+            "{other}"
+        );
+        // What a plain ID did with 2.3.0 (`unshare 402` once that link was
+        // gone: the shared folder 402's link instead) would be said too.
         let instead = unshared(
             cli2_envelope("unshare-gone-link-folder-id.json"),
             402,
-            false,
+            Some(false),
         )
         .unwrap_err();
         assert!(
@@ -8645,25 +8671,12 @@ mod tests {
             ),
             "{instead}"
         );
-        // Another kind's link of that ID: not the one asked for either.
-        let other = unshared(cli2_envelope("unshare-folder-link.json"), 401, false).unwrap_err();
-        assert!(other.contains("el enlace 401, a una carpeta"), "{other}");
         // Nothing said: not taken for done.
         let none = crate::cli_schema::parse_envelope(
             r#"{"schema":2,"command":"unshare","run":"r","items":[],"summary":{}}"#,
         )
         .unwrap();
-        assert!(unshared(none, 401, true).is_err());
-        // Refused, and not there.
-        let both =
-            unshared(cli2_envelope("unshare-link-and-folder-id.json"), 402, false).unwrap_err();
-        assert!(both.starts_with("Ese número es a la vez"), "{both}");
-        assert!(
-            both.ends_with("remove it from the O2 Cloud website"),
-            "{both}"
-        );
-        let gone = unshared(cli2_envelope("unshare-not-found.json"), 999, true).unwrap_err();
-        assert!(gone.starts_with("Not found: '999'"), "{gone}");
+        assert!(unshared(none, 401, Some(true)).is_err());
     }
 
     #[test]
@@ -8829,8 +8842,12 @@ mod tests {
         assert_eq!(sizes(601), [200, 200, 200, 1]);
         // In order: a file's parts stay together.
         assert_eq!(rm_batches(&[7, 8, 9, 10]), [vec![7, 8], vec![9, 10]]);
-        // Files only: never `-r`, which would take a folder of that ID.
-        assert_eq!(rm_args(&[101, 102]), ["rm", "101", "102", "--json"]);
+        // Files only, by their typed IDs (CLI 2.5.0): never a folder of
+        // one of their IDs, which a plain number is first; and never `-r`.
+        assert_eq!(
+            rm_args(&[101, 102]),
+            ["rm", "file:101", "file:102", "--json"]
+        );
     }
 
     #[test]
@@ -8870,9 +8887,23 @@ mod tests {
         let silent = rm_left(&[101, 999], Ok(cli2_envelope("rm.json")));
         assert_eq!(silent.failed, [101, 999]);
         assert_eq!(silent.errors.len(), 1);
+
+        // CLI 2.5.0, by typed IDs: the file 150 beside an empty folder 150
+        // goes, and the folder stays; one not there is named `file:100`.
+        assert_eq!(
+            read("rm-file-ids.json", &[101, 150]),
+            RmLeft::default()
+        );
+        let partly = read("rm-file-ids-partial.json", &[105, 100]);
+        assert_eq!(partly.failed, [100]);
+        assert_eq!(
+            partly.errors,
+            ["Not found: there is no file with the ID 100"]
+        );
+        assert!(partly.taken_instead.is_empty());
     }
 
-    /// What `rm <ids…> --json` prints, as `rm-batch*.json`: each ID
+    /// What `rm file:<id>… --json` prints, as `rm-file-ids*.json`: each ID
     /// deleted, but those in `missing` (not found, exit 6); an ended
     /// session (exit 4) before any if `expired`.
     fn rm_output(ids: &[u64], missing: &[u64], expired: bool) -> RmRun {
@@ -8882,8 +8913,8 @@ mod tests {
         } else {
             for id in ids {
                 out["items"].as_array_mut().unwrap().push(if missing.contains(id) {
-                    serde_json::json!({"kind": null, "action": "failed", "target": id.to_string(),
-                        "error": {"code": "not_found", "message": format!("Not found: '{id}'")}})
+                    serde_json::json!({"kind": null, "action": "failed", "target": format!("file:{id}"),
+                        "error": {"code": "not_found", "message": format!("Not found: there is no file with the ID {id}")}})
                 } else {
                     serde_json::json!({"kind": "file", "action": "deleted", "ids": [id]})
                 });
@@ -8909,7 +8940,15 @@ mod tests {
         let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = runs.clone();
         let rm = move |args: Vec<String>| {
-            let ids: Vec<u64> = args.iter().filter_map(|a| a.parse().ok()).collect();
+            // Every file by its typed ID: a plain number would be a folder's.
+            assert!(
+                args[1..args.len() - 1].iter().all(|a| a.starts_with("file:")),
+                "{args:?}"
+            );
+            let ids: Vec<u64> = args
+                .iter()
+                .filter_map(|a| a.strip_prefix("file:")?.parse().ok())
+                .collect();
             let number = {
                 let mut runs = seen.lock().unwrap();
                 runs.push(args.join(" "));
@@ -8937,17 +8976,24 @@ mod tests {
         ];
         let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[5], false));
         let mut errors = Vec::new();
-        let done = delete_files(&files, &HashSet::new(), rm, &mut errors).await;
+        let done = delete_files(&files, rm, &mut errors).await;
         // The parts in batches, side by side; then the manifest of the file
         // all of whose parts went: the other file stays listed, whole.
         let mut runs = runs.lock().unwrap().clone();
         let last = runs.pop().unwrap();
         runs.sort();
-        assert_eq!(runs, ["rm 1 2 --json", "rm 4 5 --json", "rm 6 --json"]);
-        assert_eq!(last, "rm 3 --json");
+        assert_eq!(
+            runs,
+            [
+                "rm file:1 file:2 --json",
+                "rm file:4 file:5 --json",
+                "rm file:6 --json"
+            ]
+        );
+        assert_eq!(last, "rm file:3 --json");
         assert_eq!(done.failed, HashSet::from([5]));
         assert!(!done.session_ended);
-        assert_eq!(errors, ["Not found: '5'"]);
+        assert_eq!(errors, ["Not found: there is no file with the ID 5"]);
     }
 
     #[tokio::test]
@@ -8958,7 +9004,7 @@ mod tests {
         let files = [to_delete(&ids, Some(701))];
         let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[], true));
         let mut errors = Vec::new();
-        let done = delete_files(&files, &HashSet::new(), rm, &mut errors).await;
+        let done = delete_files(&files, rm, &mut errors).await;
         // The three running end the same way; the fourth and the manifest
         // never start.
         assert_eq!(runs.lock().unwrap().len(), 3);
@@ -8975,7 +9021,7 @@ mod tests {
             rm_output(ids, &[], false)
         });
         let mut errors = Vec::new();
-        let done = rm_files(vec![1, 2, 3], &HashSet::new(), rm, &mut errors).await;
+        let done = rm_files(vec![1, 2, 3], rm, &mut errors).await;
         // Its file may still be there: its manifest would stay.
         assert_eq!(done.failed, HashSet::from([3]));
         assert!(errors[0].contains("panic"), "{errors:?}");
@@ -9016,10 +9062,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_no_file_by_a_folders_id() {
-        // A file in the app's parts; part 2 has the ID of a folder the app
-        // listed, part 5 of one it didn't (the CLI takes it), and a whole
-        // file has a known folder's ID too.
+    async fn sends_every_file_by_its_typed_id() {
+        // A file in the app's parts, another, and two whole ones: some of
+        // their IDs a folder's too, which `file:<id>` leaves alone (no
+        // longer kept back, as 1.1 did with the folders it had listed).
+        // Were the CLI to take one for a folder all the same (part 5), it
+        // is said, and that file's manifest stays.
         let files = [
             to_delete(&[1, 2], Some(3)),
             to_delete(&[4, 5], Some(6)),
@@ -9028,37 +9076,98 @@ mod tests {
         ];
         let (runs, rm) = fake_rm(|ids, _| rm_output_taking_folders(ids, &[5]));
         let mut errors = Vec::new();
-        let done = delete_files(&files, &HashSet::from([2, 8]), rm, &mut errors).await;
+        let done = delete_files(&files, rm, &mut errors).await;
         let mut runs = runs.lock().unwrap().clone();
+        let last = runs.pop().unwrap();
         runs.sort();
-        // 2 and 8 never sent; no manifest sent, as neither file went whole.
-        assert_eq!(runs, ["rm 1 4 --json", "rm 5 9 --json"]);
-        assert_eq!(done.failed, HashSet::from([2, 5, 8]));
-        assert_eq!(errors.len(), 3);
-        assert!(errors.contains(&folder_id_refused(2)), "{errors:?}");
-        assert!(errors.contains(&folder_id_refused(8)), "{errors:?}");
+        assert_eq!(
+            runs,
+            [
+                "rm file:1 file:2 --json",
+                "rm file:4 file:5 --json",
+                "rm file:8 file:9 --json"
+            ]
+        );
+        assert_eq!(last, "rm file:3 --json");
+        assert_eq!(done.failed, HashSet::from([5]));
+        assert_eq!(errors.len(), 1);
         assert!(
-            errors
-                .iter()
-                .any(|e| e.starts_with("El archivo 5 sigue donde estaba: una carpeta")),
+            errors[0].starts_with("El archivo 5 sigue donde estaba: una carpeta"),
             "{errors:?}"
         );
     }
 
     #[tokio::test]
-    async fn trashes_an_uploads_parts_but_by_a_folders_id() {
+    async fn trashes_an_uploads_parts_by_their_typed_ids() {
         let (runs, rm) = fake_rm(|ids, _| rm_output_taking_folders(ids, &[12]));
-        let done = trash_parts(&[10, 11, 12, 13], &HashSet::from([11]), rm).await;
-        assert_eq!(*runs.lock().unwrap(), ["rm 10 12 13 --json"]);
-        // 10 and 13 went; 11 wasn't sent, and 12 was a folder's.
-        assert_eq!(done.trashed, 2);
-        assert_eq!(done.left.len(), 2);
-        assert_eq!(done.left[0], folder_id_refused(11));
+        let done = trash_parts(&[10, 11, 12, 13], rm).await;
+        assert_eq!(
+            *runs.lock().unwrap(),
+            ["rm file:10 file:11 file:12 file:13 --json"]
+        );
+        // All sent; 12 taken for a folder (a CLI not keeping to its type).
+        assert_eq!(done.trashed, 3);
+        assert_eq!(done.left.len(), 1);
         assert!(
-            done.left[1].starts_with("El archivo 12 sigue"),
+            done.left[0].starts_with("El archivo 12 sigue"),
             "{:?}",
             done.left
         );
+    }
+
+    #[test]
+    fn says_what_a_folders_delete_took_to_the_trash() {
+        // By its typed ID, with what it holds, confirmed (no terminal).
+        assert_eq!(
+            rm_folder_args(2),
+            ["rm", "folder:2", "-r", "-y", "--json"]
+        );
+        let read = |name: &str| cli2_envelope::<RmItem, serde_json::Value>(name);
+        assert_eq!(folder_trashed(2, read("rm-folder-id-recursive.json")), Ok(()));
+        // CLI 2.4.0: O2 refused the folder itself once its 6 files and its
+        // subfolder went (FOL-1036). What went is in the trash, and said.
+        let partly = folder_trashed(2, read("rm-folder-partly-trashed.json")).unwrap_err();
+        assert!(
+            partly.starts_with(
+                "«/Fotos» no ha ido entera a la papelera: antes de fallar se llevó 6 archivos y \
+                 1 carpeta de lo que tenía (están en la Papelera); la carpeta sigue donde estaba, \
+                 con lo demás.\nO2 no deja llevar a la papelera de una vez"
+            ),
+            "{partly}"
+        );
+        // Gone already: the CLI's not found, not taken for done.
+        let gone = folder_trashed(150, read("rm-folder-id-gone.json")).unwrap_err();
+        assert!(gone.contains("there is no folder with the ID 150"), "{gone}");
+        // Its ID's item missing, or of another kind: not done either.
+        assert!(folder_trashed(3, read("rm-folder-id-recursive.json")).is_err());
+        let file = folder_trashed(150, read("rm-file-ids.json")).unwrap_err();
+        assert!(
+            file.starts_with("La carpeta 150 sigue donde estaba: el CLI ha llevado a la papelera en su lugar «/Fotos/foto.jpg»"),
+            "{file}"
+        );
+        // Failed before anything went: said as that.
+        let none = crate::cli_schema::parse_envelope::<RmItem, serde_json::Value>(
+            r#"{"schema":2,"command":"rm","run":"r","items":[{"kind":"folder","action":"failed","ids":[9],"name":"F","path":"/F","trashed":{"files":0,"folders":0},"error":{"code":"api_error","message":"API error: Delete folder failed (FOL-1036)","sapi_code":"FOL-1036"}}],"summary":{},"error":{"code":"partial_failure","message":"x","exit_code":6}}"#,
+        )
+        .unwrap();
+        let none = folder_trashed(9, none).unwrap_err();
+        assert!(
+            none.starts_with("«/F» no ha ido a la papelera; sigue donde estaba.\n"),
+            "{none}"
+        );
+    }
+
+    #[test]
+    fn names_what_it_acts_on_by_its_typed_id() {
+        // A folder and a file can have the same ID (CLI 2.5.0).
+        assert_eq!(entry_target(12, true, None), "folder:12");
+        assert_eq!(entry_target(12, false, None), "file:12");
+        // A file the CLI stored in parts: by its path, so every part goes.
+        assert_eq!(
+            entry_target(106, false, Some("/Fotos/vacaciones.mov")),
+            "/Fotos/vacaciones.mov"
+        );
+        assert_eq!(entry_target(7, true, Some("/Fotos")), "folder:7");
     }
 
     #[test]

@@ -74,10 +74,12 @@ pub fn emit_failed(app: &AppHandle, transfer_id: &str, kind: &str, name: &str, e
     );
 }
 
+/// `--folder folder:<id>`: into that folder only (CLI 2.5.0); none, the
+/// root.
 fn append_folder_arg(args: &mut Vec<String>, folder_id: Option<u64>) {
     if let Some(id) = folder_id {
         args.push("--folder".into());
-        args.push(id.to_string());
+        args.push(crate::target::folder(id));
     }
 }
 
@@ -841,7 +843,8 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
-/// Download media `id` to `path` with the CLI, trying again when it fails
+/// Download `target` (as `download_attempt` takes it) to `path` with the
+/// CLI, trying again when it fails
 /// for a reason that may pass. `received` is called with the size of the
 /// file so far, each time that grows, and with 0 and a notice while waiting
 /// to try again.
@@ -914,8 +917,9 @@ fn download_failure(exit: &cli::CliExit) -> Failed {
     }
 }
 
-/// One run of `o2cloud download`, stopped if it stalls. `target` is a media
-/// ID, a path, or a base path the CLI can join from `.001` parts.
+/// One run of `o2cloud download`, stopped if it stalls. `target` is a
+/// file's typed ID (`file:<id>`), or the base name of a file the CLI split
+/// in parts, which it joins from its `.001` parts (`split_target`).
 async fn download_attempt(
     app: &AppHandle,
     cli_path: &Path,
@@ -962,7 +966,7 @@ async fn folder_files(
 ) -> Result<Vec<RemoteFile>, Failed> {
     let mut args = vec!["ls".to_string(), "--json".to_string()];
     if let Some(id) = folder_id {
-        args.push(id.to_string());
+        args.push(crate::target::folder(id));
     }
     let listing: Envelope<Item> = cli::run_envelope(app, cli_path, &args)
         .await
@@ -2420,7 +2424,7 @@ pub async fn download_chunked(
 
     let result: Result<ChunkManifest, String> = async {
         let manifest_path = temp_root.join("manifest.json");
-        let target = manifest_id.to_string();
+        let target = crate::target::file(manifest_id);
         cli_download(app, cli_path, &target, &manifest_path, |_, notice| {
             if let Some(notice) = notice {
                 emit(
@@ -2494,7 +2498,7 @@ pub async fn download_chunked(
                     message: format!("Preparando fragmento {}/{}…", idx + 1, total_parts),
                 },
             );
-            let target = id.to_string();
+            let target = crate::target::file(id);
             cli_download(app, cli_path, &target, &part_path, |received, notice| {
                 emit(
                     app,
@@ -2623,7 +2627,7 @@ pub async fn download_normal(
     let partial = partial_path(dest);
     // Left over by an earlier attempt that was killed.
     let _ = tokio::fs::remove_file(&partial).await;
-    let target = id.to_string();
+    let target = crate::target::file(id);
     let downloaded = cli_download(app, cli_path, &target, &partial, |received, notice| {
         emit(
             app,
@@ -2683,6 +2687,20 @@ pub fn join_remote_path(folder: &str, name: &str) -> String {
     }
 }
 
+/// What `download_cli_split` takes for the file `name` the CLI split in
+/// parts: its base name in the folder of `folder_id` (`folder:<id>/name`,
+/// wherever that folder is now: a queued download may run after it was
+/// renamed); else in the folder of path `folder`, from the root; else its
+/// name alone, which the CLI looks for in the whole account
+/// (`target::name`: never read as a typed ID).
+pub fn split_target(folder_id: Option<u64>, folder: Option<&str>, name: &str) -> String {
+    match (folder_id, folder.map(str::trim).filter(|f| !f.is_empty())) {
+        (Some(id), _) => crate::target::in_folder(id, name),
+        (None, Some(folder)) => crate::target::path(&join_remote_path(folder, name)),
+        (None, None) => crate::target::name(name),
+    }
+}
+
 /// Download a file the CLI split (`name.001`, …) by asking the CLI to join it.
 /// `target` is the base path (`/folder/name`). With a manifest, verify the
 /// whole-file SHA-256 before saving.
@@ -2727,7 +2745,7 @@ pub async fn download_cli_split(
                 .await
                 .map_err(|error| error.to_string())?;
             let manifest_path = temp_root.join("manifest.json");
-            let manifest_target = manifest_id.to_string();
+            let manifest_target = crate::target::file(manifest_id);
             cli_download(app, cli_path, &manifest_target, &manifest_path, |_, notice| {
                 if let Some(notice) = notice {
                     emit(
@@ -2959,6 +2977,8 @@ mod tests {
             ("upload-retry-server.jsonl", 154),
             // O2 didn't answer (504), and the file showed up in the folder.
             ("upload-unanswered-found.jsonl", 161),
+            // To the folder by its typed ID (`--folder folder:2`, CLI 2.5.0).
+            ("upload-folder-id.jsonl", 160),
         ] {
             assert_eq!(upload(name, 0).unwrap().id, Some(id), "{name}");
         }
@@ -3478,7 +3498,8 @@ mod tests {
     fn builds_upload_arguments() {
         let p = Path::new("/tmp/a.txt");
         // Ask is the CLI's `fail`, said: a config.toml `on_conflict` of the
-        // user's mustn't overwrite or skip it.
+        // user's mustn't overwrite or skip it. The folder by its typed ID
+        // (CLI 2.5.0): one gone is not found, not one named like its number.
         assert_eq!(
             upload_args(p, Some(5), OnConflict::Ask),
             [
@@ -3488,7 +3509,7 @@ mod tests {
                 "--on-conflict",
                 "fail",
                 "--folder",
-                "5"
+                "folder:5"
             ]
         );
         assert_eq!(
@@ -3546,10 +3567,35 @@ mod tests {
     }
 
     #[test]
-    fn reads_why_a_download_failed() {
+    fn names_a_file_in_parts_by_its_folders_typed_id() {
+        // In the folder of its ID, whatever that folder's path is now.
         assert_eq!(
-            download_args("10", Path::new("/d/a.txt")),
-            ["download", "10", "-o", "/d/a.txt", "--json"]
+            split_target(Some(2), Some("/Fotos"), "big.bin"),
+            "folder:2/big.bin"
+        );
+        // Without it, by its folder's path from the root.
+        assert_eq!(split_target(None, Some("Fotos"), "big.bin"), "/Fotos/big.bin");
+        assert_eq!(split_target(None, Some(" "), "big.bin"), "big.bin");
+        // A name like a typed ID is never taken for that ID.
+        assert_eq!(split_target(None, None, "file:12"), "/file:12");
+        // CLI 2.5.0 joins a file's parts named that way, as it does by path
+        // (`download folder:2/big.bin`); a file by its typed ID is that
+        // file (`download file:10`).
+        let joined: Envelope<Item, serde_json::Value> =
+            cli_schema::parse_envelope(&fixture("download-parts-folder-id.json")).unwrap();
+        assert_eq!(joined.items[0].ids, [201, 202, 203]);
+        assert_eq!(joined.items[0].size, Some(2500));
+        let one: Envelope<Item, serde_json::Value> =
+            cli_schema::parse_envelope(&fixture("download-file-id.json")).unwrap();
+        assert_eq!(one.items[0].id(), Some(10));
+    }
+
+    #[test]
+    fn reads_why_a_download_failed() {
+        // The file by its typed ID (CLI 2.5.0), as `download_file` gives it.
+        assert_eq!(
+            download_args(&crate::target::file(10), Path::new("/d/a.txt")),
+            ["download", "file:10", "-o", "/d/a.txt", "--json"]
         );
         // As `--json` writes it (the `.json` fixture of a download that
         // worked is the same object).
