@@ -27,6 +27,18 @@ diseño de Cúmulo, con su crédito en cada commit
 - Avisos con el tiempo que les queda y «Ver detalles», columnas vacías ocultas,
   estados vacíos que dicen qué hacer, y cerrar sesión no deja nada de la cuenta.
 
+Antes de publicarla:
+
+- Que el dueño la pruebe en `tauri dev` con su cuenta (`PENDING_TESTS.md` §40).
+- **CLI 2.5.0** (incluida y exigida, como siempre la última): trae `file:<id>`,
+  `folder:<id>` y `unshare link:<id>`
+  ([o2cloud-cli#108](https://github.com/danielperez9430/o2cloud-cli/issues/108)).
+  Hasta la 2.4 un número se busca antes como carpeta que como archivo, así que
+  `rm`, `mv`, `rename`, `cp`, `share` y `download` de un archivo cuyo ID tenga
+  también una carpeta actúan sobre la carpeta (ya pasaba en la 1.1). La 1.2
+  ya lo frena en `rm` y en `unshare`; con la 2.5.0, todas las órdenes por ID
+  llevarán su tipo.
+
 ## Ahora: Cúmulo 1.1.0, publicada (9 dic 2026)
 
 - **CLI 2.3.0**, exigido e incluido (el mínimo es siempre el último CLI).
