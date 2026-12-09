@@ -6320,6 +6320,40 @@ pub async fn list_shares(
 /// lists them again on it).
 const LINK_GONE: &str = "Ese enlace ya no existe.";
 
+/// Whether to send `unshare link:<link_id>`, from what `shares` listed just
+/// before (`listed`), and the link's kind if so (`true`: a folder's). Only
+/// a link of the kind the window showed (`folder`; either if not known)
+/// with that ID is sent: one that is gone is `LINK_GONE`, even if a link
+/// of the other kind has its ID, which `unshare link:<id>` would remove
+/// instead (`unshared` would say so, but after).
+///
+/// `shares` fails whole when O2's list of links to files does: a folder's
+/// link is sent all the same, as before CLI 2.5.0 (`unshared` checks it was
+/// that one); a link to files isn't, and the error is said. So is an ended
+/// session, one of another service, or one the CLI can't read.
+fn link_to_unshare(
+    listed: Result<Vec<ListedLink>, String>,
+    link_id: u64,
+    folder: Option<bool>,
+) -> Result<bool, String> {
+    match listed {
+        Ok(links) => links
+            .iter()
+            .find(|link| link.id == link_id && folder.is_none_or(|folder| link.folder == folder))
+            .map(|link| link.folder)
+            .ok_or_else(|| LINK_GONE.to_string()),
+        Err(error)
+            if folder == Some(true)
+                && error != SESSION_EXPIRED
+                && error != session_of_another_service()
+                && !crate::cli_schema::unreadable_session(&error) =>
+        {
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// The links an `unshare` removed, named as the user knows them.
 fn removed_links(links: &[&LinkItem]) -> String {
     let mut names: Vec<String> = Vec::new();
@@ -6404,7 +6438,8 @@ fn unshare_args(link_id: u64) -> Vec<String> {
 
 /// Remove a public link, a folder's or one to files (`folder`, as the
 /// window showed it), by the link's ID (`o2cloud unshare link:<id>`). What
-/// it pointed to stays. `unshared` checks it was that link.
+/// it pointed to stays. Only a link of that kind `shares` still lists is
+/// sent (`link_to_unshare`), and `unshared` checks it was that link.
 #[tauri::command]
 pub async fn unshare_link(
     app: AppHandle,
@@ -6416,10 +6451,15 @@ pub async fn unshare_link(
     let cli_path = state.cli.path_or_err()?;
     for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
+        let shares = vec!["shares".to_string(), "--json".to_string()];
+        let listed = cli::run_envelope_ok(&app, &cli_path, &shares)
+            .await
+            .map(listed_links);
+        let folder = link_to_unshare(listed, link_id, folder)?;
         unshared(
             cli::run_envelope(&app, &cli_path, &unshare_args(link_id)).await?,
             link_id,
-            folder,
+            Some(folder),
         )
     })
     .await
@@ -8635,9 +8675,60 @@ mod tests {
     }
 
     #[test]
+    fn sends_only_a_link_shares_lists_of_the_kind_shown() {
+        let listed = || Ok(listed_links(cli2_envelope("shares.json")));
+        // Listed, of that kind (or of either, not known): sent, as what it is.
+        assert_eq!(link_to_unshare(listed(), 401, Some(true)), Ok(true));
+        assert_eq!(link_to_unshare(listed(), 402, Some(false)), Ok(false));
+        assert_eq!(link_to_unshare(listed(), 402, None), Ok(false));
+        // A link to files 401 that went: gone, though the folder link 401
+        // is listed (`unshare link:401` would remove that one instead).
+        assert_eq!(
+            link_to_unshare(listed(), 401, Some(false)),
+            Err(LINK_GONE.to_string())
+        );
+        assert_eq!(
+            link_to_unshare(listed(), 402, Some(true)),
+            Err(LINK_GONE.to_string())
+        );
+        assert_eq!(
+            link_to_unshare(listed(), 999, None),
+            Err(LINK_GONE.to_string())
+        );
+        // `shares` failed (O2's list of links to files): a folder's link is
+        // sent all the same, `unshared` checking it; a link to files isn't.
+        let failed = || Err("O2 no ha podido listar los enlaces a archivos.".to_string());
+        assert_eq!(link_to_unshare(failed(), 401, Some(true)), Ok(true));
+        assert_eq!(
+            link_to_unshare(failed(), 402, Some(false)),
+            failed().map(|_: Vec<ListedLink>| false)
+        );
+        assert!(link_to_unshare(failed(), 402, None).is_err());
+        // Nor anything while the session is in the way.
+        for session in [
+            SESSION_EXPIRED.to_string(),
+            session_of_another_service(),
+            crate::cli_schema::CliError {
+                code: "config".into(),
+                message: "the session is kept in the system's keychain, but the keychain \
+                          refused it"
+                    .into(),
+                ..Default::default()
+            }
+            .message_for_app(),
+        ] {
+            assert_eq!(
+                link_to_unshare(Err(session.clone()), 401, Some(true)),
+                Err(session)
+            );
+        }
+    }
+
+    #[test]
     fn removes_only_the_link_asked_for() {
         // By the link's typed ID (CLI 2.5.0): only ever a link, never the
-        // folder of that ID; no `shares` asked first.
+        // folder of that ID; what `shares` lists is checked first
+        // (`link_to_unshare`).
         assert_eq!(unshare_args(402), ["unshare", "link:402", "--json"]);
 
         // Done: that link, of that kind (or of either, unknown).

@@ -183,11 +183,13 @@ design; each of those commits credits him.
   made, and «En partes» for a file uploaded in parts. Several can be copied or
   unshared at once (`unshare`). Unsharing always asks first, since a removed
   link can't be recovered. Each goes by its typed ID (`unshare link:<id>`,
-  CLI 2.5.0), so only that link is removed: one already gone (removed on the
-  web) is said and the list reloads, and a number that a link to files and a
-  folder's link both have is refused, to be removed on the web. A link that
-  couldn't be removed stays selected with why. Moving a file to the trash
-  ends its link.
+  CLI 2.5.0), and only once `shares` still lists a link of that kind with
+  that ID, so only that link is removed: one already gone (removed on the
+  web) is said and the list reloads, never taking a folder's link with the
+  same number, and a number that a link to files and a folder's link both
+  have is refused, to be removed on the web. A link that couldn't be
+  removed stays selected with why. Moving a file to the trash ends its
+  link.
 
 ## Uploading
 

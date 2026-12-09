@@ -405,8 +405,10 @@ first (`-y` without a terminal).
   for that reason. The app says each in Spanish, naming the account's
   service.
 - **2.5.0**: typed IDs ([above](#version-and-output)). `unshare link:<id>`
-  removes that link only; until then the app looked the number up in the
-  links first, and refused to send a file's ID that a folder also had.
+  removes a link only, never a folder by its ID, so the app no longer
+  refuses a file link's number that a shared folder also has. It still
+  looks the link up in `shares` first, of the kind the window showed: a
+  link to files already gone could take a folder's link with that number.
 
 Before 2.0, in the order the app came to rely on them:
 
