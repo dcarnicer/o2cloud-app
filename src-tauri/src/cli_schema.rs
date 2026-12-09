@@ -150,9 +150,21 @@ impl CliError {
         self.code == "config" && self.message.contains("kept in the system's keychain")
     }
 
+    /// The CLI couldn't read the file it keeps the session in (`auth.json`:
+    /// «Failed to read auth file …», «Failed to parse auth file: …»), a
+    /// `config` error. Until CLI 2.3.2 `status` said "not logged in" for
+    /// it, as for a refusing keychain; now only no session is that, and
+    /// this is an error, which the app says rather than take it for a
+    /// logout.
+    pub fn session_unreadable(&self) -> bool {
+        self.code == "config" && self.message.contains(" auth file")
+    }
+
     /// The error as the app reports it: `SESSION_EXPIRED` for an ended
     /// session (the front opens the login window on it), the keychain's
-    /// refusal in Spanish, else the CLI's message.
+    /// refusal and a session file it can't read in Spanish (neither is an
+    /// ended session: no login window, the queue not stopped), else the
+    /// CLI's message.
     pub fn message_for_app(&self) -> String {
         self.message_noting(true)
     }
@@ -173,10 +185,18 @@ impl CliError {
         if ended {
             SESSION_EXPIRED.into()
         } else if self.keychain_refused() {
-            "El llavero del sistema no ha dejado leer la sesión de O2: se denegó el \
-             permiso o está bloqueado. Vuelve a intentarlo y, si el sistema pregunta, \
-             pulsa «Permitir siempre»; o cierra sesión y vuelve a entrar."
-                .into()
+            format!(
+                "El llavero del sistema no ha dejado leer la sesión de {}: se denegó el \
+                 permiso o está bloqueado. Vuelve a intentarlo y, si el sistema pregunta, \
+                 pulsa «Permitir siempre»; o cierra sesión y vuelve a entrar.",
+                crate::service::of_work().short()
+            )
+        } else if self.session_unreadable() {
+            format!(
+                "No se ha podido leer la sesión guardada en este equipo: su archivo está \
+                 dañado. Cierra sesión y vuelve a entrar.\n{}",
+                self.message
+            )
         } else if self.message.trim().is_empty() {
             format!("El CLI falló ({}).", self.code)
         } else {
@@ -648,11 +668,34 @@ mod tests {
         // Another config error keeps the CLI's words.
         let other = CliError {
             code: "config".into(),
-            message: "Failed to parse auth file: expected value".into(),
+            message: "Configuration error: Invalid config.toml: expected value".into(),
             ..Default::default()
         };
-        assert!(!other.keychain_refused());
+        assert!(!other.keychain_refused() && !other.session_unreadable());
         assert_eq!(other.message_for_app(), other.message);
+    }
+
+    #[test]
+    fn a_session_file_it_cant_read_is_no_logout() {
+        // CLI 2.3.2: `status` says it as an error, not "not logged in"
+        // (2.5.0's words, exit 1).
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cli2/status-session-damaged.json");
+        let envelope: Envelope = parse_envelope(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let error = envelope.error.clone().unwrap();
+        assert_eq!(error.exit_code, Some(1));
+        assert!(error.session_unreadable() && !error.keychain_refused());
+        let notes = crate::cli::ENDED_NOTES.with(std::cell::Cell::get);
+        let said = envelope.into_result().unwrap_err();
+        assert_ne!(said, SESSION_EXPIRED);
+        assert!(
+            said.starts_with("No se ha podido leer la sesión guardada en este equipo"),
+            "{said}"
+        );
+        // The CLI's words below, on hover.
+        assert!(said.ends_with("Failed to parse auth file: EOF while parsing a value at line 1 column 18"));
+        // Not noted as ended.
+        assert_eq!(crate::cli::ENDED_NOTES.with(std::cell::Cell::get), notes);
     }
 
     #[test]
@@ -871,9 +914,9 @@ mod tests {
         assert!(message.contains("es del esquema 1"), "{message}");
     }
 
-    /// Every fixture the CLI 2.2.0 and 2.3.0 wrote (tests/fixtures/cli2, MANIFEST.md
-    /// there): the common types read each `--json` output and each
-    /// `--json-lines` line, whatever the command.
+    /// Every fixture the CLI wrote, 2.2.0 to 2.5.0 (tests/fixtures/cli2,
+    /// MANIFEST.md there): the common types read each `--json` output and
+    /// each `--json-lines` line, whatever the command.
     #[test]
     fn reads_every_fixture() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli2");

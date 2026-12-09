@@ -9772,15 +9772,15 @@ mod tests {
         assert_eq!(said, Err(SESSION_EXPIRED.into()));
         assert!(!other_service);
         assert_eq!(ended_notes(), notes + 1);
-        // `status` for the other service would say there is no session: the
-        // app never says `--service` to it (`cli::with_service`).
-        let status = session_status(
-            cli2_envelope("status-other-service.json"),
-            cli2_fixture("status-other-service.json"),
-            false,
-        );
-        assert!(!status.logged_in);
-        assert_eq!(status.service, None);
+        // `status` for the other service refuses that session too since
+        // CLI 2.3.2 (it said there was none): read as the other service's.
+        // The app never says `--service` to it (`cli::with_service`), so
+        // that `status` tells whose the session is.
+        let status: Envelope<AccountItem, StatusSummary> =
+            cli2_envelope("status-other-service.json");
+        let error = status.error.clone().unwrap();
+        assert!(error.other_service() && !error.session_unreadable());
+        assert_eq!(error.exit_code, Some(4));
     }
 
     #[test]

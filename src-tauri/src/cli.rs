@@ -323,9 +323,11 @@ fn subcommand(args: &[String]) -> Option<&str> {
 
 /// `args` for `service`'s account (see `for_service`): with `--service`
 /// first, except for the commands that don't run for an account's files:
-/// `status` says whose the session is (with another service it would only
-/// say there is none), a login chooses its own, and the rest don't read
-/// the session.
+/// `status` says whose the session is (with another service it would fail,
+/// `auth_failed`, since CLI 2.3.2), a login chooses its own (`login_args`
+/// always says it), and the rest don't read the session. `logout` goes
+/// without it, so it ends the session there is, whatever its service (since
+/// CLI 2.4.0, `--service` would leave another service's session alone).
 fn with_service(args: Vec<String>, service: Option<Service>) -> Vec<String> {
     let Some(service) = service else {
         return args;

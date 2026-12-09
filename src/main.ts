@@ -14,6 +14,7 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { shareKey, trashKey } from "./row-keys";
+import { isSessionError, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
@@ -996,10 +997,6 @@ function toast(
   const stay = shown.map((notice) => shownToasts.get(notice)?.stays() ?? true);
   for (const index of noticesToClose(stay)) shownToasts.get(shown[index])?.dismiss();
   return dismiss;
-}
-
-function isSessionError(message: string): boolean {
-  return /sesión de O2 ha caducado|Session expired|Authentication failed|Not logged in/i.test(message);
 }
 
 /** Show an error; if it says the O2 session is gone, ask for a new login. */
@@ -9229,18 +9226,31 @@ function revealEntry(key: string) {
 
 /** Check the O2 session. Close the login window if it's active; open it if not, unless `prompt` is false. */
 async function refreshSession(prompt = true) {
+  const loggedOut = (raw: string): SessionStatus => ({
+    logged_in: false,
+    raw,
+    phone: null,
+    since: null,
+    session: null,
+    renews_silently: false,
+    storage: null,
+  });
   try {
     state.session = await invoke<SessionStatus>("get_session_status");
   } catch (error) {
-    state.session = {
-      logged_in: false,
-      raw: String(error),
-      phone: null,
-      since: null,
-      session: null,
-      renews_silently: false,
-      storage: null,
-    };
+    const message = String(error);
+    // Not an ended session (`statusFailure`): said, without the login
+    // window. The session known stays; with none, the window waits signed
+    // out (its «Iniciar sesión» still there).
+    if (statusFailure(message) === "error") {
+      toast(message, "error", 10000);
+      if (!state.session) {
+        state.session = loggedOut(message);
+        renderSession();
+      }
+      return;
+    }
+    state.session = loggedOut(message);
   }
   if (noteService(state.session)) return;
   renderSession();
