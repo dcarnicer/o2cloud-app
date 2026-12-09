@@ -30,11 +30,22 @@ use sha2::Digest;
 /// a chunked file's delete short without flooding O2.
 const PARALLEL_DELETES: usize = 3;
 
-/// The whole-account listing (`ls -a --json`), reused for a few minutes.
+/// The whole-account listing (`ls -a --json`), reused for a few minutes,
+/// for the service whose account it lists (never for the other's).
 #[derive(Default)]
 struct AllFilesCache {
     at: Option<Instant>,
     files: Vec<RemoteFile>,
+    service: Option<Service>,
+}
+
+impl AllFilesCache {
+    /// The files, if listed less than `ttl` ago from `service`'s account.
+    fn fresh(&self, service: Option<Service>, ttl: Duration) -> Option<Vec<RemoteFile>> {
+        let at = self.at?;
+        (service.is_some() && self.service == service && at.elapsed() < ttl)
+            .then(|| self.files.clone())
+    }
 }
 
 pub struct AppState {
@@ -48,8 +59,8 @@ pub struct AppState {
     library_sync_lock: Mutex<()>,
     all_files: RwLock<AllFilesCache>,
     /// The IDs of the files in the root folder itself (see `CameraFilter`),
-    /// and when they were listed.
-    root_folder_files: RwLock<Option<(Instant, HashSet<u64>)>>,
+    /// when they were listed, and from which service's account.
+    root_folder_files: RwLock<Option<(Instant, HashSet<u64>, Service)>>,
     /// The service of the session, as the last `status` said (`None` until
     /// one has: the app has just started, or nobody has logged in). The
     /// upload library is this service's (see `note_service`).
@@ -83,6 +94,13 @@ impl AppState {
         *self.service.read().unwrap()
     }
 
+    /// The service the work running now is for: a queued job's or a
+    /// library sync's (`cli::for_service`), else the session's. What it
+    /// lists is that account's, and is kept as such.
+    fn work_service(&self) -> Option<Service> {
+        cli::run_service().or_else(|| self.service())
+    }
+
     /// Forget what the app keeps of the account's listings: after a login
     /// or a logout (it may be another account, of another service, next).
     fn forget_listings(&self) {
@@ -92,44 +110,100 @@ impl AppState {
     }
 }
 
-/// A `status` said the session is for `service`. When that isn't the
-/// service the app had (a login to the other one, or the first `status`
-/// since the app started with a Movistar Cloud session), the upload library
-/// becomes that service's and nothing listed from the other stays.
+/// The event that tells the window the session's service changed (a login
+/// to the other one, here or in a terminal): it loads again, so nothing of
+/// the other account stays on screen nor is acted on by path.
+pub const SERVICE_CHANGED: &str = "service-changed";
+
+/// What the front is told when what it asked for found the session to be
+/// another service's than the one it was for (the window loads again).
+const OTHER_SERVICE_NOW: &str =
+    "La sesión ha pasado a ser de otro servicio. Vuelve a intentarlo cuando se haya recargado.";
+
+/// A `status` said the session is for `service`.
+///
+/// The queue follows it every time (`Queue::set_session`): the jobs of
+/// another service wait for a session of theirs (one running is stopped as
+/// a pause stops it, keeping what it sent), and those waiting for this one
+/// go back to their place. When it isn't the service the app had (a login
+/// to the other one, or the first `status` since the app started with a
+/// Movistar Cloud session), nothing listed from the other account stays,
+/// the upload library becomes this service's (`use_library_of`), and the
+/// window is told to load again.
 fn note_service(app: &AppHandle, service: Service) {
     service::set_current(service);
     let state = app.state::<AppState>();
+    if state.queue.session() != Some(service) {
+        state.queue.set_session(app, service);
+    }
     let before = state.service.write().unwrap().replace(service);
     if before == Some(service) {
         return;
     }
-    // Loaded as O2 Cloud's at start: only another service's needs loading.
-    if before.is_some() || service != Service::O2 {
-        *state.library.write().unwrap() = UploadLibrary::load(app, service);
-        *state.all_files.write().unwrap() = AllFilesCache::default();
-        *state.root_folder_files.write().unwrap() = None;
-    }
+    *state.all_files.write().unwrap() = AllFilesCache::default();
+    *state.root_folder_files.write().unwrap() = None;
     if before.is_some() {
         state.listings.clear();
     }
+    use_library_of(app, service);
+    if before.is_some() {
+        let _ = app.emit(SERVICE_CHANGED, service);
+    }
 }
 
-/// Why a queue job isn't run with this session: it was added with a session
-/// of another service (a job from before 1.1 is O2 Cloud's). Its folder IDs
-/// are that account's, so it waits for a login there instead of going to
-/// this one. `None` when it can run (or there is no session to compare with:
-/// the job's run then finds that out).
-pub(crate) fn other_service_job(job: Option<Service>, session: Option<Service>) -> Option<String> {
-    let job = job.unwrap_or_default();
-    let session = session?;
-    (job != session).then(|| {
-        format!(
-            "Es de {}, y la sesión es de {}: inicia sesión en {} y pulsa «Reintentar», o quítala.",
-            job.name(),
-            session.name(),
-            job.name()
-        )
-    })
+/// Make the upload library `service`'s, under the library lock: never in
+/// the middle of a sync or a recording, which end with the library of the
+/// service they began with. Now if no sync runs; else once it ends, if the
+/// session is still that service's.
+fn use_library_of(app: &AppHandle, service: Service) {
+    let state = app.state::<AppState>();
+    if state.library.read().unwrap().service() == service {
+        return;
+    }
+    if let Ok(_guard) = state.library_sync_lock.try_lock() {
+        *state.library.write().unwrap() = UploadLibrary::load(app, service);
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let _guard = state.library_sync_lock.lock().await;
+        if state.service() == Some(service) && state.library.read().unwrap().service() != service
+        {
+            *state.library.write().unwrap() = UploadLibrary::load(&app, service);
+        }
+    });
+}
+
+/// The session is another service's than the work running now is for: a
+/// queued job stops at it and waits for its service (`cli::for_service`
+/// notes it); the front's own request is told so.
+fn session_of_another_service() -> String {
+    if cli::note_other_service() {
+        SESSION_EXPIRED.into()
+    } else {
+        OTHER_SERVICE_NOW.into()
+    }
+}
+
+/// Run the front's `work` on the upload library for its service: every CLI
+/// run in it is for that service's account, so a session of the other one
+/// (not loaded yet, or a login meanwhile) is refused and said so, never
+/// used with this library's IDs.
+async fn for_library_service<T>(
+    state: &AppState,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let service = state.library.read().unwrap().service();
+    if state.service().is_some_and(|session| session != service) {
+        return Err(session_of_another_service());
+    }
+    let (result, other_service) = cli::for_service(service, work).await;
+    if other_service {
+        Err(session_of_another_service())
+    } else {
+        result
+    }
 }
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -292,9 +366,18 @@ async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String
 
 /// Refuse a CLI command when the session has ended (and won't renew
 /// itself), before the CLI can try to open its own login window and wait
-/// there.
+/// there. Work for one service's account (a queued job, a library sync:
+/// `cli::for_service`) with a session of the other stops here too, and
+/// waits for its service: the `status` has also told the queue, which
+/// stops the jobs of the other service.
 async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
-    if session_active(app, cli_path).await? {
+    let status = fetch_session_status(app, cli_path).await?;
+    if let (Some(run), Some(session)) = (cli::run_service(), status.service)
+        && run != session
+    {
+        return Err(session_of_another_service());
+    }
+    if status.logged_in {
         Ok(())
     } else {
         Err(SESSION_EXPIRED.into())
@@ -303,11 +386,15 @@ async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> 
 
 /// Log in to `service` (`o2`, `movistar`; O2 Cloud if not said) with the
 /// app's login window, then hand its cookies to the CLI for that service.
+/// Then the queue goes on if it stopped for the session, unless
+/// `resume_queue` says not (the app is updating itself): here, since a
+/// login to the other service loads the window again before it could.
 #[tauri::command]
 pub async fn login(
     app: AppHandle,
     state: State<'_, AppState>,
     service: Option<String>,
+    resume_queue: Option<bool>,
 ) -> Result<SessionStatus, String> {
     let path = state.cli.path_or_err()?;
     let capabilities = state.cli.capabilities().await?;
@@ -320,8 +407,7 @@ pub async fn login(
     ];
     let logged_in = cli::run_with_env(&app, &path, &service.login_args(), &env)
         .await
-        .and_then(|exit| cli::envelope_of::<Item, serde_json::Value>(&exit))
-        .and_then(Envelope::into_result);
+        .and_then(|exit| login_result(&exit));
     if let Err(error) = logged_in {
         return Err(login_error(service, error));
     }
@@ -329,7 +415,24 @@ pub async fn login(
     state.forget_listings();
     let mut status = fetch_session_status(&app, &path).await?;
     status.services = services;
+    if status.logged_in
+        && resume_queue.unwrap_or(true)
+        && state.queue.view().paused == Some(crate::queue::Paused::Session)
+    {
+        state.queue.resume(&app);
+    }
     Ok(status)
+}
+
+/// What `login --json` ended with. Its error is the login's own (the
+/// cookies weren't taken), not the end of the session there was: one that
+/// renews itself still does, so it isn't noted as ended
+/// (`CliError::message_for_login`).
+fn login_result(exit: &cli::CliExit) -> Result<(), String> {
+    match cli::envelope_of::<Item, serde_json::Value>(exit)?.error {
+        Some(error) => Err(error.message_for_login()),
+        None => Ok(()),
+    }
 }
 
 /// The service the front asks to log in to, if this CLI can.
@@ -556,19 +659,34 @@ async fn fetch_listing(
     };
 
     let state = app.state::<AppState>();
-    if !fresh && let Some(listing) = state.listings.get(&key) {
+    if !fresh
+        && let Some(service) = state.work_service()
+        && let Some(listing) = state.listings.get(&key, service)
+    {
         return Ok(listing);
     }
     // With an expired session `ls` opens the CLI's own login window, which
     // crashes on macOS. Refuse before spawning it; the frontend then asks for
     // a new login with the app's window.
     ensure_session(app, cli_path).await?;
+    let service = state.work_service();
     let listing = run_ls(app, cli_path, &args).await?;
-    state.listings.put(key, listing.clone());
+    keep_listing(&state, key, &listing, service);
     Ok(CachedListing {
         listing,
         stale: false,
     })
+}
+
+/// Keep `listing`, made with a session of `service`, unless the session has
+/// changed service since: a listing on its way when the other account
+/// logged in isn't kept as this one's.
+fn keep_listing(state: &AppState, key: String, listing: &LsResponse, service: Option<Service>) {
+    if let Some(service) = service
+        && state.service() == Some(service)
+    {
+        state.listings.put(key, listing.clone(), service);
+    }
 }
 
 /// Run `ls` with `args` (`--json` among them) and read what it listed as
@@ -616,17 +734,19 @@ async fn fetch_all_files(
     cli_path: &Path,
     fresh: bool,
 ) -> Result<Vec<RemoteFile>, String> {
-    if !fresh {
-        let cache = state.all_files.read().unwrap();
-        if let Some(at) = cache.at
-            && at.elapsed() < ALL_FILES_TTL
-        {
-            return Ok(cache.files.clone());
-        }
+    if !fresh
+        && let Some(files) = state
+            .all_files
+            .read()
+            .unwrap()
+            .fresh(state.work_service(), ALL_FILES_TTL)
+    {
+        return Ok(files);
     }
     let args = vec!["ls".to_string(), "-a".to_string(), "--json".to_string()];
     // Same as `fetch_listing`: never let `ls` open the CLI login window.
     ensure_session(app, cli_path).await?;
+    let service = state.work_service();
     let files: Vec<RemoteFile> = run_ls(app, cli_path, &args)
         .await?
         .files
@@ -636,35 +756,62 @@ async fn fetch_all_files(
             !library::is_internal_path(path) && !library::is_internal_name(&file.name)
         })
         .collect();
-    *state.all_files.write().unwrap() = AllFilesCache {
-        at: Some(Instant::now()),
-        files: files.clone(),
-    };
+    // Not if the session changed service meanwhile: it is the other's.
+    if service.is_some() && state.service() == service {
+        *state.all_files.write().unwrap() = AllFilesCache {
+            at: Some(Instant::now()),
+            files: files.clone(),
+            service,
+        };
+    }
     Ok(files)
 }
 
-fn library_is_fresh(state: &AppState) -> bool {
+/// Whether the library was synced lately, and is `service`'s (if said).
+fn library_is_fresh(state: &AppState, service: Option<Service>) -> bool {
     let library = state.library.read().unwrap();
-    !library.pending_snapshot()
+    service.is_none_or(|service| library.service() == service)
+        && !library.pending_snapshot()
         && library
             .last_sync()
             .is_some_and(|last| library::now_ms() - last < LIBRARY_SYNC_TTL_MS)
 }
 
+/// Whether the upload library is `service`'s (the account the work running
+/// now is for): what it says of a file is only that account's.
+fn library_is_for(state: &AppState, service: Option<Service>) -> bool {
+    service.is_none_or(|service| state.library.read().unwrap().service() == service)
+}
+
+/// Sync the upload library with its snapshots in the account, for the work
+/// running now (a job's account, else the session's). Under the library
+/// lock, for the service whose library it is, every CLI run saying so: a
+/// session of the other service is refused, never merged into this one.
+/// Work for another service than the library's (the session changed under
+/// it, and the library follows once this ends) stops here.
 async fn ensure_library_synced(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     force: bool,
 ) -> Result<(), String> {
-    if !force && library_is_fresh(state) {
+    let service = state.work_service();
+    if !force && library_is_fresh(state, service) {
         return Ok(());
     }
     let _guard = state.library_sync_lock.lock().await;
-    if !force && library_is_fresh(state) {
+    let library = state.library.read().unwrap().service();
+    if service.is_some_and(|service| service != library) {
+        // Not this work's library (yet: it follows the session once the
+        // sync holding the lock ends). Nothing of it is used.
+        return Err(OTHER_SERVICE_NOW.into());
+    }
+    if !force && library_is_fresh(state, service) {
         return Ok(());
     }
-    sync_library_inner(app, state, cli_path).await
+    cli::for_service(library, sync_library_inner(app, state, cli_path))
+        .await
+        .0
 }
 
 async fn sync_library_inner(
@@ -803,9 +950,15 @@ async fn upload_own_snapshot(
 /// One recording of the library at a time, in the order they came.
 static LIBRARY_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// `record_library_uploads` after the upload has returned; a failure is
-/// told to the page as `library-warning`.
-fn record_library_in_background(app: &AppHandle, cli_path: &Path, uploads: Vec<NewUpload>) {
+/// `record_library_uploads` after the upload has returned, into the library
+/// of `service` (the account the files went to: the job's, whatever the
+/// session is by then); a failure is told to the page as `library-warning`.
+fn record_library_in_background(
+    app: &AppHandle,
+    cli_path: &Path,
+    uploads: Vec<NewUpload>,
+    service: Service,
+) {
     if uploads.is_empty() {
         return;
     }
@@ -814,7 +967,16 @@ fn record_library_in_background(app: &AppHandle, cli_path: &Path, uploads: Vec<N
     tauri::async_runtime::spawn(async move {
         let _turn = LIBRARY_RECORDING.lock().await;
         let state = app.state::<AppState>();
-        if let Err(error) = record_library_uploads(&app, &state, &cli_path, uploads).await {
+        let (recorded, other_service) = cli::for_service(
+            service,
+            record_library_uploads(&app, &state, &cli_path, uploads, service),
+        )
+        .await;
+        // The session changed service before the snapshot went up: it goes
+        // with that library's next sync (`pending_snapshot`), not a warning.
+        if let Err(error) = recorded
+            && !other_service
+        {
             let _ = app.emit(
                 "library-warning",
                 format!(
@@ -825,15 +987,43 @@ fn record_library_in_background(app: &AppHandle, cli_path: &Path, uploads: Vec<N
     });
 }
 
+/// Add `uploads`, to `service`'s account, to that service's library: the
+/// `current` one if it is that service's, else the one `other` loads (from
+/// its own file), whose snapshot is then left for its next sync to publish
+/// (with a session of that service). Never into another service's library.
+/// Whether they went into `current`.
+fn add_uploads_for(
+    current: &mut UploadLibrary,
+    service: Service,
+    uploads: Vec<NewUpload>,
+    other: impl FnOnce() -> UploadLibrary,
+) -> Result<bool, String> {
+    if current.service() == service {
+        current.add_uploads(uploads);
+        current.save()?;
+        return Ok(true);
+    }
+    let mut library = other();
+    library.add_uploads(uploads);
+    library.mark_snapshot_pending();
+    library.save()?;
+    Ok(false)
+}
+
 async fn record_library_uploads(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     uploads: Vec<NewUpload>,
+    service: Service,
 ) -> Result<(), String> {
     if uploads.is_empty() {
         return Ok(());
     }
+    // One writer at a time: another sync must not delete the file this
+    // upload is about to remember, and the library can't change service
+    // meanwhile (`use_library_of` swaps it under this lock too).
+    let _guard = state.library_sync_lock.lock().await;
     // If a previous snapshot failed, publish a full one: a delta would leave
     // the earlier entries unpublished. Otherwise the batch is enough.
     let delta = {
@@ -844,14 +1034,15 @@ async fn record_library_uploads(
             Some(library.snapshot_from_uploads(&uploads))
         }
     };
-    {
+    let into_current = {
         let mut library = state.library.write().unwrap();
-        library.add_uploads(uploads);
-        library.save()?;
+        add_uploads_for(&mut library, service, uploads, || {
+            UploadLibrary::load(app, service)
+        })?
+    };
+    if !into_current {
+        return Ok(());
     }
-    // One snapshot writer at a time: another sync must not delete the file
-    // this upload is about to remember.
-    let _guard = state.library_sync_lock.lock().await;
     let folder_id = {
         let library = state.library.read().unwrap();
         library.folder_id()
@@ -974,8 +1165,15 @@ fn copies_from_index(index: &RemoteIndex, name: &str, size: u64) -> Vec<library:
     copies
 }
 
+/// Drop from the library the copies `index` (the account's files) no
+/// longer has. Only with the files of the library's own service: `index`
+/// must have been listed for it (`cli::for_service`), and the library still
+/// be that service's.
 fn prune_library(state: &AppState, index: &RemoteIndex) -> Result<(), String> {
     let mut library = state.library.write().unwrap();
+    if cli::run_service() != Some(library.service()) {
+        return Err(session_of_another_service());
+    }
     if library.prune_missing(&index.ids, &index.paths) {
         library.save()?;
     }
@@ -1012,10 +1210,17 @@ pub async fn library_sync(
 ) -> Result<library::LibraryStats, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?;
-    Ok(state.library.read().unwrap().stats())
+    for_library_service(&state, async {
+        ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?;
+        Ok(state.library.read().unwrap().stats())
+    })
+    .await
 }
 
+/// Drop from the library the copies its account no longer has, and publish
+/// that. The account's files are listed for the library's service, so they
+/// are never the other service's, and the library is pruned under its lock,
+/// so it can't become the other's in between.
 #[tauri::command]
 pub async fn library_reconcile(
     app: AppHandle,
@@ -1023,22 +1228,27 @@ pub async fn library_reconcile(
 ) -> Result<library::LibraryStats, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    ensure_library_synced(&app, &state, &cli_path, true).await?;
-    let files = fetch_all_files(&app, &state, &cli_path, true).await?;
-    let index = RemoteIndex::new(&files);
-    prune_library(&state, &index)?;
-
-    // Publish the cleaned state so other devices don't keep merging copies
-    // that no longer exist.
-    let _guard = state.library_sync_lock.lock().await;
-    let folder_id = {
-        let library = state.library.read().unwrap();
-        library.folder_id()
-    };
-    if let Some(folder_id) = folder_id {
-        upload_own_snapshot(&app, &state, &cli_path, folder_id, None).await?;
-    }
-    Ok(state.library.read().unwrap().stats())
+    for_library_service(&state, async {
+        ensure_library_synced(&app, &state, &cli_path, true).await?;
+        let files = fetch_all_files(&app, &state, &cli_path, true).await?;
+        let index = RemoteIndex::new(&files);
+        let _guard = state.library_sync_lock.lock().await;
+        if !library_is_for(&state, cli::run_service()) {
+            return Err(session_of_another_service());
+        }
+        prune_library(&state, &index)?;
+        // Publish the cleaned state so other devices don't keep merging
+        // copies that no longer exist.
+        let folder_id = {
+            let library = state.library.read().unwrap();
+            library.folder_id()
+        };
+        if let Some(folder_id) = folder_id {
+            upload_own_snapshot(&app, &state, &cli_path, folder_id, None).await?;
+        }
+        Ok(state.library.read().unwrap().stats())
+    })
+    .await
 }
 
 /// Forget this device's library: delete its snapshots from O2 and clear the
@@ -1057,11 +1267,16 @@ pub async fn library_forget(
     };
 
     if let Some(folder_id) = folder_id {
-        ensure_session(&app, &cli_path).await?;
-        let remote = library::list_snapshots(&app, &cli_path, folder_id).await?;
-        for file in library::own_snapshot_files(&remote, &device_id) {
-            library::delete_snapshot(&app, &cli_path, file.id).await?;
-        }
+        // Its snapshots, in its own service's account.
+        for_library_service(&state, async {
+            ensure_session(&app, &cli_path).await?;
+            let remote = library::list_snapshots(&app, &cli_path, folder_id).await?;
+            for file in library::own_snapshot_files(&remote, &device_id) {
+                library::delete_snapshot(&app, &cli_path, file.id).await?;
+            }
+            Ok(())
+        })
+        .await?;
     }
 
     library::clear_cached_snapshots(&app)?;
@@ -1095,11 +1310,23 @@ pub async fn library_index_manifests(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<library::LibraryStats, String> {
+    for_library_service(&state, index_manifests(&app, &state)).await
+}
+
+/// `library_index_manifests`, for the library's service (its files are
+/// listed for it), under the library lock.
+async fn index_manifests(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<library::LibraryStats, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
+    ensure_session(app, &cli_path).await?;
     let _guard = state.library_sync_lock.lock().await;
-    let files = fetch_all_files(&app, &state, &cli_path, true).await?;
-    let cache_root = transfer::app_cache_dir(&app)?.join("manifests");
+    if !library_is_for(state, cli::run_service()) {
+        return Err(session_of_another_service());
+    }
+    let files = fetch_all_files(app, state, &cli_path, true).await?;
+    let cache_root = transfer::app_cache_dir(app)?.join("manifests");
     std::fs::create_dir_all(&cache_root).map_err(|error| error.to_string())?;
 
     let mut uploads = Vec::new();
@@ -1140,7 +1367,7 @@ pub async fn library_index_manifests(
             "-o".to_string(),
             destination.to_string_lossy().to_string(),
         ];
-        if cli::run(&app, &cli_path, &args).await.is_err() {
+        if cli::run(app, &cli_path, &args).await.is_err() {
             continue;
         }
         let raw = match std::fs::read_to_string(&destination) {
@@ -1176,9 +1403,9 @@ pub async fn library_index_manifests(
         };
         let folder_id = match folder_id {
             Some(folder_id) => folder_id,
-            None => library::ensure_folder(&app, &cli_path).await?,
+            None => library::ensure_folder(app, &cli_path).await?,
         };
-        upload_own_snapshot(&app, &state, &cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, &cli_path, folder_id, None).await?;
     }
 
     Ok(state.library.read().unwrap().stats())
@@ -1195,12 +1422,28 @@ pub async fn library_match_photos(
     if assets.is_empty() {
         return Ok(Vec::new());
     }
+    for_library_service(
+        &state,
+        match_photos(&app, &state, assets, folder_id, folder_path),
+    )
+    .await
+}
+
+/// `library_match_photos`, for the library's service: the account's files
+/// it compares with (and prunes the library by) are that service's.
+async fn match_photos(
+    app: &AppHandle,
+    state: &AppState,
+    assets: Vec<photos::PhotoAsset>,
+    folder_id: Option<u64>,
+    folder_path: String,
+) -> Result<Vec<PhotoLibraryMatch>, String> {
     let cli_path = state.cli.path_or_err()?;
-    ensure_session(&app, &cli_path).await?;
-    ensure_library_synced(&app, &state, &cli_path, false).await?;
-    let files = fetch_all_files(&app, &state, &cli_path, false).await?;
+    ensure_session(app, &cli_path).await?;
+    ensure_library_synced(app, state, &cli_path, false).await?;
+    let files = fetch_all_files(app, state, &cli_path, false).await?;
     let index = RemoteIndex::new(&files);
-    prune_library(&state, &index)?;
+    prune_library(state, &index)?;
 
     let target = normalize_path(&folder_path);
     let mut matches = Vec::new();
@@ -1314,15 +1557,18 @@ pub async fn library_check_paths(
     let cli_path = state.cli.path_or_err()?;
     emit_check_progress(&app, progress, 0, total_paths, "Buscando en O2…".into());
     ensure_session(&app, &cli_path).await?;
-    ensure_library_synced(&app, &state, &cli_path, false).await?;
-    let index = if has_media_file {
+    // The library and the account's files, of the library's service.
+    let index = for_library_service(&state, async {
+        ensure_library_synced(&app, &state, &cli_path, false).await?;
+        if !has_media_file {
+            return Ok(None);
+        }
         let files = fetch_all_files(&app, &state, &cli_path, false).await?;
         let index = RemoteIndex::new(&files);
         prune_library(&state, &index)?;
-        Some(index)
-    } else {
-        None
-    };
+        Ok(Some(index))
+    })
+    .await?;
 
     let target = normalize_path(&folder_path);
     let mut checks = Vec::new();
@@ -2401,6 +2647,9 @@ pub async fn create_folder(
     // A folder created by this command is empty, so opening it does not need
     // another whole-account `ls` (up to a minute on a large account).
     let folder_path = join_path(&parent_path, &name);
+    let Some(service) = state.service() else {
+        return Ok(CreatedFolder { folder, created });
+    };
     if created {
         let empty = LsResponse {
             path: folder_path.clone(),
@@ -2409,8 +2658,10 @@ pub async fn create_folder(
         };
         state
             .listings
-            .put(format!("id:{}", folder.id), empty.clone());
-        state.listings.put(format!("path:{folder_path}"), empty);
+            .put(format!("id:{}", folder.id), empty.clone(), service);
+        state
+            .listings
+            .put(format!("path:{folder_path}"), empty, service);
     }
 
     // Update the parent's cached listing instead of clearing every listing:
@@ -2420,7 +2671,7 @@ pub async fn create_folder(
         parent_keys.push(format!("id:{id}"));
     }
     for key in parent_keys {
-        state.listings.update(&key, |listing| {
+        state.listings.update(&key, service, |listing| {
             if !listing
                 .folders
                 .iter()
@@ -2866,13 +3117,14 @@ async fn camera_filter(
     state: &AppState,
     fresh: bool,
 ) -> Option<CameraFilter> {
+    let service = state.work_service()?;
     let cached = state
         .root_folder_files
         .read()
         .unwrap()
         .as_ref()
-        .filter(|(at, _)| !fresh && at.elapsed() < ROOT_FOLDER_FILES_TTL)
-        .map(|(_, ids)| ids.clone());
+        .filter(|(at, _, of)| !fresh && *of == service && at.elapsed() < ROOT_FOLDER_FILES_TTL)
+        .map(|(_, ids, _)| ids.clone());
     let in_root_folder = match cached {
         Some(ids) => ids,
         None => {
@@ -2884,11 +3136,20 @@ async fn camera_filter(
             ];
             let listing = run_ls(app, cli_path, &args).await.ok()?;
             let ids: HashSet<u64> = listing.files.iter().map(|file| file.id).collect();
-            *state.root_folder_files.write().unwrap() = Some((Instant::now(), ids.clone()));
+            // Not kept if the session changed service meanwhile.
+            if state.service() == Some(service) {
+                *state.root_folder_files.write().unwrap() =
+                    Some((Instant::now(), ids.clone(), service));
+            }
             ids
         }
     };
-    let (photos_ids, photos_names) = state.library.read().unwrap().photos_in_root();
+    // What came from Photos, by the library of this account only.
+    let (photos_ids, photos_names) = if library_is_for(state, Some(service)) {
+        state.library.read().unwrap().photos_in_root()
+    } else {
+        Default::default()
+    };
     Some(CameraFilter {
         in_root_folder,
         photos_ids,
@@ -2920,13 +3181,26 @@ fn new_upload_from_receipt(
     })
 }
 
+/// Where the library has a copy of the file `sha256`, in the account the
+/// work running now is for: another service's library says nothing of it.
 fn library_copy_folder(state: &AppState, sha256: &str) -> Option<String> {
-    state
-        .library
-        .read()
-        .unwrap()
+    let library = state.library.read().unwrap();
+    if !state
+        .work_service()
+        .is_none_or(|service| library.service() == service)
+    {
+        return None;
+    }
+    library
         .lookup_hash(sha256)
         .and_then(|entry| entry.copies.first().map(|copy| copy.folder_path.clone()))
+}
+
+/// The service of the queued job running now (`run_job` runs it with
+/// `cli::for_service`), or else the session's: the account its uploads went
+/// to, whose library records them.
+fn job_service(state: &AppState) -> Service {
+    state.work_service().unwrap_or_default()
 }
 
 /// Upload local files and folders into one O2 folder, in order. A queue
@@ -3315,7 +3589,7 @@ async fn upload_paths(
     }
 
     // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads);
+    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
     invalidate_after_upload(state);
     Ok(summary)
 }
@@ -3524,7 +3798,8 @@ async fn upload_photos(
         let exported_size = std::fs::metadata(&destination)
             .map(|meta| meta.len())
             .unwrap_or(asset.size);
-        let same_size_exists = state.library.read().unwrap().has_size(exported_size);
+        let same_size_exists = library_is_for(state, state.work_service())
+            && state.library.read().unwrap().has_size(exported_size);
         let sha256 = if transfer::should_hash_before_upload(exported_size, same_size_exists) {
             transfer::sha256_file(&destination).await.ok()
         } else {
@@ -3595,7 +3870,7 @@ async fn upload_photos(
     }
 
     // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads);
+    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
     invalidate_after_upload(state);
     Ok(summary)
 }
@@ -3900,17 +4175,41 @@ async fn trash_partial(
 }
 
 /// What taking jobs out of the queue did with the parts they had sent.
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Cleanup {
     /// Parts taken to O2's trash.
     trashed: usize,
     /// Uploads whose parts stay, because another job of the queue may carry
-    /// on from them.
+    /// on from them, or because they are in another service's account than
+    /// the session's (`kept_in`).
     kept: usize,
+    /// The service whose account keeps the parts of an upload (counted in
+    /// `kept`) because the session is another's: only a session there can
+    /// take them to its trash.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept_in: Option<Service>,
+}
+
+impl Cleanup {
+    /// The parts of `count` uploads stay in `service`'s account.
+    fn kept_in(&mut self, service: Service, count: usize) {
+        self.kept += count;
+        self.kept_in = Some(service);
+    }
+}
+
+/// Whether what a job of `job`'s service sent can go to the trash with the
+/// session the app knows of: not with another service's (its IDs are of the
+/// job's account). An unknown session is tried, the CLI refusing another
+/// service's (`cli::for_service`).
+fn parts_reachable(job: Service, session: Option<Service>) -> bool {
+    session.is_none_or(|session| session == job)
 }
 
 /// Clean up what a job taken out of the queue had sent in parts: to the
-/// trash, unless another job may resume from it.
+/// trash of its account, unless another job may resume from it. With a
+/// session of another service, they stay where they are (and so does the
+/// trashing again a little later): that's another account.
 async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mut Cleanup) {
     if job.partials.is_empty() {
         return;
@@ -3919,6 +4218,11 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
     let Ok(cli_path) = state.cli.path_or_err() else {
         return;
     };
+    let service = job.service();
+    if !parts_reachable(service, state.service()) {
+        cleanup.kept_in(service, job.partials.len());
+        return;
+    }
     if job.state == crate::queue::JobState::Running {
         // Let the stopped CLI exit first: asked to stop, it ends within
         // `STOP_GRACE` (killed if not).
@@ -3930,20 +4234,23 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
             cleanup.kept += 1;
             continue;
         }
-        cleanup.trashed += trash_partial(app, &cli_path, &partial).await;
+        let (trashed, other_service) =
+            cli::for_service(service, trash_partial(app, &cli_path, &partial)).await;
+        if other_service {
+            cleanup.kept_in(service, 1);
+            continue;
+        }
+        cleanup.trashed += trashed;
         // O2 may list a part that arrived just before the stop a little later.
         let app = app.clone();
         let job = job.clone();
         let cli_path = cli_path.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_secs(90)).await;
-            let in_use = app
-                .state::<AppState>()
-                .queue
-                .view()
-                .partial_in_use(&partial, &job);
-            if !in_use {
-                trash_partial(&app, &cli_path, &partial).await;
+            let state = app.state::<AppState>();
+            let in_use = state.queue.view().partial_in_use(&partial, &job);
+            if !in_use && parts_reachable(service, state.service()) {
+                cli::for_service(service, trash_partial(&app, &cli_path, &partial)).await;
             }
         });
     }
@@ -4215,21 +4522,44 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
 }
 
 /// Run one job of the transfer queue; its progress goes to its row.
+///
+/// Its folder IDs are its service's account's (`Job::service`), so it runs
+/// for that service (`cli::for_service`): every CLI run says `--service`,
+/// and the CLI refuses a session of the other service; every step's
+/// `ensure_session` checks the service too. A session of another service
+/// (known before it starts, or found on the way: a login to the other one,
+/// here or in a terminal) doesn't fail it: it stops where it is, keeping
+/// what it sent, and waits for a session of its own service
+/// (`Outcome::other_service`).
 pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::queue::Outcome {
+    use crate::queue::Outcome;
+    let state = app.state::<AppState>();
+    let service = job.service();
+    let waits = || Outcome {
+        other_service: true,
+        message: crate::queue::service_wait_message(service),
+        ..Outcome::default()
+    };
+    if state.service().is_some_and(|session| session != service) {
+        return waits();
+    }
+    let (outcome, other_service) = cli::for_service(service, run_job_steps(app, job)).await;
+    if other_service {
+        // What the session is now, for the queue: its jobs follow it.
+        if let Ok(cli_path) = state.cli.path_or_err() {
+            let _ = fetch_session_status(app, &cli_path).await;
+        }
+        return waits();
+    }
+    outcome
+}
+
+/// What `run_job` runs, for the job's service.
+async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue::Outcome {
     use crate::queue::{JobSpec, Outcome};
     let state = app.state::<AppState>();
     let result: Result<Outcome, String> = async {
         let cli_path = state.cli.path_or_err()?;
-        // A job of another service's account fails before doing anything:
-        // its folder IDs mean nothing (or something else) in this one.
-        let session = match state.service() {
-            Some(service) => Some(service),
-            // The app has just started and nothing has asked yet.
-            None => fetch_session_status(app, &cli_path).await?.service,
-        };
-        if let Some(why) = other_service_job(job.service, session) {
-            return Err(why);
-        }
         match &job.spec {
             JobSpec::UploadPath {
                 path,
@@ -4374,9 +4704,11 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
                 // The folder is gone from where it was (when it all went),
                 // and what it had shows in its new place after «Recargar».
                 if result.as_ref().is_ok_and(|outcome| outcome.ok) {
-                    state
-                        .listings
-                        .remove_entries(&HashSet::new(), &HashSet::from([*id]));
+                    state.listings.remove_entries(
+                        &HashSet::new(),
+                        &HashSet::from([*id]),
+                        job.service(),
+                    );
                 }
                 invalidate_after_upload(&state);
                 result
@@ -4423,25 +4755,23 @@ pub fn queue_view(state: State<'_, AppState>) -> crate::queue::QueueView {
     state.queue.view()
 }
 
-/// Add jobs at the end of the queue, in this order.
+/// Add jobs at the end of the queue, in this order. `service` is the one
+/// the window was loaded for, whose account its folder IDs are (else the
+/// session's): with a session of another one by now, they wait for theirs.
 #[tauri::command]
-pub fn queue_add(app: AppHandle, state: State<'_, AppState>, jobs: Vec<NewJob>) {
-    // The session's service: its folder IDs are that account's.
-    let service = state.service();
+pub fn queue_add(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    jobs: Vec<NewJob>,
+    service: Option<String>,
+) {
+    let service = service
+        .as_deref()
+        .and_then(Service::from_id)
+        .or_else(|| state.service());
     let jobs = jobs
         .into_iter()
-        .map(|job| crate::queue::Job {
-            id: job.id,
-            spec: job.spec,
-            name: job.name,
-            size: job.size,
-            state: crate::queue::JobState::Queued,
-            message: String::new(),
-            partials: Vec::new(),
-            conflicts: Vec::new(),
-            move_state: None,
-            service,
-        })
+        .map(|job| crate::queue::Job::new(job.id, job.spec, job.name, job.size, service))
         .collect();
     state.queue.add(&app, jobs);
 }
@@ -4565,9 +4895,13 @@ pub async fn delete_entries(
         .collect();
     let folder_ids: HashSet<u64> = folders.iter().copied().collect();
     let result = delete_entries_inner(&app, &cli_path, files, folders).await;
-    if result.is_ok() {
+    if result.is_ok()
+        && let Some(service) = state.service()
+    {
         // Keep the other cached folders: only the deleted entries changed.
-        state.listings.remove_entries(&file_ids, &folder_ids);
+        state
+            .listings
+            .remove_entries(&file_ids, &folder_ids, service);
     } else {
         // A partial delete: don't guess which entries survived.
         state.listings.clear();
@@ -4846,7 +5180,11 @@ pub async fn move_entries(
             .iter()
             .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
             .collect();
-        state.listings.remove_entries(&file_ids, &folder_ids);
+        if let Some(service) = state.service() {
+            state
+                .listings
+                .remove_entries(&file_ids, &folder_ids, service);
+        }
         invalidate_after_upload(&state);
     } else {
         state.listings.clear();
@@ -7785,26 +8123,176 @@ mod tests {
         assert!(!args(Some(true), true).unwrap().contains("-y"));
     }
 
+    fn ended_notes() -> u32 {
+        cli::ENDED_NOTES.with(std::cell::Cell::get)
+    }
+
+    #[tokio::test]
+    async fn a_run_refused_for_another_services_session_waits_for_its_own() {
+        // CLI 2.3.0 with `--service` and a session of the other service, both
+        // ways: refused, and read as that, not as an ended session.
+        for name in ["ls-other-service.json", "ls-other-service-movistar.json"] {
+            let envelope: Envelope<Item, serde_json::Value> = cli2_envelope(name);
+            let error = envelope.error.clone().unwrap();
+            assert!(error.other_service(), "{name}");
+            let notes = ended_notes();
+            // A job's run (`run_job`): its steps stop as at an ended
+            // session, and it is told the session is another service's.
+            let (said, other_service) =
+                cli::for_service(Service::O2, async { envelope.into_result().map(|_| ()) }).await;
+            assert_eq!(said, Err(SESSION_EXPIRED.into()));
+            assert!(other_service, "{name}");
+            // Not noted as ended: a session that renews itself would
+            // otherwise ask for a login it doesn't need.
+            assert_eq!(ended_notes(), notes, "{name}");
+        }
+        // An ended session is still one.
+        let expired: Envelope<Item, serde_json::Value> = cli2_envelope("error-session-expired.json");
+        let notes = ended_notes();
+        let (said, other_service) =
+            cli::for_service(Service::O2, async { expired.into_result().map(|_| ()) }).await;
+        assert_eq!(said, Err(SESSION_EXPIRED.into()));
+        assert!(!other_service);
+        assert_eq!(ended_notes(), notes + 1);
+        // `status` for the other service would say there is no session: the
+        // app never says `--service` to it (`cli::with_service`).
+        let status = session_status(
+            cli2_envelope("status-other-service.json"),
+            cli2_fixture("status-other-service.json"),
+            false,
+        );
+        assert!(!status.logged_in);
+        assert_eq!(status.service, None);
+    }
+
     #[test]
-    fn runs_a_queue_job_only_with_its_services_session() {
-        // A job from before 1.1 (no service) is O2 Cloud's.
-        assert_eq!(other_service_job(None, Some(Service::O2)), None);
+    fn a_failed_login_leaves_a_session_that_renews_itself() {
+        // CLI 2.3.0: cookies the service refuses, with a session of the
+        // CLI's app login stored, which stays.
+        let exit = cli::CliExit {
+            code: 4,
+            output: cli::CliOutput {
+                stdout: cli2_fixture("login-refused.json"),
+                stderr: String::new(),
+            },
+        };
+        let notes = ended_notes();
+        let error = login_result(&exit).unwrap_err();
+        assert_eq!(error, SESSION_EXPIRED);
         assert_eq!(
-            other_service_job(Some(Service::Movistar), Some(Service::Movistar)),
-            None
+            login_error(Service::O2, error),
+            "O2 Cloud no ha aceptado el inicio de sesión. Vuelve a intentarlo."
         );
-        let said = other_service_job(None, Some(Service::Movistar)).unwrap();
-        assert!(
-            said.starts_with("Es de O2 Cloud, y la sesión es de Movistar Cloud"),
-            "{said}"
+        // Not noted: the session there was isn't over because a login
+        // failed (`status` then still lets it renew itself).
+        assert_eq!(ended_notes(), notes);
+        // What any other command's error does note.
+        let envelope: Envelope<Item, serde_json::Value> = cli2_envelope("login-refused.json");
+        assert!(envelope.into_result().is_err());
+        assert_eq!(ended_notes(), notes + 1);
+        // A login that went well.
+        let ok = cli::CliExit {
+            code: 0,
+            output: cli::CliOutput {
+                stdout: cli2_fixture("login-movistar.json"),
+                stderr: String::new(),
+            },
+        };
+        assert_eq!(login_result(&ok), Ok(()));
+    }
+
+    fn uploaded(sha256: &str, name: &str) -> NewUpload {
+        NewUpload {
+            sha256: sha256.into(),
+            size: 10,
+            name: name.into(),
+            captured_at: None,
+            source: "file".into(),
+            folder_id: Some(7),
+            folder_path: "/Viajes".into(),
+            remote_id: Some(70),
+            remote_name: name.into(),
+        }
+    }
+
+    #[test]
+    fn records_uploads_in_the_library_of_the_jobs_service() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-libraries-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let o2_file = dir.join(library::library_file(Service::O2));
+        let movistar_file = dir.join(library::library_file(Service::Movistar));
+        // The session moved to Movistar Cloud while an O2 Cloud job
+        // uploaded: the library loaded is Movistar Cloud's.
+        let mut current = UploadLibrary::load_from(movistar_file.clone(), Service::Movistar);
+        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], || {
+            UploadLibrary::load_from(o2_file.clone(), Service::O2)
+        })
+        .unwrap();
+        assert!(!into_current);
+        assert!(current.lookup_hash("aa").is_none());
+        assert!(!movistar_file.exists());
+        // In O2 Cloud's, on disk, its snapshot left for its next sync.
+        let o2 = UploadLibrary::load_from(o2_file.clone(), Service::O2);
+        assert_eq!(o2.lookup_hash("aa").unwrap().copies[0].folder_path, "/Viajes");
+        assert!(o2.pending_snapshot());
+        // A Movistar Cloud job's go into the library loaded, Movistar's.
+        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], || {
+            panic!("the library loaded is this service's")
+        })
+        .unwrap();
+        assert!(into_current);
+        assert!(current.lookup_hash("bb").is_some());
+        assert!(UploadLibrary::load_from(movistar_file, Service::Movistar)
+            .lookup_hash("bb")
+            .is_some());
+        assert!(UploadLibrary::load_from(o2_file, Service::O2)
+            .lookup_hash("bb")
+            .is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn parts_of_another_services_upload_stay_in_its_account() {
+        // A job from before 1.1 is O2 Cloud's: with a Movistar Cloud session
+        // its parts can't go to the trash (their IDs are O2 Cloud's).
+        assert!(!parts_reachable(Service::O2, Some(Service::Movistar)));
+        assert!(!parts_reachable(Service::Movistar, Some(Service::O2)));
+        assert!(parts_reachable(Service::O2, Some(Service::O2)));
+        // Not known yet: tried, for its service (the CLI refuses another's).
+        assert!(parts_reachable(Service::Movistar, None));
+        // Said to the front with the account that keeps them.
+        let mut cleanup = Cleanup::default();
+        cleanup.kept_in(Service::O2, 2);
+        assert_eq!(
+            serde_json::to_value(&cleanup).unwrap(),
+            serde_json::json!({"trashed": 0, "kept": 2, "kept_in": "o2"})
         );
-        assert!(
-            other_service_job(Some(Service::Movistar), Some(Service::O2))
-                .unwrap()
-                .contains("inicia sesión en Movistar Cloud")
+        assert_eq!(
+            serde_json::to_value(Cleanup::default()).unwrap(),
+            serde_json::json!({"trashed": 0, "kept": 0})
         );
-        // No session to compare with: the run finds that out itself.
-        assert_eq!(other_service_job(Some(Service::Movistar), None), None);
+    }
+
+    #[test]
+    fn reuses_the_whole_account_listing_only_for_its_service() {
+        let file = |id| RemoteFile {
+            id,
+            name: format!("{id}.jpg"),
+            size: Some(1),
+            date: None,
+            added: None,
+            path: None,
+        };
+        let cache = AllFilesCache {
+            at: Some(Instant::now()),
+            files: vec![file(1)],
+            service: Some(Service::O2),
+        };
+        assert_eq!(cache.fresh(Some(Service::O2), ALL_FILES_TTL).unwrap()[0].id, 1);
+        assert!(cache.fresh(Some(Service::Movistar), ALL_FILES_TTL).is_none());
+        assert!(cache.fresh(None, ALL_FILES_TTL).is_none());
+        assert!(cache.fresh(Some(Service::O2), Duration::ZERO).is_none());
+        assert!(AllFilesCache::default().fresh(Some(Service::O2), ALL_FILES_TTL).is_none());
     }
 
     #[test]

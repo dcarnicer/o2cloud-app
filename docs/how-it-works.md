@@ -60,25 +60,46 @@ this repository's issues.
   (`t3.movistar.es`), which comes back to `/sapi/login/oauth` on the service's
   host; a refused login ends on its `/ui/html/oauth.html`. That redirect sets
   the session's `JSESSIONID` and `validationKey` cookies on the service's
-  host, which the app takes (and not the cookies of the same name that
-  Telefónica's pages set on their own hosts) and hands to
-  `o2cloud --service <o2|movistar> login --json` in the environment. The web
-  login has no client ID or secret of its own.
-- **After the login** the session remembers its service, and every other
-  command uses it with no flag (the CLI takes it from the session; a session
-  is never sent to the other service). `status --json` says `service`, and
-  the app follows it: every text that names the service (the root in the
-  sidebar and the path bar, the search, the session messages, Ajustes,
-  notices) says Movistar Cloud. The app's own name (Cúmulo) and the CLI's
-  («CLI de O2 Cloud») don't change.
+  host, which the app takes and hands to
+  `o2cloud --service <o2|movistar> login --json` in the environment. Only
+  the host's cookies, or failing those one set for the whole domain
+  (`o2online.es`, `movistar.es`): never those of the same name that
+  Telefónica's pages set on their own hosts (`t3.…`, `apiseg.telefonica.es`).
+  A host cookie still empty is waited for, as up to 1.0.1. The web login has
+  no client ID or secret of its own. A login that fails doesn't end the
+  session there was (one that renews itself still does).
+- **After the login** the session remembers its service, and the commands
+  the window asks for use it with no flag (the CLI takes it from the
+  session; a session is never sent to the other service). `status --json`
+  says `service`, and the app follows it: every text that names the service
+  (the root in the sidebar and the path bar, the search, the session
+  messages, Ajustes, notices) says Movistar Cloud. The app's own name
+  (Cúmulo) and the CLI's («CLI de O2 Cloud») don't change.
 - **Logging out and in with the other service** works, and what belongs to
   an account stays with it: each service has its own upload library
   (`library.json` for O2 Cloud, `library-movistar.json`), its own pinned
-  folders, and a queue job only runs with a session of the service it was
-  added with (its folder IDs are that account's); with the other one it fails
-  saying so, and «Reintentar» runs it after logging in there. The window
-  loads again when the session's service changes, so nothing listed from
-  the other account stays on screen. The CLI keeps each service's cache apart.
+  folders, its own cached listings (saved with their service; a
+  `listings.json` from before 1.1 is O2 Cloud's) and its own queue jobs.
+- **A queue job is its account's.** It belongs to the service it was added
+  with (one from before 1.1 is O2 Cloud's): its folder IDs are that
+  account's. With a session of the other service it never fails nor is
+  forgotten: it waits in Actividad («Espera a una sesión de O2 Cloud»),
+  kept in `queue.json`, and goes on by itself, at its place, once a session
+  of its service is back. A change of service while a job runs (the app's
+  login dialog, or `o2cloud --service movistar login` in a terminal, which
+  the next `status` sees) stops it as a pause does, keeping what it sent.
+  Every CLI run of a job says `--service <the job's>`, so the CLI itself
+  refuses a session of the other service (2.3.0 refuses it with
+  `auth_failed` before sending anything, and leaves the session as it is),
+  and each step's session check compares the service too. Removing a job of
+  the other service's account keeps the parts it sent in parts (only a
+  session there can take them to its trash), and says so. What a job
+  uploads goes into its own service's library, whatever the session is by
+  then; library syncs run for the library's service, under its lock.
+- **The window loads again** whenever a `status` finds the session's service
+  changed (also while the first listing is on its way), so nothing listed
+  from the other account stays on screen, nor is acted on by path there.
+  The CLI keeps each service's cache apart.
 - **One session at a time.** The CLI keeps one session (per profile), so
   switching services means logging in again. An `O2CLOUD_SERVICE` in the
   environment the app starts from isn't passed to the CLI, but a `service`
@@ -187,6 +208,9 @@ movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
   what is already in O2, a folder download continues.
 - It pauses when the O2 session ends, and when the app restarts for an update,
   and carries on after the login or the restart.
+- Each job is the account's of the service it was added with: with a session
+  of the other service it waits, and carries on when its service's session is
+  back ([O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud)).
 - Pausing, removing a job or quitting asks the CLI to stop and only kills it
   after 3 seconds.
 - Uploads run with `--json-lines`: progress and the SHA-256 come from the CLI's

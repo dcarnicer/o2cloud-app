@@ -101,15 +101,41 @@ impl CliError {
     /// session that renews itself failed to (see `cli::SESSION_ENDED`): the
     /// CLI renews such a session before any command, and says
     /// `session_expired` only when the renewal was refused.
+    ///
+    /// A run for one service's account (`cli::for_service`, which says
+    /// `--service`) that the CLI refused because the session is the other
+    /// service's (`other_service`) ends here too, so every step stops at it
+    /// as at an ended session; but that session hasn't ended, so it is noted
+    /// for that work (which waits for its service), not as ended.
     pub fn session_ended(&self) -> bool {
-        let ended = matches!(
-            self.code.as_str(),
-            "session_expired" | "not_logged_in" | "auth_failed"
-        );
+        if self.other_service() {
+            crate::cli::note_other_service();
+            return true;
+        }
+        let ended = self.ends_session();
         if ended {
             crate::cli::note_session_ended();
         }
         ended
+    }
+
+    /// Not logged in, or the session refused (exit 4): `session_ended`
+    /// without noting anything.
+    fn ends_session(&self) -> bool {
+        matches!(
+            self.code.as_str(),
+            "session_expired" | "not_logged_in" | "auth_failed"
+        )
+    }
+
+    /// The CLI refused a session of another service than the run asked for
+    /// with `--service` (CLI 2.3.0's `service::check`: «Authentication
+    /// failed: the session is for O2 Cloud, and this run is for Movistar
+    /// Cloud: log in to …»). It refuses, and leaves the session as it is.
+    pub fn other_service(&self) -> bool {
+        self.code == "auth_failed"
+            && self.message.contains("the session is for ")
+            && self.message.contains("and this run is for ")
     }
 
     /// Cancelled: SIGTERM, Ctrl-C or a confirmation answered no (exit 130).
@@ -128,7 +154,23 @@ impl CliError {
     /// session (the front opens the login window on it), the keychain's
     /// refusal in Spanish, else the CLI's message.
     pub fn message_for_app(&self) -> String {
-        if self.session_ended() {
+        self.message_noting(true)
+    }
+
+    /// `message_for_app` for `login`'s own error: the cookies weren't taken,
+    /// which says nothing of the session there was before (one that renews
+    /// itself still does), so nothing is noted.
+    pub fn message_for_login(&self) -> String {
+        self.message_noting(false)
+    }
+
+    fn message_noting(&self, note: bool) -> String {
+        let ended = if note {
+            self.session_ended()
+        } else {
+            self.ends_session()
+        };
+        if ended {
             SESSION_EXPIRED.into()
         } else if self.keychain_refused() {
             "El llavero del sistema no ha dejado leer la sesión de O2: se denegó el \

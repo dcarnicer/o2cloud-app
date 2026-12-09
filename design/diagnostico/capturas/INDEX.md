@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-09 14:42 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-09 15:37 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-146 capturas.
+148 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -167,6 +167,8 @@ idéntico al de la app.
 | [77-personas-sin-caras.png](77-personas-sin-caras.png) | Personas con el reconocimiento de caras desactivado: lo dice, con el botón que lo activa | Arranque con `faces` desactivado → Barra lateral → «Personas»; luego «Activar el reconocimiento de caras». |  |
 | [77-personas-sin-caras-activandose.png](77-personas-sin-caras-activandose.png) | Personas con el reconocimiento de caras desactivado: lo dice, con el botón que lo activa — tras activarlo: O2 está buscando caras | Arranque con `faces` desactivado → Barra lateral → «Personas»; luego «Activar el reconocimiento de caras». |  |
 | [78-ajustes-sesion-renovable.png](78-ajustes-sesion-renovable.png) | Ajustes › Sesión con una sesión que se renueva sola, caducada: no pide login | Arranque con la sesión del login de app del CLI caducada (`renews_silently`, `session: expired`) → ⚙ → «Sesión». | La app lista como siempre: el CLI la renueva con la siguiente orden. Solo si la renovación falla pide el login. |
+| [79-actividad-espera-servicio.png](79-actividad-espera-servicio.png) | Actividad con sesión de Movistar Cloud: los trabajos de O2 Cloud esperan a una sesión de O2 Cloud (sin «Reintentar»), y el de Movistar Cloud sigue | Arranque con una sesión de Movistar Cloud y una cola con trabajos de O2 Cloud (de 1.0.x, sin servicio) y uno de Movistar Cloud → botón de Actividad; luego «Quitar» la subida de O2 Cloud que dejó partes (el arnés contesta «Quitar» a la confirmación nativa). | La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el guion comprueba que nombra O2 Cloud, el servicio del trabajo. Las partes se quedan en O2 Cloud: con la sesión de Movistar Cloud no se pueden llevar a su papelera. |
+| [79-actividad-espera-servicio-quitada.png](79-actividad-espera-servicio-quitada.png) | Actividad con sesión de Movistar Cloud: los trabajos de O2 Cloud esperan a una sesión de O2 Cloud (sin «Reintentar»), y el de Movistar Cloud sigue — tras quitar la subida de O2 Cloud: el aviso de que sus partes se quedan en O2 Cloud | Arranque con una sesión de Movistar Cloud y una cola con trabajos de O2 Cloud (de 1.0.x, sin servicio) y uno de Movistar Cloud → botón de Actividad; luego «Quitar» la subida de O2 Cloud que dejó partes (el arnés contesta «Quitar» a la confirmación nativa). | La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el guion comprueba que nombra O2 Cloud, el servicio del trabajo. Las partes se quedan en O2 Cloud: con la sesión de Movistar Cloud no se pueden llevar a su papelera. |
 
 ## No capturado
 

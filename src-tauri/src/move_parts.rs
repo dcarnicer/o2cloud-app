@@ -34,7 +34,7 @@ use tauri::{AppHandle, Manager};
 use crate::cli::{self, SESSION_EXPIRED};
 use crate::cli_schema::{Action, CliError, Envelope, Item, Kind};
 use crate::commands::{AppState, cli_error_text, explain_folder_limit, explain_organize_error};
-use crate::queue::{Job, JobSpec, JobState, Outcome};
+use crate::queue::{Job, JobSpec, Outcome};
 use crate::transfer;
 use crate::types::TransferProgress;
 
@@ -136,7 +136,7 @@ impl Plan {
     /// D, as the user knows it.
     fn dest_name(&self) -> String {
         match last_segment(&self.to_path) {
-            "" => crate::service::current().name().to_string(),
+            "" => crate::service::of_work().name().to_string(),
             name => name.to_string(),
         }
     }
@@ -691,7 +691,7 @@ impl<O: MoveOps> Mover<'_, O> {
                 self.update(|state| state.making = None);
                 self.save();
                 let dest_name = match last_segment(&dest_path) {
-                    "" => crate::service::current().name(),
+                    "" => crate::service::of_work().name(),
                     name => name,
                 };
                 if top {
@@ -1175,24 +1175,20 @@ pub async fn queue_move(
         Some(to) => folder_path(app, cli_path, to).await?,
     };
     let name = last_segment(&path).to_string();
-    let job = Job {
-        id: uuid::Uuid::new_v4().to_string(),
-        spec: JobSpec::MoveFolder {
+    // Of the session's account, whose folder IDs these are.
+    let job = Job::new(
+        uuid::Uuid::new_v4().to_string(),
+        JobSpec::MoveFolder {
             id,
             name: name.clone(),
             path,
             to_id: to,
             to_path,
         },
-        name: name.clone(),
-        size: 0,
-        state: JobState::Queued,
-        message: String::new(),
-        partials: Vec::new(),
-        conflicts: Vec::new(),
-        move_state: None,
-        service: app.state::<crate::commands::AppState>().service(),
-    };
+        name.clone(),
+        0,
+        state.service(),
+    );
     let parts = InParts {
         job: job.id.clone(),
         id,

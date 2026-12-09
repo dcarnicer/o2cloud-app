@@ -1724,7 +1724,8 @@ Comprobado sin cuenta:
       build`. Pruebas nuevas: la versión mínima 2.3.0; `status`/`login` con `service`;
       las URL, la ventana y las cookies del inicio de sesión de cada servicio (las de su
       propio host, nunca las de `apiseg.telefonica.es`, `t3.movistar.es` ni las del
-      otro servicio); `--service` solo en el login; `faces` y que `faces off` solo lleva
+      otro servicio); `--service` en el login (y, tras los arreglos de abajo, en cada
+      orden de un trabajo de la cola y de la biblioteca); `faces` y que `faces off` solo lleva
       `-y` si el usuario lo confirmó; la biblioteca y los trabajos de la cola de cada
       servicio; y la sesión que se renueva sola (se usa caducada; tras una renovación
       rechazada, se pide el login).
@@ -1758,8 +1759,8 @@ CLI sí, con el CLI):
 - [ ] La biblioteca de subidas: se crea `library-movistar.json` y su carpeta oculta en
       la cuenta de Movistar; la de O2 (`library.json`) no cambia.
 - [ ] Cerrar sesión y entrar en O2 Cloud (y al revés): la ventana se recarga con la otra
-      cuenta; sus carpetas fijadas; un trabajo de la cola de la otra cuenta falla
-      diciendo de cuál es, y «Reintentar» lo sigue tras volver a entrar en ella.
+      cuenta; sus carpetas fijadas; los trabajos de la cola de la otra cuenta esperan
+      (ver «Arreglos tras la revisión» abajo).
 - [ ] El reconocimiento de caras en Movistar Cloud (leerlo; activarlo/desactivarlo solo
       en una cuenta de prueba).
 
@@ -1782,6 +1783,91 @@ Con una cuenta **real de O2 Cloud**:
 
 En los tres sistemas: arrancar con el CLI 2.3.0 de la release (Linux: en Ubuntu 22.04);
 en macOS, si el llavero pide permiso para el CLI nuevo firmado en CI.
+
+#### Arreglos tras la revisión independiente (9 dic 2026)
+
+Principio: un cambio del servicio de la sesión nunca hace fallar ni olvida trabajos, ni
+deja que el trabajo de una cuenta toque la otra. Cada trabajo es del servicio con el que
+se añadió (sin servicio, de antes de 1.1: O2 Cloud).
+
+Arreglado y comprobado sin cuenta:
+
+- [x] **Cambiar de servicio ya no hace fallar la cola** (antes fallaba cada trabajo
+      pendiente y `forget_old` dejaba solo 100). Con una sesión de otro servicio, un
+      trabajo espera («Espera a una sesión de O2 Cloud: seguirá sola al iniciarla», en
+      «Necesita tu atención», sin «Reintentar»), se guarda en `queue.json` y vuelve a su
+      sitio solo en cuanto un `status` dice su servicio (`QueueView::settle`). `forget_old`
+      nunca quita uno que espera a su servicio, ni uno con partes, conflictos o un
+      movimiento por partes a medias. Lo que 1.1.0 hubiera dejado fallido por eso espera
+      al arrancar. Prueba: 150 trabajos de 1.0.x sin servicio y más de 100 terminados con
+      una sesión de Movistar Cloud: ninguno falla ni se pierde, sobreviven a guardar y
+      cargar, y al volver a O2 Cloud se ejecutan todos, en su orden.
+- [x] **Cambiar de servicio con un trabajo en marcha lo para y espera** (como una pausa:
+      SIGTERM, sus partes guardadas) en cuanto cualquier `status` lo ve (el diálogo de la
+      app o `o2cloud --service movistar login` en una terminal), y la ventana se recarga
+      (evento `service-changed`; también si el primer listado aún no ha llegado).
+      **Cada orden del CLI de un trabajo y de la biblioteca lleva `--service <el suyo>`**:
+      el CLI 2.3.0 rechaza la sesión del otro servicio antes de enviar nada
+      (`auth_failed`, código 4) y la deja como está (comprobado con su arnés:
+      `ls-other-service*.json`, `status-other-service.json`); la app lo lee como «la
+      sesión es de otro servicio», no como sesión caducada, y el trabajo espera. Cada
+      `ensure_session` de un trabajo compara también el servicio. `status` nunca lleva
+      `--service` (con el otro diría que no hay sesión).
+- [x] **La biblioteca**: lo que sube un trabajo va a la biblioteca de su servicio
+      aunque la sesión haya cambiado (si no es la cargada, a su archivo, con su
+      instantánea pendiente para su próxima sincronización); sincronizar, conciliar,
+      indexar manifiestos y comparar fotos van con el servicio de la biblioteca, bajo su
+      cerrojo, y la biblioteca cambia de servicio bajo ese cerrojo. Podar la biblioteca
+      solo con la lista de archivos de su propio servicio.
+- [x] **Quitar un trabajo de otro servicio deja sus partes** en su cuenta (y no las
+      vuelve a buscar a los 90 s): la confirmación nombra el servicio del trabajo, y el
+      aviso dice que se quedan en O2 Cloud y que solo con una sesión allí se pueden
+      llevar a su papelera.
+- [x] **Mensajes**: los que ya nombran un servicio (Movistar Cloud, o el rechazo del CLI
+      «the session is for…») no se reescriben; la espera de un trabajo nombra su
+      servicio, no el de la sesión.
+- [x] **Cachés**: los listados (en memoria y `listings.json`, que guarda el servicio; el
+      de antes de 1.1 es de O2 Cloud), el listado de toda la cuenta y los archivos de la
+      raíz llevan su servicio y no se usan con el otro; un listado empezado con la sesión
+      de otro servicio no se guarda.
+- [x] **Cookies del login**: solo las del host del servicio o, si el host no tiene
+      ninguna con ese nombre, las de todo el dominio (`o2online.es`, `movistar.es`); nunca
+      las de `t3.…` ni `apiseg.…`. Con la del host aún vacía sigue esperando, como 1.0.1.
+- [x] **Un login fallido** ya no da por terminada una sesión que se renueva sola.
+- [x] Textos: «N ya en O2» de «Subir desde Fotos» sigue al servicio; el servicio
+      elegido se recuerda solo si el login sale bien; la cola sigue tras el login desde
+      el backend (la recarga por cambio de servicio ya no la corta).
+- [x] `cargo test` (245, 10 en vivo ignorados; 13 pruebas nuevas: los 150 trabajos, el
+      cambio con un trabajo en marcha, lo que su ejecución descubre, lo añadido o
+      reintentado para otro servicio, lo que dejó 1.1.0, el rechazo del CLI por servicio
+      y un login fallido con sus salidas grabadas, la biblioteca del servicio del
+      trabajo, las partes que se quedan, las cachés por servicio, `--service` en cada
+      orden de un trabajo y las cookies de host, dominio, `t3` y `apiseg`), sin avisos
+      nuevos de clippy, `npm run build`. Salidas nuevas del CLI 2.3.0 con su arnés
+      (`a_run_for_the_other_service` en `services.rs`): 4 en `tests/fixtures/cli2/`, dos
+      ejecuciones dan los mismos bytes. Arnés de capturas: 146 de 146 iguales y 2 nuevas
+      (79: Actividad con trabajos de O2 Cloud esperando con sesión de Movistar Cloud, y
+      tras quitar uno con partes); con la base rehecha, 148 de 148 iguales. axe sin
+      violaciones en la nueva; `a11y.mjs --baseline`: 0 empeoran, 0 mejoran.
+
+Con cuentas **reales** (O2 Cloud y Movistar Cloud):
+
+- [ ] Con una subida de carpeta en marcha en O2 Cloud, iniciar sesión en Movistar Cloud
+      (desde Ajustes › Sesión, y otra vez con `o2cloud --service movistar login` en una
+      terminal): la subida se para sin error, espera («Espera a una sesión de O2 Cloud»),
+      la ventana se recarga con Movistar Cloud, y en la cuenta de Movistar no aparece
+      nada de esa subida (ni carpetas ni archivos ni la biblioteca).
+- [ ] Con varios trabajos de O2 Cloud en la cola, entrar en Movistar Cloud: ninguno
+      falla; uno nuevo de Movistar Cloud sí se ejecuta. Cerrar la app y abrirla: siguen
+      esperando. Volver a O2 Cloud: siguen solos, en su orden, y la subida cortada
+      continúa desde sus partes.
+- [ ] Con sesión de Movistar Cloud, quitar un trabajo de O2 Cloud que dejó partes: la
+      confirmación dice que es de O2 Cloud y que sus partes se quedan allí; después, en
+      O2 Cloud, las partes siguen en su carpeta (no en la papelera de nadie) y se pueden
+      quitar desde la web o volviendo a subir el archivo.
+- [ ] Un login a Movistar Cloud que falla (cancelar la ventana, o un código erróneo) con
+      una sesión de O2 Cloud que se renueva sola: la app sigue con O2 Cloud, sin pedir
+      login.
 
 ## Cómo limpiar después de una prueba
 

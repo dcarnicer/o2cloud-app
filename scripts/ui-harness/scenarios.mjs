@@ -1791,6 +1791,60 @@ export const scenarios = [
       await h.shot();
     },
   },
+  {
+    name: "actividad-espera-servicio",
+    title:
+      "Actividad con sesión de Movistar Cloud: los trabajos de O2 Cloud esperan a una sesión de O2 Cloud (sin «Reintentar»), y el de Movistar Cloud sigue",
+    how:
+      "Arranque con una sesión de Movistar Cloud y una cola con trabajos de O2 Cloud (de 1.0.x, sin servicio) y uno de Movistar Cloud → botón de Actividad; " +
+      "luego «Quitar» la subida de O2 Cloud que dejó partes (el arnés contesta «Quitar» a la confirmación nativa).",
+    caveat:
+      "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el guion comprueba que nombra O2 Cloud, el servicio del trabajo. " +
+      "Las partes se quedan en O2 Cloud: con la sesión de Movistar Cloud no se pueden llevar a su papelera.",
+    parts: { quitada: "tras quitar la subida de O2 Cloud: el aviso de que sus partes se quedan en O2 Cloud" },
+    config: {
+      service: "movistar",
+      dialogAnswer: "Quitar",
+      queue: {
+        paused: null,
+        jobs: [
+          {
+            ...upload("job-mv-run", "/Users/usuario/Documents/Presupuesto reforma.pdf", ROOT, "running", { size: Math.round(2.1 * MB) }),
+            service: "movistar",
+          },
+          upload("job-o2-big", "/Users/usuario/Movies/Ruta en bici 4K.mp4", VIAJES, "queued", {
+            size: Math.round(9.6 * GB),
+            partials: [{ name: "Ruta en bici 4K.mp4", folder_id: VIAJES.id, folder_path: VIAJES.path, before: [], size: Math.round(9.6 * GB) }],
+          }),
+          upload("job-o2-folder", "/Users/usuario/Pictures/Exportadas", VIAJES, "queued", { size: 0 }),
+          download("job-o2-down", "Reserva hotel Alfama.pdf", 497_664, "queued"),
+        ],
+      },
+    },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      await openActivity(h);
+      await h.shot();
+      await h.axe("#activity");
+      const waiting = await h.page.locator("#activity .activity-item", { hasText: "Espera a una sesión de O2 Cloud" }).count();
+      if (waiting !== 3) throw new Error(`Esperaban 3 trabajos de O2 Cloud; se ven ${waiting}`);
+      if (await h.page.locator("#activity button", { hasText: "Reintentar" }).count()) {
+        throw new Error("Un trabajo que espera a su servicio no debe ofrecer «Reintentar»");
+      }
+      if (!h.base) return;
+      await activityButton(h, "Quitar Ruta en bici 4K.mp4");
+      await h.page.waitForSelector(".toast");
+      await h.settle(200);
+      await h.shot("quitada");
+      const asked = await h.page.evaluate(() => JSON.stringify(window.__harness.dialogs.at(-1) ?? {}));
+      if (!asked.includes("Es de O2 Cloud, y la sesión es de Movistar Cloud") || !asked.includes("se quedan en O2")) {
+        throw new Error(`La confirmación no nombra el servicio del trabajo: ${asked}`);
+      }
+      const toast = await h.page.locator(".toast").first().innerText();
+      if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

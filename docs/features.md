@@ -64,8 +64,11 @@ The interface is in Spanish; labels are quoted as they appear in it
   asks which: «O2 Cloud» (the default) or «Movistar Cloud (experimental)»,
   whose login page opens instead, and remembers the choice. Once logged in,
   everything that names the service says the session's (the sidebar's root,
-  the path bar, the search, Ajustes, the messages). Movistar Cloud has been
-  tried by the CLI's author with a real account, not yet with Cúmulo
+  the path bar, the search, Ajustes, the messages). A queued transfer stays
+  with the account it was added with: with a session of the other service it
+  waits in Actividad and goes on by itself once its service's session is
+  back. Movistar Cloud has been tried by the CLI's author with a real
+  account, not yet with Cúmulo
   ([O2 Cloud and Movistar Cloud](how-it-works.md#o2-cloud-and-movistar-cloud)).
 - A session that ends (O2 ends web sessions after a while without use) is
   noticed and the app asks to log in again; the transfer queue pauses until

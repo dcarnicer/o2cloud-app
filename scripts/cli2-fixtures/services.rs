@@ -1,7 +1,8 @@
 // Generator of the CLI 2.3.0 schema-2 fixtures in
 // src-tauri/tests/fixtures/cli2/ for what 2.3.0 adds and the app reads:
 // the service (O2 Cloud or Movistar Cloud, experimental) in `status`,
-// `login` and `capabilities`, and `faces` (see MANIFEST.md there). It is
+// `login` and `capabilities`, a run for the other service than the
+// session's, and `faces` (see MANIFEST.md there). It is
 // an integration test of the o2cloud CLI, not of this app: it runs the
 // CLI's debug build against the mock server of the CLI's own tests
 // (tests/common), never the real O2 Cloud or Movistar Cloud, the real
@@ -20,7 +21,8 @@
 // one tab-separated line per fixture (name, exit code, args, scenario).
 
 //! Schema-2 fixtures of CLI 2.3.0 for o2cloud-app: `status`, `login` and
-//! `capabilities` with the service, and `faces`.
+//! `capabilities` with the service, a run for the other service, and
+//! `faces`.
 //!
 //! Each test mounts the few answers its commands need on the mock server
 //! of `tests/common` (loopback, a temporary config and cache dir,
@@ -338,6 +340,67 @@ async fn services_status_and_login() {
     expired(&o2).await;
     let (text, _) = run(&o2, movistar("status-movistar-expired.json", "CLI 2.3.0: a stored Movistar Cloud web session the service answers 401 to"), &["status", "--json"], &[]);
     assert!(text.contains("\"session\":\"expired\""), "{text}");
+}
+
+// ---------------------------------------------------------------------
+// A run for the other service than the session's
+// ---------------------------------------------------------------------
+
+/// How many requests reached the service.
+async fn requests(o2: &O2) -> usize {
+    o2.server.received_requests().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn a_run_for_the_other_service() {
+    if skip() {
+        return;
+    }
+    // The app runs a queued job's commands with `--service <the job's>`. A
+    // session of the other service is refused before anything is sent
+    // (auth_failed, exit 4), and left as it was: the CLI neither switches
+    // to the run's service nor logs out.
+    for (session_service, run_service, name, fix) in [
+        (None, "movistar", "ls-other-service.json", fx as for<'a> fn(&'a str, &'a str) -> Fix<'a>),
+        (Some("movistar"), "o2", "ls-other-service-movistar.json", movistar),
+    ] {
+        let o2 = O2::start_with(Some(session(session_service))).await;
+        account(&o2).await;
+        let before = o2.saved_session();
+        let scenario = format!(
+            "CLI 2.3.0: `--service {run_service} ls --json` with a session of the other service: refused (auth_failed, exit 4), nothing sent, the session kept"
+        );
+        let (text, code) = run(&o2, fix(name, &scenario), &["--service", run_service, "ls", "--json"], &[]);
+        assert_eq!(code, 4, "{text}");
+        assert!(text.contains("\"code\":\"auth_failed\""), "{text}");
+        assert!(text.contains("the session is for ") && text.contains("and this run is for "), "{text}");
+        assert_eq!(requests(&o2).await, 0);
+        assert_eq!(o2.saved_session(), before);
+        // With no flag, the session's service: still there, and active.
+        let out = o2.cmd().env("O2CLOUD_KEYCHAIN", "0").args(["status", "--json"]).output().unwrap();
+        let status = String::from_utf8_lossy(&out.stdout);
+        assert!(status.contains("\"session\":\"active\""), "{status}");
+        assert_eq!(o2.saved_session(), before);
+    }
+
+    // `status` for the other service says nothing of the session there is
+    // (why the app never says `--service` to `status`).
+    let o2 = O2::start_with(Some(session(None))).await;
+    account(&o2).await;
+    let before = o2.saved_session();
+    let (text, _) = run(&o2, movistar("status-other-service.json", "CLI 2.3.0: `--service movistar status --json` with an O2 Cloud session"), &["--service", "movistar", "status", "--json"], &[]);
+    assert!(!text.contains("\"session\":\"active\""), "{text}");
+    assert_eq!(o2.saved_session(), before);
+
+    // A login whose cookies the service refuses: auth_failed (exit 4), and
+    // the session there was stays as it was.
+    let o2 = O2::start_with(Some(app_session())).await;
+    expired(&o2).await;
+    let before = o2.saved_session();
+    let (text, code) = run(&o2, fx("login-refused.json", "CLI 2.3.0: `--service o2 login --json` with cookies the service refuses (401): auth_failed, exit 4; the session there was kept"), &["--service", "o2", "login", "--json"], &COOKIES);
+    assert_eq!(code, 4, "{text}");
+    assert!(text.contains("\"code\":\"auth_failed\""), "{text}");
+    assert_eq!(o2.saved_session(), before);
 }
 
 // ---------------------------------------------------------------------

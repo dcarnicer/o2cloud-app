@@ -13,9 +13,11 @@
 //! own (the mobile-app login, `--oauth-client-id`, is O2 Cloud's only, and
 //! the app doesn't use it).
 //!
-//! The CLI is told the service once, at the login (`--service`); the
-//! session remembers it, and every later run uses it with no flag (the
-//! CLI's `service::adopt`), so no other command passes it.
+//! The CLI is told the service at the login (`--service`); the session
+//! remembers it, and the runs the window asks for use it with no flag (the
+//! CLI's `service::adopt`). The runs of a queued job or a library sync say
+//! theirs (`cli::for_service`): the CLI then refuses a session of the other
+//! service instead of using it.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -74,8 +76,9 @@ impl Service {
         }
     }
 
-    /// The domain of that host, whose other pages (Telefónica's login page
-    /// for the service, `t3.…`) may set cookies of the same names.
+    /// The domain of that host. A cookie set for the whole domain reaches
+    /// the host too; one set by another of its hosts (Telefónica's login page
+    /// for the service, `t3.…`) is that host's, not the service's.
     fn domain(self) -> &'static str {
         match self {
             Service::O2 => "o2online.es",
@@ -109,31 +112,43 @@ impl Service {
     }
 
     /// Of the cookies `(name, domain, value)` of the login window, the value
-    /// of `name` this service's host set; failing that, one of its domain's.
-    /// Telefónica's login pages on other domains (`apiseg.telefonica.es`)
-    /// set a `JSESSIONID` too, and the CLI must get the service's.
+    /// of `name` this service's host set (its `/sapi/login/oauth` sets the
+    /// session's there); only if the host has none of that name, one set for
+    /// the whole domain (`o2online.es`, `movistar.es`). Never one of another
+    /// host: Telefónica's login pages set a `JSESSIONID` too, on their own
+    /// hosts (`t3.o2online.es`, `t3.movistar.es`, `apiseg.telefonica.es`),
+    /// and the CLI must get the service's. One of the host's still empty is
+    /// waited for (`None`: the window is polled again), not replaced by
+    /// another's, as up to 1.0.1.
     pub fn cookie<'a>(
         self,
         cookies: impl IntoIterator<Item = (&'a str, Option<&'a str>, &'a str)>,
         name: &str,
     ) -> Option<String> {
-        let named: Vec<(&str, &str)> = cookies
+        let named: Vec<(String, &str)> = cookies
             .into_iter()
-            .filter(|(n, _, value)| *n == name && !value.is_empty())
-            .filter_map(|(_, domain, value)| Some((domain?.trim_start_matches('.'), value)))
-            .collect();
-        let host = self.host();
-        let domain = self.domain();
-        named
-            .iter()
-            .find(|(d, _)| d.eq_ignore_ascii_case(host))
-            .or_else(|| {
-                named.iter().find(|(d, _)| {
-                    let d = d.to_ascii_lowercase();
-                    d == domain || d.ends_with(&format!(".{domain}"))
-                })
+            .filter(|(n, _, _)| *n == name)
+            .filter_map(|(_, domain, value)| {
+                Some((domain?.trim_start_matches('.').to_ascii_lowercase(), value))
             })
-            .map(|(_, value)| value.to_string())
+            .collect();
+        let set_for = |domain: &str| -> Vec<&str> {
+            named
+                .iter()
+                .filter(|(d, _)| d == domain)
+                .map(|(_, value)| *value)
+                .collect()
+        };
+        let host = set_for(self.host());
+        let values = if host.is_empty() {
+            set_for(self.domain())
+        } else {
+            host
+        };
+        values
+            .into_iter()
+            .find(|value| !value.is_empty())
+            .map(str::to_string)
     }
 }
 
@@ -155,6 +170,12 @@ pub fn current() -> Service {
         1 => Service::Movistar,
         _ => Service::O2,
     }
+}
+
+/// The service the work running now is for (a queued job's: its words name
+/// its own account), else the session's.
+pub fn of_work() -> Service {
+    crate::cli::run_service().unwrap_or_else(current)
 }
 
 /// Whether `url` is one of the services' own HTTPS links (signed links to
@@ -262,6 +283,64 @@ mod tests {
             ("JSESSIONID", None, "nodomain"),
         ];
         assert_eq!(Service::Movistar.cookie(tricky, "JSESSIONID"), None);
+    }
+
+    #[test]
+    fn never_takes_the_login_pages_cookies() {
+        for s in [Service::O2, Service::Movistar] {
+            let host = s.host();
+            let domain = s.domain();
+            let t3 = format!("t3.{domain}");
+            let dotted_t3 = format!(".t3.{domain}");
+            let dotted_domain = format!(".{domain}");
+            // Telefónica's pages only (the login going on): none, so the
+            // window is polled again.
+            let login_pages = [
+                ("JSESSIONID", Some(t3.as_str()), "t3"),
+                ("JSESSIONID", Some(dotted_t3.as_str()), "t3-dotted"),
+                ("JSESSIONID", Some("apiseg.telefonica.es"), "apiseg"),
+                ("JSESSIONID", Some(".apiseg.telefonica.es"), "apiseg-dotted"),
+            ];
+            assert_eq!(s.cookie(login_pages, "JSESSIONID"), None, "{s:?}");
+            // The host's, whatever else is there, with or without the dot.
+            for host_domain in [host.to_string(), format!(".{host}")] {
+                let cookies = [
+                    ("JSESSIONID", Some(t3.as_str()), "t3"),
+                    ("JSESSIONID", Some("apiseg.telefonica.es"), "apiseg"),
+                    ("JSESSIONID", Some(dotted_domain.as_str()), "domain"),
+                    ("JSESSIONID", Some(host_domain.as_str()), "host"),
+                ];
+                assert_eq!(s.cookie(cookies, "JSESSIONID").as_deref(), Some("host"));
+            }
+            // The whole domain's, when the host has none of that name; never
+            // a page's of it.
+            for set_for in [domain, dotted_domain.as_str()] {
+                let cookies = [
+                    ("JSESSIONID", Some(t3.as_str()), "t3"),
+                    ("JSESSIONID", Some("apiseg.telefonica.es"), "apiseg"),
+                    ("JSESSIONID", Some(set_for), "domain"),
+                ];
+                assert_eq!(s.cookie(cookies, "JSESSIONID").as_deref(), Some("domain"));
+            }
+            // The host's still empty: waited for, as up to 1.0.1, not
+            // replaced by the domain's nor the pages'.
+            let empty_host = [
+                ("JSESSIONID", Some(host), ""),
+                ("JSESSIONID", Some(domain), "domain"),
+                ("JSESSIONID", Some(t3.as_str()), "t3"),
+                ("JSESSIONID", Some("apiseg.telefonica.es"), "apiseg"),
+            ];
+            assert_eq!(s.cookie(empty_host, "JSESSIONID"), None, "{s:?}");
+            // A cookie of another name doesn't count as the host's.
+            let other_name = [
+                ("validationKey", Some(host), "key"),
+                ("JSESSIONID", Some(domain), "domain"),
+            ];
+            assert_eq!(
+                s.cookie(other_name, "JSESSIONID").as_deref(),
+                Some("domain")
+            );
+        }
     }
 
     #[test]

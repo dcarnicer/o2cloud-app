@@ -1,0 +1,1 @@
+{"schema":2,"command":"login","run":"00000000","items":[],"summary":{},"error":{"code":"auth_failed","message":"Authentication failed: O2 Cloud rejected the session cookies; copy fresh JSESSIONID and validationkey values from a logged-in browser","retryable":false,"status":null,"sapi_code":null,"exit_code":4,"run":"00000000"}}

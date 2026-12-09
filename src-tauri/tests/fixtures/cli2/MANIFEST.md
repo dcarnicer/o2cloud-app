@@ -267,6 +267,10 @@ except that `status` and `login` items gain `service` (below).
 | `faces-app-renewed.json` | `o2cloud faces --json` | with that session: renewed silently (`POST /sapi/login/oauth?action=login` with the stored token), then answered as usual | 0 | mock run; `src/main.rs` (`require_client_and_auth`), `src/api.rs` (`silent_login`) |
 | `status-app-renewed.json` | `o2cloud status --json` | right after: the renewed session, active (`since` is the renewal's) | 0 | mock run; `src/main.rs` (`Commands::Status`) |
 | `faces-app-renewal-refused.json` | `o2cloud faces --json` | with that session, the renewal refused (401): `session_expired`, exit 4; the stored session stays, and `status` still says `expired` and `renews_silently: true` | 4 | mock run; `src/main.rs` (`require_client_and_auth`) |
+| `ls-other-service.json` | `o2cloud --service movistar ls --json` | an O2 Cloud session (from before 2.3), a run for Movistar Cloud (as the app runs a queued job's commands, with its service): refused before anything is sent (`auth_failed`), the session kept as it was; `status` with no flag still finds it active | 4 | mock run; `src/config.rs` (`load_auth`), `src/service.rs` (`adopt`, `check`) |
+| `ls-other-service-movistar.json` | `o2cloud --service o2 ls --json` | the same with a Movistar Cloud session and a run for O2 Cloud | 4 | mock run; `src/service.rs` (`adopt`, `check`) |
+| `status-other-service.json` | `o2cloud --service movistar status --json` | `status` for the other service than the O2 Cloud session's: says only `logged_in: false` (why the app never says `--service` to `status`); the session kept | 0 | mock run; `src/main.rs` (`Commands::Status`) |
+| `login-refused.json` | `O2CLOUD_JSESSIONID=… O2CLOUD_VALIDATIONKEY=… o2cloud --service o2 login --json` | cookies the service refuses (401), with a session of the CLI's app login stored: `auth_failed`; the stored session stays as it was | 4 | mock run; `src/auth.rs` (`login_manual`) |
 
 ### Shape notes (2.3.0 as run)
 
@@ -283,6 +287,15 @@ except that `status` and `login` items gain `service` (below).
   changes nothing stored, so `status` says the same before and after it
   (checked by the generator). A renewal that fails on the network is that
   error (`network`, `server_error`), not an ended session.
+- A run with `--service` for the other service than the session's is
+  refused while the session is read, before any request (the generator
+  checks the mock got none): `auth_failed`, exit 4, «Authentication failed:
+  the session is for O2 Cloud, and this run is for Movistar Cloud: log in
+  to …». The CLI neither switches to the run's service nor logs out; the
+  session stays as it was. The app passes `--service` on every run of a
+  queued job and of a library sync (`cli::for_service`), reads that
+  refusal as the session being another service's (`CliError::other_service`),
+  not as an ended one, and the job waits for its service.
 - `faces` has no items; its summary is `feature` (`facerecognition`),
   `state`, `status` (SAPI's word) and, for `on`/`off`, `changed`. A state
   the CLI doesn't know is SAPI's status as it is.

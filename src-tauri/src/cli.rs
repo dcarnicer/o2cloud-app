@@ -10,6 +10,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 use crate::cli_schema::{self, Capabilities, Envelope, Event, WaitingEvent};
+use crate::service::Service;
 use crate::types::{CliInfo, CliRelease};
 
 /// The CLI's releases, newest first: one page is plenty to find the newest
@@ -93,11 +94,14 @@ pub const MANAGED_UPDATES: bool = !cfg!(target_os = "macos");
 /// `auth.json`, e.g. on a machine without a keychain) still applies.
 ///
 /// The service (O2 Cloud or Movistar Cloud, CLI 2.3) is the session's: the
-/// app says it once, with `--service` at the login, and every later run
-/// takes it from the session. An `O2CLOUD_SERVICE` in the environment the
-/// app was started from would make every run ask for another service than
-/// the session's (and so refuse it), so it isn't passed on. (`service` in
-/// the CLI's `config.toml` would do the same; the docs say so.)
+/// app says it with `--service` at the login, and the runs the front asks
+/// for take it from the session. The runs of a queued job or a library sync
+/// say the service they are for (`for_service`), so the CLI refuses a
+/// session of the other one instead of sending that account's folder IDs
+/// there. An `O2CLOUD_SERVICE` in the environment the app was started from
+/// would make every run ask for another service than the session's (and so
+/// refuse it), so it isn't passed on. (`service` in the CLI's `config.toml`
+/// would do the same; the docs say so.)
 pub fn command(path: impl AsRef<Path>) -> std::process::Command {
     let mut command = std::process::Command::new(path.as_ref());
     command.env_remove("O2CLOUD_SERVICE");
@@ -132,7 +136,16 @@ static SESSION_ENDED: AtomicBool = AtomicBool::new(false);
 
 /// A run said the session ended (see `SESSION_ENDED`).
 pub fn note_session_ended() {
+    #[cfg(test)]
+    ENDED_NOTES.with(|notes| notes.set(notes.get() + 1));
     SESSION_ENDED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this test's thread noted the session as ended: the
+    /// flag itself is shared by the tests that run at once.
+    pub static ENDED_NOTES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether one did since the session was last found active.
@@ -143,6 +156,93 @@ pub fn session_ended_since_active() -> bool {
 /// A login, or a `status` that found the session active.
 pub fn note_session_active() {
     SESSION_ENDED.store(false, Ordering::SeqCst);
+}
+
+/// What the app runs for one service's account: a queued job (its folder
+/// IDs are that account's) or a library sync (its snapshots are). See
+/// `for_service`.
+struct RunFor {
+    service: Service,
+    /// The session turned out to be another service's: a run of the CLI
+    /// refused it (`CliError::other_service`), or a `status` said so.
+    other_service: AtomicBool,
+}
+
+tokio::task_local! {
+    static RUN_FOR: Arc<RunFor>;
+}
+
+/// Run `work` for `service`'s account. Every CLI run in it (in this task:
+/// what it spawns is on its own) says `--service <service>`, so the CLI
+/// refuses a session of the other service (CLI 2.3.0's `service::adopt`:
+/// `auth_failed`, exit 4, the session left as it is) rather than use it,
+/// whenever the session changed (the app's login dialog, or `o2cloud
+/// --service … login` in a terminal). Such a refusal ends the work as an
+/// ended session does (`SESSION_EXPIRED`, which every step already stops
+/// at) without counting as one; the second value says it happened.
+pub async fn for_service<F: std::future::Future>(service: Service, work: F) -> (F::Output, bool) {
+    let scope = Arc::new(RunFor {
+        service,
+        other_service: AtomicBool::new(false),
+    });
+    let output = RUN_FOR.scope(scope.clone(), work).await;
+    let other_service = scope.other_service.load(Ordering::SeqCst);
+    // Work within another (a library sync within a job): that one is
+    // stopped by it too.
+    if other_service {
+        note_other_service();
+    }
+    (output, other_service)
+}
+
+/// The service the work running now is for (see `for_service`), if any.
+pub fn run_service() -> Option<Service> {
+    RUN_FOR.try_with(|run| run.service).ok()
+}
+
+/// The session is another service's than the work running now is for:
+/// noted for it. Whether there is such work.
+pub fn note_other_service() -> bool {
+    RUN_FOR
+        .try_with(|run| run.other_service.store(true, Ordering::SeqCst))
+        .is_ok()
+}
+
+/// The command of `args`, past the global options the app puts first
+/// (`--service <id>`, `--profile <name>`).
+fn subcommand(args: &[String]) -> Option<&str> {
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--service" | "--profile" => {
+                args.next();
+            }
+            arg if arg.starts_with("--service=") || arg.starts_with("--profile=") => {}
+            arg => return Some(arg),
+        }
+    }
+    None
+}
+
+/// `args` for `service`'s account (see `for_service`): with `--service`
+/// first, except for the commands that don't run for an account's files:
+/// `status` says whose the session is (with another service it would only
+/// say there is none), a login chooses its own, and the rest don't read
+/// the session.
+fn with_service(args: Vec<String>, service: Option<Service>) -> Vec<String> {
+    let Some(service) = service else {
+        return args;
+    };
+    match subcommand(&args) {
+        None | Some("status" | "login" | "logout" | "capabilities" | "--version" | "version") => {
+            args
+        }
+        Some(_) if args.iter().any(|arg| arg == "--service") => args,
+        Some(_) => ["--service".to_string(), service.id().to_string()]
+            .into_iter()
+            .chain(args)
+            .collect(),
+    }
 }
 
 /// Any authenticated command opens the CLI's own login window when the session
@@ -993,8 +1093,11 @@ async fn run_inner(
         return Err("La app se está cerrando.".into());
     }
     let limits = *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner());
+    // A login that fails says the cookies weren't taken, nothing of the
+    // session there was: it isn't noted as ended (see `SESSION_ENDED`).
+    let login = subcommand(args) == Some("login");
     let mut cmd = tokio::process::Command::from(command(path));
-    cmd.args(with_speed_limit(args, limits))
+    cmd.args(with_service(with_speed_limit(args, limits), run_service()))
         .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1047,7 +1150,9 @@ async fn run_inner(
                     running.kill().await;
                     let _ = drain_stream(out_task).await;
                     let _ = drain_stream(err_task).await;
-                    note_session_ended();
+                    if !login {
+                        note_session_ended();
+                    }
                     return Err(SESSION_EXPIRED.into());
                 }
                 // The stderr stream ended normally: stop watching it.
@@ -1068,7 +1173,9 @@ async fn run_inner(
     // If the CLI announced a login window and exited before the select could
     // stop it, treat the command as an expired session anyway.
     if matches!(login_rx.try_recv(), Ok(())) {
-        note_session_ended();
+        if !login {
+            note_session_ended();
+        }
         return Err(SESSION_EXPIRED.into());
     }
     let stdout = drain_stream(out_task).await?;
@@ -1419,6 +1526,89 @@ fn find_binary(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn strings(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    fn runs_for_a_service_say_it_to_the_cli() {
+        let movistar = Some(Service::Movistar);
+        // A job's commands, and those of a library sync, for its service.
+        assert_eq!(
+            with_service(strings(&["ls", "--json", "12"]), movistar),
+            ["--service", "movistar", "ls", "--json", "12"]
+        );
+        assert_eq!(
+            with_service(
+                with_speed_limit(&strings(&["upload", "/a", "--folder", "3"]), (0, 0)),
+                Some(Service::O2)
+            ),
+            [
+                "--service",
+                "o2",
+                "upload",
+                "/a",
+                "--folder",
+                "3",
+                "--bwlimit",
+                "0"
+            ]
+        );
+        // Not `status` (whose session it is), a login (its own), nor what
+        // doesn't read the session; nor twice.
+        for args in [
+            &["status", "--json"][..],
+            &["--service", "o2", "login", "--json"],
+            &["logout", "--json"],
+            &["capabilities", "--json"],
+            &["--version"],
+            &["--service", "o2", "ls", "--json"],
+        ] {
+            assert_eq!(with_service(strings(args), movistar), strings(args));
+        }
+        // The front's own runs: the session's, with no flag.
+        assert_eq!(
+            with_service(strings(&["ls", "--json"]), None),
+            ["ls", "--json"]
+        );
+        assert_eq!(subcommand(&Service::O2.login_args()), Some("login"));
+        assert_eq!(
+            subcommand(&strings(&["--profile=x", "--service", "o2", "rm", "--", "login"])),
+            Some("rm")
+        );
+    }
+
+    #[tokio::test]
+    async fn work_for_a_service_hears_of_another_services_session() {
+        assert_eq!(run_service(), None);
+        assert!(!note_other_service());
+        let (inside, other) = for_service(Service::Movistar, async { run_service() }).await;
+        assert_eq!((inside, other), (Some(Service::Movistar), false));
+        // A refusal inside is said, and reaches the work it is in (a library
+        // sync inside a job).
+        let ((inner, noted), outer) = for_service(Service::O2, async {
+            for_service(Service::O2, async { note_other_service() }).await
+        })
+        .await;
+        assert!(inner && noted && outer);
+        // What a run refused for the service says: not an ended session.
+        let notes = ENDED_NOTES.with(std::cell::Cell::get);
+        let refused = cli_schema::CliError {
+            code: "auth_failed".into(),
+            message: "Authentication failed: the session is for O2 Cloud, and this run is for \
+                      Movistar Cloud: log in to Movistar Cloud with `o2cloud --service movistar \
+                      login` (with --profile, each account keeps its own session)"
+                .into(),
+            exit_code: Some(4),
+            ..Default::default()
+        };
+        let (said, other) =
+            for_service(Service::Movistar, async { refused.message_for_app() }).await;
+        assert_eq!(said, SESSION_EXPIRED);
+        assert!(other);
+        assert_eq!(ENDED_NOTES.with(std::cell::Cell::get), notes);
+    }
 
     #[test]
     fn uses_the_newest_of_the_apps_own_clis() {

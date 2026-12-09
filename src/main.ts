@@ -487,8 +487,8 @@ function serviceName(service: ServiceId = currentService): string {
 
 /** How the shorter texts name it («ya está en O2»): O2, as always, for O2
  * Cloud; Movistar Cloud by its whole name («Movistar» alone is the company). */
-function serviceShort(): string {
-  return currentService === "o2" ? "O2" : serviceName();
+function serviceShort(service: ServiceId = currentService): string {
+  return service === "o2" ? "O2" : serviceName(service);
 }
 
 /** Its name where it is chosen or described: Movistar Cloud is experimental. */
@@ -498,9 +498,10 @@ function serviceLabel(service: ServiceId = currentService): string {
 
 /** A message of the backend or the CLI, which say O2 Cloud's name («O2 no
  * acepta…»), as the session's service. Names of files and folders, in «»,
- * stay as they are. */
+ * stay as they are; so does a text that names the services itself
+ * (`namesServices`). */
 function forService(text: string): string {
-  if (currentService === "o2" || !text.includes("O2")) return text;
+  if (currentService === "o2" || !text.includes("O2") || namesServices(text)) return text;
   const name = serviceName();
   return text
     .split(/(«[^»]*»)/)
@@ -508,8 +509,19 @@ function forService(text: string): string {
     .join("");
 }
 
-/** Whether something of the account has been on screen since the window
- * loaded: a session of another service then loads it again (`noteService`). */
+/** Whether `text` names a service on purpose, not as O2's words for the
+ * session's: one that says Movistar Cloud was written knowing which (the
+ * backend's own, 1.1.0's «Es de O2 Cloud, y la sesión es de Movistar
+ * Cloud»), and so is the CLI's refusal of the other service's session
+ * («the session is for O2 Cloud, and this run is for Movistar Cloud»).
+ * Rewritten, «O2 Cloud» there would become the other's name. */
+function namesServices(text: string): boolean {
+  return /Movistar|the session is for /.test(text);
+}
+
+/** Whether something of the account has been asked for or shown since the
+ * window loaded (a listing on its way counts: it is that account's): a
+ * session of another service then loads it again (`noteService`). */
 let accountShown = false;
 
 /** The texts name `service` from now on. */
@@ -521,18 +533,24 @@ function setService(service: ServiceId) {
 }
 
 /** What a status says of the service. Another account's than the one on
- * screen (a login to the other service) loads the window again: nothing
- * listed, no thumbnail, no pin of the first stays. True when it does. */
+ * screen (a login to the other service, here or in a terminal) loads the
+ * window again: nothing listed, no thumbnail, no pin of the first stays,
+ * and nothing is done by path in the other account. True when it does. */
 function noteService(status: SessionStatus | null): boolean {
   const service = status?.service;
   if (!service || !SERVICES.includes(service)) return false;
   if (service !== currentService && accountShown) {
-    saveChoice(SERVICE_STORAGE, service);
-    window.location.reload();
+    reloadForService(service);
     return true;
   }
   setService(service);
   return false;
+}
+
+/** Load the window again for `service`'s account (named so from the start). */
+function reloadForService(service: ServiceId) {
+  saveChoice(SERVICE_STORAGE, service);
+  window.location.reload();
 }
 
 /** The words index.html has in each text node that names the service. */
@@ -5227,6 +5245,9 @@ interface ActivityItem {
   msg?: string;
   /** What «Detalles» adds: paths, sizes, names. */
   details?: string;
+  /** Its texts name a service on purpose (a job's own, whatever the
+   * session's): not rewritten for the session's (`forService`). */
+  named?: boolean;
   action?: ActivityAction | null;
   links?: ActivityAction[];
   compact?: boolean;
@@ -5407,14 +5428,17 @@ function updateItemView(view: ItemView, model: ActivityItem) {
     if (view.bar.getAttribute("aria-valuetext") !== bar.text) view.bar.setAttribute("aria-valuetext", bar.text);
     if (view.bar.getAttribute("aria-label") !== bar.label) view.bar.setAttribute("aria-label", bar.label);
   }
-  setText(view.meta, forService(model.meta ?? ""));
+  // The backend's and the CLI's words name O2: said as the session's
+  // service, unless the row names one on purpose.
+  const say = model.named ? (text: string) => text : forService;
+  setText(view.meta, say(model.meta ?? ""));
   show(view.meta, !!model.meta);
 
   const expanded = expandedItems.has(model.key);
-  setText(view.msg, forService(model.msg ?? ""));
+  setText(view.msg, say(model.msg ?? ""));
   show(view.msg, !!model.msg);
   view.msg.classList.toggle("expanded", expanded);
-  setText(view.details, forService(model.details ?? ""));
+  setText(view.details, say(model.details ?? ""));
   show(view.details, expanded && !!model.details);
 
   // «Detalles» when there is more than the two lines show; open, the rest
@@ -5616,6 +5640,8 @@ function queuedItem(item: TransferProgress): ActivityItem {
 
 /** «Esperando al disco «Externo»…» from the backend's message with the path. */
 function waitingMessage(job: QueueJob): string {
+  // Its own service's name, whatever the session's (never `forService`).
+  if (job.waits_for) return `Espera a una sesión de ${serviceName(job.waits_for)}: seguirá sola al iniciarla.`;
   const path = /^Esperando: no se encuentra (.+?) \(/.exec(job.message)?.[1];
   const disk = path && /^\/Volumes\/([^/]+)/.exec(path)?.[1];
   if (disk) return `Esperando al disco «${disk}». Seguirá sola al conectarlo.`;
@@ -5648,6 +5674,19 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
           void conflictQueue.then(() => window.setTimeout(keepFocusInActivity, 50));
         },
       },
+      links: [removeAction(job)],
+    };
+  }
+  if (job?.state === "waiting" && job.waits_for) {
+    // Its service's session: nothing to retry, it goes on by itself. The
+    // text names that service, not the session's.
+    return {
+      key: item.id,
+      icon: "cloud",
+      tone: "warning",
+      name,
+      msg: waitingMessage(job),
+      named: true,
       links: [removeAction(job)],
     };
   }
@@ -6368,15 +6407,29 @@ async function clearFinishedTransfers() {
 async function clearFailedTransfers() {
   const failed = failedItems(activityView());
   const jobs = failed.map((item) => queueJobs.get(item.id)).filter((job): job is QueueJob => job?.state === "failed");
-  const halfway = jobs.filter((job) => job.partials?.length).length;
-  if (
-    halfway &&
-    !(await confirm(
-      halfway === 1
+  const halfway = jobs.filter((job) => job.partials?.length);
+  // Those of the session's service go to its trash; another service's stay
+  // in that account (no session there to reach them).
+  const here = halfway.filter((job) => jobService(job) === currentService).length;
+  const elsewhere = halfway.filter((job) => jobService(job) !== currentService);
+  const others = [...new Set(elsewhere.map((job) => serviceName(jobService(job))))].join(" y ");
+  const stay = elsewhere.length
+    ? ` ${elsewhere.length === 1 ? "Las de una subida" : `Las de ${elsewhere.length} subidas`} de ${others} se quedan allí: la sesión es de ${serviceName()}.`
+    : "";
+  const question = here
+    ? (here === 1
         ? `Una subida fallida dejó partes de un archivo en ${serviceShort()}. Al quitarla irán a la papelera de ${serviceShort()}; «Reintentar» seguiría desde ellas.`
-        : `${halfway} subidas fallidas dejaron partes de archivos en ${serviceShort()}. Al quitarlas irán a la papelera de ${serviceShort()}; «Reintentar» seguiría desde ellas.`,
-      { title: "Quitar las fallidas", kind: "warning", okLabel: "Quitar", cancelLabel: "Cancelar" },
-    ))
+        : `${here} subidas fallidas dejaron partes de archivos en ${serviceShort()}. Al quitarlas irán a la papelera de ${serviceShort()}; «Reintentar» seguiría desde ellas.`) +
+      stay
+    : stay.trim();
+  if (
+    halfway.length &&
+    !(await confirm(question, {
+      title: "Quitar las fallidas",
+      kind: "warning",
+      okLabel: "Quitar",
+      cancelLabel: "Cancelar",
+    }))
   ) {
     return;
   }
@@ -6390,11 +6443,12 @@ async function clearFailedTransfers() {
     if (result.status === "fulfilled") {
       cleanup.trashed += result.value.trashed;
       cleanup.kept += result.value.kept;
+      cleanup.kept_in ??= result.value.kept_in;
     }
   }
   const error = results.find((result) => result.status === "rejected");
   if (error) reportError((error as PromiseRejectedResult).reason);
-  if (halfway) reportCleanup(cleanup);
+  if (halfway.length) reportCleanup(cleanup);
 }
 
 // ---- Milestones, for a screen reader ----
@@ -6617,6 +6671,16 @@ interface QueueJob {
   conflicts?: UploadConflict[];
   /** What a move in parts has done: the folders it made, for the pins. */
   move_state?: { made?: MadeFolder[] };
+  /** The service whose account it is (none: O2 Cloud's, from before 1.1). */
+  service?: ServiceId;
+  /** Waiting for a session of its service (its own): the session is the
+   * other's. It goes on by itself once there is one. */
+  waits_for?: ServiceId;
+}
+
+/** The service whose account a job is. */
+function jobService(job: QueueJob): ServiceId {
+  return job.service ?? "o2";
 }
 
 /** How a move in parts ended (`detail` of its `queue-job-finished`). */
@@ -6641,6 +6705,8 @@ interface JobFinished {
   ok: boolean;
   message: string;
   session_expired: boolean;
+  /** The session is another service's: it waits for one of its own. */
+  other_service?: boolean;
   missing: boolean;
   /** An upload's summary, or a folder download's. */
   detail: unknown;
@@ -6691,6 +6757,7 @@ function jobRow(job: QueueJob, row?: TransferProgress): TransferProgress {
       return row && row.phase !== "queued" ? row : { ...base, phase: "starting", message: "Empezando…" };
     case "queued":
     case "waiting":
+      if (job.waits_for) return { ...base, message: waitingMessage(job) };
       return { ...base, message: job.message || (queuePaused ? "En pausa" : "En cola") };
     case "done":
       // One with conflicts says so, and asks (see askPendingConflicts).
@@ -6771,11 +6838,6 @@ function applyQueueView(view: QueueState) {
   // the transfers are refused, and that would go round and round.
 }
 
-/** After logging in, the queue goes on if it stopped for the session. */
-function resumeQueueAfterLogin() {
-  if (queuePaused === "session" && !updatingApp) void invoke("queue_resume").catch(reportError);
-}
-
 /** Add jobs at the end of the queue; their rows show at once. */
 async function addJobs(list: { spec: JobSpec; name: string; size?: number }[], view?: string) {
   if (!list.length) return;
@@ -6793,7 +6855,9 @@ async function addJobs(list: { spec: JobSpec; name: string; size?: number }[], v
   renderQueue();
   openActivity();
   try {
-    await invoke("queue_add", { jobs });
+    // Of the account on screen, whose folder IDs they carry: with a session
+    // of the other service by now, they wait for theirs.
+    await invoke("queue_add", { jobs, service: currentService });
   } catch (error) {
     for (const job of jobs) {
       const row = state.queue.get(job.id);
@@ -6827,18 +6891,26 @@ async function removeJob(id: string) {
   const names = partials.map((name) => `«${name}»`).join(", ");
   const running = job.state === "running";
   const isMove = job.spec.kind === "move_folder";
+  // Its account's service, whatever the session's: its parts are there.
+  const where = serviceShort(jobService(job));
+  const elsewhere = jobService(job) !== currentService;
   let question = "";
   if (job.spec.kind === "move_folder" && (running || (job.move_state && job.state !== "done"))) {
     // Begun: what it moved stays moved; nothing goes back by itself.
     const into = joinPath(job.spec.to_path, job.spec.name);
     question = `¿${running ? "Cancelar" : "Quitar"} el movimiento de «${job.name}»? Lo ya movido se queda en «${into}»; lo demás sigue en «${job.spec.path}».`;
+  } else if (partials.length && elsewhere) {
+    // The session is the other service's: its parts can't go to the trash
+    // of its account from here, so they stay (the backend keeps them).
+    const of = partials.length === 1 && partials[0] === job.name ? "" : ` de ${names}`;
+    question = `¿Quitar «${job.name}»? Es de ${serviceName(jobService(job))}, y la sesión es de ${serviceName()}: las partes ya subidas${of} se quedan en ${where}; solo con una sesión allí se pueden llevar a su papelera.`;
   } else if (partials.length && !(partials.length === 1 && partials[0] === job.name)) {
-    question = `¿${running ? "Cancelar" : "Quitar"} «${job.name}»? Lo que ya se ha subido entero se queda en ${serviceShort()}; las partes ya subidas de ${names} irán a la papelera de ${serviceShort()}.`;
+    question = `¿${running ? "Cancelar" : "Quitar"} «${job.name}»? Lo que ya se ha subido entero se queda en ${where}; las partes ya subidas de ${names} irán a la papelera de ${where}.`;
   } else if (partials.length) {
-    question = `¿${running ? "Cancelar" : "Quitar"} la subida de «${job.name}»? Las partes que ya ha subido irán a la papelera de ${serviceShort()}.`;
+    question = `¿${running ? "Cancelar" : "Quitar"} la subida de «${job.name}»? Las partes que ya ha subido irán a la papelera de ${where}.`;
   } else if (running) {
     question = isUploadSpec(job.spec)
-      ? `¿Cancelar la subida de «${job.name}»? Lo que ya se ha subido entero se queda en ${serviceShort()}.`
+      ? `¿Cancelar la subida de «${job.name}»? Lo que ya se ha subido entero se queda en ${where}.`
       : job.spec.kind === "download"
         ? `¿Cancelar la descarga de «${job.name}»? Lo que se ha recibido se borra.`
         : `¿Cancelar la descarga de «${job.name}»? Lo que ya se ha descargado entero se queda.`;
@@ -6860,7 +6932,8 @@ async function removeJob(id: string) {
     const cleanup = await invoke<Cleanup>("queue_remove", { id });
     if (partials.length) {
       reportCleanup(cleanup, partials.length === 1 ? partials[0] : undefined);
-      if (isUploadSpec(job.spec)) refreshUploadFolder(job.id, job.spec);
+      // Its folder is listed again only in the account on screen.
+      if (isUploadSpec(job.spec) && !elsewhere) refreshUploadFolder(job.id, job.spec);
     }
   } catch (error) {
     reportError(error);
@@ -6872,13 +6945,23 @@ async function removeJob(id: string) {
 /** What taking uploads out of the queue did with the parts they had sent. */
 interface Cleanup {
   trashed: number;
-  /** Uploads whose parts stay: another job of the queue carries on from them. */
+  /** Uploads whose parts stay: another job of the queue carries on from
+   * them, or they are in another service's account than the session's. */
   kept: number;
+  /** That service, when so: only a session there can take them to its trash. */
+  kept_in?: ServiceId;
 }
 
 function reportCleanup(cleanup: Cleanup, name?: string) {
   const of = name ? ` de «${name}»` : "";
-  if (cleanup.kept && !cleanup.trashed) {
+  if (cleanup.kept_in && !cleanup.trashed) {
+    // Its own service's name: not rewritten for the session's.
+    toast(
+      `Las partes ya subidas${of} se quedan en ${serviceName(cleanup.kept_in)}: solo con una sesión de ${serviceName(cleanup.kept_in)} se pueden llevar a su papelera.`,
+      "info",
+      10000,
+    );
+  } else if (cleanup.kept && !cleanup.trashed) {
     toast(
       `Las partes ya subidas${of} se quedan en ${serviceShort()}: otra subida de la cola sigue desde ellas.`,
       "info",
@@ -7029,8 +7112,8 @@ function answerConflicts(jobs: QueueJob[]) {
 }
 
 function jobFinished(event: JobFinished) {
-  // Back in the queue, waiting for a login or its disk: not over.
-  if (event.session_expired || event.missing) return;
+  // Back in the queue, waiting for a login, its service or its disk: not over.
+  if (event.session_expired || event.other_service || event.missing) return;
   const spec = event.spec;
   if (spec.kind === "move_folder") {
     folderMoved(event, spec);
@@ -7529,6 +7612,9 @@ async function refresh(options: { fresh?: boolean } = {}) {
     $("#table-wrap").scrollTop = 0;
   }
   listingsInFlight.add(view);
+  // From now on what comes is this account's: a session of another service
+  // loads the window again, even before the first listing arrives.
+  accountShown = true;
   state.loading = true;
   renderPathbar();
   renderPlaces();
@@ -7540,7 +7626,6 @@ async function refresh(options: { fresh?: boolean } = {}) {
     );
     if (!stillHere()) return;
     state.listing = applyPendingMutations(view, listing);
-    accountShown = true;
     listingView = view;
     // Every song came with Música's listing: the player has them (with
     // fresh links) without asking the CLI again.
@@ -8381,7 +8466,7 @@ function renderPhotos() {
   $("#photos-summary").textContent = state.photos.loading
     ? "Leyendo Fotos…"
     : `${plural(visible.length, noun.one, noun.many)} · ${formatSize(totalBytes)}${
-        onO2 ? ` · ${onO2} ya en O2` : ""
+        onO2 ? ` · ${onO2} ya en ${serviceShort()}` : ""
       }${state.photos.truncated ? ` · ${state.photos.assets.length} de ${state.photos.total}` : ""}${library}`;
 
   const shown = visible.slice(0, state.photos.visibleLimit);
@@ -9723,16 +9808,17 @@ async function submitFolder(event: SubmitEvent) {
 
 async function startLogin() {
   const service = loginChoice();
-  // Offered first next time, whatever comes of this one.
-  saveChoice(SERVICE_STORAGE, service);
   $("#login-btn").setAttribute("disabled", "true");
   setLoginStatus(`Abriendo la ventana de login de ${service === "o2" ? "O2" : serviceName(service)}…`);
   try {
-    const status = await invoke<SessionStatus>("login", { service });
+    // The backend carries on with the queue if it stopped for the session
+    // (not while the app updates itself): a login to the other service
+    // loads the window again before this could. The jobs of the other
+    // service's account wait for a session of theirs.
+    const status = await invoke<SessionStatus>("login", { service, resumeQueue: !updatingApp });
     state.session = status;
-    // The queue goes on (a job of the other service's account fails saying
-    // so: commands::other_service_job).
-    if (status.logged_in) resumeQueueAfterLogin();
+    // Remembered, and offered first next time, once it worked.
+    if (status.logged_in) saveChoice(SERVICE_STORAGE, status.service ?? service);
     // Another service's account than the one on screen: the window starts
     // again, with this one.
     if (noteService(status)) return;
@@ -11059,6 +11145,12 @@ async function bootstrap() {
   await restoreQueue();
 
   await listen<string>("library-warning", (event) => toast(event.payload, "error", 12000));
+  // The session's service changed (a login to the other one, here or in a
+  // terminal, seen by any `status`): the window loads again for it, so
+  // nothing of the other account stays on screen nor is acted on by path.
+  await listen<ServiceId>("service-changed", (event) => {
+    if (SERVICES.includes(event.payload)) reloadForService(event.payload);
+  });
   await listen<{ stream: string; line: string }>("cli-log", (event) => {
     console.log(`[o2cloud:${event.payload.stream}] ${event.payload.line}`);
   });

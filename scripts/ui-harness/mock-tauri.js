@@ -641,7 +641,10 @@
     return facesState(before !== facesNow);
   }
 
+  const SERVICE_NAMES = { o2: "O2 Cloud", movistar: "Movistar Cloud" };
   let queue = clone(C.queue) ?? { jobs: [], paused: null };
+  // As the backend has it once a `status` said the session's service.
+  queue.jobs = settled(queue.jobs);
 
   function photoMatches({ assets }) {
     return assets.map((asset, index) => {
@@ -705,7 +708,32 @@
   /** El backend cambia la cola: queue_view la devuelve y se avisa. */
   function changeQueue(change) {
     queue = { ...queue, ...clone(change) };
+    queue.jobs = settled(queue.jobs);
     emit("queue-changed", clone(queue));
+  }
+
+  /** Each job follows the session's service, as the backend's `settle`
+   * (src-tauri/src/queue.rs): one of another service, queued or running,
+   * waits for a session of its own (`waits_for`); one waiting for this one
+   * goes back to its place. A job with no service is O2 Cloud's. */
+  function settled(jobs) {
+    return jobs.map((job) => {
+      const service = job.service ?? "o2";
+      const own = service === C.service;
+      if (!own && (job.state === "queued" || job.state === "running")) {
+        return {
+          ...job,
+          state: "waiting",
+          waits_for: service,
+          message: `Espera a una sesión de ${SERVICE_NAMES[service]}: seguirá sola al iniciarla.`,
+        };
+      }
+      if (own && job.state === "waiting" && job.waits_for) {
+        const { waits_for: _, ...rest } = job;
+        return { ...rest, state: "queued", message: "" };
+      }
+      return job;
+    });
   }
 
   function emit(event, payload) {
@@ -866,12 +894,19 @@
     // La cola cambia como en el backend (src-tauri/src/queue.rs) y lo avisa
     // con queue-changed, para que Actividad lo enseñe; nada se ejecuta.
     queue_view: () => queue,
-    queue_add: ({ jobs }) => {
-      changeQueue({ jobs: [...queue.jobs, ...jobs.map((job) => ({ ...job, state: "queued", message: "", partials: [] }))] });
+    queue_add: ({ jobs, service }) => {
+      const added = jobs.map((job) => ({ ...job, state: "queued", message: "", partials: [], service: service ?? C.service }));
+      changeQueue({ jobs: [...queue.jobs, ...added] });
       return null;
     },
+    // Parts sent by a job of another service's account than the session's
+    // stay there (only a session there can take them to its trash).
     queue_remove: ({ id }) => {
-      changeQueue({ jobs: queue.jobs.filter((job) => job.id !== id) });
+      const job = queue.jobs.find((other) => other.id === id);
+      changeQueue({ jobs: queue.jobs.filter((other) => other.id !== id) });
+      const service = job?.service ?? "o2";
+      const parts = job?.partials?.length ?? 0;
+      if (parts && service !== C.service) return { trashed: 0, kept: parts, kept_in: service };
       return { trashed: 0, kept: 0 };
     },
     queue_retry: ({ ids }) => {

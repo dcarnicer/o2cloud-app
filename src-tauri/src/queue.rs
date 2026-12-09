@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::service::Service;
 use crate::types::PartRef;
 
 /// How often jobs waiting for their disk are looked at again.
@@ -182,21 +183,83 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_state: Option<crate::move_parts::MoveState>,
     /// The service of the session it was added with: its folder IDs are that
-    /// account's, so it only runs with a session of that service
-    /// (`commands::other_service_job`). None: O2 Cloud's (a job from before
-    /// 1.1, or added before any `status` said the service).
+    /// account's, so it only runs with a session of that service. None: O2
+    /// Cloud's (a job from before 1.1, or added before any `status` said the
+    /// service).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub service: Option<crate::service::Service>,
+    pub service: Option<Service>,
+    /// Waiting (`JobState::Waiting`) for a session of this service, its
+    /// own: the session is another's. It goes back to its place in the
+    /// queue once a session of its service is back (`QueueView::settle`);
+    /// it never fails for it, nor is forgotten.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<Service>,
 }
 
 impl Job {
+    /// A new job, queued, of `service`'s account.
+    pub fn new(
+        id: String,
+        spec: JobSpec,
+        name: String,
+        size: u64,
+        service: Option<Service>,
+    ) -> Self {
+        Self {
+            id,
+            spec,
+            name,
+            size,
+            state: JobState::Queued,
+            message: String::new(),
+            partials: Vec::new(),
+            conflicts: Vec::new(),
+            move_state: None,
+            service,
+            waits_for: None,
+        }
+    }
+
     pub fn lane(&self) -> Lane {
         self.spec.lane()
+    }
+
+    /// The service whose account it is (see `service`).
+    pub fn service(&self) -> Service {
+        self.service.unwrap_or_default()
     }
 
     fn finished(&self) -> bool {
         matches!(self.state, JobState::Done | JobState::Failed)
     }
+
+    /// Wait for a session of its own service.
+    fn wait_for_its_service(&mut self) {
+        let service = self.service();
+        self.state = JobState::Waiting;
+        self.waits_for = Some(service);
+        self.message = service_wait_message(service);
+    }
+
+    /// Whether it waits for a session of its service (not for its disk).
+    pub fn waits_for_service(&self) -> bool {
+        self.state == JobState::Waiting && self.waits_for.is_some()
+    }
+}
+
+/// What a job waiting for a session of `service` says.
+pub fn service_wait_message(service: Service) -> String {
+    format!(
+        "Espera a una sesión de {}: seguirá sola al iniciarla.",
+        service.name()
+    )
+}
+
+/// Whether `message` is what 1.1.0 left on a job it failed because the
+/// session was another service's («Es de O2 Cloud, y la sesión es de
+/// Movistar Cloud: …»): such a job waits for its service instead.
+fn failed_for_another_service(message: &str) -> bool {
+    message.starts_with("Es de ") && message.contains(", y la sesión es de ")
 }
 
 /// Why the queue is paused.
@@ -215,6 +278,12 @@ pub struct QueueView {
     pub jobs: Vec<Job>,
     #[serde(default)]
     pub paused: Option<Paused>,
+    /// The session's service, as the last `status` said (`None`: not known
+    /// yet, or not since a run found it changed). Only jobs of this service
+    /// run; the others wait for theirs (`settle`). Not saved: a `status`
+    /// says it again after a restart.
+    #[serde(skip)]
+    pub session: Option<Service>,
 }
 
 /// How a job ended.
@@ -224,6 +293,9 @@ pub struct Outcome {
     pub message: String,
     /// The O2 session ended: the job waits for a login.
     pub session_expired: bool,
+    /// The session is another service's than the job's (the CLI refused it,
+    /// or a `status` said so): the job waits for a session of its own.
+    pub other_service: bool,
     /// Its local file or folder went away (a disk unplugged): it waits.
     pub missing: bool,
     /// For the frontend: the upload summary or the folder download's.
@@ -242,12 +314,54 @@ impl QueueView {
                 job.state = JobState::Queued;
                 job.message.clear();
             }
+            // 1.1.0 failed a job whose service wasn't the session's: it
+            // waits for its service now, as it would have.
+            if job.state == JobState::Failed && failed_for_another_service(&job.message) {
+                job.wait_for_its_service();
+            }
         }
         // A session pause is decided again by the next job.
         if self.paused == Some(Paused::Session) {
             self.paused = None;
         }
         self
+    }
+
+    /// A `status` said the session is `service`'s (see `settle`).
+    pub fn set_session(&mut self, service: Service) {
+        self.session = Some(service);
+    }
+
+    /// With the session's service known, each job follows it: one of
+    /// another service, queued or running, waits for a session of its own
+    /// (kept, at its place, with what it sent in parts: never failed nor
+    /// forgotten); one waiting for this service goes back to its place.
+    /// Returns the running ones it stopped, for their runs to be stopped as
+    /// a pause does. Done after every change of the queue, so a job added,
+    /// retried or put back never stays queued for another service's session.
+    pub fn settle(&mut self) -> Vec<String> {
+        let Some(session) = self.session else {
+            return Vec::new();
+        };
+        let mut stopped = Vec::new();
+        for job in &mut self.jobs {
+            let own = job.service() == session;
+            match job.state {
+                JobState::Queued | JobState::Running if !own => {
+                    if job.state == JobState::Running {
+                        stopped.push(job.id.clone());
+                    }
+                    job.wait_for_its_service();
+                }
+                _ if own && job.waits_for_service() => {
+                    job.state = JobState::Queued;
+                    job.waits_for = None;
+                    job.message.clear();
+                }
+                _ => {}
+            }
+        }
+        stopped
     }
 
     /// The next job of `lane` to run, now marked running.
@@ -283,7 +397,15 @@ impl QueueView {
         if !matches!(job.state, JobState::Running | JobState::Queued) {
             return false;
         }
-        if outcome.session_expired {
+        if outcome.other_service {
+            // Its service's session is gone (or the app had a stale idea of
+            // it): it waits, as it is, for a `status` that says its service.
+            let service = job.service();
+            job.wait_for_its_service();
+            if self.session == Some(service) {
+                self.session = None;
+            }
+        } else if outcome.session_expired {
             job.state = JobState::Queued;
             job.message = "Esperando a que inicies sesión en O2".into();
         } else if outcome.missing {
@@ -316,7 +438,13 @@ impl QueueView {
                 .count()
                 .saturating_sub(MAX_FINISHED);
             self.jobs.retain(|job| {
-                let pending = !job.partials.is_empty() || !job.conflicts.is_empty();
+                // Something still to deal with: parts to clean up, a
+                // conflict to answer, a move in parts to carry on, or a
+                // session of its service to wait for.
+                let pending = !job.partials.is_empty()
+                    || !job.conflicts.is_empty()
+                    || (job.move_state.is_some() && job.state != JobState::Done)
+                    || job.waits_for.is_some();
                 if over > 0 && job.state == state && !pending {
                     over -= 1;
                     false
@@ -399,6 +527,8 @@ impl QueueView {
         self.jobs.iter().any(|job| {
             job.id != removed.id
                 && job.state != JobState::Done
+                // Folder IDs are of one service's account.
+                && job.service() == removed.service()
                 && (job.spec == removed.spec
                     || job.partials.iter().any(|other| {
                         other.name == partial.name && other.folder_id == partial.folder_id
@@ -450,6 +580,7 @@ impl QueueView {
         let mut any = false;
         for job in &mut self.jobs {
             if job.state == JobState::Waiting
+                && job.waits_for.is_none()
                 && let JobSpec::UploadPath { path, .. } = &job.spec
                 && exists(Path::new(path))
             {
@@ -531,16 +662,51 @@ impl Queue {
     /// Change the queue, save it, tell the frontend and wake the lanes.
     /// Saved and told with the lock held, so two changes can't land in the
     /// wrong order.
+    /// Every job then follows the session's service (`QueueView::settle`):
+    /// one running for another service's account is stopped, as a pause
+    /// stops it.
     fn change<T>(&self, app: &AppHandle, f: impl FnOnce(&mut QueueView) -> T) -> T {
-        let result = {
+        let (result, stopped) = {
             let mut view = self.view.lock().unwrap();
             let result = f(&mut view);
+            let stopped = view.settle();
             self.save(&view);
             let _ = app.emit("queue-changed", &*view);
-            result
+            (result, stopped)
         };
+        if !stopped.is_empty() {
+            self.stop(&stopped);
+            // A Photos item being exported stops exporting too.
+            for id in &stopped {
+                crate::photos::cancel_export(id);
+            }
+        }
         self.wake.notify_waiters();
         result
+    }
+
+    /// The session's service, as the queue last heard it.
+    pub fn session(&self) -> Option<Service> {
+        self.view.lock().unwrap().session
+    }
+
+    /// A `status` said the session is `service`'s: the jobs of another
+    /// service wait for theirs (one running is stopped, its parts kept), and
+    /// those waiting for this one go back to their place. Nothing is saved
+    /// or said when nothing changes.
+    pub fn set_session(&self, app: &AppHandle, service: Service) {
+        let changes = {
+            let view = self.view.lock().unwrap();
+            let mut after = view.clone();
+            after.set_session(service);
+            after.settle();
+            after.jobs != view.jobs
+        };
+        if changes {
+            self.change(app, |view| view.set_session(service));
+        } else {
+            self.view.lock().unwrap().set_session(service);
+        }
     }
 
     /// Written to a temporary file first, so a reader never sees half.
@@ -713,6 +879,7 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                         "ok": outcome.ok,
                         "message": outcome.message,
                         "session_expired": outcome.session_expired,
+                        "other_service": outcome.other_service,
                         "missing": outcome.missing,
                         "detail": outcome.detail,
                     }),
@@ -755,6 +922,7 @@ mod tests {
             conflicts: Vec::new(),
             move_state: None,
             service: None,
+            waits_for: None,
         }
     }
 
@@ -820,6 +988,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("a", "/a"), download("d"), upload("b", "/b")],
             paused: None,
+            ..QueueView::default()
         };
         assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
         // One at a time per lane, but the lanes are apart.
@@ -841,6 +1010,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("a", "/a"), upload("b", "/b")],
             paused: None,
+            ..QueueView::default()
         };
         view.start_next(Lane::Upload);
         assert_eq!(view.pause(), ["a"]);
@@ -870,6 +1040,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("a", "/a")],
             paused: None,
+            ..QueueView::default()
         };
         view.start_next(Lane::Upload);
         view.finish(
@@ -890,6 +1061,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("a", "/Volumes/Off/a"), upload("b", "/b")],
             paused: None,
+            ..QueueView::default()
         };
         view.start_next(Lane::Upload);
         view.finish(
@@ -913,6 +1085,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("a", "/a"), upload("b", "/b"), upload("c", "/c")],
             paused: None,
+            ..QueueView::default()
         };
         view.start_next(Lane::Upload);
         view.finish("a", &Outcome::default()); // failed
@@ -937,6 +1110,201 @@ mod tests {
         );
         view.clear_finished();
         assert_eq!(states(&view), [("a".into(), JobState::Queued)]);
+    }
+
+    /// What `Queue::change` does after each change.
+    fn changed(view: &mut QueueView, f: impl FnOnce(&mut QueueView)) -> Vec<String> {
+        f(view);
+        view.settle()
+    }
+
+    #[test]
+    fn jobs_of_another_service_wait_and_are_never_dropped() {
+        // 150 uploads queued by 1.0.x (no service: O2 Cloud's), and more
+        // finished than the queue keeps.
+        let mut view = QueueView::default();
+        for i in 0..MAX_FINISHED + 20 {
+            let mut done = upload(&format!("done{i}"), "/a");
+            done.state = JobState::Done;
+            view.jobs.push(done);
+        }
+        for i in 0..150 {
+            view.jobs.push(upload(&format!("j{i}"), "/a"));
+        }
+        let mut old: QueueView = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+        old = old.restored();
+        // A Movistar Cloud session: none runs, none fails, none goes.
+        let stopped = changed(&mut old, |view| view.set_session(Service::Movistar));
+        assert!(stopped.is_empty());
+        let waiting: Vec<&Job> = old.jobs.iter().filter(|job| job.waits_for_service()).collect();
+        assert_eq!(waiting.len(), 150);
+        assert!(waiting.iter().all(|job| job.waits_for == Some(Service::O2)));
+        assert_eq!(
+            waiting[0].message,
+            "Espera a una sesión de O2 Cloud: seguirá sola al iniciarla."
+        );
+        assert!(old.jobs.iter().all(|job| job.state != JobState::Failed));
+        assert_eq!(old.start_next(Lane::Upload), None);
+        // A Movistar Cloud job added meanwhile runs, and as the queue
+        // forgets old finished jobs it never forgets a waiting one.
+        let mut movistar = upload("m", "/b");
+        movistar.service = Some(Service::Movistar);
+        changed(&mut old, |view| view.jobs.push(movistar));
+        let next = old.start_next(Lane::Upload).unwrap();
+        assert_eq!(next.id, "m");
+        old.finish(
+            "m",
+            &Outcome {
+                ok: true,
+                ..Outcome::default()
+            },
+        );
+        assert_eq!(old.jobs.iter().filter(|job| job.waits_for_service()).count(), 150);
+        assert_eq!(old.jobs.iter().filter(|job| job.finished()).count(), MAX_FINISHED);
+        // Saved and read again as such (the app quit meanwhile).
+        let mut again: QueueView = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        again = again.restored();
+        assert_eq!(again.jobs.iter().filter(|job| job.waits_for_service()).count(), 150);
+        // Back to O2 Cloud: all of them run, in their order.
+        changed(&mut again, |view| view.set_session(Service::O2));
+        assert!(again.jobs.iter().all(|job| job.waits_for.is_none()));
+        let mut ran = Vec::new();
+        while let Some(job) = again.start_next(Lane::Upload) {
+            ran.push(job.id.clone());
+            again.finish(
+                &job.id,
+                &Outcome {
+                    ok: true,
+                    ..Outcome::default()
+                },
+            );
+            again.settle();
+        }
+        assert_eq!(ran, (0..150).map(|i| format!("j{i}")).collect::<Vec<_>>());
+        assert!(again.jobs.iter().all(|job| job.state == JobState::Done));
+    }
+
+    #[test]
+    fn a_switch_while_a_job_runs_stops_it_and_it_waits_with_its_parts() {
+        let mut view = QueueView {
+            jobs: vec![upload("big", "/a"), upload("next", "/b"), download("d")],
+            ..QueueView::default()
+        };
+        changed(&mut view, |view| view.set_session(Service::O2));
+        let running = view.start_next(Lane::Upload).unwrap();
+        assert_eq!(running.id, "big");
+        view.jobs[0].partials = vec![PartialUpload {
+            name: "big.iso".into(),
+            folder_id: Some(7),
+            folder_path: "/a".into(),
+            before: vec![],
+            size: 5_000_000_000,
+        }];
+        // A login to Movistar Cloud (here or in a terminal): stopped as a
+        // pause stops it, waiting, its parts kept; the rest wait too.
+        let stopped = changed(&mut view, |view| view.set_session(Service::Movistar));
+        assert_eq!(stopped, ["big"]);
+        assert!(
+            view.jobs
+                .iter()
+                .all(|job| job.waits_for_service() && job.waits_for == Some(Service::O2))
+        );
+        assert_eq!(view.jobs[0].partials.len(), 1);
+        // Its run then ends as refused: it stays as it is.
+        assert!(!view.finish(
+            "big",
+            &Outcome {
+                other_service: true,
+                ..Outcome::default()
+            }
+        ));
+        // Back to O2 Cloud: at their place again, the first one first.
+        changed(&mut view, |view| view.set_session(Service::O2));
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "big");
+        assert_eq!(view.start_next(Lane::Download).unwrap().id, "d");
+        assert_eq!(view.jobs[0].partials.len(), 1);
+    }
+
+    #[test]
+    fn a_job_its_run_finds_with_another_services_session_waits() {
+        // The app thought the session was O2 Cloud's; the CLI said it is
+        // the other's (a login in a terminal). It waits, not failed, and
+        // the queue no longer trusts what it knew: the next `status` says.
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a")],
+            ..QueueView::default()
+        };
+        changed(&mut view, |view| view.set_session(Service::O2));
+        view.start_next(Lane::Upload);
+        assert!(view.finish(
+            "a",
+            &Outcome {
+                other_service: true,
+                message: "La sesión de O2 ha caducado.".into(),
+                ..Outcome::default()
+            }
+        ));
+        assert!(view.jobs[0].waits_for_service());
+        assert_eq!(view.paused, None);
+        assert_eq!(view.session, None);
+        view.settle();
+        assert_eq!(view.start_next(Lane::Upload), None);
+        // A `status` that says O2 Cloud (back already): it goes on.
+        changed(&mut view, |view| view.set_session(Service::O2));
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
+    }
+
+    #[test]
+    fn added_or_retried_for_another_service_it_waits() {
+        let mut view = QueueView::default();
+        changed(&mut view, |view| view.set_session(Service::Movistar));
+        // Added by a window still showing O2 Cloud's account.
+        let mut failed = upload("f", "/f");
+        failed.state = JobState::Failed;
+        changed(&mut view, |view| {
+            view.jobs.push(upload("a", "/a"));
+            view.jobs.push(failed);
+        });
+        assert!(view.jobs[0].waits_for_service());
+        assert_eq!(view.jobs[1].state, JobState::Failed);
+        // «Reintentar» on a failed O2 Cloud job: it waits for O2 Cloud.
+        changed(&mut view, |view| {
+            view.retry(&["f".to_string()]);
+        });
+        assert!(view.jobs.iter().all(|job| job.waits_for_service()));
+        // Its disk being back doesn't make it run with this session.
+        assert!(!view.clone().recheck_waiting(|_| true));
+        // A pause and a resume don't either.
+        changed(&mut view, |view| {
+            view.pause();
+            view.resume();
+        });
+        assert_eq!(view.start_next(Lane::Upload), None);
+    }
+
+    #[test]
+    fn what_1_1_0_failed_for_another_service_waits() {
+        let mut old = upload("a", "/a");
+        old.state = JobState::Failed;
+        old.message = "Es de O2 Cloud, y la sesión es de Movistar Cloud: inicia sesión en O2 \
+                       Cloud y pulsa «Reintentar», o quítala."
+            .into();
+        let mut other = upload("b", "/b");
+        other.state = JobState::Failed;
+        other.message = "No se ha podido".into();
+        let view = QueueView {
+            jobs: vec![old, other],
+            ..QueueView::default()
+        }
+        .restored();
+        assert!(view.jobs[0].waits_for_service());
+        assert_eq!(view.jobs[0].waits_for, Some(Service::O2));
+        assert_eq!(view.jobs[1].state, JobState::Failed);
+        // Written only when there is one.
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(json["jobs"][0]["waits_for"], "o2");
+        assert!(json["jobs"][1].get("waits_for").is_none());
+        assert!(json.get("session").is_none());
     }
 
     #[test]
@@ -1159,6 +1527,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("u", "/a"), move_job("m"), download("d")],
             paused: None,
+            ..QueueView::default()
         };
         // Side by side with uploads and downloads.
         assert_eq!(view.start_next(Lane::Move).unwrap().id, "m");
@@ -1227,7 +1596,7 @@ mod tests {
             job
         };
         let pending = |jobs: Vec<Job>| {
-            QueueView { jobs, paused: None }.uploads_pending_into(10, "/Fotos/Viaje")
+            QueueView { jobs, ..QueueView::default() }.uploads_pending_into(10, "/Fotos/Viaje")
         };
         let one = |folder_id: Option<u64>, folder_path: &str, state: JobState| {
             pending(vec![into("a", folder_id, folder_path, state)])
@@ -1247,6 +1616,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![move_job("m")],
             paused: None,
+            ..QueueView::default()
         };
         assert_eq!(view.pending_move_of(10).unwrap().id, "m");
         assert!(view.pending_move_of(11).is_none());
@@ -1259,6 +1629,7 @@ mod tests {
         let mut view = QueueView {
             jobs: vec![upload("a", "/a"), upload("b", "/b")],
             paused: None,
+            ..QueueView::default()
         };
         view.start_next(Lane::Upload);
         view.jobs[0].partials = vec![PartialUpload {

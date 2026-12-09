@@ -10,7 +10,9 @@
   (experimental)», opens that service's login page and remembers the choice.
   Logged in to Movistar Cloud, everything that names the service says so. Each
   service keeps its own upload library and pinned folders, and a queued
-  transfer only goes to the account it was added with. The CLI's author has
+  transfer only goes to the account it was added with: with a session of the
+  other service it waits in Actividad, never fails nor is forgotten, and goes
+  on by itself when you log in to its service again. The CLI's author has
   tried Movistar Cloud with a real account; with Cúmulo it hasn't been tried
   yet, so tell us how it goes in
   [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or

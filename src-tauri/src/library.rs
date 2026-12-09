@@ -165,6 +165,8 @@ pub struct UploadLibrary {
     folder_id: Option<u64>,
     last_sync: Option<i64>,
     pending_snapshot: bool,
+    /// The service whose account this library is (its file says it too).
+    service: Service,
 }
 
 /// Where the library of `service`'s account is kept: O2 Cloud's in
@@ -188,6 +190,11 @@ impl UploadLibrary {
             .app_config_dir()
             .map(|dir| dir.join(&name))
             .unwrap_or_else(|_| std::env::temp_dir().join(format!("o2cloud-{name}")));
+        Self::load_from(path, service)
+    }
+
+    /// The library of `service`'s account kept at `path`.
+    pub fn load_from(path: PathBuf, service: Service) -> Self {
         let stored: StoredLibrary = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -210,9 +217,15 @@ impl UploadLibrary {
             folder_id: stored.folder_id,
             last_sync: stored.last_sync,
             pending_snapshot: stored.pending_snapshot,
+            service,
         };
         library.rebuild_indexes();
         library
+    }
+
+    /// The service whose account this library is.
+    pub fn service(&self) -> Service {
+        self.service
     }
 
     pub fn device_id(&self) -> &str {
@@ -874,6 +887,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         let mut from_file = entry("c", "DSC_1.JPG", None, "/", 3);
         from_file.sources[0].source = "file".into();
@@ -904,6 +918,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         library
             .entries
@@ -932,6 +947,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         let first = entry("abc", "IMG_1.MOV", Some(123), "/A", 1);
         let mut second = entry("abc", "IMG_1.MOV", Some(123), "/B", 2);
@@ -966,6 +982,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         library.merge_snapshot(LibrarySnapshot {
             version: SNAPSHOT_VERSION,
@@ -1004,6 +1021,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
 
         let snapshot = library.snapshot_from_uploads(&[NewUpload {
@@ -1039,6 +1057,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         library.merge_snapshot(LibrarySnapshot {
             version: SNAPSHOT_VERSION,
@@ -1063,6 +1082,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         let mut recent = entry("recent", "recent.mov", None, "/A", 1);
         recent.copies[0].recorded_at = now_ms();
@@ -1095,6 +1115,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            service: Service::O2,
         };
         library.add_uploads(vec![NewUpload {
             sha256: "abc".into(),
