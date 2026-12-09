@@ -594,9 +594,10 @@ interface ToastAction {
 }
 
 /**
- * Show a notification. With `action` it has that button and one to close
- * it. `timeout` 0 keeps it until it's closed: one with a button mustn't
- * vanish before it can be reached.
+ * Show a notification, with a button to close it (and `action`'s, if
+ * given). `timeout` 0 keeps it until it's closed: one with a button mustn't
+ * vanish before it can be reached, nor one that may come while a system
+ * dialog covers the window.
  */
 function toast(
   message: string,
@@ -637,21 +638,37 @@ function toast(
       action.run();
     });
     body.append(text, button);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "icon-btn toast-close";
-    close.setAttribute("aria-label", "Cerrar aviso");
-    close.appendChild(icon("x"));
-    close.addEventListener("click", dismiss);
-    el.append(body, close);
+    el.appendChild(body);
   } else {
     const text = document.createElement("div");
     text.className = "toast-body";
     text.textContent = message;
     el.appendChild(text);
   }
+  // Every notification can be closed, not only those with a button.
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "icon-btn toast-close";
+  close.setAttribute("aria-label", "Cerrar aviso");
+  close.appendChild(icon("x"));
+  close.addEventListener("click", dismiss);
+  el.appendChild(close);
   container.appendChild(el);
-  if (timeout > 0) window.setTimeout(dismiss, timeout);
+  if (timeout > 0) {
+    // It doesn't go while the pointer or the focus is on it: it starts
+    // over when they leave.
+    let timer = window.setTimeout(dismiss, timeout);
+    const hold = () => window.clearTimeout(timer);
+    const release = () => {
+      if (el.matches(":hover") || el.contains(document.activeElement)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(dismiss, timeout);
+    };
+    el.addEventListener("pointerenter", hold);
+    el.addEventListener("focusin", hold);
+    el.addEventListener("pointerleave", release);
+    el.addEventListener("focusout", () => window.setTimeout(release));
+  }
   return dismiss;
 }
 

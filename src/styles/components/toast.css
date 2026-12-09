@@ -12,12 +12,15 @@
   pointer-events: none;
 }
 
+/* Every notification has a close button, so each takes clicks (the
+   container lets them through). */
 .toast {
+  pointer-events: auto;
   display: flex;
   align-items: flex-start;
   gap: var(--ui-space-2);
   max-width: 420px;
-  padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-2) var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-1-5) var(--ui-space-2) var(--ui-space-2);
   border-radius: var(--ui-radius-lg);
   background: var(--ui-surface-raised);
   box-shadow: var(--ui-elevation-menu);
@@ -48,12 +51,6 @@
 .toast-body {
   flex: 1;
   min-width: 0;
-}
-
-/* One with a button takes clicks (the container lets them through). */
-.toast.actionable {
-  pointer-events: auto;
-  padding-right: var(--ui-space-1-5);
 }
 
 .toast-body {
