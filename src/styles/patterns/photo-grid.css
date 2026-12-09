@@ -407,6 +407,85 @@
     0 0 0 calc(2px + var(--ui-focus-width)) var(--ui-focus-color);
 }
 
+/* ---- A folder as icons (Lista/Iconos): Finder's icon view ---- */
+
+.file-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* The picture, whole (as Finder's), or the kind's icon, large and in grey;
+   a folder's, the accent's. On a grey square when selected. */
+.file-cell__tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--grid-cell);
+  height: var(--grid-cell-height);
+  margin-bottom: var(--ui-space-1);
+  padding: var(--ui-space-2);
+  border-radius: var(--ui-radius-lg);
+  color: var(--ui-text-secondary);
+}
+
+.file-cell__tile > .icon {
+  width: 45%;
+  height: 45%;
+  flex: none;
+  stroke-width: 1.25;
+}
+
+.file-cell.is-folder .file-cell__tile {
+  color: var(--ui-accent-text);
+}
+
+.file-cell__image {
+  display: none;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--ui-radius-xs);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
+}
+
+.file-cell__tile.has-image > .icon {
+  display: none;
+}
+
+.file-cell__tile.has-image > .file-cell__image {
+  display: block;
+}
+
+.file-cell .grid-caption__title {
+  padding: 0 var(--ui-space-1-5);
+  border-radius: var(--ui-radius-sm);
+  font-weight: var(--ui-font-weight-regular);
+}
+
+.file-cell[aria-selected="true"] .file-cell__tile {
+  background: var(--ui-selected-inactive-bg);
+}
+
+/* The name of what is selected on the accent, as a selected row; grey while
+   the focus is elsewhere (the sidebar, Actividad, the search box). */
+.file-cell[aria-selected="true"] .grid-caption__title {
+  background: var(--ui-selected-bg);
+  color: var(--ui-selected-fg);
+}
+
+body:has(.sidebar :focus, .activity :focus, #search:focus) .file-cell[aria-selected="true"] .grid-caption__title {
+  background: var(--ui-selected-inactive-bg);
+  color: var(--ui-text-primary);
+}
+
+.file-cell:focus-visible .file-cell__tile {
+  box-shadow: 0 0 0 var(--ui-focus-width) var(--ui-focus-color);
+}
+
 /* An album's cover: O2's picture, or one made of its name on a tint (the
    same album, the same tint: main.ts, albumCover). Also the player's and an
    open album's. */
@@ -552,5 +631,15 @@
     box-shadow: none;
     outline: 2px solid CanvasText;
     outline-offset: -5px;
+  }
+
+  .file-cell[aria-selected="true"] .file-cell__tile {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .file-cell:focus-visible .file-cell__tile {
+    box-shadow: none;
+    outline: 2px solid CanvasText;
   }
 }

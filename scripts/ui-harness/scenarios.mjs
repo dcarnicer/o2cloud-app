@@ -1940,6 +1940,46 @@ export const scenarios = [
       await h.axe();
     },
   },
+  {
+    name: "iconos",
+    title: "Una carpeta como iconos: sus subcarpetas y archivos con su miniatura, su nombre y su tamaño",
+    how: "Barra lateral → «Viajes» → «Iconos» en la barra; luego clic en un archivo, ⇧→ y clic derecho; luego «O2 Cloud».",
+    caveat: "Miniaturas: degradados SVG del arnés en lugar de las fotos de O2.",
+    dark: true,
+    widths: [900],
+    parts: {
+      seleccion: "Dos elegidos (clic y ⇧→) y el menú del segundo",
+      raiz: "La raíz también como iconos (se recuerda): sus carpetas y Cámara",
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.page.click('#layout-toggle button[data-layout="grid"]');
+      await h.listed();
+      if ((await h.page.locator('#layout-toggle button[data-layout="grid"]').getAttribute("aria-label")) !== "Iconos") {
+        throw new Error("En una carpeta, el botón se llama «Iconos»");
+      }
+      if (!(await h.page.locator(".file-cell").count())) throw new Error("Viajes no está como iconos");
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      // A file (its subfolders come first), then the next one with ⇧→.
+      const file = h.page.locator(".file-cell:not(.is-folder)").first();
+      await file.click();
+      await h.page.keyboard.press("Shift+ArrowRight");
+      await h.settle(150);
+      const chosen = h.page.locator('.file-cell[aria-selected="true"]');
+      if ((await chosen.count()) !== 2) throw new Error(`⇧→ debía elegir dos: ${await chosen.count()}`);
+      await chosen.nth(1).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot("seleccion", { keepMouse: true });
+      await h.page.keyboard.press("Escape");
+      await h.sidebar("O2 Cloud", "files");
+      if (!(await h.page.locator(".file-cell").count())) throw new Error("La raíz debía recordar «Iconos»");
+      await h.shot("raiz");
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

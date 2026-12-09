@@ -3141,17 +3141,18 @@ function bindViewer() {
 //
 // Cámara, a moment, a place and a person as a grid of photos by month
 // (design/fase4/README.md; Lista/Galería in the toolbar, remembered for each
-// kind of view), Personas as faces and Música's albums as covers: one
-// `PhotoGrid` (photo-grid.ts) in the list's place, with the list's
-// selection, menus, keys and status bar. Only the rows in view are on the
+// kind of view), Personas as faces, Música's albums as covers and a folder
+// as icons (Lista/Iconos, as Finder's): one `PhotoGrid` (photo-grid.ts) in
+// the list's place, with the list's selection, menus, keys and status bar. Only the rows in view are on the
 // page, and only their cells ask for thumbnails (requestThumbnail, in
 // batches; one that scrolls away before its batch goes is never asked for).
 
 type Layout = "list" | "grid";
-type GridKind = "photos" | "people" | "albums";
+type GridKind = "photos" | "people" | "albums" | "files";
 
 /** Lista or Galería, per kind of photo view (Cámara and its years, a
- * moment, a place, a person): Galería unless chosen otherwise. */
+ * moment, a place, a person): Galería unless chosen otherwise; and Lista or
+ * Iconos for the account's folders: Lista unless chosen otherwise. */
 const layouts: Record<string, Layout> = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(LAYOUT_STORAGE) ?? "{}") as Record<string, unknown>;
@@ -3168,12 +3169,14 @@ function layoutKey(crumb: Crumb = currentCrumb()): string | null {
   const view = crumb.virtual ?? "";
   if (view === CAMERA.virtual || view.startsWith("camera/")) return "camera";
   if (view.startsWith("label:")) return crumb.group ?? "label";
+  // A folder of the account (the root too): one choice for all of them.
+  if (!view) return "files";
   return null;
 }
 
 function layoutOf(crumb: Crumb = currentCrumb()): Layout | null {
   const key = layoutKey(crumb);
-  return key ? (layouts[key] ?? "grid") : null;
+  return key ? (layouts[key] ?? (key === "files" ? "list" : "grid")) : null;
 }
 
 function setLayout(layout: Layout) {
@@ -3190,7 +3193,8 @@ function gridKind(crumb: Crumb = currentCrumb()): GridKind | null {
   const view = crumb.virtual ?? "";
   if (view === PEOPLE.virtual) return "people";
   if (view === MUSIC.virtual && musicView === "albums") return "albums";
-  return layoutOf(crumb) === "grid" ? "photos" : null;
+  if (layoutOf(crumb) !== "grid") return null;
+  return layoutKey(crumb) === "files" ? "files" : "photos";
 }
 
 /** An upload on its way to Cámara (a photo or video to the root). */
@@ -3226,6 +3230,8 @@ let gridSize = (() => {
 function gridLayout(kind: GridKind): GridLayout {
   if (kind === "people") return { size: 132, height: 120, gap: 16, caption: 44, stretch: true, grouped: false, selectable: false };
   if (kind === "albums") return { size: 160, gap: 20, caption: 48, stretch: true, grouped: false, selectable: false };
+  // A folder's icons: the slider's size, with the name and size under each.
+  if (kind === "files") return { size: gridSize, gap: 8, caption: 40, stretch: true, grouped: false, selectable: true };
   return { size: gridSize, gap: 2, caption: 0, stretch: true, grouped: true, selectable: true };
 }
 
@@ -3342,6 +3348,7 @@ const gridHost: PhotoGridHost = {
     if (item.upload) renderUploadCell(cell, item.upload);
     else if (gridShown === "people" && item.entry.kind === "virtual") renderPersonCell(cell, item.entry);
     else if (gridShown === "albums" && item.entry.kind === "virtual") renderAlbumCell(cell, item.entry);
+    else if (gridShown === "files") renderFileCell(cell, item.entry);
     else if (item.entry.kind === "file") renderPhotoCell(cell, item.entry);
   },
   releaseCell(_index, cell) {
@@ -3504,6 +3511,57 @@ function renderPhotoCell(cell: HTMLElement, entry: FileEntry) {
   const check = document.createElement("span");
   check.className = "photo-cell__check";
   cell.appendChild(check);
+}
+
+/** A folder's item as an icon (Lista/Iconos): its thumbnail, or its kind's
+ * icon, large, with its name and size under it, as Finder's. */
+function renderFileCell(cell: HTMLElement, entry: Entry) {
+  const kind = entryKind(entry);
+  cell.classList.add("file-cell");
+  cell.classList.toggle("is-folder", kind.folder);
+  const meta =
+    entry.kind === "virtual"
+      ? plural(entry.folder.files, "elemento", "elementos")
+      : sizeOf(entry)
+        ? formatSize(sizeOf(entry))
+        : "";
+  cell.setAttribute("aria-label", [entry.name, kind.kind, meta].filter(Boolean).join(", "));
+  const tile = document.createElement("span");
+  tile.className = "file-cell__tile";
+  tile.appendChild(icon(kind.icon, "lg"));
+  if (entry.kind === "file" && previewable(entry.file)) {
+    const id = entry.file.normal_id!;
+    cell.dataset.thumbnailId = String(id);
+    const image = document.createElement("img");
+    image.className = "file-cell__image";
+    image.alt = "";
+    image.decoding = "async";
+    image.draggable = false;
+    let retried = false;
+    const show = (thumbnail: FileThumbnail | null) => {
+      const url = thumbnail?.thumbnail;
+      if (!url) return;
+      image.onload = () => tile.classList.add("has-image");
+      // The signed link expired: a fresh one, once.
+      image.onerror = () => {
+        thumbnails.delete(id);
+        if (retried || !image.isConnected) return;
+        retried = true;
+        gridCancels.set(cell, requestThumbnail(id, show));
+      };
+      image.src = url;
+    };
+    tile.appendChild(image);
+    gridCancels.set(cell, requestThumbnail(id, show));
+  }
+  const title = document.createElement("strong");
+  title.className = "grid-caption__title";
+  title.textContent = entry.name;
+  title.title = entry.name;
+  const size = document.createElement("span");
+  size.className = "grid-caption__meta";
+  size.textContent = meta;
+  cell.append(tile, title, size);
 }
 
 /** «Subiendo… 60 %», «En cola», «Esperando»: an upload's cell. */
@@ -3710,7 +3768,7 @@ function bindGridSize() {
   input.addEventListener("input", () => {
     gridSize = Number(input.value);
     paint();
-    if (gridShown === "photos") photoGrid?.setSize(gridSize);
+    if (gridShown === "photos" || gridShown === "files") photoGrid?.setSize(gridSize);
   });
   input.addEventListener("change", () => saveChoice(GRID_SIZE_STORAGE, String(gridSize)));
 }
@@ -3749,7 +3807,14 @@ function renderLabelViews() {
   for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.layout === layout));
   }
-  $("#grid-size").classList.toggle("hidden", gridShown !== "photos");
+  // Photos are Galería; a folder's items, Iconos (Finder's word).
+  const gridName = layoutKey() === "files" ? "Iconos" : "Galería";
+  const gridButton = $('#layout-toggle button[data-layout="grid"]');
+  if (gridButton.title !== gridName) {
+    gridButton.title = gridName;
+    gridButton.setAttribute("aria-label", gridName);
+  }
+  $("#grid-size").classList.toggle("hidden", gridShown !== "photos" && gridShown !== "files");
   // The slideshow shows photos: not offered where O2 grouped only videos
   // (a «Un día como hoy» can be just that).
   const files = state.listing?.files ?? [];
