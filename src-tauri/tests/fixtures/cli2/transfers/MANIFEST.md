@@ -1,7 +1,8 @@
-# CLI 2.2.0 transfer fixtures (schema 2)
+# CLI 2.x transfer fixtures (schema 2)
 
-Real stdout of `o2cloud` 2.2.0 (tag `v2.2.0`) for `upload`, `upload-zip`,
-`upload-dir`, `download` and `download-dir`, captured by running the CLI's
+Real stdout of `o2cloud` 2.2.0 (tag `v2.2.0`; the last section's, 2.5.0)
+for `upload`, `upload-zip`, `upload-dir`, `download` and `download-dir`,
+captured by running the CLI's
 debug build against the mock O2 Cloud of its own integration tests
 (`tests/common`: a loopback wiremock server, a temporary config/cache dir,
 `O2CLOUD_KEYCHAIN=0`). No real account or session was involved. All files
@@ -87,7 +88,7 @@ Tests should not compare these byte for byte:
 | `upload-refused-one-of-two.jsonl` | `upload /fixture/local/a.txt /fixture/local/b.txt --json-lines --folder 2` | two files, b.txt refused (400, COM-1001): one uploaded, one failed, partial_failure, exit 6 | 6 | mock run (`upload_refusals`) |
 | `upload-refused.jsonl` | `upload /fixture/local/bad.jpg --json-lines --folder 2` | one file refused (400, MED-1050; a PNG named .jpg): failed item with error object, run error, exit 1 | 1 | mock run (`upload_refusals`) |
 | `upload-rejected.jsonl` | `upload /fixture/local/bad.jpg --json-lines --folder 2` | one file refused with a 200 and a SAPI error envelope (MED-1050; a PNG named .jpg): "Upload rejected", status null, sapi_code MED-1050, exit 1 | 1 | mock run (`upload_rejected_in_envelope`) |
-| `upload-retry-busy.jsonl` | `upload /fixture/local/a.txt --json-lines --folder 2` | the upload answered 503 once: a retry event (busy, status 503, name), then uploaded | 0 | mock run (`upload_retry_busy`) |
+| `upload-retry-busy.jsonl` | `upload /fixture/local/a.txt --json-lines --folder 2` | the upload answered 503 once: a retry event (busy, status 503, name), then uploaded. As 2.2.0 did it: since 2.3.2 a 503 once all was sent is looked for first (`upload-503-not-found.jsonl`) | 0 | mock run (`upload_retry_busy`) |
 | `upload-retry-connection.jsonl` | `upload /fixture/local/a.txt --json-lines --folder 2`<br>env `O2CLOUD_TEST_SERVER=http://127.0.0.1:9999` | the first folder-list request's connection dropped: a retry event (connection) before the run knows its totals, written after start | 0 | mock run (`upload_retry_connection_before_start`) |
 | `upload-retry-server.jsonl` | `upload /fixture/local/a.txt --json-lines --folder 2` | the folder's listing answered 502 once: a retry event (server, status 502, no name), then uploaded | 0 | mock run (`upload_retry_server`) |
 | `upload-same.jsonl` | `upload /fixture/local/a.txt --json-lines --folder 2` | the folder has a.txt with the same size: skipped, reason same, the cloud's ids | 0 | mock run (`upload_already_there`) |
@@ -158,6 +159,41 @@ Tests should not compare these byte for byte:
 | `download-dir.json` | `download-dir 2 -o /fixture/local/out --json` | the same with --json | 0 | mock run (`download_dir_runs`) |
 | `download-dir.jsonl` | `download-dir 2 -o /fixture/local/out --json-lines` | download-dir as the app runs it: downloaded x2 (rel with the folder's name, local absolute, path in the cloud), skipped same | 0 | mock run (`download_dir_runs`) |
 
+### Since CLI 2.5.0 (`cli25_` tests, tag `v2.5.0`)
+
+The folder and the file by their typed IDs, as the app sends them since
+2.5.0 (`--folder folder:<id>`, `download file:<id>`, `download-dir
+folder:<id>`, a file in parts as `folder:<id>/<name>`); names the service
+never takes (`.tmp`, 2.4.2; a leading dot, 2.4.1) and Movistar Cloud's
+`MED-1048` (2.4.1), each refused in an error envelope with a 200, which
+is when the CLI adds its hint; and an upload answered 503 once all of it
+was sent, looked for first (2.3.2).
+
+| File | Args | Scenario | Exit | Source |
+|---|---|---|---|---|
+| `upload-folder-id.jsonl` | `upload /fixture/local/a.txt --json-lines --on-conflict fail --folder folder:2` | into the folder by its typed ID: uploaded | 0 | mock run (`cli25_typed_folder_and_file`) |
+| `download-file-id.json` | `download file:10 -o /fixture/local/dl/a.txt --json` | the file by its typed ID, as `download_attempt` runs it | 0 | mock run (`cli25_typed_folder_and_file`) |
+| `download-parts-folder-id.json` | `download folder:2/big.bin -o /fixture/local/big.bin --json` (env `O2CLOUD_PART_SIZE=1000`) | a file in 3 parts by its folder's typed ID and its name (`transfer.rs::split_target`): downloaded and joined | 0 | mock run (`cli25_typed_folder_and_file`) |
+| `download-dir-folder-id.jsonl` | `download-dir folder:2 -o /fixture/local/out --json-lines` | the folder by its typed ID: 2 downloaded, 1 the same | 0 | mock run (`cli25_typed_folder_and_file`) |
+| `upload-tmp.jsonl` | `upload /fixture/local/notas.tmp --json-lines --on-conflict fail --folder folder:2` | refused before it's sent: the service doesn't take a name ending in `.tmp` (`invalid`) | 2 | mock run (`cli25_names_refused`); `src/api.rs` (`upload_name_problem`) |
+| `upload-dot-name.jsonl` | `upload /fixture/local/.perfil --json-lines --on-conflict fail --folder folder:2` | `COM-1011` in an error envelope: the hint says the service doesn't take a name that starts with a dot | 1 | mock run (`cli25_names_refused`); `src/api.rs` (`rejection_hint`) |
+| `upload-med-1048-movistar.jsonl` | `upload /fixture/local/video.mov --json-lines --on-conflict fail --folder folder:2` (a Movistar Cloud session) | `MED-1048` in an error envelope: the hint says Movistar Cloud limits this account's uploads for now, and smaller files may still go | 1 | mock run (`cli25_names_refused`); `src/api.rs` (`rejection_hint`) |
+| `upload-dir-tmp-dry-run.jsonl` | `upload-dir /fixture/local/pics --update -f folder:2 --delete --dry-run --json-lines` | a sync's dry run with a `.tmp` in the folder: a `failed` item for it, `beyond_limits: 1`; the deletions are still listed | 0 | mock run (`cli25_names_refused`); `src/ops/upload_dir.rs` |
+| `upload-dir-tmp.jsonl` | `upload-dir /fixture/local/pics --update -f folder:2 --delete --json-lines` | the same for real: the rest goes up, the `.tmp` fails, nothing goes to the trash (`delete_withheld`), `partial_failure` | 6 | mock run (`cli25_names_refused`); `src/ops/upload_dir.rs` |
+| `upload-503-not-found.jsonl` | `upload /fixture/local/a.txt --json-lines --on-conflict fail --folder folder:2` | answered 503 once sent: a `waiting` event (`unanswered`, `patience_s` 120), not found in the folder after it, failed (`server_error`, retryable); never sent twice | 7 | mock run (`cli25_upload_503_looked_for`); `src/ops/upload.rs` |
+
+The tests above these, run on `v2.5.0` too, came out as from 2.2.0 but
+for what varies between runs (the order files end in, retry waits,
+progress lines, the zip) and `upload-retry-busy.jsonl`: since 2.3.2 a
+503 once all was sent is looked for first, and with the mock not storing
+it the run ends as `upload-503-not-found.jsonl`. The 2.2.0 files stay.
+
+Not captured: Movistar Cloud's stall when it limits an account's uploads
+(the CLI's note "Movistar Cloud also stops reading an upload when it
+limits the size of this account's uploads…", a `network` error, 2.4.1):
+it takes the CLI's 120 s without a byte moving. The app's test builds
+the error from the CLI's words (`transfer.rs`).
+
 ## Not covered, and why
 
 - `retry` with `reason: "outage"` (folder list answering 200 + `FOL-1000`):
@@ -196,3 +232,6 @@ cp /tmp/fx/out/*.jsonl /tmp/fx/out/*.json /tmp/fx/out/*.txt \
 
 `/tmp/fx/out/_meta/<file>.json` has each run's args, env, exit code and
 stderr (normalized), from which the tables above were made.
+
+The `cli25_` tests need tag `v2.5.0` (`cargo test --test
+zz_fixtures_transfers cli25_ -- --test-threads=1`).

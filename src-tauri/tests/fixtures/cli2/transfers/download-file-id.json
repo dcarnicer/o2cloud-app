@@ -1,0 +1,1 @@
+{"schema":2,"command":"download","run":"00000000","items":[{"kind":"file","action":"downloaded","ids":[10],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/fixture/local/dl/a.txt","size":5}],"summary":{"downloaded":1,"bytes":5}}

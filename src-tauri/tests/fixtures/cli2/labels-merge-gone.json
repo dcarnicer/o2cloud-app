@@ -1,1 +1,1 @@
-{"schema":2,"command":"labels","run":"00000000","items":[],"summary":{},"error":{"code":"not_found","message":"Not found: no label '202'. `o2cloud labels` lists them","retryable":false,"status":null,"sapi_code":null,"exit_code":3,"run":"00000000"}}
+{"schema":2,"command":"labels merge","run":"00000000","items":[],"summary":{},"error":{"code":"not_found","message":"Not found: no label '202'. `o2cloud labels` lists them","retryable":false,"status":null,"sapi_code":null,"exit_code":3,"run":"00000000"}}

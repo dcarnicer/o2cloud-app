@@ -15,6 +15,9 @@
 //!   <o2cloud-app>/src-tauri/tests/fixtures/cli2/transfers/
 //! ```
 //!
+//! The `cli25_` tests need tag v2.5.0 (`cargo test --test
+//! zz_fixtures_transfers cli25_ -- --test-threads=1`).
+//!
 //! Each test writes the run's stdout, normalized (see `normalize`), to
 //! `$O2_FIXTURES_OUT/<name>`, and its arguments, environment, exit code
 //! and stderr to `$O2_FIXTURES_OUT/_meta/<name>.json` (for the manifest;
@@ -1732,6 +1735,186 @@ async fn download_dir_cancelled() {
         &o2,
         "download-dir-cancelled.jsonl",
         "SIGTERM during download-dir: items of the files done, none for the one in flight; end cancelled, exit 130",
+        &r,
+    );
+}
+
+// ---------------------------------------------------------------------
+// Since CLI 2.5.0 (generated from tag v2.5.0, `cli25_` tests): folders and
+// files by typed ID (`folder:<id>`, `file:<id>`), names the service never
+// takes (`.tmp`, 2.4.2; a leading dot and Movistar Cloud's MED-1048,
+// 2.4.1), and an upload answered 503 once sent, looked for first (2.3.2)
+// ---------------------------------------------------------------------
+
+/// `args` with each folder ID after `--folder` or `-f` typed
+/// (`folder:<id>`), as the app sends it since 2.5.0.
+fn typed(mut args: Vec<String>) -> Vec<String> {
+    for i in 1..args.len() {
+        if matches!(args[i - 1].as_str(), "--folder" | "-f")
+            && args[i].bytes().all(|b| b.is_ascii_digit())
+        {
+            args[i] = format!("folder:{}", args[i]);
+        }
+    }
+    args
+}
+
+/// An upload of `name` refused as the service refuses a name or an
+/// account's upload: a 200 with SAPI's error envelope ("Upload rejected"),
+/// which the CLI adds its hint to.
+async fn upload_rejected(o2: &O2, name: &str, code: &str, message: &str) {
+    Mock::given(method("POST"))
+        .and(path("/sapi/upload"))
+        .and(body_has(format!("\"name\":\"{name}\"")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "error": {"code": code, "message": message}
+        })))
+        .mount(&o2.server)
+        .await;
+}
+
+/// A Movistar Cloud web session (2.3's `service`).
+fn movistar_session() -> Value {
+    json!({
+        "validationkey": KEY,
+        "jsessionid": "test-jsessionid",
+        "platform": "web",
+        "msisdn": "600000000",
+        "device_id": "test-device",
+        "logged_in_at": 1_700_000_000u64,
+        "service": "movistar",
+    })
+}
+
+#[tokio::test]
+async fn cli25_typed_folder_and_file() {
+    if out_dir().is_none() {
+        return;
+    }
+    // An upload into a folder by its typed ID, as the app sends it.
+    let o2 = O2::start().await;
+    fotos(&o2, json!([])).await;
+    upload_ok(&o2, "a.txt", 160, 0).await;
+    let a = file_at(&o2.local(), "a.txt", b"hello", T);
+    let r = run(&o2, typed(upload_args(&[&a], &["--on-conflict", "fail"])), &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    save(&o2, "upload-folder-id.jsonl", "upload into --folder folder:2, as the app sends it: uploaded (exit 0)", &r);
+
+    // A download by the file's typed ID, as the app runs it.
+    let o2 = O2::start().await;
+    fotos(&o2, json!([media_dl(&o2, 10, "a.txt", FOTOS, 5, T)])).await;
+    download_ok(&o2, "a.txt", b"hello", 0).await;
+    let to = o2.local().join("dl").join("a.txt");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let r = run(&o2, s(&["download", "file:10", "-o", &p(&to), "--json"]), &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    save(&o2, "download-file-id.json", "download file:10 -o <file> --json, as the app runs it (exit 0)", &r);
+
+    // A file the CLI stored in parts, by its name in its folder given by
+    // the folder's typed ID (`folder:2/big.bin`), as the app runs it.
+    let env = [("O2CLOUD_PART_SIZE", "1000")];
+    let o2 = O2::start().await;
+    let all = bytes(2500);
+    fotos(
+        &o2,
+        json!([
+            media_dl(&o2, 201, "big.bin.001", FOTOS, 1000, T),
+            media_dl(&o2, 202, "big.bin.002", FOTOS, 1000, T),
+            media_dl(&o2, 203, "big.bin.003", FOTOS, 500, T),
+        ]),
+    )
+    .await;
+    download_ok(&o2, "big.bin.001", &all[..1000], 0).await;
+    download_ok(&o2, "big.bin.002", &all[1000..2000], 0).await;
+    download_ok(&o2, "big.bin.003", &all[2000..], 0).await;
+    let to = o2.local().join("big.bin");
+    let r = run(&o2, s(&["download", "folder:2/big.bin", "-o", &p(&to), "--json"]), &env);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(std::fs::read(&to).unwrap(), all);
+    save(&o2, "download-parts-folder-id.json", "a file in 3 parts by folder:2/big.bin (its folder's typed ID and its name), downloaded and joined (exit 0)", &r);
+
+    // A folder downloaded by its typed ID, as the app runs it.
+    let o2 = O2::start().await;
+    let out = folder_to_download(&o2).await;
+    download_ok(&o2, "a.txt", b"aaa", 0).await;
+    download_ok(&o2, "c.txt", b"c", 0).await;
+    let mut args = download_dir_args(&out, &[]);
+    args[1] = "folder:2".into();
+    let r = run(&o2, args, &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    save(&o2, "download-dir-folder-id.jsonl", "download-dir folder:2: the folder by its typed ID, downloaded x2, skipped same (exit 0)", &r);
+}
+
+#[tokio::test]
+async fn cli25_names_refused() {
+    if out_dir().is_none() {
+        return;
+    }
+    // A `.tmp` name: refused before anything is sent.
+    let o2 = O2::start().await;
+    fotos(&o2, json!([])).await;
+    let tmp = file_at(&o2.local(), "notas.tmp", b"draft", T);
+    let r = run(&o2, typed(upload_args(&[&tmp], &["--on-conflict", "fail"])), &[]);
+    assert_ne!(r.code, 0);
+    assert!(!o2.requests().await.iter().any(|q| q.starts_with("POST /sapi/upload")));
+    save(&o2, "upload-tmp.jsonl", "upload of notas.tmp: refused before sending, the service doesn't take a name ending in .tmp (invalid, exit 2)", &r);
+
+    // A name starting with a dot, refused by the service (COM-1011).
+    let o2 = O2::start().await;
+    fotos(&o2, json!([])).await;
+    upload_rejected(&o2, ".perfil", "COM-1011", "Invalid name").await;
+    let dot = file_at(&o2.local(), ".perfil", b"x=1", T);
+    let r = run(&o2, typed(upload_args(&[&dot], &["--on-conflict", "fail"])), &[]);
+    assert_ne!(r.code, 0);
+    save(&o2, "upload-dot-name.jsonl", "upload of .perfil rejected (COM-1011 in an error envelope): the hint says the service doesn't take a name starting with a dot (exit 1)", &r);
+
+    // Movistar Cloud limiting this account's uploads (MED-1048).
+    let o2 = O2::start_with(Some(movistar_session())).await;
+    fotos(&o2, json!([])).await;
+    upload_rejected(&o2, "video.mov", "MED-1048", "Upload size limit").await;
+    let mov = file_at(&o2.local(), "video.mov", &bytes(64), T);
+    let r = run(&o2, typed(upload_args(&[&mov], &["--on-conflict", "fail"])), &[]);
+    assert_ne!(r.code, 0);
+    save(&o2, "upload-med-1048-movistar.jsonl", "Movistar Cloud: upload rejected (MED-1048 in an error envelope): the hint says it limits this account's uploads for now (exit 1)", &r);
+
+    // «Sincronizar carpeta» with a `.tmp` in the folder: left out with the
+    // files beyond the service's limits, which holds `--delete` back.
+    for (name, dry_run, scenario) in [
+        ("upload-dir-tmp-dry-run.jsonl", true, "sync dry run (--delete) with a .tmp in the folder: a failed item for it, beyond_limits 1; the deletions it plans are listed (exit 0), though the real run holds them back"),
+        ("upload-dir-tmp.jsonl", false, "sync (--delete) with a .tmp in the folder: the rest goes up, the .tmp failed (beyond the limits), nothing moved to the trash (delete_withheld), partial_failure (exit 6)"),
+    ] {
+        let o2 = O2::start().await;
+        let dir = sync_account(&o2).await;
+        uploads(&o2).await;
+        file_at(&dir, "borrador.tmp", b"draft", T);
+        let r = run(&o2, typed(sync_args(&dir, Some(None), dry_run)), &[]);
+        save(&o2, name, scenario, &r);
+    }
+}
+
+#[tokio::test]
+async fn cli25_upload_503_looked_for() {
+    if out_dir().is_none() {
+        return;
+    }
+    // As `upload_retry_busy`: the upload answered 503 once all of it was
+    // sent. 2.3.2 looks for it first (as after a 504), not sending it again.
+    let o2 = O2::start().await;
+    fotos(&o2, json!([])).await;
+    Mock::given(method("POST"))
+        .and(path("/sapi/upload"))
+        .respond_with(ResponseTemplate::new(503).set_body_string("Service Unavailable"))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&o2.server)
+        .await;
+    upload_ok(&o2, "a.txt", 151, 0).await;
+    let a = file_at(&o2.local(), "a.txt", b"hello", T);
+    let r = run(&o2, typed(upload_args(&[&a], &["--on-conflict", "fail"])), &[]);
+    save(
+        &o2,
+        "upload-503-not-found.jsonl",
+        "the upload answered 503 once sent: a waiting event (unanswered), not found in the folder after waiting, failed (server_error, retryable; exit 7); never sent twice",
         &r,
     );
 }

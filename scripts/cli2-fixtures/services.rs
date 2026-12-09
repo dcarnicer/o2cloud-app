@@ -11,7 +11,7 @@
 // To regenerate:
 //
 //   git clone https://github.com/danielperez9430/o2cloud-cli /tmp/o2cli
-//   cd /tmp/o2cli && git checkout v2.3.0
+//   cd /tmp/o2cli && git checkout v2.3.0   # v2.5.0 for the `cli25_` test
 //   cp /path/to/o2cloud-app/scripts/cli2-fixtures/services.rs tests/zz_services.rs
 //   O2APP_FIXTURES_OUT=/path/to/o2cloud-app/src-tauri/tests/fixtures/cli2 \
 //     cargo test --test zz_services -- --test-threads=1
@@ -384,11 +384,12 @@ async fn a_run_for_the_other_service() {
     }
 
     // `status` for the other service says nothing of the session there is
-    // (why the app never says `--service` to `status`).
+    // (2.3.0: no session; since 2.3.2 an error, `auth_failed`), why the app
+    // never says `--service` to `status`.
     let o2 = O2::start_with(Some(session(None))).await;
     account(&o2).await;
     let before = o2.saved_session();
-    let (text, _) = run(&o2, movistar("status-other-service.json", "CLI 2.3.0: `--service movistar status --json` with an O2 Cloud session"), &["--service", "movistar", "status", "--json"], &[]);
+    let (text, _) = run(&o2, movistar("status-other-service.json", "`--service movistar status --json` with an O2 Cloud session (2.3.0: not logged in; since 2.3.2: refused, auth_failed, exit 4)"), &["--service", "movistar", "status", "--json"], &[]);
     assert!(!text.contains("\"session\":\"active\""), "{text}");
     assert_eq!(o2.saved_session(), before);
 
@@ -569,4 +570,29 @@ async fn faces_on_and_off() {
     expired(&o2).await;
     let (_, code) = run(&o2, fx("faces-session-expired.json", "CLI 2.3.0: `faces` with a web session the service answers 401 to (exit 4)"), &["faces", "--json"], &[]);
     assert_eq!(code, 4);
+}
+
+// ---------------------------------------------------------------------
+// Since CLI 2.3.2 (generated from tag v2.5.0): `status` with a session it
+// can't read is an error, no longer "not logged in" (commands.rs
+// `fetch_session_status`; the front doesn't take it for a logout)
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn cli25_status_of_a_session_unread() {
+    if skip() {
+        return;
+    }
+    // The session's file damaged: not JSON any more.
+    let o2 = O2::start_with(None).await;
+    std::fs::create_dir_all(o2.config_dir()).unwrap();
+    std::fs::write(o2.config_dir().join("auth.json"), "{\"validationkey\": ").unwrap();
+    let (text, code) = run(&o2, fx("status-session-damaged.json", "CLI 2.5.0: `status --json` with the session's file damaged: an error (config, exit 1), not \"not logged in\""), &["status", "--json"], &[]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("\"code\":\"config\""), "{text}");
+    // No session at all is still "not logged in", as 2.2.0 wrote it
+    // (`status-logged-out.json`).
+    let o2 = O2::start_with(None).await;
+    let out = o2.cmd().env("O2CLOUD_KEYCHAIN", "0").args(["status", "--json"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("\"logged_in\":false"));
 }

@@ -1,0 +1,1 @@
+{"schema":2,"command":"status","run":"00000000","items":[],"summary":{},"error":{"code":"config","message":"Configuration error: Failed to parse auth file: EOF while parsing a value at line 1 column 18","retryable":false,"status":null,"sapi_code":null,"exit_code":1,"run":"00000000"}}

@@ -16,6 +16,10 @@
 // Debug build only (`cargo test` without `--release`): the harness refuses
 // a binary without the test switch. O2APP_FIXTURES_LOG=<file> also writes
 // one tab-separated line per fixture (name, exit code, args, scenario).
+//
+// The `cli23_` tests need tag v2.3.0 or later, the `cli25_` ones v2.5.0:
+// `git checkout v2.5.0`, then `cargo test --test zz_fixtures cli25_ --
+// --test-threads=1`.
 
 //! Schema-2 fixtures for o2cloud-app: what `o2cloud --json` prints for
 //! every command the app runs that isn't a transfer (status, quota,
@@ -1475,4 +1479,154 @@ async fn cli23_ids_of_two_kinds_and_unread_changes() {
     let labels = env.state().labels.clone();
     let person = labels.iter().find(|l| id_of(&l["labelid"]) == 201).unwrap();
     assert_eq!((person["name"].as_str(), id_of(&person["coverid"])), (Some("Persona 2"), 102));
+}
+
+// ---------------------------------------------------------------------
+// Since CLI 2.5.0 (generated from tag v2.5.0): typed IDs (`file:<id>`,
+// `folder:<id>`, `link:<id>`), which the app sends wherever it names
+// something by its ID, and a folder's `rm -r` that fails partway (2.4.0).
+// The app reads what each item says it did (commands.rs `rm_left`,
+// `folder_trashed`, `unshared`; move_parts.rs `remove`).
+// ---------------------------------------------------------------------
+
+/// O2 refusing to trash the folder `id` itself (`FOL-1036`, too many
+/// items), after what was in it went: `rm -r` fails partway.
+struct SoftdeleteRefused(Fake, u64);
+
+impl Respond for SoftdeleteRefused {
+    fn respond(&self, req: &Request) -> ResponseTemplate {
+        if query(req, "id").and_then(|i| i.parse::<u64>().ok()) == Some(self.1) {
+            return sapi_error("FOL-1036", "Too many items to update");
+        }
+        self.0.respond(req)
+    }
+}
+
+/// The account, with an empty folder `150` `Vacía` in /Fotos and a file
+/// `150` `foto.jpg` there: one ID, two kinds.
+fn account_with_same_ids() -> State {
+    let mut s = account();
+    s.folders.push(folder(150, "Vacía", FOTOS));
+    s.media.push(file(150, "foto.jpg", Some(FOTOS), "picture", 1_000_000, D_2026_06_15, D_2026_06_15));
+    s
+}
+
+#[tokio::test]
+async fn cli25_typed_ids() {
+    if skip() {
+        return;
+    }
+    // `rm file:<id>`: the files, never the folder of that ID (2.3.0 took
+    // the empty folder 150: `rm-batch-folder-id.json`).
+    let env = Env::new(account_with_same_ids()).await;
+    let (text, code) = run(&env, fx("rm-file-ids.json", "files by typed ID, one of them the ID of an empty folder too: both files go, the folder stays (exit 0)"), &["rm", "file:101", "file:150", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(env.state().folders.iter().any(|f| f.id == 150));
+    assert!(env.state().media.iter().all(|m| id_of(&m["id"]) != 150));
+    // One gone (and older than the newest file: not waited for).
+    let (text, code) = run(&env, fx("rm-file-ids-partial.json", "files by typed ID, one not there: the other goes; the failed item's `target` is as given (exit 6)"), &["rm", "file:105", "file:100", "--json"]);
+    assert_eq!(code, 6, "{text}");
+    assert!(text.contains("\"target\":\"file:100\""), "{text}");
+
+    // `mv`, `rename`, `share`, `cp` of the file 150, beside the folder 150.
+    let env = Env::new(account_with_same_ids()).await;
+    let (text, code) = run(&env, fx("mv-file-id.json", "the file 150 into the folder 5 by typed IDs, beside the folder 150: the file moves (exit 0)"), &["mv", "file:150", "folder:5", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("\"kind\":\"file\""), "{text}");
+    let (text, code) = run(&env, fx("mv-folder-id.json", "the folder 150 into the folder 5 by typed IDs (exit 0)"), &["mv", "folder:150", "folder:5", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("\"kind\":\"folder\""), "{text}");
+    let (text, code) = run(&env, fx("rename-file-id.json", "the file 150 renamed by its typed ID (exit 0)"), &["rename", "file:150", "foto 2.jpg", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("\"kind\":\"file\""), "{text}");
+    let (text, code) = run(&env, fx("share-file-id.json", "a link to the file 150 by its typed ID (exit 0)"), &["share", "file:150", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let (text, code) = run(&env, fx("cp-file-id.json", "the file 150 copied into the root by typed IDs (exit 0)"), &["cp", "file:150", "folder:1", "--json"]);
+    assert_eq!(code, 0, "{text}");
+
+    // `ls folder:<id>`, and one gone: not found, nothing named like it
+    // tried.
+    let env = Env::new(account()).await;
+    run(&env, fx("ls-folder-id.json", "a folder's own listing by its typed ID, as move_parts asks (exit 0)"), &["ls", "folder:2", "--folder-only", "--json"]);
+    let (text, code) = run(&env, fx("ls-folder-id-gone.json", "a folder's typed ID that is no folder's: not found (exit 3)"), &["ls", "folder:999", "--folder-only", "--json"]);
+    assert_eq!(code, 3, "{text}");
+
+    // `rm folder:<id>` without `-r`: an empty one goes; one with
+    // something in it is refused before anything goes; one gone is not
+    // found.
+    let env = Env::new(account_with_same_ids()).await;
+    let (text, code) = run(&env, fx("rm-folder-id-empty.json", "an empty folder by its typed ID, without -r, as move_parts removes one it emptied: it goes, the file 150 stays (exit 0)"), &["rm", "folder:150", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(env.state().media.iter().any(|m| id_of(&m["id"]) == 150));
+    let (text, code) = run(&env, fx("rm-folder-id-not-empty.json", "a folder with something in it by its typed ID, without -r: refused, nothing goes (exit 2)"), &["rm", "folder:2", "--json"]);
+    assert_eq!(code, 2, "{text}");
+    let (text, code) = run(&env, fx("rm-folder-id-gone.json", "the folder 150 again, gone: not found (exit 3), the file 150 untouched"), &["rm", "folder:150", "--json"]);
+    assert_eq!(code, 3, "{text}");
+    assert!(env.state().media.iter().any(|m| id_of(&m["id"]) == 150));
+}
+
+#[tokio::test]
+async fn cli25_rm_folders() {
+    if skip() {
+        return;
+    }
+    // A folder with a subfolder, as the app deletes one.
+    let env = Env::new(account()).await;
+    let (text, code) = run(&env, fx("rm-folder-id-recursive.json", "a folder with files and a subfolder by its typed ID, -r -y as the app sends it (exit 0)"), &["rm", "folder:2", "-r", "-y", "--json"]);
+    assert_eq!(code, 0, "{text}");
+
+    // The folder itself refused once its content went.
+    let env = Env::new(account()).await;
+    Mock::given(method("POST"))
+        .and(path("/sapi/media/folder"))
+        .and(query_param("action", "softdelete"))
+        .respond_with(SoftdeleteRefused(env.fake.clone(), FOTOS))
+        .with_priority(1)
+        .mount(&env.o2.server)
+        .await;
+    let (text, code) = run(&env, fx("rm-folder-partly-trashed.json", "a folder by its typed ID, -r -y; O2 refuses the folder itself (FOL-1036) once its files and subfolder went: `failed` with `trashed`, partial_failure (exit 6)"), &["rm", "folder:2", "-r", "-y", "--json"]);
+    assert_eq!(code, 6, "{text}");
+    assert!(text.contains("\"trashed\""), "{text}");
+    assert!(env.state().folders.iter().any(|f| f.id == FOTOS));
+}
+
+#[tokio::test]
+async fn cli25_unshare_links() {
+    if skip() {
+        return;
+    }
+    // The folder link 401 and the link to files 402, each by its typed ID.
+    let env = Env::new(account()).await;
+    let (text, code) = run(&env, fx("unshare-link-folder.json", "the folder link 401 by its typed ID (exit 0)"), &["unshare", "link:401", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let (text, code) = run(&env, fx("unshare-link-files.json", "the link to files 402 by its typed ID (exit 0)"), &["unshare", "link:402", "--json"]);
+    assert_eq!(code, 0, "{text}");
+
+    // The link to files 402 beside the shared folder 402 (its link 404):
+    // `link:402` is only ever the link. Once gone, not found: the folder's
+    // link stays (2.3.0 removed it: `unshare-gone-link-folder-id.json`).
+    let mut s = account();
+    s.folders.push(folder(402, "Compartida", ROOT));
+    s.folder_links.push(json!({
+        "id": 404, "folderid": 402, "foldername": "Compartida",
+        "url": "https://cloud.o2online.es/share/fixture-folder-404", "usages": 0
+    }));
+    let env = Env::new(s).await;
+    let (text, code) = run(&env, fx("unshare-link-beside-folder-id.json", "the link to files 402 by its typed ID, while the shared folder 402 has that ID too: only the link goes (exit 0)"), &["unshare", "link:402", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let (text, code) = run(&env, fx("unshare-link-gone.json", "link:402 again, gone: not found (exit 3); the folder 402's link stays"), &["unshare", "link:402", "--json"]);
+    assert_eq!(code, 3, "{text}");
+    assert!(env.state().folder_links.iter().any(|l| id_of(&l["id"]) == 404));
+
+    // A link to files whose ID a folder link has too: which to remove
+    // isn't known, so neither goes.
+    let mut s = account();
+    s.file_links.push(json!({
+        "id": 401, "url": "https://cloud.o2online.es/share/fixture-files-401",
+        "creationdate": D_2026_12_01, "numberofmedia": 1,
+        "cover": {"id": "112", "type": "file", "name": "notas.txt"}
+    }));
+    let env = Env::new(s).await;
+    let (text, code) = run(&env, fx("unshare-link-both.json", "link:401 when a folder link and a link to files both have that ID: refused (exit 2), neither removed"), &["unshare", "link:401", "--json"]);
+    assert_eq!(code, 2, "{text}");
 }

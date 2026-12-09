@@ -1,1 +1,1 @@
-{"schema":2,"command":"faces","run":"00000000","items":[],"summary":{},"error":{"code":"invalid","message":"face recognition is not offered by O2 Cloud to this account","retryable":false,"status":null,"sapi_code":null,"exit_code":2,"run":"00000000"}}
+{"schema":2,"command":"faces on","run":"00000000","items":[],"summary":{},"error":{"code":"invalid","message":"face recognition is not offered by O2 Cloud to this account","retryable":false,"status":null,"sapi_code":null,"exit_code":2,"run":"00000000"}}

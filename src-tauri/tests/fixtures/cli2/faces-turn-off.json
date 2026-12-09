@@ -1,1 +1,1 @@
-{"schema":2,"command":"faces","run":"00000000","items":[],"summary":{"feature":"facerecognition","state":"off","status":"activatable","changed":true}}
+{"schema":2,"command":"faces off","run":"00000000","items":[],"summary":{"feature":"facerecognition","state":"off","status":"activatable","changed":true}}

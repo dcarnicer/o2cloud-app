@@ -1,1 +1,1 @@
-{"schema":2,"command":"status","run":"00000000","items":[{"kind":"account","logged_in":false}],"summary":{}}
+{"schema":2,"command":"status","run":"00000000","items":[],"summary":{},"error":{"code":"auth_failed","message":"Authentication failed: the session is for O2 Cloud, and this run is for Movistar Cloud: log in to Movistar Cloud with `o2cloud --service movistar login` (with --profile, each account keeps its own session)","retryable":false,"status":null,"sapi_code":null,"exit_code":4,"run":"00000000"}}

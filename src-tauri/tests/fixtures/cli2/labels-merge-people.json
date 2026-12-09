@@ -1,1 +1,1 @@
-{"schema":2,"command":"labels","run":"00000000","items":[],"summary":{"merged":[202],"label":{"kind":"label","ids":[201],"name":null,"label_kind":"person","origin":"face","count":2,"date":null,"cover":101,"face":null,"location":null,"thumbnail":null,"preview":null,"items":[101,102]}}}
+{"schema":2,"command":"labels merge","run":"00000000","items":[],"summary":{"merged":[202],"label":{"kind":"label","ids":[201],"name":null,"label_kind":"person","origin":"face","count":2,"date":null,"cover":101,"face":null,"location":null,"thumbnail":null,"preview":null,"items":[101,102]}}}

@@ -1,0 +1,1 @@
+{"schema":2,"command":"unshare","run":"00000000","items":[],"summary":{},"error":{"code":"not_found","message":"Not found: there is no public link with the ID 402 (`o2cloud shares` lists them)","retryable":false,"status":null,"sapi_code":null,"exit_code":3,"run":"00000000"}}
