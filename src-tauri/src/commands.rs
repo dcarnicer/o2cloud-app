@@ -6247,6 +6247,19 @@ fn listed_link(links: &[ListedLink], link_id: u64, folder: Option<bool>) -> Opti
         .find(|link| link.id == link_id && folder.is_none_or(|folder| link.folder == folder))
 }
 
+/// Whether CLI 2.3.0 could take a link to files with this ID for a folder's:
+/// a folder link has the same ID, or a shared folder has it as its own. If
+/// its own list of links to files then failed, it would go on and remove
+/// that folder's links, so the app doesn't send it.
+fn file_link_clashes(links: &[ListedLink], link_id: u64) -> bool {
+    links
+        .iter()
+        .any(|link| link.folder && (link.id == link_id || link.folderid == Some(link_id)))
+}
+
+const LINK_CLASH: &str = "Ese número es a la vez el de un enlace a archivos y el de una carpeta \
+     compartida, y el CLI podría quitar el de la carpeta: quítalo desde la web de O2.";
+
 /// The links an `unshare` removed, named as the user knows them.
 fn removed_links(links: &[&LinkItem]) -> String {
     let mut names: Vec<String> = Vec::new();
@@ -6329,11 +6342,29 @@ pub async fn unshare_link(
     for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         let shares = vec!["shares".to_string(), "--json".to_string()];
-        let links = listed_links(cli::run_envelope_ok(&app, &cli_path, &shares).await?);
-        let Some(link) = listed_link(&links, link_id, folder) else {
-            return Err(LINK_GONE.into());
+        let folder = match cli::run_envelope_ok(&app, &cli_path, &shares).await {
+            Ok(listed) => {
+                let links = listed_links(listed);
+                let Some(link) = listed_link(&links, link_id, folder) else {
+                    return Err(LINK_GONE.into());
+                };
+                if !link.folder && file_link_clashes(&links, link_id) {
+                    return Err(LINK_CLASH.into());
+                }
+                link.folder
+            }
+            // `shares` fails whole when O2's list of links to files does;
+            // a folder's link is removed all the same, as before 1.2
+            // (`unshared` checks it was that one), not a link to files.
+            Err(error)
+                if folder == Some(true)
+                    && error != SESSION_EXPIRED
+                    && error != session_of_another_service() =>
+            {
+                true
+            }
+            Err(error) => return Err(error),
         };
-        let folder = link.folder;
         let args = vec![
             "unshare".to_string(),
             link_id.to_string(),
@@ -8384,6 +8415,30 @@ mod tests {
         );
         let none = search_result(FindOutput::from_envelope(cli2_envelope("find-none.json")));
         assert!(none.folders.is_empty() && none.files.is_empty());
+    }
+
+    #[test]
+    fn a_file_link_whose_number_a_shared_folder_has_isnt_sent() {
+        let link = |id: u64, folder: bool, folderid: Option<u64>| ListedLink {
+            id,
+            url: String::new(),
+            folder,
+            name: None,
+            uses: None,
+            folderid,
+            path: None,
+            count: None,
+            created: None,
+            thumbnail: None,
+            parts: false,
+        };
+        // Link to files 402; folder 402 shared by link 404.
+        let links = [link(402, false, None), link(404, true, Some(402))];
+        assert!(file_link_clashes(&links, 402));
+        // A folder link with the same number.
+        assert!(file_link_clashes(&[link(7, false, None), link(7, true, Some(70))], 7));
+        // No folder has it: sent.
+        assert!(!file_link_clashes(&[link(9, false, None), link(10, true, Some(11))], 9));
     }
 
     #[test]

@@ -10768,6 +10768,9 @@ function openRename(entry: FolderEntry | FileEntry) {
   renaming = entry;
   namingPerson = null;
   $("#rename-title").textContent = entry.kind === "folder" ? "Renombrar carpeta" : "Renombrar archivo";
+  // Ready again, whatever a person's naming left (it lets go of the button
+  // only while the dialog is still its own).
+  ($("#rename-ok") as HTMLButtonElement).disabled = false;
   $("#rename-ok").textContent = "Renombrar";
   $("#rename-where").textContent = `«${entry.name}»`;
   const input = $("#rename-name") as HTMLInputElement;
@@ -11103,6 +11106,10 @@ async function copyFrom(input: HTMLInputElement) {
 /** What the backend says of a link that isn't there any more (unshare_link):
  * nothing was removed. */
 const LINK_GONE = "Ese enlace ya no existe.";
+/** What the backend says when the CLI removed another link than the one
+ * asked, or didn't say which: the list must be read again, and «sigue
+ * compartido» wouldn't be true. */
+const LINK_OTHER = /^(Ese enlace ya no existía, y el CLI ha quitado|El CLI no dijo qué enlace ha quitado)/;
 
 /** Remove `link`; whether it's gone now (one that already was, says so). */
 async function removeSharedLink(link: { id: number; folder: boolean }): Promise<boolean> {
@@ -11112,7 +11119,8 @@ async function removeSharedLink(link: { id: number; folder: boolean }): Promise<
     return true;
   } catch (error) {
     reportError(error);
-    return String(error).startsWith(LINK_GONE);
+    const message = String(error);
+    return message.startsWith(LINK_GONE) || LINK_OTHER.test(message);
   }
 }
 
@@ -11178,7 +11186,7 @@ async function unshareEntries(entries: ShareEntry[]) {
         const message = String(error);
         failed.push({ name: entry.name, error: message });
         state.rowErrors.set(entry.key, message);
-        stale ||= message.startsWith(LINK_GONE);
+        stale ||= message.startsWith(LINK_GONE) || LINK_OTHER.test(message);
         if (isSessionError(message)) break;
       } finally {
         state.working.delete(entry.key);
@@ -11201,7 +11209,10 @@ async function unshareEntries(entries: ShareEntry[]) {
     toast(gone.size === 1 ? "El enlace ya no funciona" : `${gone.size} enlaces ya no funcionan`, "success");
   }
   const missing = failed.filter((failure) => failure.error.startsWith(LINK_GONE));
-  const kept = failed.filter((failure) => !failure.error.startsWith(LINK_GONE));
+  // Another link went instead, or the CLI didn't say: said as it is.
+  const other = failed.filter((failure) => LINK_OTHER.test(failure.error));
+  const kept = failed.filter((failure) => !failure.error.startsWith(LINK_GONE) && !LINK_OTHER.test(failure.error));
+  for (const failure of other) reportError(`«${failure.name}»: ${failure.error}`);
   if (missing.length) {
     toast(
       missing.length === 1
@@ -11770,6 +11781,7 @@ function openPersonName(entry: VirtualEntry) {
   const unnamed = personUnnamed(entry.folder);
   $("#rename-title").textContent = unnamed ? "Ponerle nombre" : "Cambiar el nombre";
   $("#rename-where").textContent = `Se guarda en ${serviceName()}. Si lo dejas vacío, se queda sin nombre.`;
+  ($("#rename-ok") as HTMLButtonElement).disabled = false;
   $("#rename-ok").textContent = "Guardar";
   const input = $("#rename-name") as HTMLInputElement;
   input.value = unnamed ? "" : entry.folder.name;
@@ -11820,8 +11832,11 @@ async function submitPersonName(entry: VirtualEntry) {
     }
   } finally {
     setPeopleBusy(false);
-    button.disabled = false;
-    if (asking()) button.textContent = "Guardar";
+    // The dialog may be a file's Renombrar by now, with its own work going.
+    if (asking()) {
+      button.disabled = false;
+      button.textContent = "Guardar";
+    }
   }
 }
 
