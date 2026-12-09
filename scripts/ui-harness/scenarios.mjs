@@ -1877,6 +1877,69 @@ export const scenarios = [
       await h.shot("carpeta");
     },
   },
+  {
+    name: "inicio",
+    title: "Inicio: el espacio, las carpetas del límite de O2 y la papelera; lo último añadido y qué ocupa espacio",
+    how: "Barra lateral → «Inicio»; luego clic en la primera foto de «Recientes».",
+    caveat: "Las fotos de Cámara se añadieron hace poco en la cuenta inventada: llenan «Recientes».",
+    dark: true,
+    widths: [900],
+    parts: { camara: "Una foto de la raíz desde Inicio: Cámara, con ella elegida" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Inicio", "home");
+      await h.page.waitForSelector("#home:not(.hidden) .home-row:not(.is-skeleton)");
+      await h.settle(200);
+      const folders = await h.page.locator("#home-folders-value").innerText();
+      if (!/^\d+ de 10\.000$/.test(folders)) throw new Error(`Carpetas debería decir cuántas de 10.000: «${folders}»`);
+      const recent = await h.page.locator("#home-recent .home-row").count();
+      if (recent !== 8) throw new Error(`Inicio debería enseñar 8 recientes: ${recent}`);
+      if (await h.page.locator("#home .is-loading, #home .is-skeleton").count()) throw new Error("Inicio sigue con formas grises");
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      // A photo of the root: Cámara, where the root gathers it, with it chosen.
+      const first = h.page.locator("#home-recent .home-row", { hasText: /^IMG_/ }).first();
+      const name = await first.locator(".home-row-name").innerText();
+      await first.click();
+      await h.listed();
+      await h.settle(300);
+      const chosen = await h.page.locator('.photo-grid__cell[aria-selected="true"]').getAttribute("aria-label");
+      if (!chosen?.startsWith(`${name},`)) throw new Error(`Desde Inicio, Cámara debía elegir «${name}»: ${chosen}`);
+      await h.shot("camara");
+    },
+  },
+  {
+    name: "inicio-cargando",
+    title: "Inicio mientras lee la cuenta: formas grises donde irán sus datos",
+    how: "Barra lateral → «Inicio», con home_overview sin contestar.",
+    caveat: "El listado de la cuenta no acaba nunca a propósito; el espacio y la papelera sí llegan (get_quota).",
+    dark: true,
+    config: { delays: { home_overview: "never" } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Inicio", "home");
+      await h.page.waitForSelector("#home:not(.hidden) .home-row.is-skeleton");
+      await h.settle(200);
+      if ((await h.page.locator("#home").getAttribute("aria-busy")) !== "true") throw new Error("Inicio debería estar aria-busy");
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "inicio-vacio",
+    title: "Inicio de una cuenta sin archivos: qué hacer",
+    how: "Barra lateral → «Inicio», con la cuenta y la papelera vacías.",
+    config: { emptyAccount: true, emptyTrash: true, homeFolders: { used: 0, max: 10000, account: 0, trash: 0, at_least: false } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Inicio", "home");
+      await h.page.waitForSelector("#home-recent-empty:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      await h.axe();
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

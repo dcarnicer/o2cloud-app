@@ -1,0 +1,232 @@
+/*
+ * Inicio: la cuenta de un vistazo (main.ts, renderHome). Tres tarjetas
+ * (Espacio, Carpetas, Papelera) y dos paneles (Recientes, Qué ocupa
+ * espacio). Las que abren una vista son botones. Mientras llegan sus datos,
+ * formas grises en su sitio (.is-loading, .is-skeleton), que laten despacio
+ * (quietas con movimiento reducido: reduced-motion.css).
+ */
+
+.home {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--ui-space-4) var(--ui-content-padding-x) var(--ui-space-6);
+}
+
+/* Reloading what's on show: the list's line, at the top edge, taking no
+   room (nor the gap after it). */
+.home > .refresh-line {
+  margin: calc(-1 * var(--ui-space-4)) calc(-1 * var(--ui-content-padding-x)) calc(-1 * var(--ui-space-4) - 2px);
+}
+
+.home-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--ui-space-3);
+}
+
+.home-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xl);
+  background: var(--ui-surface-app);
+  color: var(--ui-text-primary);
+  font: inherit;
+  text-align: left;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease-standard);
+}
+
+button.home-card:hover {
+  background: var(--ui-hover-bg);
+}
+
+button.home-card:active {
+  background: var(--ui-pressed-bg);
+}
+
+.home-card-label {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.home-card-value {
+  min-height: 1.25em;
+  font-size: var(--ui-font-size-xl);
+  font-weight: var(--ui-font-weight-semibold);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One line, kept even while empty: the cards don't jump when it comes. */
+.home-card-note {
+  min-height: calc(var(--ui-font-size-sm) * 1.5);
+  overflow: hidden;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-card-meter {
+  margin-top: var(--ui-space-1);
+}
+
+/* The bars are spans (inside buttons): blocks, to have a width. */
+.home .progress {
+  display: block;
+}
+
+.home .progress-fill {
+  display: block;
+}
+
+/* Near O2's folder limit: a folder upload may not fit. */
+.home-card-meter.is-full .progress-fill {
+  background: var(--ui-warning-fg);
+}
+
+/* Grey shapes where data will be. */
+.skeleton {
+  display: block;
+  height: 0.75em;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-progress-track);
+  animation: skeleton-pulse var(--ui-duration-ambient) var(--ui-ease-standard) infinite alternate;
+}
+
+@keyframes skeleton-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.home-card .skeleton {
+  width: 55%;
+  height: 0.8em;
+  margin: 0.25em 0 0.2em;
+}
+
+.home-card:not(.is-loading) .skeleton {
+  display: none;
+}
+
+.home-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  align-items: start;
+  gap: var(--ui-space-3);
+}
+
+.home-panel {
+  min-width: 0;
+  padding: var(--ui-space-2) 0;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xl);
+}
+
+.home-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-4) var(--ui-space-2);
+}
+
+.home-panel-title {
+  margin: 0;
+  font-size: var(--ui-font-size-lg);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.home-list {
+  margin: 0;
+  padding: 0 var(--ui-space-2);
+  list-style: none;
+}
+
+/* A file or a kind: its icon, its name over what it is, its size. */
+.home-row {
+  display: grid;
+  grid-template-columns: var(--ui-row-leading-size) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--ui-space-2);
+  width: 100%;
+  min-height: calc(var(--ui-row-height) + var(--ui-space-3));
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  text-align: left;
+}
+
+button.home-row:hover {
+  background: var(--ui-hover-bg);
+}
+
+button.home-row:active {
+  background: var(--ui-pressed-bg);
+}
+
+.home-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.home-row-name,
+.home-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-row-meta,
+.home-row-size {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.home-row-size {
+  font-variant-numeric: tabular-nums;
+}
+
+.home-kind-bar {
+  grid-column: 2 / -1;
+  margin: var(--ui-space-1) 0 var(--ui-space-0-5);
+}
+
+.home-row.is-skeleton {
+  grid-template-columns: var(--ui-row-leading-size) minmax(0, 1fr);
+}
+
+.skeleton-icon {
+  width: var(--ui-row-leading-size);
+  height: var(--ui-row-leading-size);
+  border-radius: var(--ui-radius-xs);
+}
+
+.home-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-3);
+  margin: 0;
+  padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-3);
+  color: var(--ui-text-secondary);
+}
+
+.home-empty p {
+  margin: 0;
+}

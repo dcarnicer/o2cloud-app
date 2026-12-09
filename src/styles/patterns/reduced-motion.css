@@ -13,6 +13,7 @@
 
   .spinner,
   .activity-spin,
+  .skeleton,
   .menu,
   .toast {
     animation: none;

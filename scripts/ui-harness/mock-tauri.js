@@ -492,6 +492,32 @@
     return all.slice(0, limit);
   }
 
+  /** Inicio: Recientes' first ones and what takes the space, by kind, as
+   * `home_overview_of` (home.rs: the kinds as the CLI's `find --type`;
+   * Documentos, everything else). */
+  const PHOTO_KIND = /\.(jpe?g|jfif|png|gif|webp|hei[cf]|avif|bmp|tiff?|svg|ico|dng|cr[23]|nef|arw|raf|orf|rw2)$/i;
+  const VIDEO_KIND = /\.(mp4|m4v|mov|avi|mkv|webm|3gp|3g2|mpe?g|mts|m2ts|wmv|flv|vob|ogv)$/i;
+  const MUSIC_KIND = /\.(mp3|m4a|wav|flac|aac|ogg|oga|opus|wma|aiff?|alac|amr|midi?)$/i;
+  function homeOverview() {
+    if (C.emptyAccount) return { recent: [], kinds: [] };
+    const recent = recentFiles(8);
+    const kinds = ["photos", "videos", "music", "documents"].map((kind) => ({ kind, bytes: 0, files: 0 }));
+    for (const { file } of files.values()) {
+      const at = PHOTO_KIND.test(file.name) ? 0 : VIDEO_KIND.test(file.name) ? 1 : MUSIC_KIND.test(file.name) ? 2 : 3;
+      kinds[at].bytes += file.size;
+      kinds[at].files += 1;
+    }
+    return { recent, kinds: kinds.filter((kind) => kind.files).sort((a, b) => b.bytes - a.bytes) };
+  }
+
+  /** Inicio's folders, as `du`'s `folder_limit`: the account's and those
+   * the trash lists (which may hold more). */
+  function homeFolders() {
+    if (C.homeFolders !== undefined) return C.homeFolders;
+    const trashed = C.emptyTrash ? 0 : F.trash.items.filter((item) => item.kind === "folder").length;
+    return { used: folders.size + trashed, max: 10_000, account: folders.size, trash: trashed, at_least: trashed > 0 };
+  }
+
   function listDir({ folderId, path, virtualPath }) {
     const v = virtualPath ?? null;
     if (v?.startsWith("labels:")) {
@@ -826,7 +852,7 @@
       })),
     check_local_files: () => [],
     get_session_status: session,
-    get_quota: () => F.storage,
+    get_quota: () => (C.emptyTrash ? { ...F.storage, softdeleted: 0 } : F.storage),
     login: ({ service }) => signedIn(service ?? "o2"),
     logout: () => null,
     get_faces: () => facesState(),
@@ -834,6 +860,8 @@
     check_cli_update: () =>
       C.cliUpdate ?? { current: F.cli.version, latest: F.cli.version, update_available: false, asset_name: null, asset_url: null, notes: null },
     list_dir: listDir,
+    home_overview: homeOverview,
+    home_folders: homeFolders,
     search_account: searchAccount,
     file_thumbnails: fileThumbnails,
     label_slides: ({ id }) =>

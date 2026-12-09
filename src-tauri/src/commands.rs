@@ -757,10 +757,7 @@ async fn fetch_all_files(
         .await?
         .files
         .into_iter()
-        .filter(|file| {
-            let path = file.path.as_deref().unwrap_or("");
-            !library::is_internal_path(path) && !library::is_internal_name(&file.name)
-        })
+        .filter(is_account_file)
         .collect();
     // Not if the session changed service meanwhile: it is the other's.
     if service.is_some() && state.service() == service {
@@ -771,6 +768,12 @@ async fn fetch_all_files(
         };
     }
     Ok(files)
+}
+
+/// A file of the account's own, not of this app's upload library.
+fn is_account_file(file: &RemoteFile) -> bool {
+    let path = file.path.as_deref().unwrap_or("");
+    !library::is_internal_path(path) && !library::is_internal_name(&file.name)
 }
 
 /// Whether the library was synced lately, and is `service`'s (if said).
@@ -2108,8 +2111,14 @@ fn located_listing(files: Vec<RemoteFile>) -> LogicalListing {
 /// (Documentos, Recientes, Inicio): grouped folder by folder (a file in
 /// parts, one), each with the folder it is in; none in a hidden folder.
 fn located_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<String>) {
+    grouped_by_folder(shown_media(files))
+}
+
+/// `files` grouped folder by folder, so that files of different folders
+/// never make one, each with the folder it is in.
+fn grouped_by_folder(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<String>) {
     let mut by_folder: std::collections::BTreeMap<String, Vec<RemoteFile>> = Default::default();
-    for file in shown_media(files) {
+    for file in files {
         let folder = folder_of(file.path.as_deref().unwrap_or("/")).to_string();
         by_folder.entry(folder).or_default().push(file);
     }
@@ -2135,6 +2144,64 @@ fn recent_listing(files: Vec<RemoteFile>) -> LogicalListing {
     let mut listing = media_listing(Vec::new());
     listing.files = home::recent(files, home::RECENT_FILES);
     listing
+}
+
+/// Inicio's files: the ones added last (Recientes' first ones) and what
+/// takes the space, by kind. The space counts a hidden folder's files too:
+/// they take it all the same.
+fn home_overview_of(files: Vec<RemoteFile>) -> home::HomeOverview {
+    let (all, _) = grouped_by_folder(files.into_iter().filter(|f| !f.name.is_empty()).collect());
+    let kinds = home::space_by_kind(&all);
+    let shown = all
+        .into_iter()
+        .filter(|file| {
+            let folder = file.folder_path.as_deref().unwrap_or("/");
+            !folder.split('/').any(|dir| dir.starts_with('.'))
+        })
+        .collect();
+    home::HomeOverview {
+        recent: home::recent(shown, home::HOME_RECENT_FILES),
+        kinds,
+    }
+}
+
+/// Inicio's files (`home_overview_of`), from the whole account's listing,
+/// kept as for Cámara and Recientes.
+#[tauri::command]
+pub async fn home_overview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    fresh: Option<bool>,
+) -> Result<home::HomeOverview, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let files = tokio::time::timeout(
+        LISTING_TIMEOUT,
+        fetch_all_files(&app, &state, &cli_path, fresh.unwrap_or(false)),
+    )
+    .await
+    .map_err(|_| ACCOUNT_TIMEOUT.to_string())??;
+    Ok(home_overview_of(files))
+}
+
+/// Inicio's folders: how many the account has of the most O2 allows, the
+/// trash's too (`du -d 0`, which lists the whole account: Inicio asks once
+/// `home_overview` has, so the CLI's own cache of it is fresh). None from a
+/// CLI that doesn't say.
+#[tauri::command]
+pub async fn home_folders(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<home::FolderLimit>, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args: Vec<String> = ["du", "-d", "0", "--json"].map(String::from).into();
+    let du: Envelope<serde_json::Value, home::DuSummary> = tokio::time::timeout(
+        LISTING_TIMEOUT,
+        cli::run_envelope_ok(&app, &cli_path, &args),
+    )
+    .await
+    .map_err(|_| ACCOUNT_TIMEOUT.to_string())??;
+    Ok(du.summary.folder_limit)
 }
 
 /// The media files to show: not those in hidden folders.
@@ -6348,6 +6415,60 @@ mod tests {
         assert!(listing.warnings.is_empty() && listing.folders.is_empty());
         let json = serde_json::to_value(&listing).unwrap();
         assert_eq!(json["files"][2]["folder_path"], "/Fotos");
+    }
+
+    #[test]
+    fn home_says_what_takes_the_space_and_what_came_last() {
+        let all: Envelope<ListedItem, ListingSummary> = cli2_envelope("ls-all.json");
+        // As `fetch_all_files` keeps them: without the app's library.
+        let mut files: Vec<RemoteFile> = LsResponse::from_envelope(all)
+            .files
+            .into_iter()
+            .filter(is_account_file)
+            .collect();
+        assert_eq!(files.len(), 12);
+        // The newest of all, in a hidden folder.
+        files.push(RemoteFile {
+            id: 900,
+            name: "copia.zip".into(),
+            size: Some(1000),
+            date: None,
+            added: Some("2026-12-05T10:00:00Z".into()),
+            path: Some("/.copias/copia.zip".into()),
+        });
+        let home = home_overview_of(files);
+        let kinds: Vec<_> = home
+            .kinds
+            .iter()
+            .map(|k| (k.kind, k.bytes, k.files))
+            .collect();
+        // The file in parts once, with all its bytes; the hidden folder's
+        // file takes space too.
+        assert_eq!(
+            kinds,
+            [
+                ("videos", 4_980_736_000, 2),
+                ("music", 10_100_000, 3),
+                ("photos", 8_600_800, 4),
+                ("documents", 182_024, 3),
+            ]
+        );
+        // Recientes' first ones, the hidden folder's left out.
+        let recent: Vec<_> = home.recent.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(
+            recent,
+            [
+                "notas.txt",
+                "IMG_0001.jpg",
+                "vacaciones.mov",
+                "Canción 1.mp3",
+                "Canción 2.mp3",
+                "sin etiquetas.mp3",
+                "video.mp4",
+                "b.jpg",
+            ]
+        );
+        assert_eq!(home.recent[2].folder_path.as_deref(), Some("/Fotos"));
     }
 
     #[test]

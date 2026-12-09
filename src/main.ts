@@ -219,6 +219,30 @@ interface LogicalListing {
   shares?: FolderLink[];
   /** Música's songs with their tags (its table's columns, and the player). */
   tracks?: Track[];
+  /** Inicio's view: the files added last and what takes the space (front only). */
+  home?: HomeOverview;
+}
+
+/** What takes the space, by kind, as the CLI's `find --type` tells them
+ * (home.rs): «Documentos» is everything else, as its view. */
+type HomeKind = "photos" | "videos" | "music" | "documents";
+
+/** Inicio's files (`home_overview`, home.rs). */
+interface HomeOverview {
+  recent: LogicalFile[];
+  kinds: { kind: HomeKind; bytes: number; files: number }[];
+}
+
+/** How many folders the account has of the most O2 allows, the trash's
+ * too (`home_folders`, `du`'s `folder_limit`). */
+interface FolderLimit {
+  used: number;
+  max: number;
+  account: number | null;
+  /** None: the trash couldn't be listed. */
+  trash: number | null;
+  /** The trash's folders hold others that count too: at least `used`. */
+  at_least: boolean;
 }
 
 interface CliInfo {
@@ -466,6 +490,9 @@ const SHARES: Crumb = { id: null, name: "Enlaces compartidos", path: "/", virtua
 /** Recientes: the files added to the account last, newest first, wherever
  * they are (the whole account's listing, as Cámara's). */
 const RECENT: Crumb = { id: null, name: "Recientes", path: "/", virtual: "recent" };
+/** Inicio: the account at a glance (its space, its folders, the trash, what
+ * came last and what takes the space). */
+const HOME: Crumb = { id: null, name: "Inicio", path: "/", virtual: "home" };
 
 // ---------- The service: O2 Cloud, or Movistar Cloud (experimental) ----------
 //
@@ -611,8 +638,12 @@ const NO_ALBUM = `${MUSIC_ALBUM}\u001f`;
 const knownEmptyFolders = new Map<number, number>();
 const EMPTY_FOLDER_GRACE_MS = 2 * 60_000;
 
+/** The view the window opens with: the account's root. `[ROOT, HOME]`
+ * opens Inicio instead. */
+const START_VIEW: Crumb[] = [ROOT];
+
 const state = {
-  stack: [ROOT] as Crumb[],
+  stack: [...START_VIEW],
   listing: null as LogicalListing | null,
   /** Folders at the root: the way to a pinned folder, and where a grouping
    * view creates one. */
@@ -1036,6 +1067,8 @@ async function refreshQuota() {
   const bar = $("#quota-bar");
   try {
     const quota = await invoke<StorageSpace>("get_quota");
+    homeState.quota = quota;
+    if (currentCrumb().virtual === HOME.virtual) renderHome();
     text.textContent = storageLabel(quota);
     box.classList.remove("hidden");
     const limited = !quota.nolimit && quota.quota > 0;
@@ -1165,8 +1198,15 @@ function sidebarSections(): PlaceSection[] {
     { key: "people", icon: "users-round", label: PEOPLE.name, stack: [ROOT, PEOPLE] },
   );
   return [
-    // What came last, before the account's folders (as Finder's Recientes).
-    { id: "home", places: [{ key: "recent", icon: "clock", label: RECENT.name, stack: [ROOT, RECENT] }] },
+    // The account at a glance and what came last, before its folders (as
+    // Finder's Recientes).
+    {
+      id: "home",
+      places: [
+        { key: "home", icon: "house", label: HOME.name, stack: [ROOT, HOME] },
+        { key: "recent", icon: "clock", label: RECENT.name, stack: [ROOT, RECENT] },
+      ],
+    },
     {
       id: "files",
       title: "Archivos",
@@ -1203,6 +1243,7 @@ function currentPlaceKey(): string | null {
   const sections: Record<string, string> = {
     [TRASH_VIEW]: "trash",
     [SHARES_VIEW]: "shares",
+    home: "home",
     recent: "recent",
     camera: "camera",
     "labels:moments": "moments",
@@ -1337,9 +1378,9 @@ function openPlace(place: Place, keyboard = false) {
   // A drawer gives way to what it opened.
   if (drawerOpen()) closeDrawer({ restoreFocus: false });
   navigate(place.stack);
-  // Moments are cards and Lugares a map: the content as a whole.
+  // Moments and Inicio are cards and Lugares a map: the content as a whole.
   const tableShown =
-    !["moments", "places"].includes(place.key) && !$("#table-wrap").classList.contains("hidden");
+    !["moments", "places", "home"].includes(place.key) && !$("#table-wrap").classList.contains("hidden");
   const target = tableShown ? $("#table-wrap") : $("#content");
   target.focus({ preventScroll: true });
   if (keyboard && document.activeElement === target) {
@@ -1555,15 +1596,16 @@ async function refreshTrashCount() {
 function renderPathbar() {
   const nav = $("#breadcrumbs");
   nav.replaceChildren();
-  // Recientes, Fotos, Biblioteca, Papelera and Enlaces are sections of
-  // their own, not folders of O2 Cloud: their path starts with them.
+  // Inicio, Recientes, Fotos, Biblioteca, Papelera and Enlaces are sections
+  // of their own, not folders of O2 Cloud: their path starts with them.
   const section = state.stack[1]?.virtual ?? "";
   const first =
     section.startsWith("labels:") ||
     section.startsWith("media:") ||
     section === TRASH_VIEW ||
     section === SHARES_VIEW ||
-    section === RECENT.virtual
+    section === RECENT.virtual ||
+    section === HOME.virtual
       ? 1
       : 0;
   state.stack.forEach((crumb, index) => {
@@ -2463,6 +2505,12 @@ function describeListing(entries: Entry[], shown: number): string {
       filtered ? `de ${total.toLocaleString("es-ES")}` : formatSize(listing.trash.trash_size),
     ].join(" · ");
   }
+  if (listing.home) {
+    // «12.345 archivos · 201 GB»: what the account has.
+    const files = listing.home.kinds.reduce((sum, kind) => sum + kind.files, 0);
+    const bytes = listing.home.kinds.reduce((sum, kind) => sum + kind.bytes, 0);
+    return files ? `${plural(files, "archivo", "archivos")} · ${formatSize(bytes)}` : "";
+  }
   if (listing.shares) {
     const total = listing.shares.length;
     if (!total) return "";
@@ -2609,6 +2657,11 @@ function renderSortHeaders() {
   }
 }
 
+/** Without a session and nothing to show: how to start, in the content. */
+function signedOutShown(entries: number): boolean {
+  return !!state.session && !state.session.logged_in && !state.loading && !entries;
+}
+
 function renderListing() {
   const listing = state.listing;
   const tbody = $("#file-list");
@@ -2617,8 +2670,10 @@ function renderListing() {
   // The rows go: so do their pending thumbnails.
   rowThumbnailObserver?.disconnect();
 
-  $("#loading-state").classList.toggle("hidden", !(state.loading && !listing));
-  $("#refresh-line").classList.toggle("hidden", !(state.loading && listing));
+  // Inicio says it with its own grey shapes.
+  const home = currentCrumb().virtual === HOME.virtual;
+  $("#loading-state").classList.toggle("hidden", !(state.loading && !listing) || home);
+  $("#refresh-line").classList.toggle("hidden", !(state.loading && listing) || home);
   renderSortHeaders();
 
   const entries = visibleEntries();
@@ -2636,9 +2691,7 @@ function renderListing() {
   document.querySelector(".file-table")?.classList.toggle("in-grid", !!grid);
   renderAlbumHeader(entries);
 
-  // Without a session and nothing to show: how to start, in the content.
-  const signedOut =
-    !!state.session && !state.session.logged_in && !state.loading && !entries.length;
+  const signedOut = signedOutShown(entries.length);
   $("#signed-out-state").classList.toggle("hidden", !signedOut);
   document.querySelector(".file-table")?.classList.toggle("signed-out", signedOut);
   const empty = !!listing && !entries.length && !state.loading && !signedOut && !gridShown;
@@ -3733,19 +3786,24 @@ function renderLabelViews() {
     (element) => !element.classList.contains("hidden"),
   );
   viewbar.classList.toggle("hidden", !anyShown && !$("#viewbar-text").textContent);
-  const special = moments || showMap;
+  // Inicio: its cards, loading or not (their own grey shapes); without a
+  // session, how to start, as any view.
+  const home = view === HOME.virtual && !signedOutShown(0);
+  const special = moments || showMap || home;
   const filter = normalize(state.filter.trim());
   const shown = labelFolders().filter((f) => !filter || normalize(f.name).includes(filter));
   // Loading, or nothing to show: the table's place says so (its loading
   // and empty states), without the table.
-  const statesOnly = special && (!state.listing || shown.length === 0);
+  const statesOnly = (moments || showMap) && (!state.listing || shown.length === 0);
   $("#table-wrap").classList.toggle("hidden", special && !statesOnly);
   document.querySelector(".file-table")?.classList.toggle("hidden", special);
   $("#cards").classList.toggle("hidden", !moments || statesOnly);
   $("#map-wrap").classList.toggle("hidden", !showMap || statesOnly);
+  $("#home").classList.toggle("hidden", !home);
   if (special) $("#load-more-wrap").classList.add("hidden");
   if (moments && !statesOnly) renderCards();
   if (showMap && !statesOnly) renderMap();
+  if (home) renderHome();
 }
 
 function renderCards() {
@@ -3784,6 +3842,256 @@ function renderCards() {
       return item;
     }),
   );
+}
+
+// ---------- Inicio ----------
+//
+// The account at a glance (from PR #4, by the CLI's author): its space, its
+// folders of the most O2 allows (FOL-1035: the trash's count until it's
+// emptied), the trash, the files added last and what takes the space. A
+// card opens what it tells of; until its data comes, grey shapes stand in
+// its place.
+
+const homeState = {
+  /** The space, as `get_quota` said it last (Espacio and Papelera). */
+  quota: null as StorageSpace | null,
+  /** What `du` said of the folders: undefined until it does; null if it
+   * couldn't (`foldersError`). */
+  folders: undefined as FolderLimit | null | undefined,
+  foldersError: "",
+  foldersSeq: 0,
+};
+
+/** Each kind's name and icon. */
+const HOME_KINDS: Record<HomeKind, [string, IconName]> = {
+  photos: ["Fotos", "image"],
+  videos: ["Vídeos", "film"],
+  music: ["Música", "music"],
+  documents: ["Documentos", "file-text"],
+};
+
+/** Where a kind's files are seen: Música, Documentos; photos and videos,
+ * Cámara, where the root gathers them (if it does). */
+function homeKindStack(kind: HomeKind): Crumb[] | null {
+  if (kind === "music") return [ROOT, MUSIC];
+  if (kind === "documents") return [ROOT, DOCUMENTS];
+  return state.settings.group_camera ? [ROOT, CAMERA] : null;
+}
+
+/** Ask how many folders the account has (`du`), for Inicio's card. */
+async function refreshHomeFolders() {
+  const seq = ++homeState.foldersSeq;
+  try {
+    const folders = await invoke<FolderLimit | null>("home_folders");
+    if (seq !== homeState.foldersSeq) return;
+    homeState.folders = folders;
+    homeState.foldersError = "";
+  } catch (error) {
+    if (seq !== homeState.foldersSeq) return;
+    homeState.folders = null;
+    homeState.foldersError = String(error);
+  }
+  if (currentCrumb().virtual === HOME.virtual) renderHome();
+}
+
+function renderHome() {
+  const overview = state.listing?.home ?? null;
+  // Its files are on their way: grey shapes in their place.
+  const waiting = !overview && state.loading;
+  $("#home").setAttribute("aria-busy", String(state.loading));
+  // Reloading what's on show: the list's line.
+  $("#home-refresh").classList.toggle("hidden", !(state.loading && overview));
+  renderHomeCards();
+  renderHomeRecent(overview, waiting);
+  renderHomeKinds(overview, waiting);
+}
+
+/** A card's value, note and bar (in percent; none: no bar). Without a
+ * value yet, its grey shapes. */
+function setHomeCard(id: string, value: string | null, note = "", meter: number | null = null, full = false) {
+  const card = $(`#home-${id}`);
+  card.classList.toggle("is-loading", value == null);
+  setText($(`#home-${id}-value`), value ?? "");
+  setText($(`#home-${id}-note`), note);
+  const bar = card.querySelector<HTMLElement>(".home-card-meter");
+  if (!bar) return;
+  bar.classList.toggle("hidden", meter == null);
+  bar.classList.toggle("is-full", full);
+  bar.querySelector<HTMLElement>(".progress-fill")!.style.width = `${Math.min(100, Math.max(0, meter ?? 0))}%`;
+}
+
+function renderHomeCards() {
+  const count = (value: number) => value.toLocaleString("es-ES");
+  const quota = homeState.quota;
+  const limited = !!quota && !quota.nolimit && quota.quota > 0;
+  const percent = quota && limited ? (quota.used / quota.quota) * 100 : null;
+  setHomeCard(
+    "space",
+    quota ? formatSize(quota.used) : null,
+    quota ? (limited ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado` : "Sin límite de espacio") : "",
+    percent,
+  );
+
+  const folders = homeState.folders;
+  setHomeCard(
+    "folders",
+    folders === undefined ? null : folders ? `${count(folders.used)} de ${count(folders.max)}` : "—",
+    !folders
+      ? folders === null
+        ? "No se han podido contar."
+        : ""
+      : folders.trash == null
+        ? "Sin las de la papelera, que no se ha podido leer"
+        : folders.trash > 0
+          ? `${count(folders.trash)} en la papelera: cuentan hasta vaciarla`
+          : `${serviceShort()} no deja pasar de ${count(folders.max)}`,
+    folders ? (folders.used / folders.max) * 100 : null,
+    // Near the limit: a folder upload may not fit.
+    !!folders && folders.used >= folders.max * 0.9,
+  );
+  $("#home-folders").title = [
+    `Abrir ${serviceName()}`,
+    folders?.at_least ? "Puede haber alguna más: las carpetas de la papelera cuentan con las que tengan dentro." : "",
+    homeState.foldersError,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const items = trashCount;
+  const trashed = quota?.softdeleted ?? 0;
+  setHomeCard(
+    "trash",
+    quota ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : null,
+    quota ? (trashed && items ? plural(items, "elemento", "elementos") : trashed || items ? "" : "Nada que vaciar") : "",
+  );
+}
+
+/** When a file was added: «hace 3 h» the last week, then its day. */
+function formatAdded(value: string | number | null): string {
+  const time = timeOf(value);
+  if (time == null) return "";
+  if (Date.now() - time < 7 * 86_400_000) return formatAgo(time);
+  const date = new Date(time);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
+}
+
+/** Grey rows where a list's rows will be. */
+function homeSkeletons(count: number): HTMLLIElement[] {
+  return Array.from({ length: count }, (_, index) => {
+    const item = document.createElement("li");
+    item.className = "home-row is-skeleton";
+    item.setAttribute("aria-hidden", "true");
+    const glyph = document.createElement("span");
+    glyph.className = "skeleton skeleton-icon";
+    const line = document.createElement("span");
+    line.className = "skeleton";
+    line.style.width = `${[62, 45, 70, 52, 38][index % 5]}%`;
+    item.append(glyph, line);
+    return item;
+  });
+}
+
+function renderHomeRecent(overview: HomeOverview | null, waiting: boolean) {
+  const files = overview?.recent ?? [];
+  $("#home-recent").replaceChildren(...(waiting ? homeSkeletons(5) : files.map(homeFileRow)));
+  $("#home-recent-all").classList.toggle("hidden", !files.length);
+  const empty = !waiting && !files.length;
+  $("#home-recent-empty").classList.toggle("hidden", !empty);
+  if (!empty) return;
+  // Nothing yet: what to do; the account not read: say so (its error is
+  // in the warnings above).
+  setText(
+    $("#home-recent-empty-text"),
+    overview ? `Todavía no hay archivos en ${serviceName()}. Lo que subas aparecerá aquí.` : "No se ha podido leer la cuenta.",
+  );
+  $("#home-upload").classList.toggle("hidden", !overview);
+}
+
+/** A file added last: its folder opens with it chosen. */
+function homeFileRow(file: LogicalFile): HTMLLIElement {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "home-row";
+  const [glyphName, kind] = fileKind(file.name);
+  const glyph = document.createElement("span");
+  glyph.className = "row-icon";
+  glyph.appendChild(icon(glyphName));
+  if (previewable(file)) {
+    const id = file.normal_id!;
+    void fileThumbnail(id).then((thumbnail) => showRowThumbnail(glyph, thumbnail, id));
+  }
+  const text = document.createElement("span");
+  text.className = "home-row-text";
+  const name = document.createElement("span");
+  name.className = "home-row-name";
+  name.textContent = file.name;
+  const folder = file.folder_path ?? "/";
+  const meta = document.createElement("span");
+  meta.className = "home-row-meta";
+  meta.textContent = [folder === "/" ? serviceName() : lastSegment(folder), formatAdded(file.added)].filter(Boolean).join(" · ");
+  const spoken = document.createElement("span");
+  spoken.className = "sr-only";
+  spoken.textContent = `, ${kind}`;
+  text.append(name, spoken, meta);
+  const size = document.createElement("span");
+  size.className = "home-row-size";
+  size.textContent = formatSize(file.size);
+  button.append(glyph, text, size);
+  button.title = `Mostrar en ${folder === "/" ? serviceName() : folder.replace(/^\//, "")}`;
+  button.addEventListener("click", () => showInFolder(file));
+  item.appendChild(button);
+  return item;
+}
+
+function renderHomeKinds(overview: HomeOverview | null, waiting: boolean) {
+  const kinds = overview?.kinds ?? [];
+  const total = kinds.reduce((sum, kind) => sum + kind.bytes, 0);
+  $("#home-kinds").replaceChildren(...(waiting ? homeSkeletons(4) : kinds.map((kind) => homeKindRow(kind, total))));
+  const empty = $("#home-kinds-empty");
+  empty.classList.toggle("hidden", waiting || kinds.length > 0);
+  setText(empty, overview ? "Nada todavía." : "");
+}
+
+/** A kind's space, with a bar of its share; its view opens from it. */
+function homeKindRow(kind: HomeOverview["kinds"][number], total: number): HTMLLIElement {
+  const item = document.createElement("li");
+  const [label, glyphName] = HOME_KINDS[kind.kind];
+  const stack = homeKindStack(kind.kind);
+  const row = document.createElement(stack ? "button" : "div");
+  row.className = "home-row home-kind";
+  const glyph = document.createElement("span");
+  glyph.className = "row-icon";
+  glyph.appendChild(icon(glyphName));
+  const text = document.createElement("span");
+  text.className = "home-row-text";
+  const name = document.createElement("span");
+  name.className = "home-row-name";
+  name.textContent = label;
+  const meta = document.createElement("span");
+  meta.className = "home-row-meta";
+  meta.textContent = plural(kind.files, "archivo", "archivos");
+  text.append(name, meta);
+  const size = document.createElement("span");
+  size.className = "home-row-size";
+  size.textContent = formatSize(kind.bytes);
+  // Its share of what the account's files take (in words: the size).
+  const bar = document.createElement("span");
+  bar.className = "progress home-kind-bar";
+  bar.setAttribute("aria-hidden", "true");
+  const fill = document.createElement("span");
+  fill.className = "progress-fill";
+  fill.style.width = `${total ? Math.max(1, (kind.bytes / total) * 100) : 0}%`;
+  bar.appendChild(fill);
+  row.append(glyph, text, size, bar);
+  if (stack && row instanceof HTMLButtonElement) {
+    row.type = "button";
+    row.title = `Abrir ${stack[stack.length - 1].name}`;
+    row.addEventListener("click", () => navigate(stack));
+  }
+  item.appendChild(row);
+  return item;
 }
 
 function renderMap() {
@@ -4838,8 +5146,9 @@ function groupedView(): "labels" | "media" | null {
   if (view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM)) {
     return "labels";
   }
-  // Recientes too: uploads go to the root, and come out here first.
-  if (view.startsWith("media:") || view === RECENT.virtual) return "media";
+  // Recientes and Inicio too: uploads go to the root, and come out first in
+  // what came last.
+  if (view.startsWith("media:") || view === RECENT.virtual || view === HOME.virtual) return "media";
   // Search results: nothing goes in.
   if (view.startsWith(SEARCH)) return "labels";
   return null;
@@ -7033,8 +7342,8 @@ function refreshUploadFolder(jobId: string, spec: Extract<JobSpec, { folder_path
   const view = jobViews.get(jobId);
   const shows = () => {
     const crumb = currentCrumb();
-    // Recientes shows what was added last, wherever it went.
-    if (crumb.virtual === RECENT.virtual) return true;
+    // Recientes and Inicio show what was added last, wherever it went.
+    if (crumb.virtual === RECENT.virtual || crumb.virtual === HOME.virtual) return true;
     return view ? crumbKey(crumb) === view : !crumb.virtual && crumb.id === spec.folder_id;
   };
   if (!shows()) return;
@@ -7519,6 +7828,15 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
   if (view === SHARES_VIEW) {
     return { ...own, shares: await invoke<FolderLink[]>("list_shares") };
   }
+  if (view === HOME.virtual) {
+    // The space and the trash, for their cards, meanwhile.
+    void refreshQuota();
+    const home = await invoke<HomeOverview>("home_overview", { fresh });
+    // `du` lists the whole account too: once `ls -a` has, with the CLI's
+    // own cache of it fresh.
+    void refreshHomeFolders();
+    return { ...own, home };
+  }
   if (!view.startsWith(SEARCH)) {
     return invoke<LogicalListing>("list_dir", {
       folderId: crumb.id,
@@ -7548,7 +7866,9 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
 function renderSearchScope() {
   const input = $("#search") as HTMLInputElement;
   const crumb = currentCrumb();
-  const label = `Buscar en ${crumb.virtual?.startsWith(SEARCH) ? "los resultados" : crumb.name}`;
+  const label = `Buscar en ${
+    crumb.virtual?.startsWith(SEARCH) ? "los resultados" : crumb.virtual === HOME.virtual ? serviceName() : crumb.name
+  }`;
   if (input.placeholder !== label) {
     input.placeholder = label;
     input.setAttribute("aria-label", label);
@@ -11319,6 +11639,11 @@ async function bootstrap() {
   $("#selection-copy-link").addEventListener("click", () => void copyLinks(selectedShares()));
   $("#selection-unshare").addEventListener("click", () => void unshareEntries(selectedShares()));
   $("#signed-out-login").addEventListener("click", showLoginModal);
+  // Inicio's cards open what they tell of.
+  $("#home-folders").addEventListener("click", () => navigate([ROOT]));
+  $("#home-trash").addEventListener("click", () => navigate([ROOT, TRASH]));
+  $("#home-recent-all").addEventListener("click", () => navigate([ROOT, RECENT]));
+  $("#home-upload").addEventListener("click", () => void chooseFiles(false));
   $("#select-all").addEventListener("change", (event) => {
     if ((event.target as HTMLInputElement).checked) selectAll();
     else clearSelection();

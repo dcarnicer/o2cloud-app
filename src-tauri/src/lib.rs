@@ -83,6 +83,8 @@ pub fn run() {
             commands::get_faces,
             commands::set_faces,
             commands::list_dir,
+            commands::home_overview,
+            commands::home_folders,
             commands::label_slides,
             commands::music_tracks,
             commands::video_durations,
