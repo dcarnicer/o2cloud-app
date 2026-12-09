@@ -753,11 +753,10 @@ fn uploaded_id(envelope: Envelope<UploadItem>) -> Result<u64, String> {
         .single_id()
 }
 
+/// Take the snapshot file `id` to the trash: as any file by ID
+/// (`commands::rm_file`), never a folder of that ID instead.
 pub async fn delete_snapshot(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
-    let args = vec!["rm".to_string(), id.to_string(), "--json".to_string()];
-    cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args)
-        .await
-        .map(|_| ())
+    crate::commands::rm_file(app, cli_path, id).await
 }
 
 /// Remove the snapshots downloaded for merging and the ones prepared here.

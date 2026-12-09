@@ -98,8 +98,17 @@ impl AppState {
     /// The service the work running now is for: a queued job's or a
     /// library sync's (`cli::for_service`), else the session's. What it
     /// lists is that account's, and is kept as such.
-    fn work_service(&self) -> Option<Service> {
+    pub(crate) fn work_service(&self) -> Option<Service> {
         cli::run_service().or_else(|| self.service())
+    }
+
+    /// The IDs of the folders the app has listed in the account the work
+    /// running now is for (`ListingCache::folder_ids`): no file of one of
+    /// these IDs is sent to `rm` (`rm_files`).
+    pub(crate) fn known_folder_ids(&self) -> HashSet<u64> {
+        self.work_service()
+            .map(|service| self.listings.folder_ids(service))
+            .unwrap_or_default()
     }
 
     /// Something in the account changed: a file or folder made, renamed,
@@ -4443,29 +4452,57 @@ fn parts_to_trash(files: &[RemoteFile], partial: &crate::queue::PartialUpload) -
     ours.iter().filter(new).map(|file| file.id).collect()
 }
 
-/// Move to O2's trash what `partial`'s upload sent. How many parts.
+/// What `trash_partial` did with the parts of an upload.
+#[derive(Debug, Default, PartialEq)]
+struct PartsTrashed {
+    /// How many went to the trash.
+    trashed: usize,
+    /// Why some stay: a folder has their ID (`folder_id_refused`,
+    /// `taken_instead`).
+    left: Vec<String>,
+}
+
+/// Move to O2's trash what `partial`'s upload sent: its parts, but those
+/// of a folder's ID the app knows (`known_folders`), never sent.
 async fn trash_partial(
     app: &AppHandle,
     cli_path: &Path,
     partial: &crate::queue::PartialUpload,
-) -> usize {
+) -> PartsTrashed {
     let Ok(files) = transfer::current_folder_files(app, cli_path, partial.folder_id).await else {
-        return 0;
+        return PartsTrashed::default();
     };
-    // In batches as `rm_files` does, but one after another, in this task:
-    // `for_service`'s `--service` is this task's only.
-    let mut trashed = 0;
-    for batch in parts_to_trash(&files, partial).chunks(RM_BATCH) {
-        let left = rm_left(
-            batch,
-            cli::run_envelope(app, cli_path, &rm_args(batch)).await,
-        );
-        trashed += batch.len() - left.failed.len();
+    let known_folders = app.state::<AppState>().known_folder_ids();
+    let parts = parts_to_trash(&files, partial);
+    trash_parts(&parts, &known_folders, |args| async move {
+        cli::run_envelope(app, cli_path, &args).await
+    })
+    .await
+}
+
+/// `trash_partial`'s `rm`s, each run by `rm` (its arguments): in batches as
+/// `rm_files` does, but one after another, in this task (`for_service`'s
+/// `--service` is this task's only).
+async fn trash_parts<R, F>(parts: &[u64], known_folders: &HashSet<u64>, rm: R) -> PartsTrashed
+where
+    R: Fn(Vec<String>) -> F,
+    F: std::future::Future<Output = RmRun>,
+{
+    let (refused, parts): (Vec<u64>, Vec<u64>) =
+        parts.iter().partition(|id| known_folders.contains(id));
+    let mut done = PartsTrashed {
+        trashed: 0,
+        left: refused.into_iter().map(folder_id_refused).collect(),
+    };
+    for batch in parts.chunks(RM_BATCH) {
+        let left = rm_left(batch, rm(rm_args(batch)).await);
+        done.trashed += batch.len() - left.failed.len();
+        done.left.extend(left.taken_instead);
         if left.session_ended {
             break;
         }
     }
-    trashed
+    done
 }
 
 /// What taking jobs out of the queue did with the parts they had sent.
@@ -4482,6 +4519,10 @@ pub struct Cleanup {
     /// take them to its trash.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_in: Option<Service>,
+    /// Why some parts stay although they could go: a folder has their ID,
+    /// and `rm` would take (or took) the folder instead (`trash_parts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    left: Vec<String>,
 }
 
 impl Cleanup {
@@ -4528,13 +4569,14 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
             cleanup.kept += 1;
             continue;
         }
-        let (trashed, other_service) =
+        let (done, other_service) =
             cli::for_service(service, trash_partial(app, &cli_path, &partial)).await;
         if other_service {
             cleanup.kept_in(service, 1);
             continue;
         }
-        cleanup.trashed += trashed;
+        cleanup.trashed += done.trashed;
+        cleanup.left.extend(done.left);
         // O2 may list a part that arrived just before the stop a little later.
         let app = app.clone();
         let job = job.clone();
@@ -5189,13 +5231,42 @@ struct RmLeft {
     /// The session ended (or is another service's): the rest would fail
     /// the same way.
     session_ended: bool,
+    /// Of `errors`, those of files a folder of their ID went to the trash
+    /// in place of (`taken_instead`).
+    taken_instead: Vec<String>,
 }
 
-/// Read one batch's run. An ID went to the trash only if the CLI says so
-/// (an item `deleted` with it among its `ids`); the others failed, with
-/// their item's error (`failed`, by `target`), or the run's when it stopped
-/// before them (an ended session, exit 4, after the ones it did), or the
-/// CLI's words when there was no output to read.
+/// Why the file `id` isn't sent to `rm`: a folder the app knows has its
+/// ID. CLI 2.3.0 takes a numeric target for a folder's ID first (its
+/// `resolve_item`), and trashes an empty folder even without `-r`.
+fn folder_id_refused(id: u64) -> String {
+    format!(
+        "El archivo {id} sigue donde estaba: una carpeta tiene su mismo ID, y el CLI llevaría a \
+         la papelera la carpeta en su lugar. Llévalo a la papelera desde la web de O2."
+    )
+}
+
+/// What `rm <id>` did in place of trashing the file `id`: it trashed
+/// `folder`, a folder of that ID the app didn't know of.
+fn taken_instead(id: u64, folder: &Item) -> String {
+    let what = match folder.path.as_deref() {
+        Some(path) => format!("la carpeta «{path}»"),
+        None => "una carpeta".to_string(),
+    };
+    format!(
+        "El archivo {id} sigue donde estaba: {what} tiene su mismo ID, y el CLI la ha llevado a \
+         la papelera en su lugar (restáurala desde la Papelera si hace falta). Lleva el archivo \
+         a la papelera desde la web de O2."
+    )
+}
+
+/// Read one batch's run. An ID went to the trash only if the CLI says a
+/// file of it did (an item `deleted`, of kind `file`, with it among its
+/// `ids`); one it took for a folder's ID (an item `deleted` of kind
+/// `folder`) is still there. The others failed, with their item's error
+/// (`failed`, by `target`), or the run's when it stopped before them (an
+/// ended session, exit 4, after the ones it did), or the CLI's words when
+/// there was no output to read.
 fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
     let run = match run {
         Ok(run) => run,
@@ -5204,16 +5275,19 @@ fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
                 failed: batch.to_vec(),
                 session_ended: error == SESSION_EXPIRED,
                 errors: vec![error],
+                taken_instead: Vec::new(),
             };
         }
     };
+    let trashed = |rm: &&RmItem| rm.item.action == Some(Action::Deleted);
     let deleted: HashSet<u64> = run
         .items
         .iter()
-        .filter(|rm| rm.item.action == Some(Action::Deleted))
+        .filter(trashed)
+        .filter(|rm| rm.item.kind == Some(Kind::File))
         .flat_map(|rm| rm.item.ids.iter().copied())
         .collect();
-    let why: HashMap<u64, String> = run
+    let mut why: HashMap<u64, String> = run
         .items
         .iter()
         .filter(|rm| rm.item.action == Some(Action::Failed))
@@ -5226,6 +5300,19 @@ fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
             ))
         })
         .collect();
+    let mut instead = Vec::new();
+    for rm in run
+        .items
+        .iter()
+        .filter(trashed)
+        .filter(|rm| rm.item.kind != Some(Kind::File))
+    {
+        for &id in rm.item.ids.iter().filter(|id| batch.contains(id)) {
+            let error = taken_instead(id, &rm.item);
+            instead.push(error.clone());
+            why.insert(id, error);
+        }
+    }
     // The run's own error, unless it only sums up the items' (exit 6).
     let stopped = run
         .error
@@ -5234,6 +5321,7 @@ fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
         .map(cli_error_text);
     let mut left = RmLeft {
         session_ended: stopped.as_deref() == Some(SESSION_EXPIRED),
+        taken_instead: instead,
         ..RmLeft::default()
     };
     let mut unsaid = false;
@@ -5253,6 +5341,24 @@ fn rm_left(batch: &[u64], run: RmRun) -> RmLeft {
     left
 }
 
+/// Take the file `id` to the trash (`rm <id>`), as `rm_files` takes each:
+/// never by the ID of a folder the app knows, and done only if the CLI
+/// says that a file of that ID went.
+pub(crate) async fn rm_file(app: &AppHandle, cli_path: &Path, id: u64) -> Result<(), String> {
+    if app.state::<AppState>().known_folder_ids().contains(&id) {
+        return Err(folder_id_refused(id));
+    }
+    let left = rm_left(
+        &[id],
+        cli::run_envelope(app, cli_path, &rm_args(&[id])).await,
+    );
+    if left.failed.is_empty() {
+        Ok(())
+    } else {
+        Err(left.errors.join("\n"))
+    }
+}
+
 /// What `rm_files` didn't take to the trash.
 #[derive(Debug, Default, PartialEq)]
 struct RmDone {
@@ -5263,8 +5369,15 @@ struct RmDone {
 /// Take the files `ids` to the trash in batches (`rm_batches`),
 /// `PARALLEL_DELETES` at a time: `rm` runs one batch's `rm` (its
 /// arguments) and reads it. Errors go to `errors`. Once the session has
-/// ended no other batch starts: they count as failed, said once.
-async fn rm_files<R, F>(ids: Vec<u64>, rm: R, errors: &mut Vec<String>) -> RmDone
+/// ended no other batch starts: they count as failed, said once. An ID of
+/// `folders` (a folder's the app knows) is never sent: it fails, and says
+/// why (`folder_id_refused`).
+async fn rm_files<R, F>(
+    ids: Vec<u64>,
+    folders: &HashSet<u64>,
+    rm: R,
+    errors: &mut Vec<String>,
+) -> RmDone
 where
     R: Fn(Vec<String>) -> F + Clone + Send + 'static,
     F: std::future::Future<Output = RmRun> + Send + 'static,
@@ -5274,6 +5387,11 @@ where
     let mut tasks = JoinSet::new();
     let mut running = HashMap::new();
     let mut done = RmDone::default();
+    let (refused, ids): (Vec<u64>, Vec<u64>) = ids.into_iter().partition(|id| folders.contains(id));
+    for id in refused {
+        done.failed.insert(id);
+        errors.push(folder_id_refused(id));
+    }
     for batch in rm_batches(&ids) {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             done.failed.extend(batch);
@@ -5345,7 +5463,10 @@ pub async fn delete_entries(
         .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
         .collect();
     let folder_ids: HashSet<u64> = folders.iter().copied().collect();
-    let result = delete_entries_inner(&app, &cli_path, files, folders).await;
+    // No file goes by a folder's ID: `rm` would take the folder.
+    let mut known_folders = state.known_folder_ids();
+    known_folders.extend(&folder_ids);
+    let result = delete_entries_inner(&app, &cli_path, files, &known_folders, folders).await;
     if result.is_ok()
         && let Some(service) = state.service()
     {
@@ -5365,6 +5486,7 @@ async fn delete_entries_inner(
     app: &AppHandle,
     cli_path: &Path,
     files: Vec<FileToDelete>,
+    known_folders: &HashSet<u64>,
     folders: Vec<u64>,
 ) -> Result<(), String> {
     // With an expired session, `rm` would open a login window and wait.
@@ -5380,7 +5502,7 @@ async fn delete_entries_inner(
             async move { cli::run_envelope(&app, &cli_path, &args).await }
         }
     };
-    let files_done = delete_files(&files, rm, &mut errors).await;
+    let files_done = delete_files(&files, known_folders, rm, &mut errors).await;
     // Without a session the folders would fail the same way.
     if !files_done.session_ended {
         for id in folders {
@@ -5398,14 +5520,20 @@ async fn delete_entries_inner(
 }
 
 /// The files of a delete to the trash (`rm_files`): every part first, then
-/// the manifest of each chunked file all of whose parts went.
-async fn delete_files<R, F>(files: &[FileToDelete], rm: R, errors: &mut Vec<String>) -> RmDone
+/// the manifest of each chunked file all of whose parts went. None of an ID
+/// of `folders` is sent.
+async fn delete_files<R, F>(
+    files: &[FileToDelete],
+    folders: &HashSet<u64>,
+    rm: R,
+    errors: &mut Vec<String>,
+) -> RmDone
 where
     R: Fn(Vec<String>) -> F + Clone + Send + 'static,
     F: std::future::Future<Output = RmRun> + Send + 'static,
 {
     let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-    let mut done = rm_files(ids, rm.clone(), errors).await;
+    let mut done = rm_files(ids, folders, rm.clone(), errors).await;
     if done.session_ended {
         return done;
     }
@@ -5414,7 +5542,7 @@ where
         .filter(|f| f.ids.iter().all(|id| !done.failed.contains(id)))
         .filter_map(|f| f.manifest_id)
         .collect();
-    let last = rm_files(manifests, rm, errors).await;
+    let last = rm_files(manifests, folders, rm, errors).await;
     done.failed.extend(last.failed);
     done.session_ended = last.session_ended;
     done
@@ -8385,6 +8513,7 @@ mod tests {
                 failed: vec![102, 103],
                 errors: vec![SESSION_EXPIRED.into()],
                 session_ended: true,
+                taken_instead: Vec::new(),
             }
         );
         // Nothing to read: the whole batch, with the CLI's words.
@@ -8466,7 +8595,7 @@ mod tests {
         ];
         let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[5], false));
         let mut errors = Vec::new();
-        let done = delete_files(&files, rm, &mut errors).await;
+        let done = delete_files(&files, &HashSet::new(), rm, &mut errors).await;
         // The parts in batches, side by side; then the manifest of the file
         // all of whose parts went: the other file stays listed, whole.
         let mut runs = runs.lock().unwrap().clone();
@@ -8487,7 +8616,7 @@ mod tests {
         let files = [to_delete(&ids, Some(701))];
         let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[], true));
         let mut errors = Vec::new();
-        let done = delete_files(&files, rm, &mut errors).await;
+        let done = delete_files(&files, &HashSet::new(), rm, &mut errors).await;
         // The three running end the same way; the fourth and the manifest
         // never start.
         assert_eq!(runs.lock().unwrap().len(), 3);
@@ -8504,10 +8633,90 @@ mod tests {
             rm_output(ids, &[], false)
         });
         let mut errors = Vec::new();
-        let done = rm_files(vec![1, 2, 3], rm, &mut errors).await;
+        let done = rm_files(vec![1, 2, 3], &HashSet::new(), rm, &mut errors).await;
         // Its file may still be there: its manifest would stay.
         assert_eq!(done.failed, HashSet::from([3]));
         assert!(errors[0].contains("panic"), "{errors:?}");
+    }
+
+    #[test]
+    fn a_folder_trashed_by_a_files_id_leaves_the_file() {
+        // CLI 2.3.0 took 150 for the empty folder of that ID, not the file.
+        let left = rm_left(&[101, 150], Ok(cli2_envelope("rm-batch-folder-id.json")));
+        assert_eq!(left.failed, [150]);
+        assert!(!left.session_ended);
+        assert_eq!(left.errors.len(), 1);
+        assert!(
+            left.errors[0]
+                .starts_with("El archivo 150 sigue donde estaba: la carpeta «/Fotos/Vacía»"),
+            "{:?}",
+            left.errors
+        );
+        assert_eq!(left.taken_instead, left.errors);
+    }
+
+    /// `rm_output`, but the IDs of `folders` taken for empty folders of
+    /// theirs, as `rm-batch-folder-id.json`.
+    fn rm_output_taking_folders(ids: &[u64], folders: &[u64]) -> RmRun {
+        let items: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                let kind = if folders.contains(id) {
+                    "folder"
+                } else {
+                    "file"
+                };
+                serde_json::json!({"kind": kind, "action": "deleted", "ids": [id]})
+            })
+            .collect();
+        let out = serde_json::json!({"schema": 2, "command": "rm", "run": "r", "items": items, "summary": {}});
+        crate::cli_schema::parse_envelope(&out.to_string())
+    }
+
+    #[tokio::test]
+    async fn sends_no_file_by_a_folders_id() {
+        // A file in the app's parts; part 2 has the ID of a folder the app
+        // listed, part 5 of one it didn't (the CLI takes it), and a whole
+        // file has a known folder's ID too.
+        let files = [
+            to_delete(&[1, 2], Some(3)),
+            to_delete(&[4, 5], Some(6)),
+            to_delete(&[8], None),
+            to_delete(&[9], None),
+        ];
+        let (runs, rm) = fake_rm(|ids, _| rm_output_taking_folders(ids, &[5]));
+        let mut errors = Vec::new();
+        let done = delete_files(&files, &HashSet::from([2, 8]), rm, &mut errors).await;
+        let mut runs = runs.lock().unwrap().clone();
+        runs.sort();
+        // 2 and 8 never sent; no manifest sent, as neither file went whole.
+        assert_eq!(runs, ["rm 1 4 --json", "rm 5 9 --json"]);
+        assert_eq!(done.failed, HashSet::from([2, 5, 8]));
+        assert_eq!(errors.len(), 3);
+        assert!(errors.contains(&folder_id_refused(2)), "{errors:?}");
+        assert!(errors.contains(&folder_id_refused(8)), "{errors:?}");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with("El archivo 5 sigue donde estaba: una carpeta")),
+            "{errors:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn trashes_an_uploads_parts_but_by_a_folders_id() {
+        let (runs, rm) = fake_rm(|ids, _| rm_output_taking_folders(ids, &[12]));
+        let done = trash_parts(&[10, 11, 12, 13], &HashSet::from([11]), rm).await;
+        assert_eq!(*runs.lock().unwrap(), ["rm 10 12 13 --json"]);
+        // 10 and 13 went; 11 wasn't sent, and 12 was a folder's.
+        assert_eq!(done.trashed, 2);
+        assert_eq!(done.left.len(), 2);
+        assert_eq!(done.left[0], folder_id_refused(11));
+        assert!(
+            done.left[1].starts_with("El archivo 12 sigue"),
+            "{:?}",
+            done.left
+        );
     }
 
     #[test]

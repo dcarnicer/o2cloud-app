@@ -7853,6 +7853,7 @@ async function clearFailedTransfers() {
       cleanup.trashed += result.value.trashed;
       cleanup.kept += result.value.kept;
       cleanup.kept_in ??= result.value.kept_in;
+      if (result.value.left?.length) cleanup.left = [...(cleanup.left ?? []), ...result.value.left];
     }
   }
   const error = results.find((result) => result.status === "rejected");
@@ -8359,6 +8360,9 @@ interface Cleanup {
   kept: number;
   /** That service, when so: only a session there can take them to its trash. */
   kept_in?: ServiceId;
+  /** Why some parts stay although they could go: a folder has their ID,
+   * and the CLI would take (or took) the folder instead. */
+  left?: string[];
 }
 
 function reportCleanup(cleanup: Cleanup, name?: string) {
@@ -8381,9 +8385,10 @@ function reportCleanup(cleanup: Cleanup, name?: string) {
       `${cleanup.trashed} parte${cleanup.trashed === 1 ? "" : "s"}${of} en la papelera de ${serviceShort()}.`,
       "success",
     );
-  } else if (name) {
+  } else if (name && !cleanup.left?.length) {
     toast(`No quedaban partes${of} que llevar a la papelera.`, "info");
   }
+  if (cleanup.left?.length) reportError(cleanup.left.join("\n"));
 }
 
 /** While the app installs an update, the queue stays paused: it carries
