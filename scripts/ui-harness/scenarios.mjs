@@ -1845,6 +1845,38 @@ export const scenarios = [
       if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
     },
   },
+  {
+    name: "recientes",
+    title: "Recientes: lo último que se añadió a la cuenta, esté donde esté, con su «Ubicación»; lo más nuevo primero",
+    how: "Barra lateral → «Recientes»; luego clic derecho en un archivo de una carpeta → «Mostrar en su carpeta».",
+    caveat: "Los archivos de Cámara se añadieron hace poco en la cuenta inventada: llenan casi toda la vista.",
+    dark: true,
+    widths: [900],
+    parts: { carpeta: "«Mostrar en su carpeta» de una factura de Recientes: su carpeta, abierta con ella elegida" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Recientes", "home");
+      const first = await h.page.locator("#file-list tr.row .name-text").first().innerText();
+      const sorted = await h.page.locator('th[data-col="added"]').getAttribute("aria-sort");
+      if (sorted !== "descending") throw new Error(`Recientes debería ir por «Añadido», lo más nuevo primero: ${sorted}`);
+      await h.shot();
+      await h.axe();
+      if (!h.base) return;
+      if (!first) throw new Error("Recientes está vacía");
+      // A file of a folder of the fixture: its folder, with it chosen.
+      await h.page.locator("#search").fill("factura");
+      await h.settle(200);
+      const row = h.page.locator("#file-list tr.row").first();
+      const name = await row.locator(".name-text").innerText();
+      await row.click({ button: "right" });
+      await h.page.locator("#menu .menu-item", { hasText: "Mostrar en su carpeta" }).click();
+      await h.listed();
+      await h.settle(200);
+      const chosen = await h.page.locator("#file-list tr.row.selected .name-text").allInnerTexts();
+      if (chosen.length !== 1 || chosen[0] !== name) throw new Error(`«Mostrar en su carpeta» debía elegir «${name}»: ${chosen.join(", ")}`);
+      await h.shot("carpeta");
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

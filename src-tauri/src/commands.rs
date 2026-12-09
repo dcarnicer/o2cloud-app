@@ -13,6 +13,7 @@ use crate::cache::{CachedListing, ListingCache};
 use crate::camera;
 use crate::cli::{self, CliManager, SESSION_EXPIRED};
 use crate::cli_schema::{Action, CliError, Envelope, Item, Kind};
+use crate::home;
 use crate::library::{self, NewUpload, UploadLibrary};
 use crate::photos;
 use crate::service::{self, Service};
@@ -707,6 +708,8 @@ const LIBRARY_SYNC_TTL_MS: i64 = 120_000;
 const ALL_FILES_TTL: Duration = Duration::from_secs(300);
 /// A folder view must not wait forever if the CLI or its pipes hang.
 const LISTING_TIMEOUT: Duration = Duration::from_secs(90);
+/// Said when the whole account's listing takes longer than that.
+const ACCOUNT_TIMEOUT: &str = "O2 está tardando demasiado en listar la cuenta. Vuelve a intentarlo.";
 /// After this many own snapshots, publish a full one and drop the deltas.
 const SNAPSHOT_COMPACT_AFTER: usize = 8;
 /// Leave this much free beyond the original's size when Photos must download it.
@@ -2093,23 +2096,44 @@ fn media_listing(files: Vec<RemoteFile>) -> LogicalListing {
 /// As `media_listing`, each file with the folder it is in (Documentos'
 /// «Ubicación»): grouped folder by folder, as a search's.
 fn located_listing(files: Vec<RemoteFile>) -> LogicalListing {
+    let (files, warnings) = located_files(files);
+    let mut listing = media_listing(Vec::new());
+    listing.files = files;
+    listing.warnings = warnings;
+    listing.files.sort_by_key(|file| file.name.to_lowercase());
+    listing
+}
+
+/// Files from all over the account as a view that gathers them shows them
+/// (Documentos, Recientes, Inicio): grouped folder by folder (a file in
+/// parts, one), each with the folder it is in; none in a hidden folder.
+fn located_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<String>) {
     let mut by_folder: std::collections::BTreeMap<String, Vec<RemoteFile>> = Default::default();
     for file in shown_media(files) {
         let folder = folder_of(file.path.as_deref().unwrap_or("/")).to_string();
         by_folder.entry(folder).or_default().push(file);
     }
-    let mut listing = media_listing(Vec::new());
+    let mut located = Vec::new();
+    let mut warnings = Vec::new();
     for (folder, files) in by_folder {
-        let (logical, warnings) = transfer::group_logical_files(files);
-        listing.warnings.extend(warnings);
-        listing
-            .files
-            .extend(logical.into_iter().map(|file| LogicalFile {
-                folder_path: Some(folder.clone()),
-                ..file
-            }));
+        let (logical, said) = transfer::group_logical_files(files);
+        warnings.extend(said);
+        located.extend(logical.into_iter().map(|file| LogicalFile {
+            folder_path: Some(folder.clone()),
+            ..file
+        }));
     }
-    listing.files.sort_by_key(|file| file.name.to_lowercase());
+    (located, warnings)
+}
+
+/// Recientes: the files added to the account last, newest first, each with
+/// the folder it is in (`home::recent`).
+fn recent_listing(files: Vec<RemoteFile>) -> LogicalListing {
+    // What a file in parts says of itself is in its row; the account's
+    // other files' notices aren't this view's.
+    let (files, _) = located_files(files);
+    let mut listing = media_listing(Vec::new());
+    listing.files = home::recent(files, home::RECENT_FILES);
     listing
 }
 
@@ -2438,6 +2462,16 @@ pub async fn list_dir(
         .and_then(|v| v.strip_prefix("media:"))
     {
         return media_files(&app, &cli_path, kind).await;
+    }
+    // Recientes: from the whole account's listing, kept as for Cámara.
+    if virtual_path.as_deref() == Some("recent") {
+        let files = tokio::time::timeout(
+            LISTING_TIMEOUT,
+            fetch_all_files(&app, &state, &cli_path, fresh.unwrap_or(false)),
+        )
+        .await
+        .map_err(|_| ACCOUNT_TIMEOUT.to_string())??;
+        return Ok(recent_listing(files));
     }
 
     // Virtual views always work on the root listing; nothing is moved in O2.
@@ -6286,6 +6320,34 @@ mod tests {
         assert!(serde_json::to_value(media_listing(Vec::new())).unwrap().get("tracks").is_none());
         let plain = serde_json::to_value(&listing.files[0]).unwrap();
         assert_eq!(plain["name"], "factura 2024.pdf");
+    }
+
+    #[test]
+    fn recent_files_are_the_newest_added_with_their_folder() {
+        let all: Envelope<ListedItem, ListingSummary> = cli2_envelope("ls-all.json");
+        let listing = recent_listing(LsResponse::from_envelope(all).files);
+        let shown: Vec<_> = listing
+            .files
+            .iter()
+            .map(|f| (f.name.as_str(), f.folder_path.as_deref(), f.added.as_deref()))
+            .collect();
+        // Newest added first, the same moment by name; the hidden library
+        // left out; a file in parts once, when its first part was added.
+        assert_eq!(
+            shown[..4],
+            [
+                ("notas.txt", Some("/"), Some("2026-12-01T09:00:00Z")),
+                ("IMG_0001.jpg", Some("/"), Some("2026-11-30T08:15:00Z")),
+                ("vacaciones.mov", Some("/Fotos"), Some("2026-06-15T12:00:00Z")),
+                ("Canción 1.mp3", Some("/Música"), Some("2026-03-01T10:00:00Z")),
+            ]
+        );
+        assert_eq!(listing.files.len(), 11);
+        assert_eq!(listing.files[10].name, "a.jpg");
+        assert!(listing.files.iter().all(|f| f.name != "o2app-library-device-1.json"));
+        assert!(listing.warnings.is_empty() && listing.folders.is_empty());
+        let json = serde_json::to_value(&listing).unwrap();
+        assert_eq!(json["files"][2]["folder_path"], "/Fotos");
     }
 
     #[test]

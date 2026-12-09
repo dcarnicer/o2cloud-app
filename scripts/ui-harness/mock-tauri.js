@@ -480,6 +480,18 @@
 
   const listing = (extra) => ({ path: "/", folders: [], files: [], warnings: [], virtual_folders: [], stale: false, ...extra });
 
+  /** Recientes: every file of the account, the newest added first (the
+   * same moment, by name), each with its folder, as `home::recent`. */
+  function recentFiles(limit = 300) {
+    camera();
+    for (const entry of folders.values()) filesOf(entry);
+    const all = [...files.values()]
+      .filter(({ file }) => file.added)
+      .map(({ file, folderPath }) => ({ ...file, folder_path: folderPath }));
+    all.sort((a, b) => (a.added !== b.added ? (a.added < b.added ? 1 : -1) : fold(a.name).localeCompare(fold(b.name))));
+    return all.slice(0, limit);
+  }
+
   function listDir({ folderId, path, virtualPath }) {
     const v = virtualPath ?? null;
     if (v?.startsWith("labels:")) {
@@ -511,6 +523,7 @@
       for (const { file, folderPath } of files.values()) if (DOC.test(file.name)) docs.push({ ...file, folder_path: folderPath });
       return listing({ files: docs });
     }
+    if (v === "recent") return listing({ files: recentFiles() });
     // Cámara: its years (the list) and all its photos (the grid).
     if (v === "camera") return listing({ virtual_folders: cameraYears(), files: camera().map((c) => c.file) });
     if (v?.startsWith("camera/")) {

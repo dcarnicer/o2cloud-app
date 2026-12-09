@@ -5,6 +5,7 @@ mod cli;
 mod cli_schema;
 mod commands;
 mod download_dir;
+mod home;
 mod library;
 mod move_parts;
 mod photos;

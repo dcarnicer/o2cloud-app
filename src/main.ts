@@ -463,6 +463,9 @@ const TRASH_VIEW = "trash";
 const SHARES_VIEW = "shares";
 const TRASH: Crumb = { id: null, name: "Papelera", path: "/", virtual: TRASH_VIEW };
 const SHARES: Crumb = { id: null, name: "Enlaces compartidos", path: "/", virtual: SHARES_VIEW };
+/** Recientes: the files added to the account last, newest first, wherever
+ * they are (the whole account's listing, as Cámara's). */
+const RECENT: Crumb = { id: null, name: "Recientes", path: "/", virtual: "recent" };
 
 // ---------- The service: O2 Cloud, or Movistar Cloud (experimental) ----------
 //
@@ -1162,6 +1165,8 @@ function sidebarSections(): PlaceSection[] {
     { key: "people", icon: "users-round", label: PEOPLE.name, stack: [ROOT, PEOPLE] },
   );
   return [
+    // What came last, before the account's folders (as Finder's Recientes).
+    { id: "home", places: [{ key: "recent", icon: "clock", label: RECENT.name, stack: [ROOT, RECENT] }] },
     {
       id: "files",
       title: "Archivos",
@@ -1198,6 +1203,7 @@ function currentPlaceKey(): string | null {
   const sections: Record<string, string> = {
     [TRASH_VIEW]: "trash",
     [SHARES_VIEW]: "shares",
+    recent: "recent",
     camera: "camera",
     "labels:moments": "moments",
     "labels:places": "places",
@@ -1549,14 +1555,15 @@ async function refreshTrashCount() {
 function renderPathbar() {
   const nav = $("#breadcrumbs");
   nav.replaceChildren();
-  // Fotos, Biblioteca, Papelera and Enlaces are sections of their own, not
-  // folders of O2 Cloud: their path starts with them.
+  // Recientes, Fotos, Biblioteca, Papelera and Enlaces are sections of
+  // their own, not folders of O2 Cloud: their path starts with them.
   const section = state.stack[1]?.virtual ?? "";
   const first =
     section.startsWith("labels:") ||
     section.startsWith("media:") ||
     section === TRASH_VIEW ||
-    section === SHARES_VIEW
+    section === SHARES_VIEW ||
+    section === RECENT.virtual
       ? 1
       : 0;
   state.stack.forEach((crumb, index) => {
@@ -1594,7 +1601,7 @@ function renderPathbar() {
   document.title = `${crumb.name} — Cúmulo`;
   $(".file-table").setAttribute("aria-label", crumb.name);
   renderSearchScope();
-  const kinds: Record<string, string> = { "media:music": "Música", "media:documents": "Documentos" };
+  const kinds: Record<string, string> = { "media:music": "Música", "media:documents": "Documentos", recent: "Recientes" };
   $("#drop-text").textContent = kinds[crumb.virtual ?? ""]
     ? `Suelta para subir a ${serviceName()}: aparecerá en ${kinds[crumb.virtual!]}`
     : groupedView() === "labels"
@@ -1776,8 +1783,9 @@ function viewKind(crumb: Crumb = currentCrumb()): "files" | "trash" | "shares" {
 
 /** The columns a view's table has: a folder's, Papelera's, Enlaces', the
  * songs of Música (by their tags: # · Título · Artista · Álbum · Duración),
- * an album's (without the album) and Documentos' (with «Ubicación»). */
-type TableKind = "files" | "trash" | "shares" | "music" | "album" | "documents";
+ * an album's (without the album), Documentos' (with «Ubicación») and
+ * Recientes' (the same, in its own order). */
+type TableKind = "files" | "trash" | "shares" | "music" | "album" | "documents" | "recent";
 
 function tableKind(crumb: Crumb = currentCrumb()): TableKind {
   const kind = viewKind(crumb);
@@ -1786,20 +1794,23 @@ function tableKind(crumb: Crumb = currentCrumb()): TableKind {
   if (view.startsWith(MUSIC_ALBUM)) return "album";
   if (view.startsWith(MUSIC_FOLDER) || (view === MUSIC.virtual && musicView === "songs")) return "music";
   if (view === DOCUMENTS.virtual) return "documents";
+  if (view === RECENT.virtual) return "recent";
   return "files";
 }
 
 /** Each table's order. Folders remember theirs (SORT_STORAGE), and Música
- * its own; Papelera starts with what was deleted last, Enlaces by name. */
-const viewSorts: Record<"trash" | "shares" | "music", { key: SortKey; dir: 1 | -1 }> = {
+ * its own; Papelera starts with what was deleted last, Enlaces by name, and
+ * Recientes with what was added last (its reason to be). */
+const viewSorts: Record<"trash" | "shares" | "music" | "recent", { key: SortKey; dir: 1 | -1 }> = {
   trash: { key: "date", dir: -1 },
   shares: { key: "name", dir: 1 },
   music: loadSort(MUSIC_SORT_STORAGE, ["name", "artist", "album", "duration"], { key: "artist", dir: 1 }),
+  recent: { key: "added", dir: -1 },
 };
 
 function activeSort(): { key: SortKey; dir: 1 | -1 } {
   const kind = tableKind();
-  return kind === "trash" || kind === "shares" || kind === "music" ? viewSorts[kind] : state.sort;
+  return kind === "trash" || kind === "shares" || kind === "music" || kind === "recent" ? viewSorts[kind] : state.sort;
 }
 
 function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
@@ -1807,7 +1818,7 @@ function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
   if (kind === "music") {
     viewSorts.music = sort;
     saveSort(MUSIC_SORT_STORAGE, sort);
-  } else if (kind === "trash" || kind === "shares") {
+  } else if (kind === "trash" || kind === "shares" || kind === "recent") {
     viewSorts[kind] = sort;
   } else {
     state.sort = sort;
@@ -2269,8 +2280,8 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.className = "name-meta";
     meta.textContent = parentPath(entry.folder.path);
     wrap.appendChild(meta);
-  } else if (entry.kind === "file" && entry.file.folder_path != null && table !== "documents") {
-    // A search result: where it is (Documentos has a column for it).
+  } else if (entry.kind === "file" && entry.file.folder_path != null && table !== "documents" && table !== "recent") {
+    // A search result: where it is (Documentos and Recientes have a column for it).
     const meta = document.createElement("span");
     meta.className = "name-meta";
     meta.textContent = entry.file.folder_path;
@@ -2374,7 +2385,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     markPlaying(tr, tags?.track ?? null);
     return tr;
   }
-  if (table === "documents") {
+  if (table === "documents" || table === "recent") {
     // «Ubicación»: the folder it is in, as a search's results say it.
     const where = cell("col-path");
     const folder = entry.kind === "file" ? (entry.file.folder_path ?? null) : null;
@@ -2509,7 +2520,7 @@ function describeListing(entries: Entry[], shown: number): string {
     parts.push(`de ${total.toLocaleString("es-ES")}`);
   }
   if (shown < entries.length) parts.push(`mostrando ${shown.toLocaleString("es-ES")}`);
-  if (view && !nouns[view] && !view.startsWith("label") && !view.startsWith("media:")) {
+  if (view && !nouns[view] && !view.startsWith("label") && !view.startsWith("media:") && view !== RECENT.virtual) {
     parts.push("vista virtual");
   }
   return parts.join(" · ");
@@ -2528,10 +2539,12 @@ const TABLE_HEADS: Record<TableKind, Record<"track" | "name" | "artist" | "album
   album: { track: "#", name: "Título", artist: "Artista", album: "", duration: "Duración", path: "", size: "", date: "", added: "" },
   // Where each document is, as a search says it (critica.md R6).
   documents: { ...NO_COLUMNS, name: "Nombre", path: "Ubicación", size: "Tamaño", date: "Fecha", added: "Añadido" },
+  recent: { ...NO_COLUMNS, name: "Nombre", path: "Ubicación", size: "Tamaño", date: "Fecha", added: "Añadido" },
 };
 const COLUMN_TITLES: Record<string, string> = {
   "files:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "documents:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
+  "recent:added": "Cuándo se añadió a la cuenta; un cambio de nombre o de carpeta no lo cambia",
   "trash:added": "Cuándo lo borra O2 para siempre",
   "shares:size": "Veces que se ha abierto el enlace",
   "music:track": "Número de pista en su álbum",
@@ -2639,7 +2652,16 @@ function renderListing() {
     // Papelera and Enlaces say it with their own icon; a search, with a
     // magnifier; the rest, with the cloud.
     const glyph = $("#empty-icon");
-    const own: IconName = filtering || view.startsWith(SEARCH) ? "search" : view === TRASH_VIEW ? "trash-2" : view === SHARES_VIEW ? "link" : "cloud";
+    const own: IconName =
+      filtering || view.startsWith(SEARCH)
+        ? "search"
+        : view === TRASH_VIEW
+          ? "trash-2"
+          : view === SHARES_VIEW
+            ? "link"
+            : view === RECENT.virtual
+              ? "clock"
+              : "cloud";
     if (glyph.dataset.icon !== own) {
       glyph.dataset.icon = own;
       glyph.replaceChildren(icon(own, "lg"));
@@ -2709,6 +2731,8 @@ function emptyTexts(view: string): [string, string] {
       return [`No hay música en ${serviceName()}.`, "Usa «Subir»: aparecerá aquí en unos segundos."];
     case "media:documents":
       return [`No hay documentos en ${serviceName()}.`, "Usa «Subir»: aparecerán aquí en unos segundos."];
+    case RECENT.virtual:
+      return [`Todavía no hay archivos en ${serviceName()}.`, "Lo que subas aparecerá aquí, lo último primero."];
     default:
       if (view.startsWith(MUSIC_FOLDER)) {
         return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado."];
@@ -3683,7 +3707,8 @@ function renderLabelViews() {
     button.setAttribute("aria-pressed", String(button.dataset.view === musicView));
   }
   const music = inMusic();
-  const playable = music ? !!state.listing?.files.length : !!state.listing?.files.some(isAudio);
+  // Recientes is for finding what came last, not a playlist.
+  const playable = music ? !!state.listing?.files.length : view !== RECENT.virtual && !!state.listing?.files.some(isAudio);
   $("#play-music-btn").classList.toggle("hidden", !playable);
   // One main button per view, and none in the toolbar (as Finder's):
   // «Reproducir» is the main one in Música; in a folder with a song in it, a
@@ -4730,6 +4755,11 @@ function selectionMenu(): MenuEntry[] {
   if (files.length === 1 && (inMusic() || isAudio(files[0].file))) {
     items.push({ label: "Reproducir", icon: "play", hint: "↩", run: () => void playFile(files[0].file) });
   }
+  // A file of a view that gathers them (Recientes, Documentos, a search): its folder.
+  if (entries.length === 1 && files.length === 1 && files[0].file.folder_path != null) {
+    const file = files[0].file;
+    items.push({ label: "Mostrar en su carpeta", icon: "folder-open", run: () => showInFolder(file) });
+  }
   const folders = entries.length - files.length;
   if (entries.length) {
     items.push({
@@ -4808,7 +4838,8 @@ function groupedView(): "labels" | "media" | null {
   if (view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM)) {
     return "labels";
   }
-  if (view.startsWith("media:")) return "media";
+  // Recientes too: uploads go to the root, and come out here first.
+  if (view.startsWith("media:") || view === RECENT.virtual) return "media";
   // Search results: nothing goes in.
   if (view.startsWith(SEARCH)) return "labels";
   return null;
@@ -7002,6 +7033,8 @@ function refreshUploadFolder(jobId: string, spec: Extract<JobSpec, { folder_path
   const view = jobViews.get(jobId);
   const shows = () => {
     const crumb = currentCrumb();
+    // Recientes shows what was added last, wherever it went.
+    if (crumb.virtual === RECENT.virtual) return true;
     return view ? crumbKey(crumb) === view : !crumb.virtual && crumb.id === spec.folder_id;
   };
   if (!shows()) return;
@@ -7692,9 +7725,58 @@ async function refresh(options: { fresh?: boolean } = {}) {
     }
     if (stillHere()) {
       state.loading = false;
+      const revealed = takeReveal(view);
       renderListing();
+      if (revealed) revealEntry(revealed);
     }
   }
+}
+
+/** A file to select once its folder is listed («Mostrar en su carpeta»). */
+let pendingReveal: { view: string; key: string } | null = null;
+
+/** Open the folder `file` is in (it comes from a view that gathers files
+ * from all over the account), with it selected. A photo at the root may be
+ * in Cámara: there, if the root doesn't list it. */
+function showInFolder(file: LogicalFile) {
+  const folder = normalPath(file.folder_path ?? "/");
+  const stack = folder === "/" ? [ROOT] : stackForPath(folder, null);
+  // Its key as its folder lists it (not where a search found it).
+  pendingReveal = { view: crumbKey(stack[stack.length - 1]), key: fileKey({ ...file, folder_path: undefined }) };
+  navigate(stack);
+}
+
+/** The file `showInFolder` is after, selected, if `view` is its folder and
+ * lists it; else (the root, with Cámara) on to Cámara. */
+function takeReveal(view: string): string | null {
+  const reveal = pendingReveal;
+  if (!reveal || reveal.view !== view) return null;
+  pendingReveal = null;
+  const entries = visibleEntries();
+  const index = entries.findIndex((entry) => entry.key === reveal.key);
+  if (index < 0) {
+    const camera = entries.find((entry) => entry.kind === "virtual" && entry.folder.key === CAMERA.virtual);
+    if (camera && state.stack.length === 1) {
+      pendingReveal = { view: crumbKey(CAMERA), key: reveal.key };
+      window.setTimeout(() => navigate([ROOT, CAMERA]));
+    }
+    return null;
+  }
+  state.visibleLimit = Math.max(state.visibleLimit, index + 1);
+  state.selected = new Set([reveal.key]);
+  state.anchor = reveal.key;
+  state.cursor = reveal.key;
+  return reveal.key;
+}
+
+/** Scroll to the entry `key` (selected by `takeReveal`), in the list or the grid. */
+function revealEntry(key: string) {
+  if (gridShown && photoGrid) {
+    const index = gridKeys.get(key);
+    if (index != null) photoGrid.reveal(index);
+    return;
+  }
+  rowByKey.get(key)?.scrollIntoView({ block: "center" });
 }
 
 /** Check the O2 session. Close the login window if it's active; open it if not, unless `prompt` is false. */
