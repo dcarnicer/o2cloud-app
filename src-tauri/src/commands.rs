@@ -15,12 +15,13 @@ use crate::cli::{self, CliManager, SESSION_EXPIRED};
 use crate::cli_schema::{Action, CliError, Envelope, Item, Kind};
 use crate::library::{self, NewUpload, UploadLibrary};
 use crate::photos;
+use crate::service::{self, Service};
 use crate::transfer::{self, ExistingFiles, UploadOutcome};
 use crate::types::{
-    AccountItem, AppSettings, CliInfo, CliRelease, CliStorage, FaceBox, ListedItem, ListingSummary,
-    Location, LogicalFile, LogicalListing, LsResponse, MkdirOutput, RemoteFile, RemoteFolder,
-    SessionStatus, Slide, SongTags, StatusSummary, StorageSpace, Track, TransferProgress,
-    VirtualFolder,
+    AccountItem, AppSettings, CliInfo, CliRelease, CliStorage, FaceBox, FacesState, ListedItem,
+    ListingSummary, Location, LogicalFile, LogicalListing, LsResponse, MkdirOutput, RemoteFile,
+    RemoteFolder, SessionStatus, Slide, SongTags, StatusSummary, StorageSpace, Track,
+    TransferProgress, VirtualFolder,
 };
 use crate::zipper;
 use sha2::Digest;
@@ -49,6 +50,10 @@ pub struct AppState {
     /// The IDs of the files in the root folder itself (see `CameraFilter`),
     /// and when they were listed.
     root_folder_files: RwLock<Option<(Instant, HashSet<u64>)>>,
+    /// The service of the session, as the last `status` said (`None` until
+    /// one has: the app has just started, or nobody has logged in). The
+    /// upload library is this service's (see `note_service`).
+    service: RwLock<Option<Service>>,
 }
 
 impl AppState {
@@ -62,14 +67,69 @@ impl AppState {
         Self {
             cli,
             settings: RwLock::new(settings),
-            library: RwLock::new(UploadLibrary::load(app)),
+            // O2 Cloud's until a `status` says the session is another's.
+            library: RwLock::new(UploadLibrary::load(app, Service::O2)),
             listings: ListingCache::load(listings),
             queue: crate::queue::Queue::load(app),
             library_sync_lock: Mutex::new(()),
             all_files: RwLock::new(AllFilesCache::default()),
             root_folder_files: RwLock::new(None),
+            service: RwLock::new(None),
         }
     }
+
+    /// The service of the session, as the last `status` said.
+    pub fn service(&self) -> Option<Service> {
+        *self.service.read().unwrap()
+    }
+
+    /// Forget what the app keeps of the account's listings: after a login
+    /// or a logout (it may be another account, of another service, next).
+    fn forget_listings(&self) {
+        self.listings.clear();
+        *self.all_files.write().unwrap() = AllFilesCache::default();
+        *self.root_folder_files.write().unwrap() = None;
+    }
+}
+
+/// A `status` said the session is for `service`. When that isn't the
+/// service the app had (a login to the other one, or the first `status`
+/// since the app started with a Movistar Cloud session), the upload library
+/// becomes that service's and nothing listed from the other stays.
+fn note_service(app: &AppHandle, service: Service) {
+    service::set_current(service);
+    let state = app.state::<AppState>();
+    let before = state.service.write().unwrap().replace(service);
+    if before == Some(service) {
+        return;
+    }
+    // Loaded as O2 Cloud's at start: only another service's needs loading.
+    if before.is_some() || service != Service::O2 {
+        *state.library.write().unwrap() = UploadLibrary::load(app, service);
+        *state.all_files.write().unwrap() = AllFilesCache::default();
+        *state.root_folder_files.write().unwrap() = None;
+    }
+    if before.is_some() {
+        state.listings.clear();
+    }
+}
+
+/// Why a queue job isn't run with this session: it was added with a session
+/// of another service (a job from before 1.1 is O2 Cloud's). Its folder IDs
+/// are that account's, so it waits for a login there instead of going to
+/// this one. `None` when it can run (or there is no session to compare with:
+/// the job's run then finds that out).
+pub(crate) fn other_service_job(job: Option<Service>, session: Option<Service>) -> Option<String> {
+    let job = job.unwrap_or_default();
+    let session = session?;
+    (job != session).then(|| {
+        format!(
+            "Es de {}, y la sesión es de {}: inicia sesión en {} y pulsa «Reintentar», o quítala.",
+            job.name(),
+            session.name(),
+            job.name()
+        )
+    })
 }
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -145,15 +205,43 @@ async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionSta
     let args = vec!["status".to_string(), "--json".to_string()];
     let exit = cli::run_exit(app, path, &args).await?;
     let status = cli::envelope_of::<AccountItem, StatusSummary>(&exit)?.into_result()?;
-    Ok(session_status(status, exit.output.stdout))
+    let status = session_status(
+        status,
+        exit.output.stdout,
+        cli::session_ended_since_active(),
+    );
+    if status.session.as_deref() == Some("active") {
+        cli::note_session_active();
+    }
+    if let Some(service) = status.service {
+        note_service(app, service);
+    }
+    Ok(status)
 }
 
 /// What `status --json` says: one `account` item, and the storage in its
 /// summary while the session is active.
-fn session_status(status: Envelope<AccountItem, StatusSummary>, raw: String) -> SessionStatus {
+///
+/// A session the app can use is an active one, or an expired one that
+/// renews itself (`renews_silently`: the CLI's app login, which keeps a
+/// refresh token): `status` checks without renewing, and the next command
+/// renews it silently, so the app runs it as usual instead of asking for a
+/// login. It counts as ended only once a run has said so since
+/// (`renewal_failed`: the CLI says `session_expired` when the renewal is
+/// refused, and leaves the session, and what `status` says, as they were).
+fn session_status(
+    status: Envelope<AccountItem, StatusSummary>,
+    raw: String,
+    renewal_failed: bool,
+) -> SessionStatus {
     let account = status.items.into_iter().next().unwrap_or_default();
+    let usable = match account.session.as_deref() {
+        Some("active") => true,
+        Some("expired") => account.renews_silently && !renewal_failed,
+        _ => false,
+    };
     SessionStatus {
-        logged_in: account.logged_in && account.session.as_deref() == Some("active"),
+        logged_in: account.logged_in && usable,
         raw,
         phone: account.phone,
         since: account.since,
@@ -163,6 +251,18 @@ fn session_status(status: Envelope<AccountItem, StatusSummary>, raw: String) -> 
         stored: account.stored,
         profile: account.profile,
         storage: status.summary.storage.map(StorageSpace::from),
+        service: account.service.as_deref().and_then(Service::from_id),
+        services: Vec::new(),
+    }
+}
+
+/// The services a CLI that can do `capabilities` logs in to: O2 Cloud, and
+/// Movistar Cloud with the `services` feature (2.3).
+fn services_of(capabilities: &crate::cli_schema::Capabilities) -> Vec<Service> {
+    if capabilities.has_feature("services") {
+        vec![Service::O2, Service::Movistar]
+    } else {
+        vec![Service::O2]
     }
 }
 
@@ -175,19 +275,24 @@ pub async fn get_session_status(
     // Read the first time (the app has just started, or Settings installed
     // another CLI): a CLI that doesn't write schema 2 is refused here, before
     // the front lists anything with it.
-    state.cli.capabilities().await?;
-    fetch_session_status(&app, &path).await
+    let capabilities = state.cli.capabilities().await?;
+    let mut status = fetch_session_status(&app, &path).await?;
+    status.services = services_of(&capabilities);
+    Ok(status)
 }
 
-/// Whether the CLI at `cli_path` has a session O2 accepts. `status` checks
-/// without renewing it; any other command with an expired session tries to
-/// open the CLI's login window, which `cli::run` stops.
+/// Whether the CLI at `cli_path` has a session the app can use: one O2
+/// accepts, or an expired one that renews itself, which the command renews
+/// (`session_status`). `status` checks without renewing it; a web session's
+/// command with an expired session says so (exit 4), and a CLI that went for
+/// its login window instead is stopped by `cli::run`.
 async fn session_active(app: &AppHandle, cli_path: &Path) -> Result<bool, String> {
     Ok(fetch_session_status(app, cli_path).await?.logged_in)
 }
 
-/// Refuse a CLI command when the session is expired, before the CLI can try
-/// to open its own login window and wait there.
+/// Refuse a CLI command when the session has ended (and won't renew
+/// itself), before the CLI can try to open its own login window and wait
+/// there.
 async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> {
     if session_active(app, cli_path).await? {
         Ok(())
@@ -196,34 +301,67 @@ async fn ensure_session(app: &AppHandle, cli_path: &Path) -> Result<(), String> 
     }
 }
 
+/// Log in to `service` (`o2`, `movistar`; O2 Cloud if not said) with the
+/// app's login window, then hand its cookies to the CLI for that service.
 #[tauri::command]
-pub async fn login(app: AppHandle, state: State<'_, AppState>) -> Result<SessionStatus, String> {
+pub async fn login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    service: Option<String>,
+) -> Result<SessionStatus, String> {
     let path = state.cli.path_or_err()?;
-    let (jsessionid, validationkey) = login_cookies(&app).await?;
-    let args = vec!["login".to_string(), "--json".to_string()];
+    let capabilities = state.cli.capabilities().await?;
+    let services = services_of(&capabilities);
+    let service = login_service(service.as_deref(), &services)?;
+    let (jsessionid, validationkey) = login_cookies(&app, service).await?;
     let env = [
         ("O2CLOUD_JSESSIONID", jsessionid.as_str()),
         ("O2CLOUD_VALIDATIONKEY", validationkey.as_str()),
     ];
-    let logged_in = cli::run_with_env(&app, &path, &args, &env)
+    let logged_in = cli::run_with_env(&app, &path, &service.login_args(), &env)
         .await
         .and_then(|exit| cli::envelope_of::<Item, serde_json::Value>(&exit))
         .and_then(Envelope::into_result);
     if let Err(error) = logged_in {
-        return Err(login_error(error));
+        return Err(login_error(service, error));
     }
-    state.listings.clear();
-    fetch_session_status(&app, &path).await
+    cli::note_session_active();
+    state.forget_listings();
+    let mut status = fetch_session_status(&app, &path).await?;
+    status.services = services;
+    Ok(status)
 }
 
-/// Why `login` failed, as the app says it. O2 rejecting the cookies is an
-/// `auth_failed` from the CLI (and, should it announce its own login window
-/// instead, the runner stops it: that window crashes on macOS); both come
-/// here as `SESSION_EXPIRED`, which for a login means the cookies didn't
-/// work.
-fn login_error(error: String) -> String {
+/// The service the front asks to log in to, if this CLI can.
+fn login_service(asked: Option<&str>, services: &[Service]) -> Result<Service, String> {
+    let service = match asked {
+        None => Service::O2,
+        Some(id) => {
+            Service::from_id(id).ok_or_else(|| format!("La app no conoce el servicio «{id}»."))?
+        }
+    };
+    if services.contains(&service) {
+        Ok(service)
+    } else {
+        Err(format!(
+            "Este CLI no puede iniciar sesión en {}: hace falta la versión {} o posterior.",
+            service.name(),
+            cli::MIN_VERSION
+        ))
+    }
+}
+
+/// Why `login` failed, as the app says it. The service rejecting the cookies
+/// is an `auth_failed` from the CLI (and, should it announce its own login
+/// window instead, the runner stops it: that window crashes on macOS); both
+/// come here as `SESSION_EXPIRED`, which for a login means the cookies
+/// didn't work.
+fn login_error(service: Service, error: String) -> String {
     if error == SESSION_EXPIRED {
-        "O2 Cloud no ha aceptado el inicio de sesión. Vuelve a intentarlo.".into()
+        format!(
+            "{} no ha aceptado el inicio de sesión. Vuelve a intentarlo.",
+            service.name()
+        )
     } else {
         error
     }
@@ -233,29 +371,25 @@ fn login_error(error: String) -> String {
 /// when it loses key while the OAuth page is open (seen on macOS 27), which
 /// made clicking outside it end the login; this one is a Tauri window.
 const LOGIN_WINDOW: &str = "o2cloud-login";
-const LOGIN_ERROR_URL: &str = "https://cloud.o2online.es/ui/html/oauth.html";
 
 fn login_device_id() -> String {
     format!("web-{}", uuid::Uuid::new_v4().simple())
 }
 
-/// Open the O2 login page and wait until it has stored the session cookies.
-/// The redirect at the end of OAuth sets `JSESSIONID` and `validationKey`;
-/// the CLI validates and saves them, so its private API handling stays in one
-/// place.
-async fn login_cookies(app: &AppHandle) -> Result<(String, String), String> {
+/// Open `service`'s login page and wait until it has stored the session
+/// cookies. The redirect at the end of OAuth sets `JSESSIONID` and
+/// `validationKey` on the service's host; the CLI validates and saves them,
+/// so its private API handling stays in one place.
+async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, String), String> {
     let device_id = login_device_id();
-    let url = tauri::Url::parse(&format!(
-        "https://cloud.o2online.es/sapi/oauth/pkce/authorize?platform=web&deviceid={device_id}"
-    ))
-    .map_err(|e| e.to_string())?;
+    let url = tauri::Url::parse(&service.authorize_url(&device_id)).map_err(|e| e.to_string())?;
 
     if let Some(existing) = app.get_webview_window(LOGIN_WINDOW) {
         let _ = existing.destroy();
     }
     let mut builder = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::External(url))
-        // O2's own login page: the title names the service, not the app.
-        .title("Iniciar sesión en O2 Cloud")
+        // The service's own login page: the title names it, not the app.
+        .title(format!("Iniciar sesión en {}", service.name()))
         .inner_size(480.0, 700.0)
         .center()
         .incognito(true);
@@ -268,40 +402,31 @@ async fn login_cookies(app: &AppHandle) -> Result<(String, String), String> {
         .build()
         .map_err(|e| format!("No se pudo abrir la ventana de inicio de sesión: {e}"))?;
 
-    let result = wait_for_cookies(app, &window).await;
+    let result = wait_for_cookies(app, &window, service).await;
     if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
         let _ = window.destroy();
     }
     result
 }
 
-/// The O2 Cloud cookie `name`, preferring the `cloud.o2online.es` one. The
-/// login pages on other Telefónica domains can set cookies with the same name,
-/// and the CLI must receive the ones from the O2 Cloud host.
-fn cloud_cookie(cookies: &[tauri::webview::Cookie<'static>], name: &str) -> Option<String> {
-    let domain_is = |cookie: &&tauri::webview::Cookie<'static>, suffix: &str| {
-        cookie
-            .domain()
-            .is_some_and(|domain| domain.trim_start_matches('.').eq_ignore_ascii_case(suffix))
-    };
-    let matching = || cookies.iter().filter(|cookie| cookie.name() == name);
-    matching()
-        .find(|cookie| domain_is(cookie, "cloud.o2online.es"))
-        .or_else(|| {
-            matching().find(|cookie| {
-                cookie.domain().is_some_and(|domain| {
-                    let domain = domain.trim_start_matches('.');
-                    domain == "o2online.es" || domain.ends_with(".o2online.es")
-                })
-            })
-        })
-        .map(|cookie| cookie.value().to_string())
-        .filter(|value| !value.is_empty())
+/// The session cookie `name` of `service`'s host (see `Service::cookie`).
+fn cloud_cookie(
+    service: Service,
+    cookies: &[tauri::webview::Cookie<'static>],
+    name: &str,
+) -> Option<String> {
+    service.cookie(
+        cookies
+            .iter()
+            .map(|cookie| (cookie.name(), cookie.domain(), cookie.value())),
+        name,
+    )
 }
 
 async fn wait_for_cookies(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
+    service: Service,
 ) -> Result<(String, String), String> {
     let mut error_page_polls = 0;
     loop {
@@ -320,25 +445,26 @@ async fn wait_for_cookies(
         })??;
 
         if let (Some(jsessionid), Some(validationkey)) = (
-            cloud_cookie(&cookies, "JSESSIONID"),
-            cloud_cookie(&cookies, "validationKey"),
+            cloud_cookie(service, &cookies, "JSESSIONID"),
+            cloud_cookie(service, &cookies, "validationKey"),
         ) {
             return Ok((jsessionid, validationkey));
         }
 
         // A rejected login lands on the OAuth error page and never sets the
         // cookies. Give the cookie store a few polls first: a successful
-        // login can also pass through this page on its way to O2's UI.
+        // login can also pass through this page on its way to the website.
         let on_error_page = window
             .url()
-            .map(|url| url.as_str().starts_with(LOGIN_ERROR_URL))
+            .map(|url| url.as_str().starts_with(service.login_error_url()))
             .unwrap_or(false);
         if on_error_page {
             error_page_polls += 1;
             if error_page_polls >= 8 {
-                return Err(
-                    "O2 Cloud ha rechazado el inicio de sesión. Inténtalo de nuevo.".into(),
-                );
+                return Err(format!(
+                    "{} ha rechazado el inicio de sesión. Inténtalo de nuevo.",
+                    service.name()
+                ));
             }
         } else {
             error_page_polls = 0;
@@ -353,8 +479,59 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     let path = state.cli.path_or_err()?;
     let args = ["logout".to_string(), "--json".to_string()];
     cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await?;
-    state.listings.clear();
+    state.forget_listings();
     Ok(())
+}
+
+/// Face recognition, which groups the photos by person (Personas): whether
+/// it is on, as `o2cloud faces --json` says (CLI 2.3).
+#[tauri::command]
+pub async fn get_faces(app: AppHandle, state: State<'_, AppState>) -> Result<FacesState, String> {
+    let path = state.cli.path_or_err()?;
+    run_faces(&app, &path, faces_args(None, false)?).await
+}
+
+/// Turn face recognition on or off. Off deletes, in the service, the people
+/// it found and the names given to them, so the front asks first and says
+/// so with `confirmed`: without it nothing is run.
+#[tauri::command]
+pub async fn set_faces(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    on: bool,
+    confirmed: Option<bool>,
+) -> Result<FacesState, String> {
+    let args = faces_args(Some(on), confirmed.unwrap_or(false))?;
+    let path = state.cli.path_or_err()?;
+    let faces = run_faces(&app, &path, args).await?;
+    // Personas lists other people now (none, once off).
+    state.listings.clear();
+    Ok(faces)
+}
+
+/// `faces` (`None`), `faces on` or `faces off`. The CLI asks before turning
+/// it off, and without a terminal refuses unless `-y` says the user agreed:
+/// the app passes `-y` only when the user did, in its own confirmation.
+fn faces_args(change: Option<bool>, confirmed: bool) -> Result<Vec<String>, String> {
+    let args: &[&str] = match change {
+        None => &["faces", "--json"],
+        Some(true) => &["faces", "on", "--json"],
+        Some(false) if confirmed => &["faces", "off", "-y", "--json"],
+        Some(false) => {
+            return Err(
+                "Desactivar el reconocimiento de caras borra las personas que encontró \
+                        y sus nombres: la app tiene que preguntarlo antes."
+                    .into(),
+            );
+        }
+    };
+    Ok(args.iter().map(|a| a.to_string()).collect())
+}
+
+async fn run_faces(app: &AppHandle, path: &Path, args: Vec<String>) -> Result<FacesState, String> {
+    let envelope: Envelope<serde_json::Value, FacesState> =
+        cli::run_envelope_ok(app, path, &args).await?;
+    Ok(envelope.summary)
 }
 
 /// List a folder, by ID or else by path. Unless `fresh`, a recent listing
@@ -1336,9 +1513,10 @@ fn music_listing(songs: Vec<CliSong>) -> LogicalListing {
     listing
 }
 
-/// Only O2's own HTTPS links reach the page.
+/// Only the services' own HTTPS links (O2 Cloud's, Movistar Cloud's) reach
+/// the page.
 fn o2_link(url: Option<String>) -> Option<String> {
-    url.filter(|u| u.starts_with("https://cloud.o2online.es/"))
+    url.filter(|u| service::is_cloud_url(u))
 }
 
 /// A file as `o2cloud media <kind> --json` lists it (schema 2): what the
@@ -1618,7 +1796,7 @@ fn music_folders(files: &[RemoteFile]) -> Vec<VirtualFolder> {
         .map(|(folder, (files, size))| VirtualFolder {
             key: format!("media:music-folder:{folder}"),
             name: if folder == "/" {
-                "O2 Cloud (raíz)".into()
+                format!("{} (raíz)", service::current().name())
             } else {
                 folder.trim_start_matches('/').to_string()
             },
@@ -1714,10 +1892,8 @@ fn tracks_of(songs: Vec<CliSong>) -> Vec<Track> {
     songs
         .into_iter()
         .filter_map(|song| {
-            // Only O2's own HTTPS URLs reach the page.
-            let url = song
-                .url
-                .filter(|url| url.starts_with("https://cloud.o2online.es/"))?;
+            // Only the services' own HTTPS URLs reach the page.
+            let url = song.url.filter(|url| service::is_cloud_url(url))?;
             if in_hidden_folder(song.file.path.as_deref()) {
                 return None;
             }
@@ -1773,10 +1949,8 @@ fn slides_of(files: Vec<SlideFile>) -> Vec<Slide> {
                 id: f.item.id()?,
                 name: f.item.name.unwrap_or_default(),
                 date: f.item.date,
-                // Only O2's own HTTPS URLs reach the page.
-                preview: f
-                    .preview
-                    .filter(|u| u.starts_with("https://cloud.o2online.es/"))?,
+                // Only the services' own HTTPS URLs reach the page.
+                preview: f.preview.filter(|u| service::is_cloud_url(u))?,
             })
         })
         .collect()
@@ -1823,14 +1997,8 @@ async fn label_folders(
 
 /// `label_folders`' listing from the CLI's labels.
 fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
-    let mut warnings = Vec::new();
-    if labels.is_empty() && kind == "people" {
-        warnings.push(
-            "O2 agrupa las caras solo si activas el reconocimiento facial en su web \
-             (cloud.o2online.es), y tarda un tiempo en hacerlo."
-                .to_string(),
-        );
-    }
+    // Why Personas is empty (face recognition off, or still going through
+    // the photos) the front says, from `get_faces`, with a way to turn it on.
     let virtual_folders = labels
         .into_iter()
         .filter(|label| label.item.kind == Some(Kind::Label))
@@ -1845,7 +2013,7 @@ fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
                 kind: format!("label-{kind}"),
                 // The page shows a moment's day next to its name.
                 date: label.item.date.filter(|_| kind == "moments"),
-                // Only O2's own HTTPS URLs reach the page.
+                // Only the services' own HTTPS URLs reach the page.
                 thumbnail: o2_link(label.thumbnail),
                 location: label.location,
                 artist: None,
@@ -1869,7 +2037,7 @@ fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
         path: "/".into(),
         folders: Vec::new(),
         files: Vec::new(),
-        warnings,
+        warnings: Vec::new(),
         virtual_folders,
         stale: false,
         tracks: Vec::new(),
@@ -3576,9 +3744,9 @@ pub async fn file_thumbnails(
     Ok(only_o2_links(file_thumbnails_of(thumbnails.items)))
 }
 
-/// Only O2's own HTTPS links reach the page, as for the slideshow.
+/// Only the services' own HTTPS links reach the page, as for the slideshow.
 fn only_o2_links(thumbnails: Vec<FileThumbnail>) -> Vec<FileThumbnail> {
-    let o2 = |url: Option<String>| url.filter(|u| u.starts_with("https://cloud.o2online.es/"));
+    let o2 = |url: Option<String>| url.filter(|u| service::is_cloud_url(u));
     thumbnails
         .into_iter()
         .map(|t| FileThumbnail {
@@ -4052,6 +4220,16 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
     let state = app.state::<AppState>();
     let result: Result<Outcome, String> = async {
         let cli_path = state.cli.path_or_err()?;
+        // A job of another service's account fails before doing anything:
+        // its folder IDs mean nothing (or something else) in this one.
+        let session = match state.service() {
+            Some(service) => Some(service),
+            // The app has just started and nothing has asked yet.
+            None => fetch_session_status(app, &cli_path).await?.service,
+        };
+        if let Some(why) = other_service_job(job.service, session) {
+            return Err(why);
+        }
         match &job.spec {
             JobSpec::UploadPath {
                 path,
@@ -4248,6 +4426,8 @@ pub fn queue_view(state: State<'_, AppState>) -> crate::queue::QueueView {
 /// Add jobs at the end of the queue, in this order.
 #[tauri::command]
 pub fn queue_add(app: AppHandle, state: State<'_, AppState>, jobs: Vec<NewJob>) {
+    // The session's service: its folder IDs are that account's.
+    let service = state.service();
     let jobs = jobs
         .into_iter()
         .map(|job| crate::queue::Job {
@@ -4260,6 +4440,7 @@ pub fn queue_add(app: AppHandle, state: State<'_, AppState>, jobs: Vec<NewJob>) 
             partials: Vec::new(),
             conflicts: Vec::new(),
             move_state: None,
+            service,
         })
         .collect();
     state.queue.add(&app, jobs);
@@ -5539,7 +5720,7 @@ mod tests {
         cli2_envelope::<I, serde_json::Value>(name).items
     }
 
-    /// A CLI 2.2.0 fixture, read as the app reads that command's output.
+    /// A CLI 2.2.0 or 2.3.0 fixture, read as the app reads that command's output.
     fn cli2_envelope<I, S>(name: &str) -> Envelope<I, S>
     where
         I: serde::de::DeserializeOwned,
@@ -5595,18 +5776,22 @@ mod tests {
             (album.name.as_str(), album.kind.as_str()),
             ("Verano", "label-albums")
         );
-        // Only O2's links reach the page.
+        // Only the services' links reach the page: O2 Cloud's and Movistar
+        // Cloud's.
         let labels: Vec<CliLabel> = serde_json::from_str(
-            r#"[{"kind":"label","ids":[9],"name":"Vigo","label_kind":"place","count":3,"thumbnail":"https://evil.example/t"}]"#,
+            r#"[{"kind":"label","ids":[9],"name":"Vigo","label_kind":"place","count":3,"thumbnail":"https://evil.example/t"},
+                {"kind":"label","ids":[10],"name":"Lugo","label_kind":"place","count":1,"thumbnail":"https://micloud.movistar.es/sapi/download/picture?k=t"}]"#,
         )
         .unwrap();
+        let places = label_listing("places", labels).virtual_folders;
+        assert_eq!(places[0].thumbnail, None);
         assert_eq!(
-            label_listing("places", labels).virtual_folders[0].thumbnail,
-            None
+            places[1].thumbnail.as_deref(),
+            Some("https://micloud.movistar.es/sapi/download/picture?k=t")
         );
-        // No people yet: says why.
+        // No people yet: the front says why, from `faces` (no warning).
         let empty = label_listing("people", Vec::new());
-        assert!(empty.warnings[0].contains("reconocimiento facial"));
+        assert!(empty.warnings.is_empty());
     }
 
     #[test]
@@ -7077,15 +7262,15 @@ mod tests {
             exit_code: Some(4),
             ..CliError::default()
         };
-        let said = login_error(rejected.message_for_app());
+        let said = login_error(Service::O2, rejected.message_for_app());
         assert!(
             said.starts_with("O2 Cloud no ha aceptado el inicio de sesión"),
             "{said}"
         );
-        assert_eq!(login_error(SESSION_EXPIRED.into()), said);
+        assert_eq!(login_error(Service::O2, SESSION_EXPIRED.into()), said);
         // Anything else is the CLI's.
         let server: Envelope<Item, serde_json::Value> = cli2_envelope("error-server.json");
-        let err = login_error(server.into_result().unwrap_err());
+        let err = login_error(Service::O2, server.into_result().unwrap_err());
         assert!(err.contains("503"), "{err}");
     }
 
@@ -7383,26 +7568,250 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_o2_cloud_cookie_not_another_jsessionid() {
-        let apiseg = tauri::webview::Cookie::build(("JSESSIONID", "apiseg"))
-            .domain("apiseg.telefonica.es")
-            .build();
-        let cloud = tauri::webview::Cookie::build(("JSESSIONID", "cloud"))
-            .domain(".cloud.o2online.es")
-            .build();
-        let cookies = vec![apiseg, cloud];
+    fn picks_the_services_cookie_not_another_jsessionid() {
+        let cookie = |name: &'static str, value: &'static str, domain: &'static str| {
+            tauri::webview::Cookie::build((name, value))
+                .domain(domain)
+                .build()
+        };
+        let cookies = vec![
+            cookie("JSESSIONID", "apiseg", "apiseg.telefonica.es"),
+            cookie("JSESSIONID", "cloud", ".cloud.o2online.es"),
+        ];
         assert_eq!(
-            cloud_cookie(&cookies, "JSESSIONID").as_deref(),
+            cloud_cookie(Service::O2, &cookies, "JSESSIONID").as_deref(),
             Some("cloud")
         );
-        assert_eq!(cloud_cookie(&cookies, "validationKey"), None);
+        assert_eq!(cloud_cookie(Service::O2, &cookies, "validationKey"), None);
+        // Movistar Cloud's login: its page (t3.movistar.es) and Telefónica's
+        // set a JSESSIONID too; the CLI gets micloud.movistar.es's pair.
+        let cookies = vec![
+            cookie("JSESSIONID", "apiseg", "apiseg.telefonica.es"),
+            cookie("JSESSIONID", "t3", ".movistar.es"),
+            cookie("JSESSIONID", "micloud", "micloud.movistar.es"),
+            cookie("validationKey", "key", "micloud.movistar.es"),
+        ];
+        assert_eq!(
+            cloud_cookie(Service::Movistar, &cookies, "JSESSIONID").as_deref(),
+            Some("micloud")
+        );
+        assert_eq!(
+            cloud_cookie(Service::Movistar, &cookies, "validationKey").as_deref(),
+            Some("key")
+        );
+        // Never O2 Cloud's cookies for Movistar Cloud, nor the other way.
+        assert_eq!(cloud_cookie(Service::O2, &cookies, "validationKey"), None);
+        let o2_only = vec![
+            cookie("JSESSIONID", "cloud", "cloud.o2online.es"),
+            cookie("validationKey", "key", "cloud.o2online.es"),
+        ];
+        assert_eq!(
+            cloud_cookie(Service::Movistar, &o2_only, "JSESSIONID"),
+            None
+        );
+    }
+
+    #[test]
+    fn logs_in_only_to_a_service_the_cli_has() {
+        let both = [Service::O2, Service::Movistar];
+        assert_eq!(login_service(None, &both), Ok(Service::O2));
+        assert_eq!(login_service(Some("o2"), &both), Ok(Service::O2));
+        assert_eq!(
+            login_service(Some("movistar"), &both),
+            Ok(Service::Movistar)
+        );
+        assert!(
+            login_service(Some("vodafone"), &both)
+                .unwrap_err()
+                .contains("no conoce")
+        );
+        // A CLI without the `services` feature: O2 Cloud only.
+        let caps: crate::cli_schema::Capabilities =
+            cli2_envelope::<serde_json::Value, _>("capabilities.json").summary;
+        assert_eq!(services_of(&caps), [Service::O2]);
+        let err = login_service(Some("movistar"), &services_of(&caps)).unwrap_err();
+        assert!(err.contains("Movistar Cloud"), "{err}");
+        // CLI 2.3.0's: both.
+        let caps: crate::cli_schema::Capabilities =
+            cli2_envelope::<serde_json::Value, _>("capabilities-2.3.json").summary;
+        assert_eq!(services_of(&caps), both);
+        assert!(caps.has_command("faces"));
+    }
+
+    #[test]
+    fn reads_status_and_login_with_the_service() {
+        let status = |name: &str| session_status(cli2_envelope(name), cli2_fixture(name), false);
+        // A session from before 2.3 says O2 Cloud's.
+        let o2 = status("status-o2.json");
+        assert!(o2.logged_in);
+        assert_eq!(o2.service, Some(Service::O2));
+        let movistar = status("status-movistar.json");
+        assert!(movistar.logged_in);
+        assert_eq!(movistar.service, Some(Service::Movistar));
+        assert_eq!(movistar.storage.as_ref().unwrap().used, 5002269872);
+        // Expired, it still says whose it was; logged out, none.
+        let expired = status("status-movistar-expired.json");
+        assert!(!expired.logged_in);
+        assert_eq!(expired.service, Some(Service::Movistar));
+        assert_eq!(status("status-logged-out.json").service, None);
+        // 2.2's status, with no `service`: none said.
+        assert_eq!(status("status.json").service, None);
+        // A word the app doesn't know: none.
+        let other = status_with_service("vodafone");
+        assert!(other.logged_in);
+        assert_eq!(other.service, None);
+        // The front is told the service by name.
+        let json = serde_json::to_value(&movistar).unwrap();
+        assert_eq!(json["service"], "movistar");
+        // `login --json`: the account it logged in to.
+        for (name, service) in [("login-movistar.json", "movistar"), ("login-o2.json", "o2")] {
+            let login: Envelope<AccountItem, serde_json::Value> = cli2_envelope(name);
+            let account = &login.into_result().unwrap().items[0];
+            assert!(account.logged_in);
+            assert_eq!(account.service.as_deref(), Some(service));
+        }
+        assert_eq!(
+            login_error(Service::Movistar, SESSION_EXPIRED.into()),
+            "Movistar Cloud no ha aceptado el inicio de sesión. Vuelve a intentarlo."
+        );
+    }
+
+    #[test]
+    fn uses_an_expired_session_that_renews_itself() {
+        let status = |name: &str, renewal_failed: bool| {
+            session_status(cli2_envelope(name), cli2_fixture(name), renewal_failed)
+        };
+        // The CLI's app login, expired: the next command renews it, so the
+        // app runs it instead of asking for a login.
+        let expired = status("status-app-expired.json", false);
+        assert!(expired.logged_in);
+        assert!(expired.renews_silently);
+        assert_eq!(expired.session.as_deref(), Some("expired"));
+        assert_eq!(expired.login.as_deref(), Some("app"));
+        // After a run said it ended (the renewal refused): ended, the
+        // login path as for any other session.
+        assert!(!status("status-app-expired.json", true).logged_in);
+        // Renewed, it is active whatever was said before.
+        assert!(status("status-app-renewed.json", true).logged_in);
+        // A web session that expired never renews itself.
+        assert!(!status("status-expired.json", false).logged_in);
+        assert!(!status("status-movistar-expired.json", false).logged_in);
+        // Nor does a session `status` couldn't check.
+        let unknown = cli2_fixture("status-app-expired.json").replace("\"expired\"", "\"unknown\"");
+        let unknown = session_status(
+            crate::cli_schema::parse_envelope(&unknown).unwrap(),
+            unknown,
+            false,
+        );
+        assert!(!unknown.logged_in);
+        // The command renews it; a refused renewal is an ended session (the
+        // app's SESSION_EXPIRED, and noted).
+        let renewed: Envelope<serde_json::Value, FacesState> =
+            cli2_envelope("faces-app-renewed.json");
+        assert_eq!(renewed.into_result().unwrap().summary.state, "on");
+        let refused: Envelope<serde_json::Value, FacesState> =
+            cli2_envelope("faces-app-renewal-refused.json");
+        assert_eq!(refused.into_result().unwrap_err(), SESSION_EXPIRED);
+        assert!(cli::session_ended_since_active());
+    }
+
+    fn status_with_service(service: &str) -> SessionStatus {
+        let stdout = cli2_fixture("status-o2.json").replace("\"o2\"", &format!("\"{service}\""));
+        session_status(
+            crate::cli_schema::parse_envelope(&stdout).unwrap(),
+            stdout,
+            false,
+        )
+    }
+
+    #[test]
+    fn reads_face_recognition_as_cli_2_3_writes_it() {
+        let faces = |name: &str| cli2_envelope::<serde_json::Value, FacesState>(name);
+        let state = |name: &str| faces(name).into_result().unwrap().summary;
+        for (name, expected) in [
+            ("faces-on.json", "on"),
+            ("faces-off.json", "off"),
+            ("faces-turning-on.json", "turning_on"),
+            ("faces-not-offered.json", "not_offered"),
+            ("faces-not-listed.json", "not_offered"),
+            // A state the CLI has no word for: the service's, as it is.
+            ("faces-other-state.json", "deactivating"),
+        ] {
+            let said = state(name);
+            assert_eq!(said.state, expected, "{name}");
+            assert_eq!(said.changed, None, "{name}");
+        }
+        assert_eq!(state("faces-on.json").status, "active");
+        let on = state("faces-turn-on.json");
+        assert_eq!((on.state.as_str(), on.changed), ("turning_on", Some(true)));
+        let already = state("faces-turn-on-already.json");
+        assert_eq!(
+            (already.state.as_str(), already.changed),
+            ("on", Some(false))
+        );
+        let off = state("faces-turn-off.json");
+        assert_eq!((off.state.as_str(), off.changed), ("off", Some(true)));
+        // Refused: not offered, or off without -y. Errors the app shows.
+        let refused = faces("faces-turn-on-not-offered.json")
+            .into_result()
+            .unwrap_err();
+        assert!(refused.contains("not offered"), "{refused}");
+        let unconfirmed = faces("faces-turn-off-unconfirmed.json")
+            .into_result()
+            .unwrap_err();
+        assert!(unconfirmed.contains("--yes"), "{unconfirmed}");
+        // An ended session is the app's: it asks for a login.
+        let expired = faces("faces-session-expired.json")
+            .into_result()
+            .unwrap_err();
+        assert_eq!(expired, SESSION_EXPIRED);
+        // As the front gets it.
+        assert_eq!(
+            serde_json::to_value(&off).unwrap(),
+            serde_json::json!({"state": "off", "status": "activatable", "changed": true})
+        );
+    }
+
+    #[test]
+    fn turns_face_recognition_off_only_when_confirmed() {
+        let args = |change, confirmed| faces_args(change, confirmed).map(|a| a.join(" "));
+        assert_eq!(args(None, false).unwrap(), "faces --json");
+        assert_eq!(args(Some(true), false).unwrap(), "faces on --json");
+        // Off deletes the people and their names: `-y` only once the user
+        // said yes in the app's confirmation, and never without it.
+        assert_eq!(args(Some(false), true).unwrap(), "faces off -y --json");
+        let refused = args(Some(false), false).unwrap_err();
+        assert!(refused.contains("borra las personas"), "{refused}");
+        assert!(!args(Some(true), true).unwrap().contains("-y"));
+    }
+
+    #[test]
+    fn runs_a_queue_job_only_with_its_services_session() {
+        // A job from before 1.1 (no service) is O2 Cloud's.
+        assert_eq!(other_service_job(None, Some(Service::O2)), None);
+        assert_eq!(
+            other_service_job(Some(Service::Movistar), Some(Service::Movistar)),
+            None
+        );
+        let said = other_service_job(None, Some(Service::Movistar)).unwrap();
+        assert!(
+            said.starts_with("Es de O2 Cloud, y la sesión es de Movistar Cloud"),
+            "{said}"
+        );
+        assert!(
+            other_service_job(Some(Service::Movistar), Some(Service::O2))
+                .unwrap()
+                .contains("inicia sesión en Movistar Cloud")
+        );
+        // No session to compare with: the run finds that out itself.
+        assert_eq!(other_service_job(Some(Service::Movistar), None), None);
     }
 
     #[test]
     fn session_is_active_only_when_o2_accepts_it() {
         let status = |stdout: &str| {
             let envelope = crate::cli_schema::parse_envelope(stdout).unwrap();
-            session_status(envelope, stdout.to_string())
+            session_status(envelope, stdout.to_string(), false)
         };
         let active = status(
             r#"{"schema":2,"command":"status","run":null,"items":[{"kind":"account","logged_in":true,"phone":"+34600000000","since":"2026-10-30T00:00:00Z","renews_silently":true,"login":"app","stored":"file","profile":null,"session":"active"}],"summary":{"storage":{"quota":10995116277760,"used":1073741824,"free":10994042535936,"trash":5368709120,"nolimit":false}}}"#,
@@ -7476,7 +7885,7 @@ mod tests {
         let status = |name: &str| {
             let stdout = cli2_fixture(name);
             let envelope = crate::cli_schema::parse_envelope(&stdout).unwrap();
-            session_status(envelope, stdout)
+            session_status(envelope, stdout, false)
         };
         let active = status("status.json");
         assert!(active.logged_in);

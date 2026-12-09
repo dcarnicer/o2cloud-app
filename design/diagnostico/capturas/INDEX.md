@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-08 17:35 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-09 14:42 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-138 capturas.
+146 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -159,6 +159,14 @@ idéntico al de la app.
 | [71-camara-50000.png](71-camara-50000.png) | Cámara con 50.000 fotos y vídeos: la cuadrícula solo tiene en la página las filas que se ven y solo pide sus miniaturas; el raíl salta a 2019 | Una cuenta como la de verdad (decenas de miles en Cámara) → «Cámara» → se desplaza de arriba abajo → «2019» en el raíl. | Mide (y falla si no se cumple): celdas en la página, miniaturas pedidas frente a las que se ven, y el tiempo de cada fotograma al desplazar. Los números de tiempo salen por la consola, no en INDEX.md (cambian de una vez a otra). |
 | [72-lugar-abierto.png](72-lugar-abierto.png) | Un lugar abierto («Lisboa»): su cuadrícula; Lista/Galería se recuerda aparte para lugares | Lugares → «Lista» → «Lisboa». |  |
 | [73-persona-abierta.png](73-persona-abierta.png) | Una persona abierta («Persona 2»): sus fotos en la cuadrícula | Personas → «Persona 2». |  |
+| [74-login-movistar.png](74-login-movistar.png) | Diálogo de login con «Movistar Cloud (experimental)» elegido | Arranque sin sesión → en «Servicio», «Movistar Cloud (experimental)». | El CLI 2.3 dice `services` en `capabilities`: el diálogo ofrece los dos servicios (O2 Cloud, por defecto, o el último usado). |
+| [75-raiz-movistar.png](75-raiz-movistar.png) | Con sesión de Movistar Cloud: la raíz, la ruta y el buscador dicen «Movistar Cloud» | Arranque con una sesión de Movistar Cloud (`status` dice `service: movistar`); luego escribir «img» en el buscador. |  |
+| [75-raiz-movistar-busqueda.png](75-raiz-movistar-busqueda.png) | Con sesión de Movistar Cloud: la raíz, la ruta y el buscador dicen «Movistar Cloud» — el buscador con «img»: «Buscar «img» en todo Movistar Cloud» | Arranque con una sesión de Movistar Cloud (`status` dice `service: movistar`); luego escribir «img» en el buscador. |  |
+| [76-ajustes-personas.png](76-ajustes-personas.png) | Ajustes › Personas: el interruptor «Reconocimiento de caras» | ⚙ → bajar hasta «Personas»; luego desactivarlo (el arnés contesta «Desactivar y borrar» a la confirmación nativa). | La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el arnés la contesta. |
+| [76-ajustes-personas-desactivado.png](76-ajustes-personas-desactivado.png) | Ajustes › Personas: el interruptor «Reconocimiento de caras» — tras desactivarlo: «Desactivado», y el aviso de que se borraron las personas | ⚙ → bajar hasta «Personas»; luego desactivarlo (el arnés contesta «Desactivar y borrar» a la confirmación nativa). | La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el arnés la contesta. |
+| [77-personas-sin-caras.png](77-personas-sin-caras.png) | Personas con el reconocimiento de caras desactivado: lo dice, con el botón que lo activa | Arranque con `faces` desactivado → Barra lateral → «Personas»; luego «Activar el reconocimiento de caras». |  |
+| [77-personas-sin-caras-activandose.png](77-personas-sin-caras-activandose.png) | Personas con el reconocimiento de caras desactivado: lo dice, con el botón que lo activa — tras activarlo: O2 está buscando caras | Arranque con `faces` desactivado → Barra lateral → «Personas»; luego «Activar el reconocimiento de caras». |  |
+| [78-ajustes-sesion-renovable.png](78-ajustes-sesion-renovable.png) | Ajustes › Sesión con una sesión que se renueva sola, caducada: no pide login | Arranque con la sesión del login de app del CLI caducada (`renews_silently`, `session: expired`) → ⚙ → «Sesión». | La app lista como siempre: el CLI la renueva con la siguiente orden. Solo si la renovación falla pide el login. |
 
 ## No capturado
 

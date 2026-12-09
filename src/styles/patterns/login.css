@@ -23,3 +23,98 @@
   color: var(--ui-text-primary);
   font-weight: var(--ui-font-weight-semibold);
 }
+
+/* El servicio (O2 Cloud o Movistar Cloud), como un segmentado hecho de
+   radios: las flechas pasan de uno a otro y un lector dice cuál está
+   elegido. El radio queda encima de su texto, transparente, para el clic y
+   el foco; el texto lleva el relieve del elegido y el anillo de foco. Sin
+   `:has()`: el WebKit de macOS 11 no lo tiene. */
+.login-service {
+  min-width: 0;
+  margin: 0 0 var(--ui-space-3);
+  padding: 0;
+  border: 0;
+}
+
+.login-service legend {
+  margin: 0 0 var(--ui-space-1);
+  padding: 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.login-service-options {
+  display: flex;
+}
+
+.login-service-options label {
+  position: relative;
+  display: flex;
+  flex: 1;
+}
+
+.login-service-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+/* Centred both ways; Movistar Cloud's «(experimental)» goes under its name,
+   smaller, so both options keep one height. */
+.login-service-options input + span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ui-control-height-sm);
+  padding: var(--ui-space-1) var(--ui-control-padding-x-sm);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-md);
+  text-align: center;
+}
+
+.login-service-name,
+.login-service-note {
+  white-space: nowrap;
+}
+
+.login-service-options input:hover + span {
+  color: var(--ui-text-primary);
+}
+
+.login-service-options input:checked + span {
+  background: var(--ui-control-bg);
+  color: var(--ui-text-primary);
+  font-weight: var(--ui-font-weight-medium);
+  box-shadow:
+    0 0 0 0.5px var(--ui-border-strong),
+    var(--ui-shadow-control);
+}
+
+.login-service-options input:focus-visible + span {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: var(--ui-focus-offset);
+}
+
+.login-service-note {
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-regular);
+}
+
+@media (forced-colors: active) {
+  .login-service-options input:checked + span {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .login-service-options input:checked + span .login-service-note {
+    color: HighlightText;
+  }
+}

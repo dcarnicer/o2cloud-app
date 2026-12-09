@@ -1,6 +1,33 @@
-**Cúmulo** is a native desktop client for **O2 Cloud**
-(Telefónica España), built with Tauri 2 and backed by
+**Cúmulo** is a native desktop client for **O2 Cloud** and, experimentally,
+**Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
+
+## 1.1.0
+
+- **Movistar Cloud, experimental.** With CLI 2.3.0, Cúmulo can sign in to
+  Movistar Cloud too, Telefónica's same platform with its own accounts and
+  servers: the login dialog asks «O2 Cloud» or «Movistar Cloud
+  (experimental)», opens that service's login page and remembers the choice.
+  Logged in to Movistar Cloud, everything that names the service says so. Each
+  service keeps its own upload library and pinned folders, and a queued
+  transfer only goes to the account it was added with. The CLI's author has
+  tried Movistar Cloud with a real account; with Cúmulo it hasn't been tried
+  yet, so tell us how it goes in
+  [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or
+  in [this repository's issues](https://github.com/dcarnicer/o2cloud-app/issues).
+- **Face recognition in Ajustes.** Ajustes › Personas turns O2's face
+  recognition on or off. Turning it off asks first: O2 then deletes the people
+  it found and the names you gave them, and that can't be undone. When it is
+  off, Personas says so, with a button to turn it on.
+- **Sessions that renew themselves.** A session of the CLI's app login (set up
+  with the CLI; Cúmulo doesn't ship or ask for any OAuth client) renews itself
+  with the next command once it expires: the app no longer pauses the queue or
+  asks you to log in for it, and Ajustes says «Se renueva sola». Only if the
+  renewal fails does it ask for a login.
+- **CLI 2.3.0**, bundled and required (it brings Movistar Cloud and `faces`).
+
+Coming from 1.0.0? 1.0.1 below applies too. Coming from 0.5.x? Everything
+below, from 1.0.0, applies too.
 
 ## 1.0.1
 
@@ -80,7 +107,8 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.2.1.** Bundled and required; CLI 1.x is no longer supported. The
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 since 1.1.0). Bundled and required;
+  CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
   On macOS the CLI is updated with the app (Settings no longer installs
@@ -119,7 +147,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.2.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.3.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.
@@ -150,7 +178,8 @@ The CLI, its O2 API implementation and the file-splitting logic come from
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), created by
 [Daniel Pérez Fernández (@danielperez9430)](https://github.com/danielperez9430)
 and released under the MIT license. Cúmulo is an independent GUI layer and is
-not affiliated with Telefónica or O2. O2 Cloud is a trademark of Telefónica.
+not affiliated with Telefónica, O2 or Movistar. O2 Cloud and Movistar Cloud
+are trademarks of Telefónica.
 
 See
 [THIRD_PARTY_NOTICES.md](https://github.com/dcarnicer/o2cloud-app/blob/main/THIRD_PARTY_NOTICES.md)

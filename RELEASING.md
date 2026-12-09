@@ -245,7 +245,7 @@ Smoke-test the installers when possible:
   an asset of this release (`Cumulo_X.Y.Z_…`).
 - Check the `.deb`: `dpkg-deb -f Cumulo_X.Y.Z_amd64.deb Package Conflicts
   Replaces Description` gives `cumulo`, `o2-cloud`, `o2-cloud` and «Cliente
-  para O2 Cloud»; `dpkg-deb -c` lists
+  para O2 Cloud y Movistar Cloud»; `dpkg-deb -c` lists
   `usr/share/applications/Cumulo.desktop` and `usr/lib/Cumulo/…`.
 - **First Cúmulo release (1.0.0):** before publishing, run the upgrade checks
   from 0.5.6 on each platform in `PENDING_TESTS.md` §38 (they imitate what the

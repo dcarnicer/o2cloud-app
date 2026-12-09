@@ -31,6 +31,12 @@
       settings: null,
       latency: 25,
       cameraCount: null,
+      // CLI 2.3: the session's service, the services the CLI can log in
+      // to, face recognition (`faces`) and a session that renews itself.
+      service: "o2",
+      services: ["o2", "movistar"],
+      faces: "on",
+      renewing: false,
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -478,7 +484,8 @@
     const v = virtualPath ?? null;
     if (v?.startsWith("labels:")) {
       const kind = v.slice("labels:".length);
-      const labels = F.labels[kind] ?? [];
+      // With face recognition off, the service has no people.
+      const labels = kind === "people" && facesNow !== "on" ? [] : (F.labels[kind] ?? []);
       return listing({ virtual_folders: labels.map((label) => labelFolder(kind, label)) });
     }
     if (v?.startsWith("label:")) return listing({ files: labelFiles(v.slice("label:".length)) });
@@ -595,7 +602,7 @@
   function session() {
     const sequence = Array.isArray(C.session) ? C.session : [C.session];
     const now = sequence[Math.min(sessionCalls++, sequence.length - 1)];
-    if (now === "in") return clone(F.session);
+    if (now === "in") return signedIn(C.service);
     return {
       logged_in: false,
       raw: "",
@@ -607,7 +614,31 @@
       stored: null,
       profile: null,
       storage: null,
+      service: null,
+      services: clone(C.services),
     };
+  }
+
+  /** The session of `service`, as `status` says it (SessionStatus,
+   * types.rs). `renewing`: the CLI's app login, expired; the next command
+   * renews it, so the backend counts it as logged in. */
+  function signedIn(service) {
+    const session = { ...clone(F.session), service, services: clone(C.services) };
+    if (C.renewing) Object.assign(session, { session: "expired", renews_silently: true, login: "app", storage: null });
+    return session;
+  }
+
+  // Face recognition (`faces --json`): `set_faces` changes it as the CLI
+  // would, and turning it off without the user's yes is refused, as the
+  // backend does.
+  let facesNow = C.faces;
+  const FACES_STATUS = { on: "active", off: "activatable", turning_on: "activating", not_offered: "notactivatable" };
+  const facesState = (changed = null) => ({ state: facesNow, status: FACES_STATUS[facesNow] ?? facesNow, changed });
+  function setFaces({ on, confirmed }) {
+    if (!on && !confirmed) throw "harness: faces off sin confirmar";
+    const before = facesNow;
+    facesNow = on ? (before === "on" ? "on" : "turning_on") : "off";
+    return facesState(before !== facesNow);
   }
 
   let queue = clone(C.queue) ?? { jobs: [], paused: null };
@@ -755,8 +786,10 @@
     check_local_files: () => [],
     get_session_status: session,
     get_quota: () => F.storage,
-    login: () => clone(F.session),
+    login: ({ service }) => signedIn(service ?? "o2"),
     logout: () => null,
+    get_faces: () => facesState(),
+    set_faces: setFaces,
     check_cli_update: () =>
       C.cliUpdate ?? { current: F.cli.version, latest: F.cli.version, update_available: false, asset_name: null, asset_url: null, notes: null },
     list_dir: listDir,

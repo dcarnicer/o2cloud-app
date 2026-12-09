@@ -147,6 +147,10 @@ Lo que un escenario puede configurar (`config`):
 | `latency` | Milisegundos de cada respuesta (25 por defecto). |
 | `appCopy` | Lo que devuelve `app_copy_status` en macOS (`{ renamed, old_name, other_copy }`): el aviso de «O2 Cloud ahora se llama Cúmulo» o el de una segunda copia de la app. Por defecto, nada que decir. |
 | `cameraCount` | Cuántas fotos y vídeos tiene Cámara (por defecto, las 557 de `fixture.mjs`): para medir la cuadrícula con una cuenta como la de verdad. |
+| `service` | El servicio de la sesión (`"o2"` por defecto, o `"movistar"`): lo que dice `status` (`service`), y lo que la ventana nombra (CLI 2.3). |
+| `services` | Los servicios en los que el CLI puede iniciar sesión (por defecto `["o2", "movistar"]`, como la 2.3 con `services` en `capabilities`); con `["o2"]` el diálogo de login no ofrece elegir. |
+| `faces` | El reconocimiento de caras (`get_faces`): `on` (por defecto), `off`, `turning_on` o `not_offered`. `set_faces` lo cambia como el CLI (activarlo deja `turning_on`) y rechaza desactivarlo sin `confirmed`; sin él activado, Personas no tiene personas. |
+| `renewing` | La sesión es la del login de app del CLI y ha caducado (`renews_silently`, `session: "expired"`): la app la usa igual, porque la siguiente orden la renueva. |
 | `moveItems` | `{ ruta: n }`: los elementos que tiene esa carpeta al moverla. `move_entries` deja la de más de 1.000 a un trabajo `move_folder` de la cola (en curso), como el backend cuando O2 contesta FOL-1036, y la nombra en `in_parts`; las demás se mueven sin más. |
 
 Y lo que deja en `window.__harness` para el guion:

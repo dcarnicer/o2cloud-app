@@ -181,6 +181,12 @@ pub struct Job {
     /// What a folder move in parts has done so far, to carry on from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_state: Option<crate::move_parts::MoveState>,
+    /// The service of the session it was added with: its folder IDs are that
+    /// account's, so it only runs with a session of that service
+    /// (`commands::other_service_job`). None: O2 Cloud's (a job from before
+    /// 1.1, or added before any `status` said the service).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<crate::service::Service>,
 }
 
 impl Job {
@@ -748,6 +754,7 @@ mod tests {
             partials: Vec::new(),
             conflicts: Vec::new(),
             move_state: None,
+            service: None,
         }
     }
 

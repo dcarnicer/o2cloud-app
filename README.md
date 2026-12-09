@@ -3,7 +3,7 @@
 <h1 align="center">Cúmulo</h1>
 
 <p align="center">
-  <b>A desktop client for O2 Cloud.</b><br>
+  <b>A desktop client for O2 Cloud and Movistar Cloud (experimental).</b><br>
   macOS · Windows · Linux<br>
   <a href="README.es.md">Leer en español</a>
 </p>
@@ -29,9 +29,13 @@ It is built with Tauri 2 and Rust on top of
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), which it
 includes. Up to 0.5.6 it was called «O2 Cloud». The interface is in Spanish.
 
-**Only O2 Cloud accounts.** Movistar Cloud is a separate Telefónica service,
-with its own accounts and servers, and the CLI only connects to O2 Cloud, so
-Cúmulo can't sign in to Movistar Cloud.
+**Movistar Cloud, experimental.** Since 1.1 (CLI 2.3.0) Cúmulo can also sign
+in to Movistar Cloud, Telefónica's same platform with its own accounts and
+servers: choose it in the login dialog. It is experimental: the CLI's author
+has tried it with a real account, but it hasn't been tried with Cúmulo yet.
+If you use it, tell us how it goes in
+[o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or
+in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
 
 ## What it does
 
@@ -41,7 +45,9 @@ Cúmulo can't sign in to Movistar Cloud.
   copy on O2's side (nothing is downloaded), and pin folders to the sidebar.
 - **Photos.** Cámara gathers what your phone syncs and what you upload from
   Fotos in a grid by month, with a rail of years. O2's Momentos, Lugares (on a
-  map) and Personas (with faces), and slideshows. On macOS, upload straight from
+  map) and Personas (with faces; face recognition turned on or off from
+  Ajustes, with a warning before it deletes the people), and slideshows. On
+  macOS, upload straight from
   the Photos library, iCloud originals included, skipping what is already in O2.
 - **Music and documents.** Música by title, artist and album, with covers and a
   player across the window (media keys too). Documentos lists every document
@@ -208,7 +214,7 @@ Issues and pull requests are welcome: see
 
 ## Trademarks
 
-O2 Cloud is a trademark of Telefónica. Cúmulo is an
+O2 Cloud and Movistar Cloud are trademarks of Telefónica. Cúmulo is an
 unofficial client, not affiliated with, endorsed by or supported by Telefónica,
 O2, Movistar or Synchronoss. It uses the same unofficial API as the CLI, and the
 service can change at any time. Use it only with your own account and in

@@ -41,13 +41,15 @@ Tested on macOS 27 (Apple Silicon) against a real O2 Spain account:
   was raised for the redesign), so the Photos permission is declared where TCC
   looks for it.
 
-The bundled CLI is now **2.2.1** (JSON schema 2), and the app requires 2.2.1 or
+The bundled CLI is now **2.3.0** (JSON schema 2), and the app requires 2.3.0 or
 later within 2.x; 1.x is no longer supported. The session's secrets now live in
 the system's keychain (see
 [Session and keychain](how-it-works.md#session-and-keychain)). The 0.2.1 macOS
 bundle was smoke-tested (app 0.2.1, CLI 1.3.1 in both slices); the 1.3.1–2.2.0
 account checks are tracked in [`PENDING_TESTS.md`](../PENDING_TESTS.md) (§38
-has the 2.2.0 live tests and the 2.2.1 update).
+has the 2.2.0 live tests and the 2.2.1 update; §39, CLI 2.3.0, Movistar Cloud,
+face recognition and sessions that renew themselves, none of them tried with a
+real account yet).
 
 A smoke on 26 Nov 2026 against the real account passed: `status`/`quota`, root
 and whole-account `ls`, `mkdir`, upload/download/rm, a 25 KB split with join +

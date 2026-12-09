@@ -30,11 +30,11 @@
 }
 
 /* What fills the content between its bars, inset as the rows' text. */
-.content > :is(.warnings, .cards, .map-wrap) {
+.content > :is(.warnings, .faces-notice, .cards, .map-wrap) {
   margin-inline: var(--ui-content-padding-x);
 }
 
-.content > .warnings {
+.content > :is(.warnings, .faces-notice) {
   margin-top: var(--ui-space-2);
 }
 

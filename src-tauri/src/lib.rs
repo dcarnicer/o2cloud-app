@@ -10,6 +10,7 @@ mod move_parts;
 mod photos;
 mod queue;
 mod rename;
+mod service;
 mod sync_dir;
 mod transfer;
 mod types;
@@ -78,6 +79,8 @@ pub fn run() {
             commands::get_session_status,
             commands::login,
             commands::logout,
+            commands::get_faces,
+            commands::set_faces,
             commands::list_dir,
             commands::label_slides,
             commands::music_tracks,

@@ -1689,12 +1689,106 @@ En el Mac, con `tauri dev` y la cuenta real (~46.800 archivos en Cámara):
 - [ ] Documentos: «Ubicación» de cada uno (y Renombrar o Compartir un PDF en partes ya no
       dice «Ábrelo desde su carpeta»).
 
+### 39. CLI 2.3.0, Movistar Cloud (en pruebas), reconocimiento de caras y sesiones que se renuevan solas — 1.1.0 (9 dic 2026)
+
+Lo que trae (decidido por el dueño): el CLI 2.3.0 exigido e incluido; Movistar Cloud
+como servicio experimental en el diálogo de inicio de sesión; el interruptor
+«Reconocimiento de caras» en Ajustes › Personas, con aviso antes de desactivarlo; y las
+sesiones del login de app del CLI, que se renuevan solas, ya no se toman por cerradas al
+caducar.
+
+El CLI 2.3.0 (`RELEASING.md`, «Changing the bundled CLI»), en un directorio temporal
+nuevo:
+
+- [x] Los cuatro archivos que usa la release (macOS arm64 y x86_64, Windows x64, Linux
+      x64 gnu) coinciden con el `SHA256SUMS` de la release y con el `digest` de la API
+      de GitHub, y `gh attestation verify -R danielperez9430/o2cloud-cli` dice de cada
+      uno que lo hizo el flujo de release del CLI desde la etiqueta `v2.3.0` (commit
+      `185e744`).
+- [x] `src-tauri/bin/macos/o2cloud` rehecho con `lipo` (x86_64 y arm64), cada mitad
+      idéntica al binario oficial, sin volver a firmar (en CI se firma); `--version` da
+      2.3.0 y `capabilities --json` trae `faces` y la función `services`.
+- [x] Linux: lo que exige de glibc sin contar las referencias débiles acaba en
+      `GLIBC_2.34` (las de `GLIBC_2.39` siguen siendo débiles): vale para Ubuntu 22.04.
+- [x] `release.yml` con la versión y los hashes de la 2.3.0; `MIN_VERSION = "2.3.0"`.
+
+Comprobado sin cuenta:
+
+- [x] Salidas reales del CLI 2.3.0 grabadas con su propio arnés (servidor simulado,
+      `O2CLOUD_KEYCHAIN=0`, directorios temporales; nunca O2 ni Movistar):
+      `scripts/cli2-fixtures/services.rs`, 23 nuevas en `src-tauri/tests/fixtures/cli2/`
+      (`status` y `login` con `service`, `capabilities` con `services`, los estados de
+      `faces`, `faces on`/`off`, y una sesión de app caducada, renovada y con la
+      renovación rechazada). Dos ejecuciones dan los mismos bytes.
+- [x] `cargo test` (232, 10 en vivo ignorados), sin avisos nuevos de clippy, `npm run
+      build`. Pruebas nuevas: la versión mínima 2.3.0; `status`/`login` con `service`;
+      las URL, la ventana y las cookies del inicio de sesión de cada servicio (las de su
+      propio host, nunca las de `apiseg.telefonica.es`, `t3.movistar.es` ni las del
+      otro servicio); `--service` solo en el login; `faces` y que `faces off` solo lleva
+      `-y` si el usuario lo confirmó; la biblioteca y los trabajos de la cola de cada
+      servicio; y la sesión que se renueva sola (se usa caducada; tras una renovación
+      rechazada, se pide el login).
+- [x] Arnés: cambian solo el diálogo de login (01, 38, 53: la elección del servicio y la
+      descripción «Cliente para O2 Cloud y Movistar Cloud (experimental)») y Ajustes
+      (50-2 a 50-4: la descripción, la sección «Personas» y las líneas de «Sesión»).
+      Nuevas: el login con Movistar Cloud elegido (74), la ventana con sesión de
+      Movistar Cloud y su búsqueda (75), Ajustes › Personas y tras desactivarlo (76),
+      Personas sin reconocimiento de caras y al activarlo (77) y Ajustes con una sesión
+      que se renueva sola (78). `a11y.mjs --baseline`: 0 empeoran; axe sin
+      violaciones en las pantallas nuevas.
+
+Con una cuenta **real de Movistar Cloud** (nadie la ha probado con Cúmulo; el autor del
+CLI sí, con el CLI):
+
+- [ ] Inicio de sesión: elegir «Movistar Cloud (experimental)» abre
+      `micloud.movistar.es/sapi/oauth/pkce/authorize?platform=web&deviceid=web-…`, que
+      lleva a la página de Telefónica para Movistar (`t3.movistar.es`); al terminar, la
+      app toma `JSESSIONID` y `validationKey` de `micloud.movistar.es` y el CLI
+      (`--service movistar login`) los acepta. Si la página se queda en blanco o da un
+      error de CloudFront (el CLI carga antes la portada de `micloud.movistar.es` para
+      tener sesión; la ventana de la app no), anotarlo. Un inicio rechazado acaba en su
+      `ui/html/oauth.html` y la app dice «Movistar Cloud ha rechazado…».
+- [ ] Con la sesión: la raíz, la ruta, el buscador, Ajustes y los avisos dicen Movistar
+      Cloud; listar, miniaturas y vistas previas (la CSP admite `micloud.movistar.es`),
+      Música (que suene), el pase de fotos, Momentos, Lugares, Personas.
+- [ ] Subir y descargar un archivo pequeño y uno de más de 4 GB en partes; subir una
+      carpeta; mover, copiar, compartir, la papelera. Anotar si los límites (4 GB, unas
+      10.000 carpetas, días de la papelera) son los de O2, y los mensajes del CLI que aún
+      digan O2 Cloud.
+- [ ] La biblioteca de subidas: se crea `library-movistar.json` y su carpeta oculta en
+      la cuenta de Movistar; la de O2 (`library.json`) no cambia.
+- [ ] Cerrar sesión y entrar en O2 Cloud (y al revés): la ventana se recarga con la otra
+      cuenta; sus carpetas fijadas; un trabajo de la cola de la otra cuenta falla
+      diciendo de cuál es, y «Reintentar» lo sigue tras volver a entrar en ella.
+- [ ] El reconocimiento de caras en Movistar Cloud (leerlo; activarlo/desactivarlo solo
+      en una cuenta de prueba).
+
+Con una cuenta **real de O2 Cloud**:
+
+- [ ] Sin cambios para O2: el login (ahora con `--service o2`), la ventana y los textos
+      como en 1.0.1.
+- [ ] Ajustes › Personas lee el estado real (`faces`). **Desactivarlo borra las personas
+      y sus nombres en O2 y no se puede deshacer**: probarlo solo en una cuenta de prueba
+      (o no probarlo). Con una cuenta de prueba: desactivar (la confirmación nativa dice
+      lo que borra; «Cancelar» no cambia nada), Personas lo dice con su botón, activar
+      (sale «Activándose»; las personas aparecen al rato).
+- [ ] Una sesión que se renueva sola: hecha con el login de app del CLI en una terminal
+      (`o2cloud login --oauth-client-id … --oauth-client-secret …`, con un cliente que
+      ponga quien prueba; la app nunca lo pide ni lo guarda). Con la sesión caducada
+      (`o2cloud status` dice `expired` y que se renovará), abrir la app: no pide entrar,
+      lista, la cola sigue, y Ajustes dice «Sesión caducada: se renueva sola…» y, tras
+      lo primero que se haga, «Sesión activa» y «Se renueva sola…». Si la renovación
+      falla (el token revocado), la app pide entrar una vez, sin bucle.
+
+En los tres sistemas: arrancar con el CLI 2.3.0 de la release (Linux: en Ubuntu 22.04);
+en macOS, si el llavero pide permiso para el CLI nuevo firmado en CI.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.
 - Borrar los snapshots de prueba de `.o2cloud-gui/library`.
 - Si se quiere dejar la biblioteca vacía, borrar:
-  - `~/Library/Application Support/es.dabi.o2cloud/library.json`
+  - `~/Library/Application Support/es.dabi.o2cloud/library.json` (y `library-movistar.json`, la de Movistar Cloud)
   - `~/Library/Caches/es.dabi.o2cloud/o2cloud/library/`
 - Las carpetas de prueba en la papelera cuentan para el límite de 10.000: borrarlas
   para siempre (Papelera de la app, o `o2cloud trash rm folder:<id>`).

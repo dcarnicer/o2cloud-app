@@ -1,7 +1,7 @@
 [package]
 name = "o2cloud-app"
 version = "1.0.1"
-description = "Cliente para O2 Cloud"
+description = "Cliente para O2 Cloud y Movistar Cloud (experimental)"
 authors = ["dabi"]
 edition = "2024"
 

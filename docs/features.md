@@ -1,6 +1,6 @@
 # Features in detail
 
-What Cúmulo 1.0 does, area by area. The short version is in the
+What Cúmulo 1.1 does, area by area. The short version is in the
 [README](../README.md); how it works underneath (the CLI, files in parts, the
 queue, the session) is in [how-it-works.md](how-it-works.md).
 
@@ -60,9 +60,18 @@ The interface is in Spanish; labels are quoted as they appear in it
 - Log in and out through O2's own login window: phone number and SMS code. The
   CLI validates the session and keeps it, its secrets in the system's keychain
   ([Session and keychain](how-it-works.md#session-and-keychain)).
+- **O2 Cloud or Movistar Cloud (experimental).** Since 1.1 the login dialog
+  asks which: «O2 Cloud» (the default) or «Movistar Cloud (experimental)»,
+  whose login page opens instead, and remembers the choice. Once logged in,
+  everything that names the service says the session's (the sidebar's root,
+  the path bar, the search, Ajustes, the messages). Movistar Cloud has been
+  tried by the CLI's author with a real account, not yet with Cúmulo
+  ([O2 Cloud and Movistar Cloud](how-it-works.md#o2-cloud-and-movistar-cloud)).
 - A session that ends (O2 ends web sessions after a while without use) is
   noticed and the app asks to log in again; the transfer queue pauses until
-  then and carries on afterwards.
+  then and carries on afterwards. A session of the CLI's app login, which
+  renews itself, isn't asked for again when it expires: the next thing done
+  renews it, and only if that fails does the app ask to log in.
 
 ## Files and folders
 
@@ -261,6 +270,15 @@ and folders onto the window.
   the cover where O2 says the face is (CLI 2.1's `face`). A moment or a place
   plays as a slideshow («Ver como pase»: 5 s per photo, keyboard controls,
   optional CC0 piano music).
+- <a id="personas"></a>**Face recognition** (since 1.1, CLI 2.3's `faces`):
+  O2 groups photos by person only with it on. Ajustes › «Personas» has the
+  «Reconocimiento de caras» switch. Turning it on starts it, and while O2 goes
+  through the photos Personas says so. Turning it off first asks, in a native
+  confirmation, because O2 then deletes the people it found and the names
+  given to them (that can't be undone: turned on again, it has to find them
+  again and they have to be named again). When it is off, Personas says so,
+  with «Activar el reconocimiento de caras»; where O2 doesn't offer it to the
+  account, Ajustes says that and the switch is disabled.
 - **Subir desde Fotos (macOS):** a view of the Photos library lists its videos,
   photos or both; filters by name, type, album, favourites, date range and size
   (including «más de 4 GB»); loads thumbnails and pages of 300; marks what is
@@ -327,7 +345,9 @@ How it matches files, and its limits:
   `.zip` with the version, the system, the settings without keys and the logs of
   its last runs, with file and folder names replaced. Nothing is sent; review it
   and attach it to an issue.
-- **Biblioteca de subidas**, **Sesión** and **Atajos de teclado**.
+- **Biblioteca de subidas**, **Personas** (face recognition, above),
+  **Sesión** (active, or expired and renewing itself; the service; the phone
+  and the space) and **Atajos de teclado**.
 
 ## Updates
 

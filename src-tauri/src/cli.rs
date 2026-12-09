@@ -1,7 +1,7 @@
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -91,8 +91,17 @@ pub const MANAGED_UPDATES: bool = !cfg!(target_os = "macos");
 /// on the first run, after which a 0.5.x app (CLI 1.x) can't read it. The
 /// app doesn't set `O2CLOUD_KEYCHAIN`, so one the user set (`0`: all in
 /// `auth.json`, e.g. on a machine without a keychain) still applies.
+///
+/// The service (O2 Cloud or Movistar Cloud, CLI 2.3) is the session's: the
+/// app says it once, with `--service` at the login, and every later run
+/// takes it from the session. An `O2CLOUD_SERVICE` in the environment the
+/// app was started from would make every run ask for another service than
+/// the session's (and so refuse it), so it isn't passed on. (`service` in
+/// the CLI's `config.toml` would do the same; the docs say so.)
 pub fn command(path: impl AsRef<Path>) -> std::process::Command {
-    std::process::Command::new(path.as_ref())
+    let mut command = std::process::Command::new(path.as_ref());
+    command.env_remove("O2CLOUD_SERVICE");
+    command
 }
 
 /// `command`, without a console window on Windows: for the quick runs
@@ -111,6 +120,30 @@ fn hidden_command(path: &Path) -> std::process::Command {
 /// Returned when O2 no longer accepts the stored session. The frontend opens
 /// the app's login window when it sees this.
 pub const SESSION_EXPIRED: &str = "La sesión de O2 ha caducado. Vuelve a iniciar sesión.";
+
+/// A CLI run said the session ended (`session_expired`, `not_logged_in`,
+/// `auth_failed`, or the CLI going for its login window) since the last
+/// login or `status` that found it active. For a session that renews itself
+/// (the CLI's app login), whose `status` says `expired` until a command
+/// renews it, this is the renewal failing: from then on it counts as ended
+/// (`commands::session_status`) until a login, or a `status` that finds it
+/// active again.
+static SESSION_ENDED: AtomicBool = AtomicBool::new(false);
+
+/// A run said the session ended (see `SESSION_ENDED`).
+pub fn note_session_ended() {
+    SESSION_ENDED.store(true, Ordering::SeqCst);
+}
+
+/// Whether one did since the session was last found active.
+pub fn session_ended_since_active() -> bool {
+    SESSION_ENDED.load(Ordering::SeqCst)
+}
+
+/// A login, or a `status` that found the session active.
+pub fn note_session_active() {
+    SESSION_ENDED.store(false, Ordering::SeqCst);
+}
 
 /// Any authenticated command opens the CLI's own login window when the session
 /// has expired. That window crashes on macOS 27 when it loses key, and the app
@@ -1014,6 +1047,7 @@ async fn run_inner(
                     running.kill().await;
                     let _ = drain_stream(out_task).await;
                     let _ = drain_stream(err_task).await;
+                    note_session_ended();
                     return Err(SESSION_EXPIRED.into());
                 }
                 // The stderr stream ended normally: stop watching it.
@@ -1034,6 +1068,7 @@ async fn run_inner(
     // If the CLI announced a login window and exited before the select could
     // stop it, treat the command as an expired session anyway.
     if matches!(login_rx.try_recv(), Ok(())) {
+        note_session_ended();
         return Err(SESSION_EXPIRED.into());
     }
     let stdout = drain_stream(out_task).await?;
@@ -1733,6 +1768,21 @@ mod tests {
         assert!(!sets_keychain(&hidden_command(Path::new("o2cloud"))));
         let tokio = tokio::process::Command::from(command("o2cloud"));
         assert!(!sets_keychain(tokio.as_std()));
+    }
+
+    #[test]
+    fn every_run_takes_the_service_from_the_session() {
+        // No `O2CLOUD_SERVICE` of the environment reaches the CLI: the
+        // service is said at the login (`--service`) and kept by the session.
+        let unsets_service = |command: &std::process::Command| {
+            command
+                .get_envs()
+                .any(|(k, v)| k == "O2CLOUD_SERVICE" && v.is_none())
+        };
+        assert!(unsets_service(&command("o2cloud")));
+        assert!(unsets_service(&hidden_command(Path::new("o2cloud"))));
+        let tokio = tokio::process::Command::from(command("o2cloud"));
+        assert!(unsets_service(tokio.as_std()));
     }
 
     fn exit(code: i32, stdout: &str, stderr: &str) -> CliExit {

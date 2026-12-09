@@ -263,3 +263,30 @@ button.crumb:hover {
 :where(.content[data-below~="480"]) .toolbar-btn-chevron {
   display: none;
 }
+
+/* Personas sin personas por el reconocimiento de caras: desactivado (con el
+   botón que lo activa), buscando todavía, o no ofrecido. Un aviso tranquilo,
+   no de advertencia: no es un fallo. */
+.faces-notice {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  flex-wrap: wrap;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface-sunken);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.faces-notice-icon {
+  flex: 0 0 auto;
+  color: var(--ui-text-secondary);
+}
+
+.faces-notice-text {
+  flex: 1 1 16rem;
+  margin: 0;
+}

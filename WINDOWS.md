@@ -13,7 +13,7 @@ que dependen del sistema operativo.
 - Tauri 2.12.5 y WebView2 Runtime.
 - CLI `o2cloud 0.8.0` de [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli) (`o2cloud-x86_64-pc-windows-msvc.zip`).
 
-> Nota posterior: la app exige e incluye la **2.2.1** (esquema 2 del JSON);
+> Nota posterior: la app exige e incluye la **2.3.0** (esquema 2 del JSON);
 > la 1.x ya no sirve. Desde la 2.0 el CLI guarda los secretos de la sesión en
 > el Administrador de credenciales de Windows y el resto en
 > `%APPDATA%\o2cli\auth.json`; la primera ejecución de una 2.x mueve
@@ -21,7 +21,7 @@ que dependen del sistema operativo.
 > pide volver a entrar. `O2CLOUD_KEYCHAIN=0` lo deja todo en `auth.json`. Las
 > pruebas de este documento se hicieron con 0.8.0; la actualización y las
 > pasadas de humo con 0.12.0 y 1.2.1 están en `PENDING_TESTS.md`; las de
-> 1.3.1 a 2.2.1 están pendientes (§38, con el paso de «O2 Cloud» a Cúmulo).
+> 1.3.1 a 2.3.0 están pendientes (§38, con el paso de «O2 Cloud» a Cúmulo, y §39).
 
 Las pruebas se hicieron con una cuenta real de O2 España, además de con un CLI
 simulado. Se probaron compilación, tests, arranque, instaladores, descarga del
@@ -107,7 +107,7 @@ también se omiten los que tienen el atributo *hidden* o *system* (`desktop.ini`
 - No se añade el binario de Windows al repositorio. En el primer arranque de una
   compilación local, si no hay CLI, la app abre Ajustes y **Buscar
   actualización** descarga, extrae y prueba el binario publicado por
-  `o2cloud-cli`. Los instaladores de las releases sí lo llevan (la 2.2.1), con
+  `o2cloud-cli`. Los instaladores de las releases sí lo llevan (la 2.3.0), con
   `tauri.windows.release.conf.json`.
 - La extracción `.zip`, la comprobación de `--version` y el guardado en
   `%APPDATA%\es.dabi.o2cloud\cli\` se probaron de extremo a extremo: la app
@@ -295,6 +295,6 @@ Las comprobaciones, en `PENDING_TESTS.md` §38.
 - Los instaladores no están firmados; SmartScreen puede avisar.
 - Las compilaciones locales no incluyen el binario de Windows: la primera vez
   hay que descargarlo desde Ajustes o definir `O2CLOUD_CLI`. Los instaladores
-  de las releases sí lo incluyen (la 2.2.1).
+  de las releases sí lo incluyen (la 2.3.0).
 - Las descargas pueden guardarse con un nombre ligeramente distinto si el nombre
   original usa caracteres que Windows prohíbe.

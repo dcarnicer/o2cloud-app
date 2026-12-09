@@ -249,6 +249,18 @@ interface SessionStatus {
   session: string | null;
   renews_silently: boolean;
   storage: StorageSpace | null;
+  /** The service the stored session is for (CLI 2.3); null logged out. */
+  service?: ServiceId | null;
+  /** The services the CLI can log in to: Movistar Cloud too with CLI 2.3. */
+  services?: ServiceId[];
+}
+
+/** Face recognition (`FacesState`, types.rs; `o2cloud faces --json`): `on`,
+ * `off`, `turning_on`, `not_offered`, or the service's own word. */
+interface FacesState {
+  state: string;
+  status: string;
+  changed: boolean | null;
 }
 
 /** A folder pinned to the sidebar (`PinnedFolder`, types.rs): its ID, and
@@ -257,6 +269,9 @@ interface PinnedFolder {
   id: number;
   name: string;
   path: string;
+  /** The service of its account (folder IDs are each account's); none for
+   * O2 Cloud's, as every pin from before 1.1. */
+  service?: ServiceId;
 }
 
 interface Settings {
@@ -448,6 +463,108 @@ const TRASH_VIEW = "trash";
 const SHARES_VIEW = "shares";
 const TRASH: Crumb = { id: null, name: "Papelera", path: "/", virtual: TRASH_VIEW };
 const SHARES: Crumb = { id: null, name: "Enlaces compartidos", path: "/", virtual: SHARES_VIEW };
+
+// ---------- The service: O2 Cloud, or Movistar Cloud (experimental) ----------
+//
+// CLI 2.3 logs in to either. The session remembers which, and `status` says
+// it; the login dialog chooses one. Every text that names the service
+// follows it; the app's own name (Cúmulo) and the CLI's («CLI de O2 Cloud»,
+// o2cloud) don't.
+
+type ServiceId = "o2" | "movistar";
+const SERVICES: readonly ServiceId[] = ["o2", "movistar"];
+const SERVICE_NAMES: Record<ServiceId, string> = { o2: "O2 Cloud", movistar: "Movistar Cloud" };
+/** The last service logged in to, or chosen to log in to. */
+const SERVICE_STORAGE = "o2cloud.service";
+/** The service the texts name: the session's; logged out, the last one used
+ * or chosen (O2 Cloud the first time). */
+let currentService: ServiceId = loadChoice(SERVICE_STORAGE, SERVICES, "o2");
+ROOT.name = serviceName();
+
+function serviceName(service: ServiceId = currentService): string {
+  return SERVICE_NAMES[service];
+}
+
+/** How the shorter texts name it («ya está en O2»): O2, as always, for O2
+ * Cloud; Movistar Cloud by its whole name («Movistar» alone is the company). */
+function serviceShort(): string {
+  return currentService === "o2" ? "O2" : serviceName();
+}
+
+/** Its name where it is chosen or described: Movistar Cloud is experimental. */
+function serviceLabel(service: ServiceId = currentService): string {
+  return service === "movistar" ? "Movistar Cloud (experimental)" : serviceName(service);
+}
+
+/** A message of the backend or the CLI, which say O2 Cloud's name («O2 no
+ * acepta…»), as the session's service. Names of files and folders, in «»,
+ * stay as they are. */
+function forService(text: string): string {
+  if (currentService === "o2" || !text.includes("O2")) return text;
+  const name = serviceName();
+  return text
+    .split(/(«[^»]*»)/)
+    .map((part, index) => (index % 2 ? part : part.replace(/\bO2 Cloud\b/g, name).replace(/\bO2\b/g, name)))
+    .join("");
+}
+
+/** Whether something of the account has been on screen since the window
+ * loaded: a session of another service then loads it again (`noteService`). */
+let accountShown = false;
+
+/** The texts name `service` from now on. */
+function setService(service: ServiceId) {
+  saveChoice(SERVICE_STORAGE, service);
+  if (service === currentService) return;
+  currentService = service;
+  applyServiceTexts();
+}
+
+/** What a status says of the service. Another account's than the one on
+ * screen (a login to the other service) loads the window again: nothing
+ * listed, no thumbnail, no pin of the first stays. True when it does. */
+function noteService(status: SessionStatus | null): boolean {
+  const service = status?.service;
+  if (!service || !SERVICES.includes(service)) return false;
+  if (service !== currentService && accountShown) {
+    saveChoice(SERVICE_STORAGE, service);
+    window.location.reload();
+    return true;
+  }
+  setService(service);
+  return false;
+}
+
+/** The words index.html has in each text node that names the service. */
+const serviceOriginals = new WeakMap<Text, string>();
+
+/** The window's texts that name the service, after it changes (and once at
+ * the start, for the one remembered). */
+function applyServiceTexts() {
+  ROOT.name = serviceName();
+  document.documentElement.dataset.service = currentService;
+  // index.html's texts that name O2 (`data-service-names`), as written
+  // there for O2 Cloud and in the other service's words otherwise. Their
+  // text stays whole (no element per name): the same rendering as ever.
+  for (const el of document.querySelectorAll<HTMLElement>("[data-service-names]")) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const original = serviceOriginals.get(node) ?? node.data;
+      serviceOriginals.set(node, original);
+      const text = forService(original);
+      if (node.data !== text) node.data = text;
+    }
+  }
+  const name = serviceName();
+  const search = $("#search") as HTMLInputElement;
+  search.placeholder = `Buscar en ${name}`;
+  search.setAttribute("aria-label", `Buscar en ${name}`);
+  // Windows and Linux say «toda la cuenta» (applyPlatformLabels).
+  if (IS_MAC) $("#search-label").title = `Buscar en esta carpeta (⌘F); Intro busca en todo ${name}`;
+  renderPlaces();
+  renderPathbar();
+}
+
 const PAGE = 500;
 const PHOTO_PAGE = 300;
 /** O2's per-file limit; the Photos view can filter to the files that hit it. */
@@ -605,6 +722,8 @@ function toast(
   timeout = 5000,
   action?: ToastAction,
 ): () => void {
+  // An error is often the backend's or the CLI's, which name O2.
+  if (type === "error") message = forService(message);
   const container = $("#toast-container");
   const el = document.createElement("div");
   el.className = `toast ${type}`;
@@ -734,8 +853,39 @@ function setLoginStatus(message: string, type: "info" | "error" = "info") {
   el.className = `login-status ${type === "error" ? "error" : ""}`;
 }
 
+/** The service chosen in the login dialog. */
+function loginChoice(): ServiceId {
+  const checked = document.querySelector<HTMLInputElement>('input[name="login-service"]:checked');
+  const value = checked?.value as ServiceId | undefined;
+  return value && SERVICES.includes(value) && !$("#login-service").classList.contains("hidden") ? value : "o2";
+}
+
+/** The login dialog's title and help, for the service chosen. */
+function renderLoginChoice() {
+  const service = loginChoice();
+  setText($("#login-service-name"), serviceName(service));
+  $("#login-help").textContent =
+    service === "movistar"
+      ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
+      : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. La sesión dura aproximadamente 24 horas.";
+}
+
 function showLoginModal() {
-  $("#login-modal").classList.remove("hidden");
+  const modal = $("#login-modal");
+  if (modal.classList.contains("hidden")) {
+    // Movistar Cloud only with a CLI that has it. Chosen: the service of the
+    // session that ended, or the one used or chosen last (O2 Cloud at first).
+    const offered = state.session?.services?.includes("movistar") ?? false;
+    $("#login-service").classList.toggle("hidden", !offered);
+    const chosen: ServiceId = offered
+      ? (state.session?.service ?? loadChoice(SERVICE_STORAGE, SERVICES, currentService))
+      : "o2";
+    for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="login-service"]')) {
+      radio.checked = radio.value === chosen;
+    }
+    renderLoginChoice();
+  }
+  modal.classList.remove("hidden");
   setLoginStatus("");
 }
 
@@ -746,6 +896,8 @@ function hideLoginModal() {
 function showSettings() {
   populateSettings();
   $("#settings-modal").classList.remove("hidden");
+  // Face recognition as it is now: it may have changed on the website.
+  void loadFaces();
 }
 
 function hideSettings() {
@@ -929,8 +1081,28 @@ let settingsLoaded = false;
 /** What Papelera has, for its count in the sidebar (null: not known yet). */
 let trashCount: number | null = null;
 
+/** The pinned folders of the session's service: folder IDs are each
+ * account's (a pin from before 1.1 is O2 Cloud's). */
 function pinnedFolders(): PinnedFolder[] {
+  return (state.settings.pinned_folders ?? []).filter((pin) => (pin.service ?? "o2") === currentService);
+}
+
+/** Every pin, of every service: what Settings keeps. */
+function allPins(): PinnedFolder[] {
   return state.settings.pinned_folders ?? [];
+}
+
+/** `pins` (the session's service's) with the other services' kept. O2
+ * Cloud's say no service, as before 1.1. */
+function withOtherPins(pins: PinnedFolder[]): PinnedFolder[] {
+  const service = currentService === "o2" ? undefined : currentService;
+  const others = allPins().filter((pin) => (pin.service ?? "o2") !== currentService);
+  const mine = pins.map((pin): PinnedFolder => {
+    const copy: PinnedFolder = { id: pin.id, name: pin.name, path: pin.path };
+    if (service) copy.service = service;
+    return copy;
+  });
+  return [...others, ...mine];
 }
 
 function pinOf(id: number | null | undefined): PinnedFolder | undefined {
@@ -1211,14 +1383,14 @@ function showPlaceMenu(place: Place, x: number, y: number, returnFocus?: HTMLEle
 /** Save the pinned folders (with the rest of the settings as they are),
  * and show them at once. */
 async function savePins(pins: PinnedFolder[]) {
-  const before = pinnedFolders();
-  state.settings = { ...state.settings, pinned_folders: pins };
+  const before = allPins();
+  state.settings = { ...state.settings, pinned_folders: withOtherPins(pins) };
   renderPlaces();
   updatePinButtons();
   try {
     const saved = await invoke<Settings>("save_settings", { settings: state.settings });
     // A backend from before 1.0 doesn't keep them: until it restarts, ours.
-    state.settings = { ...saved, pinned_folders: saved.pinned_folders ?? pinnedFolders() };
+    state.settings = { ...saved, pinned_folders: saved.pinned_folders ?? allPins() };
   } catch (error) {
     state.settings = { ...state.settings, pinned_folders: before };
     renderPlaces();
@@ -1406,10 +1578,10 @@ function renderPathbar() {
   renderSearchScope();
   const kinds: Record<string, string> = { "media:music": "Música", "media:documents": "Documentos" };
   $("#drop-text").textContent = kinds[crumb.virtual ?? ""]
-    ? `Suelta para subir a O2 Cloud: aparecerá en ${kinds[crumb.virtual!]}`
+    ? `Suelta para subir a ${serviceName()}: aparecerá en ${kinds[crumb.virtual!]}`
     : groupedView() === "labels"
       ? "Aquí no se puede subir"
-      : `Suelta para subir a ${crumb.virtual ? "O2 Cloud" : crumb.name}`;
+      : `Suelta para subir a ${crumb.virtual ? serviceName() : crumb.name}`;
 }
 
 /** Where you have been, for ‹ and › (⌘[ and ⌘]), as in Finder; the up
@@ -1975,7 +2147,7 @@ function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: 
   deleted.textContent = formatDate(item.deleted);
   const expires = cell("col-added");
   expires.textContent = expiresIn(item.expires);
-  if (item.expires) expires.title = `O2 lo borra para siempre el ${formatDate(item.expires)}`;
+  if (item.expires) expires.title = `${serviceShort()} lo borra para siempre el ${formatDate(item.expires)}`;
   const actions = cell("col-actions");
   const box = document.createElement("div");
   box.className = "row-actions";
@@ -2188,7 +2360,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     // «Ubicación»: the folder it is in, as a search's results say it.
     const where = cell("col-path");
     const folder = entry.kind === "file" ? (entry.file.folder_path ?? null) : null;
-    where.textContent = folder == null ? "—" : folder === "/" ? "O2 Cloud" : folder.replace(/^\//, "");
+    where.textContent = folder == null ? "—" : folder === "/" ? serviceName() : folder.replace(/^\//, "");
     where.title = folder ?? "";
     tr.append(check, nameCell, where, sizeCell, dateCell, addedCell, actionsCell);
     return tr;
@@ -2231,8 +2403,11 @@ function markPlayingRows() {
 }
 
 function renderWarnings() {
+  // Personas says why it may be empty: face recognition off, or on its way.
+  if (currentCrumb().virtual === PEOPLE.virtual && faces == null && !facesError) void loadFaces();
+  renderFacesNotice();
   const box = $("#warnings");
-  const warnings = state.listing?.warnings ?? [];
+  const warnings = (state.listing?.warnings ?? []).map(forService);
   box.replaceChildren();
   box.classList.toggle("hidden", !warnings.length);
   if (!warnings.length) return;
@@ -2363,7 +2538,7 @@ function renderTableHead() {
     const sort = th.querySelector<HTMLButtonElement>(".sort");
     const target = sort ?? th;
     if (target.textContent !== label) target.textContent = label;
-    if (sort) sort.title = COLUMN_TITLES[`${kind}:${column}`] ?? "";
+    if (sort) sort.title = forService(COLUMN_TITLES[`${kind}:${column}`] ?? "");
     return !!label;
   });
   if (cells.length !== row.children.length || cells.some((th, index) => row.children[index] !== th)) {
@@ -2457,7 +2632,7 @@ function renderListing() {
   // Papelera's rules, above its list.
   const days = listing?.trash?.trash_expiry_minutes ? Math.round(listing.trash.trash_expiry_minutes / 1440) : null;
   const rules = $("#viewbar-text");
-  setText(rules, listing?.trash?.items.length && days ? `O2 borra para siempre lo que lleva ${days} días en la papelera.` : "");
+  setText(rules, listing?.trash?.items.length && days ? `${serviceShort()} borra para siempre lo que lleva ${days} días en la papelera.` : "");
   rules.title = listing?.trash ? "Sus carpetas cuentan para el límite de unas 10.000 carpetas por cuenta." : "";
   updateSelection();
   renderLabelViews();
@@ -2489,13 +2664,13 @@ function renderAlbumHeader(entries: Entry[]) {
 /** What an empty view says: its title and a hint. */
 function emptyTexts(view: string): [string, string] {
   if (view.startsWith(SEARCH)) {
-    return [`Nada en O2 Cloud se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre."];
+    return [`Nada en ${serviceName()} se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre."];
   }
   switch (view) {
     case TRASH_VIEW:
       return [
         "La papelera está vacía.",
-        "Lo que muevas a la papelera se queda aquí hasta que O2 lo borre para siempre.",
+        `Lo que muevas a la papelera se queda aquí hasta que ${serviceShort()} lo borre para siempre.`,
       ];
     case SHARES_VIEW:
       return [
@@ -2503,15 +2678,19 @@ function emptyTexts(view: string): [string, string] {
         "Comparte una con clic derecho › Compartir enlace…. Los enlaces a archivos sueltos no se listan.",
       ];
     case "labels:moments":
-      return ["O2 no ha creado momentos todavía.", "Los crea a partir de las fechas de tus fotos."];
+      return [`${serviceShort()} no ha creado momentos todavía.`, "Los crea a partir de las fechas de tus fotos."];
     case "labels:places":
-      return ["Ningún lugar todavía.", "O2 agrupa las fotos que tienen ubicación GPS."];
+      return ["Ningún lugar todavía.", `${serviceShort()} agrupa las fotos que tienen ubicación GPS.`];
     case "labels:people":
-      return ["Ninguna persona.", "O2 las agrupa si activas el reconocimiento facial en su web."];
+      return faces?.state === "off"
+        ? ["Ninguna persona.", "El reconocimiento de caras está desactivado."]
+        : faces?.state === "turning_on"
+          ? ["Ninguna persona todavía.", `${serviceShort()} está buscando caras en tus fotos.`]
+          : ["Ninguna persona.", `${serviceShort()} las agrupa con el reconocimiento de caras (Ajustes › Personas).`];
     case "media:music":
-      return ["No hay música en O2 Cloud.", "Usa «Subir»: aparecerá aquí en unos segundos."];
+      return [`No hay música en ${serviceName()}.`, "Usa «Subir»: aparecerá aquí en unos segundos."];
     case "media:documents":
-      return ["No hay documentos en O2 Cloud.", "Usa «Subir»: aparecerán aquí en unos segundos."];
+      return [`No hay documentos en ${serviceName()}.`, "Usa «Subir»: aparecerán aquí en unos segundos."];
     default:
       if (view.startsWith(MUSIC_FOLDER)) {
         return ["No hay canciones en esta carpeta.", "Puede que se hayan movido o borrado."];
@@ -2520,7 +2699,7 @@ function emptyTexts(view: string): [string, string] {
         return ["No hay canciones en este álbum.", "Puede que se hayan borrado o cambiado sus etiquetas."];
       }
       return view.startsWith("label:")
-        ? ["No hay fotos aquí.", "O2 puede haberlas quitado de este grupo."]
+        ? ["No hay fotos aquí.", `${serviceShort()} puede haberlas quitado de este grupo.`]
         : ["Esta carpeta está vacía.", "Arrastra archivos aquí o usa «Subir»."];
   }
 }
@@ -2765,7 +2944,7 @@ async function showViewerFile() {
   if (generation !== viewer.generation) return;
   const url = thumbnail?.preview ?? thumbnail?.thumbnail;
   if (!url) {
-    empty.textContent = "O2 no tiene vista previa de este archivo (o aún lo está procesando).";
+    empty.textContent = `${serviceShort()} no tiene vista previa de este archivo (o aún lo está procesando).`;
     return;
   }
   image.onload = () => {
@@ -2991,7 +3170,7 @@ function photoGroups(uploads: UploadCell[], entries: Entry[]): GridGroup[] {
   const groups: GridGroup[] = [];
   if (uploads.length) {
     const videos = uploads.filter((cell) => VIDEO_NAME.test(cell.job.name)).length;
-    groups.push({ key: "uploads", label: "Subiendo a O2 Cloud", meta: photosText(uploads.length, videos), rail: "", count: uploads.length });
+    groups.push({ key: "uploads", label: `Subiendo a ${serviceName()}`, meta: photosText(uploads.length, videos), rail: "", count: uploads.length });
   }
   const months: { group: GridGroup; videos: number }[] = [];
   let lastYear = "";
@@ -4011,7 +4190,7 @@ async function loadTracks(): Promise<boolean> {
   if (!tracks.length) {
     toast(
       trackSource.kind === "ids"
-        ? "O2 no trata estas canciones como música (por ejemplo .flac u .ogg), así que no se pueden escuchar aquí. Descárgalas para oírlas."
+        ? `${serviceShort()} no trata estas canciones como música (por ejemplo .flac u .ogg), así que no se pueden escuchar aquí. Descárgalas para oírlas.`
         : "No hay música que reproducir.",
       "info",
       8000,
@@ -4038,7 +4217,7 @@ async function playFile(file?: LogicalFile) {
     toast(
       inMusic()
         ? "Esta canción aún no se puede reproducir. Prueba en unos segundos."
-        : "O2 no trata este archivo como música (por ejemplo .flac u .ogg), o lo acabas de subir. Descárgalo para oírlo, o prueba en unos segundos.",
+        : `${serviceShort()} no trata este archivo como música (por ejemplo .flac u .ogg), o lo acabas de subir. Descárgalo para oírlo, o prueba en unos segundos.`,
       "info",
       8000,
     );
@@ -4071,7 +4250,7 @@ function playTrack(index: number) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: trackTitle(track),
       artist: track.artist ?? "",
-      album: track.album ?? "O2 Cloud",
+      album: track.album ?? serviceName(),
     });
   }
 }
@@ -5228,14 +5407,14 @@ function updateItemView(view: ItemView, model: ActivityItem) {
     if (view.bar.getAttribute("aria-valuetext") !== bar.text) view.bar.setAttribute("aria-valuetext", bar.text);
     if (view.bar.getAttribute("aria-label") !== bar.label) view.bar.setAttribute("aria-label", bar.label);
   }
-  setText(view.meta, model.meta ?? "");
+  setText(view.meta, forService(model.meta ?? ""));
   show(view.meta, !!model.meta);
 
   const expanded = expandedItems.has(model.key);
-  setText(view.msg, model.msg ?? "");
+  setText(view.msg, forService(model.msg ?? ""));
   show(view.msg, !!model.msg);
   view.msg.classList.toggle("expanded", expanded);
-  setText(view.details, model.details ?? "");
+  setText(view.details, forService(model.details ?? ""));
   show(view.details, expanded && !!model.details);
 
   // «Detalles» when there is more than the two lines show; open, the rest
@@ -5356,7 +5535,7 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
       ...base,
       icon: "loader-circle",
       spin: true,
-      meta: "Confirmando con O2",
+      meta: `Confirmando con ${serviceShort()}`,
       msg: `Enviado entero (${formatSize(item.bytes_total)}). ${o2Says || "O2 tarda unos minutos en confirmar los archivos grandes."}`,
     };
   }
@@ -5454,12 +5633,12 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
       icon: "copy",
       tone: "warning",
       name,
-      msg: job.message || `${plural(count, "archivo tiene", "archivos tienen")} otra versión en O2: elige qué hacer.`,
+      msg: job.message || `${plural(count, "archivo tiene", "archivos tienen")} otra versión en ${serviceShort()}: elige qué hacer.`,
       details: job.conflicts.map((conflict) => conflict.name).join(", "),
       action: {
         label: "Elegir…",
         name: `Elegir qué hacer con ${plural(count, "archivo", "archivos")} de ${name}`,
-        title: "Qué hacer con los archivos que O2 tiene en otra versión",
+        title: `Qué hacer con los archivos que ${serviceShort()} tiene en otra versión`,
         busy: askingConflicts.has(job.id),
         run: () => {
           if (askingConflicts.has(job.id)) return;
@@ -5501,7 +5680,7 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
       name: `Reintentar ${what} de ${name}`,
       title:
         failedJob.spec.kind === "upload_path" && view.files.has(item.id)
-          ? "Vuelve a subir la carpeta: lo que ya está en O2 se salta"
+          ? `Vuelve a subir la carpeta: lo que ya está en ${serviceShort()} se salta`
           : failedJob.spec.kind === "move_folder"
             ? "Sigue moviendo lo que quede en la carpeta"
             : "",
@@ -5870,7 +6049,7 @@ function renderActivityTotals(view: ActivityView) {
     setParts(dom.main, [key, strong("Esperando a que inicies sesión")]);
     const what = [pending, bytes].filter(Boolean).join(", ");
     setParts(dom.sub, [
-      `La sesión de O2 ha caducado. ${what ? `La cola (${what}) seguirá sola al volver a entrar.` : "Inicia sesión para seguir."}`,
+      `La sesión de ${serviceShort()} ha caducado. ${what ? `La cola (${what}) seguirá sola al volver a entrar.` : "Inicia sesión para seguir."}`,
     ]);
   } else if (queuePaused) {
     setParts(dom.main, [strong("En pausa"), pending ? ` · ${[pending, bytes].filter(Boolean).join(", ")}` : ""]);
@@ -5890,7 +6069,7 @@ function renderActivityTotals(view: ActivityView) {
     if (!sub.length) {
       add(
         view.running.some(confirmingWithO2)
-          ? "Esperando a que O2 confirme lo enviado"
+          ? `Esperando a que ${serviceShort()} confirme lo enviado`
           : view.running.some((item) => item.bytes_total > 0)
             ? "Calculando…"
             : view.running.length
@@ -6083,7 +6262,7 @@ function renderActivitySummary(view: ActivityView) {
   if (queuePaused === "session") {
     setActivityLine("status", "key-round", "warning", "Sesión caducada", "", "La cola espera: inicia sesión y seguirá donde estaba");
   } else if (status.dataset.action) {
-    setActivityLine("status", "key-round", "warning", "Sin sesión", "", "Inicia sesión en O2 Cloud");
+    setActivityLine("status", "key-round", "warning", "Sin sesión", "", `Inicia sesión en ${serviceName()}`);
   } else if (queuePaused) {
     setActivityLine("status", "pause", "quiet", pending ? `En pausa · ${plural(pending, "pendiente", "pendientes")}` : "En pausa");
   } else if (running.length) {
@@ -6194,8 +6373,8 @@ async function clearFailedTransfers() {
     halfway &&
     !(await confirm(
       halfway === 1
-        ? "Una subida fallida dejó partes de un archivo en O2. Al quitarla irán a la papelera de O2; «Reintentar» seguiría desde ellas."
-        : `${halfway} subidas fallidas dejaron partes de archivos en O2. Al quitarlas irán a la papelera de O2; «Reintentar» seguiría desde ellas.`,
+        ? `Una subida fallida dejó partes de un archivo en ${serviceShort()}. Al quitarla irán a la papelera de ${serviceShort()}; «Reintentar» seguiría desde ellas.`
+        : `${halfway} subidas fallidas dejaron partes de archivos en ${serviceShort()}. Al quitarlas irán a la papelera de ${serviceShort()}; «Reintentar» seguiría desde ellas.`,
       { title: "Quitar las fallidas", kind: "warning", okLabel: "Quitar", cancelLabel: "Cancelar" },
     ))
   ) {
@@ -6279,7 +6458,7 @@ function noteMilestones(
   if (queuePaused !== wasPaused) {
     said =
       queuePaused === "session"
-        ? "La sesión de O2 ha caducado: la cola espera a que inicies sesión."
+        ? `La sesión de ${serviceShort()} ha caducado: la cola espera a que inicies sesión.`
         : queuePaused
           ? "Cola en pausa."
           : "Cola reanudada.";
@@ -6654,12 +6833,12 @@ async function removeJob(id: string) {
     const into = joinPath(job.spec.to_path, job.spec.name);
     question = `¿${running ? "Cancelar" : "Quitar"} el movimiento de «${job.name}»? Lo ya movido se queda en «${into}»; lo demás sigue en «${job.spec.path}».`;
   } else if (partials.length && !(partials.length === 1 && partials[0] === job.name)) {
-    question = `¿${running ? "Cancelar" : "Quitar"} «${job.name}»? Lo que ya se ha subido entero se queda en O2; las partes ya subidas de ${names} irán a la papelera de O2.`;
+    question = `¿${running ? "Cancelar" : "Quitar"} «${job.name}»? Lo que ya se ha subido entero se queda en ${serviceShort()}; las partes ya subidas de ${names} irán a la papelera de ${serviceShort()}.`;
   } else if (partials.length) {
-    question = `¿${running ? "Cancelar" : "Quitar"} la subida de «${job.name}»? Las partes que ya ha subido irán a la papelera de O2.`;
+    question = `¿${running ? "Cancelar" : "Quitar"} la subida de «${job.name}»? Las partes que ya ha subido irán a la papelera de ${serviceShort()}.`;
   } else if (running) {
     question = isUploadSpec(job.spec)
-      ? `¿Cancelar la subida de «${job.name}»? Lo que ya se ha subido entero se queda en O2.`
+      ? `¿Cancelar la subida de «${job.name}»? Lo que ya se ha subido entero se queda en ${serviceShort()}.`
       : job.spec.kind === "download"
         ? `¿Cancelar la descarga de «${job.name}»? Lo que se ha recibido se borra.`
         : `¿Cancelar la descarga de «${job.name}»? Lo que ya se ha descargado entero se queda.`;
@@ -6701,13 +6880,13 @@ function reportCleanup(cleanup: Cleanup, name?: string) {
   const of = name ? ` de «${name}»` : "";
   if (cleanup.kept && !cleanup.trashed) {
     toast(
-      `Las partes ya subidas${of} se quedan en O2: otra subida de la cola sigue desde ellas.`,
+      `Las partes ya subidas${of} se quedan en ${serviceShort()}: otra subida de la cola sigue desde ellas.`,
       "info",
       8000,
     );
   } else if (cleanup.trashed) {
     toast(
-      `${cleanup.trashed} parte${cleanup.trashed === 1 ? "" : "s"}${of} en la papelera de O2.`,
+      `${cleanup.trashed} parte${cleanup.trashed === 1 ? "" : "s"}${of} en la papelera de ${serviceShort()}.`,
       "success",
     );
   } else if (name) {
@@ -6899,7 +7078,7 @@ function folderMoved(event: JobFinished, spec: Extract<JobSpec, { kind: "move_fo
   const detail = event.detail as FolderMoved | null;
   const to = detail?.to_path ?? joinPath(spec.to_path, spec.name);
   if (event.ok) {
-    toast(`«${spec.name}» movida a ${spec.to_id == null ? "O2 Cloud" : spec.to_path}`, "success");
+    toast(`«${spec.name}» movida a ${spec.to_id == null ? serviceName() : spec.to_path}`, "success");
   } else {
     toast(`«${spec.name}» no se ha movido entera: ${event.message.split("\n")[0]}`, "error", 12000, {
       label: "Ver",
@@ -7218,7 +7397,7 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
     return {
       ...own,
       trash,
-      warnings: trash.truncated ? ["O2 no ha dado la papelera entera: aquí no está todo lo que tiene."] : [],
+      warnings: trash.truncated ? [`${serviceShort()} no ha dado la papelera entera: aquí no está todo lo que tiene.`] : [],
     };
   }
   if (view === SHARES_VIEW) {
@@ -7267,8 +7446,8 @@ function renderSearchScope() {
   option.classList.toggle("is-hint", short);
   option.setAttribute("aria-disabled", String(short));
   $("#search-everywhere-text").textContent = short
-    ? "Escribe 2 letras para buscar en todo O2 Cloud"
-    : `Buscar «${text}» en todo O2 Cloud`;
+    ? `Escribe 2 letras para buscar en todo ${serviceName()}`
+    : `Buscar «${text}» en todo ${serviceName()}`;
 }
 
 /** Search the whole account for names with `text` (`o2cloud find`). */
@@ -7357,10 +7536,11 @@ async function refresh(options: { fresh?: boolean } = {}) {
   try {
     const listing = await withTimeout(
       loadListing(crumb, options.fresh ?? false),
-      "O2 está tardando demasiado en listar la carpeta. Vuelve a intentarlo.",
+      `${serviceShort()} está tardando demasiado en listar la carpeta. Vuelve a intentarlo.`,
     );
     if (!stillHere()) return;
     state.listing = applyPendingMutations(view, listing);
+    accountShown = true;
     listingView = view;
     // Every song came with Música's listing: the player has them (with
     // fresh links) without asking the CLI again.
@@ -7447,6 +7627,7 @@ async function refreshSession(prompt = true) {
       storage: null,
     };
   }
+  if (noteService(state.session)) return;
   renderSession();
   if (state.session.logged_in) {
     hideLoginModal();
@@ -7463,12 +7644,12 @@ function reportUploadSummary(summary: UploadSummary) {
   const leftOut = summary.left_out ?? 0;
   const skipped =
     (summary.skipped
-      ? ` ${summary.skipped} ya estaba${summary.skipped === 1 ? "" : "n"} en O2.`
+      ? ` ${summary.skipped} ya estaba${summary.skipped === 1 ? "" : "n"} en ${serviceShort()}.`
       : "") +
     (leftOut
-      ? ` ${leftOut} omitido${leftOut === 1 ? "" : "s"}: O2 no acepta temporales .tmp ni metadatos de FrontPage (_vti_cnf).`
+      ? ` ${leftOut} omitido${leftOut === 1 ? "" : "s"}: ${serviceShort()} no acepta temporales .tmp ni metadatos de FrontPage (_vti_cnf).`
       : "") +
-    (conflicts ? ` ${conflicts} con otra versión en O2: elige qué hacer.` : "");
+    (conflicts ? ` ${conflicts} con otra versión en ${serviceShort()}: elige qué hacer.` : "");
   if (summary.failed.length) {
     toast(
       `Subidos ${summary.uploaded}. Fallaron ${summary.failed.length}.${skipped} ${summary.failed[0]}`,
@@ -7478,7 +7659,7 @@ function reportUploadSummary(summary: UploadSummary) {
     console.error(summary.failed);
   } else {
     toast(
-      `Subidos ${summary.uploaded} archivo${summary.uploaded === 1 ? "" : "s"}.${skipped} O2 puede tardar unos segundos en mostrarlos.`,
+      `Subidos ${summary.uploaded} archivo${summary.uploaded === 1 ? "" : "s"}.${skipped} ${serviceShort()} puede tardar unos segundos en mostrarlos.`,
       "success",
     );
   }
@@ -7542,7 +7723,7 @@ async function repairJob(job: QueueJob) {
     await message(
       problems.length
         ? describeLocalProblems(problems, [spec.path])
-        : "No hay nada que se pueda reparar: la extensión es la correcta y el perfil de color se lee bien. O2 lo rechaza por otra causa (vacío, dañado o incompleto).",
+        : `No hay nada que se pueda reparar: la extensión es la correcta y el perfil de color se lee bien. ${serviceShort()} lo rechaza por otra causa (vacío, dañado o incompleto).`,
       { title: "Reparar", kind: "info" },
     );
     return;
@@ -7608,30 +7789,30 @@ function describeLocalProblems(problems: LocalProblem[], chosen: string[] = []):
   if (extension.length) {
     const e = extension[0];
     lines.push(
-      `• ${plural(extension.length, "archivo", "archivos")} con la extensión equivocada (p. ej. ${baseName(e.path)} es ${e.is ?? "otra cosa"}${e.rename_to ? `: pasaría a ${baseName(e.rename_to)}` : ""}). O2 puede rechazarlos.`,
+      `• ${plural(extension.length, "archivo", "archivos")} con la extensión equivocada (p. ej. ${baseName(e.path)} es ${e.is ?? "otra cosa"}${e.rename_to ? `: pasaría a ${baseName(e.rename_to)}` : ""}). ${serviceShort()} puede rechazarlos.`,
     );
   }
   const mislabelled = of("mislabelled");
   if (mislabelled.length) {
     lines.push(
-      `• ${plural(mislabelled.length, "JPEG", "JPEG")} con un perfil de color que O2 no lee (MED-1000; p. ej. ${baseName(mislabelled[0].path)}). Se corrige el perfil sin tocar la imagen.`,
+      `• ${plural(mislabelled.length, "JPEG", "JPEG")} con un perfil de color que ${serviceShort()} no lee (MED-1000; p. ej. ${baseName(mislabelled[0].path)}). Se corrige el perfil sin tocar la imagen.`,
     );
   }
   const name = of("name");
   if (name.length) {
     lines.push(
-      `• ${plural(name.length, "nombre", "nombres")} que O2 cambia (comillas alrededor, un punto al final; p. ej. ${baseName(name[0].path)}): no los volvería a encontrar y los subiría cada vez.`,
+      `• ${plural(name.length, "nombre", "nombres")} que ${serviceShort()} cambia (comillas alrededor, un punto al final; p. ej. ${baseName(name[0].path)}): no los volvería a encontrar y los subiría cada vez.`,
     );
   }
   const damaged = of("damaged");
   if (damaged.length) {
     lines.push(
-      `• ${plural(damaged.length, "JPEG", "JPEG")} con el perfil de color dañado (p. ej. ${baseName(damaged[0].path)}): no se puede reparar sin riesgo; guárdalos de nuevo desde un editor de fotos. O2 los rechazará.`,
+      `• ${plural(damaged.length, "JPEG", "JPEG")} con el perfil de color dañado (p. ej. ${baseName(damaged[0].path)}): no se puede reparar sin riesgo; guárdalos de nuevo desde un editor de fotos. ${serviceShort()} los rechazará.`,
     );
   }
   for (const p of manual) {
     lines.push(
-      `• ${baseName(p.path)}: O2 lo guardaría con otro nombre${p.rename_to ? `; renómbralo tú a ${baseName(p.rename_to)}` : ""} (lo que eliges no se renombra solo).`,
+      `• ${baseName(p.path)}: ${serviceShort()} lo guardaría con otro nombre${p.rename_to ? `; renómbralo tú a ${baseName(p.rename_to)}` : ""} (lo que eliges no se renombra solo).`,
     );
   }
   return lines.join("\n");
@@ -7642,7 +7823,7 @@ function describeLocalProblems(problems: LocalProblem[], chosen: string[] = []):
  * choice (2026-12-03), nothing changes without it. The paths to upload,
  * with any renamed one's new name, or null to upload nothing. */
 async function offerLocalRepairs(paths: string[]): Promise<string[] | null> {
-  const checkId = queueOperation("library", "Comprobando qué rechazará O2", "Leyendo los archivos…", false);
+  const checkId = queueOperation("library", `Comprobando qué rechazará ${serviceShort()}`, "Leyendo los archivos…", false);
   let problems: LocalProblem[];
   try {
     problems = await invoke<LocalProblem[]>("check_local_files", { paths, apply: false });
@@ -7656,7 +7837,7 @@ async function offerLocalRepairs(paths: string[]): Promise<string[] | null> {
   const repairable = problems.filter((p) => canRepair(p, paths));
   if (!problems.length) return paths;
   const text =
-    `En lo que vas a subir hay archivos que O2 rechazará o guardará con otro nombre:\n\n${describeLocalProblems(problems, paths)}` +
+    `En lo que vas a subir hay archivos que ${serviceShort()} rechazará o guardará con otro nombre:\n\n${describeLocalProblems(problems, paths)}` +
     (repairable.length
       ? "\n\n«Reparar y subir» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y luego sube."
       : "");
@@ -7713,7 +7894,7 @@ async function prepareUploadPaths(paths: string[]) {
   const checkId = queueOperation(
     "library",
     "Comprobando duplicados",
-    "Buscando en O2…",
+    `Buscando en ${serviceShort()}…`,
     true,
   );
   let checks: PathCheck[] | null = null;
@@ -7768,7 +7949,7 @@ async function prepareUploadPaths(paths: string[]) {
     if (!checks?.[index]?.is_file) onlyFiles = false;
   });
   if (!remaining.length) {
-    toast("No hay nada que subir: ya estaba todo en O2.", "success");
+    toast(`No hay nada que subir: ya estaba todo en ${serviceShort()}.`, "success");
     return;
   }
   // Actividad then counts only what goes up: say so, with
@@ -7780,7 +7961,7 @@ async function prepareUploadPaths(paths: string[]) {
         ? plural(remaining.length, "archivo", "archivos")
         : plural(remaining.length, "elemento", "elementos")) +
         " a la cola; " +
-        `${plural(skipped, "saltado porque ya estaba", "saltados porque ya estaban")} en O2.`,
+        `${plural(skipped, "saltado porque ya estaba", "saltados porque ya estaban")} en ${serviceShort()}.`,
       "info",
       8000,
     );
@@ -7831,7 +8012,7 @@ async function chooseSyncFolder() {
   }
   const crumb = currentCrumb();
   if (crumb.virtual) {
-    toast("Abre la carpeta de O2 en la que sincronizar (o la raíz).", "info");
+    toast(`Abre la carpeta de ${serviceShort()} en la que sincronizar (o la raíz).`, "info");
     return;
   }
   const selected = await open({ directory: true, multiple: false, title: "Elige la carpeta que sincronizar" });
@@ -7840,9 +8021,9 @@ async function chooseSyncFolder() {
   if (!repaired) return;
   const path = repaired[0];
   const name = baseName(path);
-  const where = crumb.path === "/" ? "O2 Cloud" : crumb.path;
+  const where = crumb.path === "/" ? serviceName() : crumb.path;
   const target = joinPath(crumb.path, name);
-  const checkId = queueOperation("cli", `Sincronizar ${name}`, "Comparando con O2 (ensayo: no cambia nada)…", true);
+  const checkId = queueOperation("cli", `Sincronizar ${name}`, `Comparando con ${serviceShort()} (ensayo: no cambia nada)…`, true);
   let plan: SyncPlan;
   try {
     plan = await invoke<SyncPlan>("sync_plan", { path, folderId: crumb.id, delete: true });
@@ -7868,17 +8049,17 @@ async function chooseSyncFolder() {
     `• ${plural(plan.upload, "archivo nuevo", "archivos nuevos")} que subir${plan.new_folders ? ` (${plural(plan.new_folders, "carpeta nueva", "carpetas nuevas")})` : ""}.`,
   ];
   if (plan.update) {
-    lines.push(`• ${plural(plan.update, "archivo cambiado", "archivos cambiados")} que actualizar: la versión de O2 va a la papelera.`);
+    lines.push(`• ${plural(plan.update, "archivo cambiado", "archivos cambiados")} que actualizar: la versión de ${serviceShort()} va a la papelera.`);
   }
   if (plan.resume) lines.push(`• ${plural(plan.resume, "archivo", "archivos")} a medias que terminar.`);
   if (plan.unchanged) lines.push(`• ${plural(plan.unchanged, "archivo igual", "archivos iguales")}: no se tocan.`);
-  if (plan.older) lines.push(`• ${plural(plan.older, "archivo más nuevo", "archivos más nuevos")} en O2 que en el disco: no se tocan.`);
-  if (plan.beyond_limits) lines.push(`• ${plural(plan.beyond_limits, "archivo", "archivos")} por encima de los límites de O2: no se suben.`);
+  if (plan.older) lines.push(`• ${plural(plan.older, "archivo más nuevo", "archivos más nuevos")} en ${serviceShort()} que en el disco: no se tocan.`);
+  if (plan.beyond_limits) lines.push(`• ${plural(plan.beyond_limits, "archivo", "archivos")} por encima de los límites de ${serviceShort()}: no se suben.`);
   if (deletions) {
     const examples = plan.delete_examples.join(", ");
     lines.push(
       "",
-      `Y en O2 hay ${plural(plan.delete_files, "archivo", "archivos")} y ${plural(plan.delete_folders, "carpeta", "carpetas")} que ya no están en el disco (p. ej. ${examples}). «Sincronizar y quitar lo borrado» los manda a la papelera de O2 (60 días); «Sincronizar sin quitar nada» los deja.`,
+      `Y en ${serviceShort()} hay ${plural(plan.delete_files, "archivo", "archivos")} y ${plural(plan.delete_folders, "carpeta", "carpetas")} que ya no están en el disco (p. ej. ${examples}). «Sincronizar y quitar lo borrado» los manda a la papelera de ${serviceShort()} (60 días); «Sincronizar sin quitar nada» los deja.`,
     );
     if (plan.duplicates) {
       lines.push(
@@ -7886,11 +8067,11 @@ async function chooseSyncFolder() {
       );
     }
     if (plan.warnings.some((w) => w.includes("more than half"))) {
-      lines.push("Ojo: es más de la mitad de lo que hay en esa carpeta de O2. ¿Seguro que es la carpeta correcta?");
+      lines.push(`Ojo: es más de la mitad de lo que hay en esa carpeta de ${serviceShort()}. ¿Seguro que es la carpeta correcta?`);
     }
   }
   if (plan.delete_refused) {
-    lines.push("", `No se puede quitar de O2 lo que ya no esté en el disco: ${plan.delete_refused}`);
+    lines.push("", `No se puede quitar de ${serviceShort()} lo que ya no esté en el disco: ${plan.delete_refused}`);
   }
   lines.push("", "Se añade a la cola de transferencias.");
   const choice = deletions
@@ -8167,7 +8348,7 @@ function createPhotoRow(
   if (here) {
     badge.textContent = "Ya aquí";
   } else if (match?.copies.length) {
-    badge.textContent = "Ya en O2";
+    badge.textContent = `Ya en ${serviceShort()}`;
     badge.classList.add("elsewhere");
   } else {
     badge.classList.add("hidden");
@@ -8289,14 +8470,14 @@ function askLibraryConflict(
   others = 0,
 ): Promise<ConflictChoice> {
   if (conflictResolve) conflictResolve({ kind: "cancel" });
-  const where = destination === "/" ? "la raíz de O2 Cloud" : destination;
+  const where = destination === "/" ? `la raíz de ${serviceName()}` : destination;
   const rest = others
     ? ` ${others === 1 ? "El otro elemento va" : `Los otros ${others.toLocaleString("es-ES")} van`} a la cola igualmente.`
     : "";
   $("#library-conflict-text").textContent =
     (items.length === 1
-      ? `«${items[0].name}» ya está en O2 en otra carpeta. Sáltalo o sube otra copia a ${where}.`
-      : `${items.length.toLocaleString("es-ES")} archivos ya están en O2 en otras carpetas. Sáltalos, súbelos todos de nuevo a ${where} o marca solo los que quieras subir.`) +
+      ? `«${items[0].name}» ya está en ${serviceShort()} en otra carpeta. Sáltalo o sube otra copia a ${where}.`
+      : `${items.length.toLocaleString("es-ES")} archivos ya están en ${serviceShort()} en otras carpetas. Sáltalos, súbelos todos de nuevo a ${where} o marca solo los que quieras subir.`) +
     rest;
   $("#library-conflict-upload").textContent = items.length === 1 ? "Subir otra copia" : "Subir todos";
 
@@ -8338,11 +8519,11 @@ let uploadConflictResolve: ((overwrite: string[]) => void) | null = null;
  */
 function askUploadConflicts(conflicts: UploadConflict[], destination: string): Promise<string[]> {
   if (uploadConflictResolve) uploadConflictResolve([]);
-  const where = destination === "/" ? "la raíz de O2 Cloud" : destination;
+  const where = destination === "/" ? `la raíz de ${serviceName()}` : destination;
   $("#upload-conflict-text").textContent =
     conflicts.length === 1
-      ? `«${conflicts[0].name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de O2 irá a la papelera).`
-      : `${conflicts.length.toLocaleString("es-ES")} archivos ya están en ${where} con otro tamaño. Ignóralos, sobrescríbelos todos (las versiones de O2 irán a la papelera) o marca solo los que quieras sobrescribir.`;
+      ? `«${conflicts[0].name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de ${serviceShort()} irá a la papelera).`
+      : `${conflicts.length.toLocaleString("es-ES")} archivos ya están en ${where} con otro tamaño. Ignóralos, sobrescríbelos todos (las versiones de ${serviceShort()} irán a la papelera) o marca solo los que quieras sobrescribir.`;
   $("#upload-conflict-overwrite").textContent = conflicts.length === 1 ? "Sobrescribir" : "Sobrescribir todos";
   const list = $("#upload-conflict-list");
   list.replaceChildren();
@@ -8360,7 +8541,7 @@ function askUploadConflicts(conflicts: UploadConflict[], destination: string): P
     const sizes = document.createElement("span");
     sizes.textContent =
       `Aquí: ${formatSize(conflict.size)}, ${formatDate(conflict.modified ?? null)} · ` +
-      `En O2: ${formatSize(conflict.cloud.size)}, ${formatDate(conflict.cloud.modified ?? null)}`;
+      `En ${serviceShort()}: ${formatSize(conflict.cloud.size)}, ${formatDate(conflict.cloud.modified ?? null)}`;
     copy.append(name, sizes);
     row.append(check, copy);
     list.appendChild(row);
@@ -8576,7 +8757,7 @@ async function openPhotos() {
   }
 
   $("#photos-where").textContent =
-    "Se subirán a la raíz de O2 Cloud, con la Cámara: todo lo que llega de Fotos y del móvil va junto.";
+    `Se subirán a la raíz de ${serviceName()}, con la Cámara: todo lo que llega de Fotos y del móvil va junto.`;
   state.photos.assets = [];
   state.photos.total = 0;
   state.photos.truncated = false;
@@ -8733,7 +8914,7 @@ async function uploadPhotos(assets: PhotoAsset[]) {
     }
     if (!toUpload.length) {
       hidePhotos();
-      toast("No hay nada que subir: ya estaba todo en O2.", "success");
+      toast(`No hay nada que subir: ya estaba todo en ${serviceShort()}.`, "success");
       return;
     }
 
@@ -8864,9 +9045,9 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
       ? " La carpeta se mueve con todo su contenido."
       : " Las carpetas se mueven con todo su contenido."
     : groupedView()
-      ? " Se borra el archivo de O2 Cloud, no solo de esta vista."
+      ? ` Se borra el archivo de ${serviceName()}, no solo de esta vista.`
       : "";
-  const ok = await confirm(`¿Mover ${what} a la papelera de O2?${note}`, {
+  const ok = await confirm(`¿Mover ${what} a la papelera de ${serviceShort()}?${note}`, {
     title: "Mover a la papelera",
     kind: "warning",
   });
@@ -9122,7 +9303,7 @@ async function renderMoveTarget() {
   const ok = $("#move-ok") as HTMLButtonElement;
   ok.disabled = insideMoved(crumb.path);
   const verb = moving.mode === "move" ? "Mover" : "Copiar";
-  ok.textContent = crumb.id == null ? `${verb} a O2 Cloud` : `${verb} a «${crumb.name}»`;
+  ok.textContent = crumb.id == null ? `${verb} a ${serviceName()}` : `${verb} a «${crumb.name}»`;
   const list = $("#move-list");
   list.replaceChildren();
   list.dataset.empty = "Cargando carpetas…";
@@ -9184,7 +9365,7 @@ async function submitMove() {
   rememberRemovals(view, keys);
   removeEntriesFromView(view, keys);
   state.selected.clear();
-  const where = target.id == null ? "O2 Cloud" : target.path;
+  const where = target.id == null ? serviceName() : target.path;
   const operation = queueOperation("move", `${what} → ${where}`, "Moviendo…", true);
   try {
     const moved = await invoke<MovedEntries | null>("move_entries", {
@@ -9208,7 +9389,7 @@ async function submitMove() {
       repathPins(entry.folder.id, from, joinPath(target.path, entry.folder.name));
     }
     if (inParts.size) {
-      toast("Moviendo por partes: O2 no mueve más de 1.000 elementos de una vez", "info", 8000);
+      toast(`Moviendo por partes: ${serviceShort()} no mueve más de 1.000 elementos de una vez`, "info", 8000);
     } else {
       toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
     }
@@ -9228,7 +9409,7 @@ async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
   const files = entries.filter((entry): entry is FileEntry => entry.kind === "file");
   if (!files.length) return;
   const what = files.length === 1 ? `«${files[0].name}»` : `${files.length} archivos`;
-  const where = target.id == null ? "O2 Cloud" : target.path;
+  const where = target.id == null ? serviceName() : target.path;
   const operation = queueOperation("copy", `${what} → ${where}`, "Copiando…", true);
   try {
     await invoke("copy_entries", {
@@ -9430,7 +9611,7 @@ async function emptyTrash() {
       `Papelera vacía: ${plural(emptied.folders, "carpeta", "carpetas")} y ${plural(emptied.files, "archivo", "archivos")}` +
         (emptied.freed != null ? `, ${formatSize(emptied.freed)}` : "") +
         (first
-          ? `. ${stuck.length === 1 ? "Queda 1 que O2 no ha borrado" : `Quedan ${stuck.length} que O2 no ha borrado`} (${first.name}: ${first.error}).`
+          ? `. ${stuck.length === 1 ? `Queda 1 que ${serviceShort()} no ha borrado` : `Quedan ${stuck.length} que ${serviceShort()} no ha borrado`} (${first.name}: ${first.error}).`
           : "."),
       first ? "error" : "success",
       10000,
@@ -9541,11 +9722,20 @@ async function submitFolder(event: SubmitEvent) {
 }
 
 async function startLogin() {
+  const service = loginChoice();
+  // Offered first next time, whatever comes of this one.
+  saveChoice(SERVICE_STORAGE, service);
   $("#login-btn").setAttribute("disabled", "true");
-  setLoginStatus("Abriendo la ventana de login de O2…");
+  setLoginStatus(`Abriendo la ventana de login de ${service === "o2" ? "O2" : serviceName(service)}…`);
   try {
-    const status = await invoke<SessionStatus>("login");
+    const status = await invoke<SessionStatus>("login", { service });
     state.session = status;
+    // The queue goes on (a job of the other service's account fails saying
+    // so: commands::other_service_job).
+    if (status.logged_in) resumeQueueAfterLogin();
+    // Another service's account than the one on screen: the window starts
+    // again, with this one.
+    if (noteService(status)) return;
     renderSession();
     if (!status.logged_in) {
       setLoginStatus(
@@ -9556,12 +9746,145 @@ async function startLogin() {
     }
     hideLoginModal();
     toast("Sesión iniciada", "success");
-    resumeQueueAfterLogin();
     await refresh({ fresh: true });
   } catch (error) {
     setLoginStatus(String(error), "error");
   } finally {
     $("#login-btn").removeAttribute("disabled");
+  }
+}
+
+// ---------- Face recognition (Ajustes › Personas, and Personas) ----------
+//
+// The service groups the photos by person only with face recognition on
+// (`o2cloud faces`, CLI 2.3). Turning it off deletes, there, the people it
+// found and the names given to them: the app asks first, natively, and only
+// then runs `faces off -y`.
+
+/** As `get_faces` last said; null until asked (or after a logout). */
+let faces: FacesState | null = null;
+/** Asking or changing it now. */
+let facesBusy = false;
+/** Why it couldn't be asked, as said. */
+let facesError = "";
+
+/** Whether the switch can show it: on, off or on its way. */
+function facesKnown(value: string | undefined): value is "on" | "off" | "turning_on" {
+  return value === "on" || value === "off" || value === "turning_on";
+}
+
+/** What Ajustes says of it, under the switch. */
+function facesText(): string {
+  const name = serviceName();
+  if (!state.session?.logged_in) return "Inicia sesión para verlo.";
+  if (facesError) return facesError;
+  if (!faces) return facesBusy ? "Comprobando…" : "";
+  switch (faces.state) {
+    case "on":
+      return "Activado.";
+    case "off":
+      return "Desactivado: «Personas» no agrupa tus fotos.";
+    case "turning_on":
+      return `Activándose: ${name} está buscando caras en tus fotos, y las personas irán apareciendo en «Personas».`;
+    case "not_offered":
+      return `${name} no ofrece el reconocimiento de caras a esta cuenta.`;
+    default:
+      return `${name} lo está cambiando (${faces.state}). Vuelve a mirarlo dentro de un rato.`;
+  }
+}
+
+/** The switch in Ajustes, and Personas' notice. */
+function renderFaces() {
+  const input = $("#faces-switch") as HTMLInputElement;
+  const known = faces?.state;
+  input.checked = known === "on" || known === "turning_on";
+  input.disabled = facesBusy || !state.session?.logged_in || !facesKnown(known);
+  input.setAttribute("aria-busy", String(facesBusy));
+  setText($("#faces-state"), facesText());
+  // Personas' notice, and what its empty state says.
+  renderFacesNotice();
+  if (currentCrumb().virtual === PEOPLE.virtual && state.listing) renderListing();
+}
+
+/** Personas, when the people can't be there: face recognition off (with
+ * the button to turn it on), still going through the photos, or not
+ * offered. */
+function renderFacesNotice() {
+  const box = $("#faces-notice");
+  const inPeople = currentCrumb().virtual === PEOPLE.virtual;
+  const known = faces?.state;
+  const name = serviceName();
+  const text =
+    known === "off"
+      ? `El reconocimiento de caras está desactivado: ${name} no agrupa tus fotos por persona.`
+      : known === "turning_on"
+        ? `${name} está buscando caras en tus fotos: las personas irán apareciendo aquí. Puede tardar un rato.`
+        : known === "not_offered"
+          ? `${name} no ofrece el reconocimiento de caras a esta cuenta.`
+          : "";
+  box.classList.toggle("hidden", !inPeople || !text || !state.session?.logged_in);
+  setText($("#faces-notice-text"), text);
+  const button = $("#faces-notice-btn") as HTMLButtonElement;
+  button.classList.toggle("hidden", known !== "off");
+  button.disabled = facesBusy;
+}
+
+/** Ask whether face recognition is on (Ajustes, Personas). */
+async function loadFaces() {
+  if (!state.session?.logged_in || facesBusy) return;
+  facesBusy = true;
+  facesError = "";
+  renderFaces();
+  try {
+    faces = await invoke<FacesState>("get_faces");
+  } catch (error) {
+    const message = String(error);
+    facesError = forService(message);
+    if (isSessionError(message)) reportError(error);
+  } finally {
+    facesBusy = false;
+    renderFaces();
+  }
+}
+
+/** Turn face recognition on, or off once the user agrees to what it
+ * deletes. */
+async function switchFaces(on: boolean) {
+  if (facesBusy) return;
+  const name = serviceName();
+  if (!on) {
+    // On until they say yes.
+    renderFaces();
+    const ok = await confirm(
+      `¿Desactivar el reconocimiento de caras? ${name} borrará las personas que ha encontrado y los nombres que les has dado. No se puede deshacer: si lo vuelves a activar, tendrá que buscarlas de nuevo y tendrás que volver a nombrarlas.`,
+      { title: "Desactivar el reconocimiento de caras", kind: "warning", okLabel: "Desactivar y borrar", cancelLabel: "Cancelar" },
+    );
+    if (!ok) return;
+  }
+  facesBusy = true;
+  facesError = "";
+  renderFaces();
+  try {
+    faces = await invoke<FacesState>("set_faces", { on, confirmed: !on });
+    const changed = faces.changed !== false;
+    toast(
+      on
+        ? faces.state === "turning_on"
+          ? `Reconocimiento de caras activado: ${name} está buscando caras en tus fotos.`
+          : "Reconocimiento de caras activado."
+        : changed
+          ? `Reconocimiento de caras desactivado: ${name} ha borrado las personas y sus nombres.`
+          : "El reconocimiento de caras ya estaba desactivado.",
+      "success",
+      8000,
+    );
+    // Personas shows what there is now.
+    if (currentCrumb().virtual === PEOPLE.virtual) void refresh({ fresh: true });
+  } catch (error) {
+    reportError(error);
+  } finally {
+    facesBusy = false;
+    renderFaces();
   }
 }
 
@@ -9623,9 +9946,9 @@ function populateSettings() {
   const libraryLines = stats
     ? [
         `${plural(stats.files, "archivo", "archivos")} · ${formatSize(stats.bytes)}`,
-        `${plural(stats.copies, "copia", "copias")} en O2 · ${plural(stats.devices, "dispositivo", "dispositivos")}`,
+        `${plural(stats.copies, "copia", "copias")} en ${serviceShort()} · ${plural(stats.devices, "dispositivo", "dispositivos")}`,
         `Última sincronización: ${formatAgo(stats.last_sync)}`,
-        stats.pending_snapshot ? "Hay cambios pendientes de subir a O2." : "",
+        stats.pending_snapshot ? `Hay cambios pendientes de subir a ${serviceShort()}.` : "",
       ].filter(Boolean)
     : ["Sin sincronizar todavía."];
   for (const line of libraryLines) {
@@ -9634,11 +9957,19 @@ function populateSettings() {
     libraryDetails.appendChild(div);
   }
 
+  // Asked again each time Ajustes opens (showSettings).
+  renderFaces();
+
   const sessionDetails = $("#settings-session");
   sessionDetails.replaceChildren();
   if (state.session?.logged_in) {
+    // An expired session that renews itself (the CLI's app login): the next
+    // thing done renews it, with no login.
+    const renewing = state.session.renews_silently && state.session.session === "expired";
     const lines = [
-      "Sesión activa",
+      renewing ? "Sesión caducada: se renueva sola con lo siguiente que hagas" : "Sesión activa",
+      `Servicio: ${serviceLabel()}`,
+      state.session.renews_silently && !renewing ? "Se renueva sola, sin volver a pedir el SMS" : "",
       state.session.phone ? `Teléfono: ${state.session.phone}` : "",
       state.session.storage
         ? `Almacenamiento: ${storageLabel(state.session.storage)}`
@@ -9689,7 +10020,7 @@ async function saveSettings() {
         upload_limit: uploadLimit,
         download_limit: downloadLimit,
         // Not in this dialog: kept as they are.
-        pinned_folders: pinnedFolders(),
+        pinned_folders: allPins(),
       },
     });
     ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
@@ -9720,11 +10051,11 @@ async function syncUploadLibrary(reconcile: boolean) {
   forgetButton.disabled = true;
   indexButton.disabled = true;
   const details = $("#settings-library");
-  details.textContent = reconcile ? "Reconciliando con O2…" : "Sincronizando biblioteca…";
+  details.textContent = reconcile ? `Reconciliando con ${serviceShort()}…` : "Sincronizando biblioteca…";
   const operation = queueOperation(
     "library",
     reconcile ? "Reconciliar biblioteca" : "Sincronizar biblioteca",
-    reconcile ? "Reconciliando con O2…" : "Sincronizando biblioteca…",
+    reconcile ? `Reconciliando con ${serviceShort()}…` : "Sincronizando biblioteca…",
   );
   try {
     const stats = reconcile
@@ -9734,7 +10065,7 @@ async function syncUploadLibrary(reconcile: boolean) {
     finishOperation(operation, "Biblioteca actualizada");
     toast(
       reconcile
-        ? "Biblioteca reconciliada con O2"
+        ? `Biblioteca reconciliada con ${serviceShort()}`
         : `Biblioteca sincronizada: ${plural(stats.files, "archivo", "archivos")}`,
       "success",
     );
@@ -9756,7 +10087,7 @@ async function forgetUploadLibrary() {
   const forgetButton = $("#settings-library-forget") as HTMLButtonElement;
   const indexButton = $("#settings-library-index") as HTMLButtonElement;
   const ok = await confirm(
-    "Se borrarán los hashes y los snapshots de este equipo en O2. Los snapshots de otros equipos se conservarán y se volverán a sincronizar. ¿Olvidar la biblioteca de este equipo?",
+    `Se borrarán los hashes y los snapshots de este equipo en ${serviceShort()}. Los snapshots de otros equipos se conservarán y se volverán a sincronizar. ¿Olvidar la biblioteca de este equipo?`,
     {
       title: "Olvidar biblioteca",
       kind: "warning",
@@ -10141,7 +10472,10 @@ async function logout() {
       session: null,
       renews_silently: false,
       storage: null,
+      // The CLI can still log in to the same services.
+      services: state.session?.services,
     };
+    faces = null;
     renderSession();
     populateSettings();
     toast("Sesión cerrada", "success");
@@ -10656,8 +10990,9 @@ async function bootstrap() {
   observeWidthSteps($("#content"), [700, 640, 600, 560, 520, 480]);
   applyPlatformLabels();
   hydrateIcons();
-  renderPathbar();
-  renderPlaces();
+  // The service remembered, until the session's is known; it draws the
+  // sidebar and the path bar.
+  applyServiceTexts();
   // Actividad as it was left (closed the first time).
   if (loadChoice(ACTIVITY_STORAGE, ["open", "closed"] as const, "closed") === "open") {
     $("#activity").classList.remove("hidden");
@@ -10863,6 +11198,11 @@ async function bootstrap() {
   // Modals
   $("#settings-close").addEventListener("click", hideSettings);
   $("#login-btn").addEventListener("click", () => void startLogin());
+  $("#login-service").addEventListener("change", renderLoginChoice);
+  $("#faces-switch").addEventListener("change", (event) => {
+    void switchFaces((event.target as HTMLInputElement).checked);
+  });
+  $("#faces-notice-btn").addEventListener("click", () => void switchFaces(true));
   $("#login-cancel").addEventListener("click", hideLoginModal);
   $("#folder-form").addEventListener("submit", (event) => void submitFolder(event as SubmitEvent));
   $("#folder-cancel").addEventListener("click", hideFolderModal);

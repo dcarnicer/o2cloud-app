@@ -1699,6 +1699,98 @@ export const scenarios = [
       await h.shot();
     },
   },
+  // ---------- 1.1: Movistar Cloud (experimental), faces, sessions that renew ----------
+  {
+    name: "login-movistar",
+    title: "Diálogo de login con «Movistar Cloud (experimental)» elegido",
+    how: "Arranque sin sesión → en «Servicio», «Movistar Cloud (experimental)».",
+    caveat: "El CLI 2.3 dice `services` en `capabilities`: el diálogo ofrece los dos servicios (O2 Cloud, por defecto, o el último usado).",
+    config: { session: "out" },
+    async run(h) {
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      await h.ready();
+      await h.page.locator('#login-service input[value="movistar"]').check();
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#login-modal");
+    },
+  },
+  {
+    name: "raiz-movistar",
+    title: "Con sesión de Movistar Cloud: la raíz, la ruta y el buscador dicen «Movistar Cloud»",
+    how: "Arranque con una sesión de Movistar Cloud (`status` dice `service: movistar`); luego escribir «img» en el buscador.",
+    parts: { busqueda: "el buscador con «img»: «Buscar «img» en todo Movistar Cloud»" },
+    config: { service: "movistar" },
+    async run(h) {
+      await h.ready();
+      await h.shot();
+      await h.axe();
+      await h.page.click("#search");
+      await h.page.keyboard.type("img", { delay: 20 });
+      await h.settle();
+      await h.shot("busqueda");
+    },
+  },
+  {
+    name: "ajustes-personas",
+    title: "Ajustes › Personas: el interruptor «Reconocimiento de caras»",
+    how: "⚙ → bajar hasta «Personas»; luego desactivarlo (el arnés contesta «Desactivar y borrar» a la confirmación nativa).",
+    caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura; el arnés la contesta.",
+    parts: { desactivado: "tras desactivarlo: «Desactivado», y el aviso de que se borraron las personas" },
+    config: { dialogAnswer: "Desactivar y borrar" },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.waitForFunction(() => !document.querySelector("#faces-switch").disabled);
+      await h.page.evaluate(() => document.querySelector("#faces-switch").scrollIntoView({ block: "center" }));
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#settings-modal");
+      await h.page.click("#faces-switch");
+      await h.page.waitForFunction(() => {
+        const input = document.querySelector("#faces-switch");
+        return !input.checked && !input.disabled;
+      });
+      await h.settle(200);
+      await h.shot("desactivado");
+    },
+  },
+  {
+    name: "personas-sin-caras",
+    title: "Personas con el reconocimiento de caras desactivado: lo dice, con el botón que lo activa",
+    how: "Arranque con `faces` desactivado → Barra lateral → «Personas»; luego «Activar el reconocimiento de caras».",
+    parts: { activandose: "tras activarlo: O2 está buscando caras" },
+    config: { faces: "off" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Personas", "photos");
+      await h.page.waitForSelector("#faces-notice:not(.hidden) #faces-notice-btn:not(.hidden)");
+      await h.settle(200);
+      await h.shot();
+      await h.axe();
+      await h.page.click("#faces-notice-btn");
+      await h.page.waitForSelector("#faces-notice-btn.hidden", { state: "attached" });
+      await h.listed();
+      await h.settle(200);
+      await h.shot("activandose");
+    },
+  },
+  {
+    name: "ajustes-sesion-renovable",
+    title: "Ajustes › Sesión con una sesión que se renueva sola, caducada: no pide login",
+    how: "Arranque con la sesión del login de app del CLI caducada (`renews_silently`, `session: expired`) → ⚙ → «Sesión».",
+    caveat: "La app lista como siempre: el CLI la renueva con la siguiente orden. Solo si la renovación falla pide el login.",
+    config: { renewing: true },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.evaluate(() => document.querySelector("#settings-session").scrollIntoView({ block: "center" }));
+      await h.settle(200);
+      await h.shot();
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas

@@ -1,11 +1,12 @@
 # How Cúmulo works
 
-The technical side of Cúmulo 1.0: what it is built on, how it gets around
+The technical side of Cúmulo 1.1: what it is built on, how it gets around
 O2's limits, and what to expect from it. What it does, feature by feature, is
 in [features.md](features.md); building and testing it, in
 [development.md](development.md).
 
 - [A graphical layer over the CLI](#a-graphical-layer-over-the-cli)
+- [O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud)
 - [Renamed from O2 Cloud](#renamed-from-o2-cloud)
 - [The 4 GB limit and files in parts](#the-4-gb-limit-and-files-in-parts)
 - [The transfer queue](#the-transfer-queue)
@@ -35,7 +36,54 @@ and the file-list cache; the app is the interface, the verification
 library on top of it.
 
 The app passes every option it relies on (`--on-conflict`, `-j`,
-`--bwlimit`), so a `config.toml` of the CLI can't change what it does.
+`--bwlimit`), so a `config.toml` of the CLI can't change what it does (with
+one exception, the service: see below).
+
+## O2 Cloud and Movistar Cloud
+
+Since 1.1 (CLI 2.3.0) Cúmulo can also sign in to **Movistar Cloud**,
+**experimentally**. Movistar Cloud is Telefónica's same platform as O2 Cloud
+on its own servers (`micloud.movistar.es`), with its own accounts. The CLI's
+author has tried it with a real Movistar Cloud account (the login window,
+uploads, downloads, moves, links, the trash and face recognition); Cúmulo
+hasn't been tried with one yet. Reports are welcome in
+[o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or
+this repository's issues.
+
+- **Choosing it.** The login dialog offers «O2 Cloud» or «Movistar Cloud
+  (experimental)» when the CLI's `capabilities` has the `services` feature
+  (2.3.0 does). O2 Cloud is the default; the app remembers the last one used.
+- **The login.** The app's own login window opens the chosen service's web
+  login, as the CLI does for `--service`: `https://micloud.movistar.es/sapi/oauth/pkce/authorize?platform=web&deviceid=web-…`
+  (O2 Cloud's is the same path on `cloud.o2online.es`). The service makes the
+  PKCE challenge and sends the window on to Telefónica's page for it
+  (`t3.movistar.es`), which comes back to `/sapi/login/oauth` on the service's
+  host; a refused login ends on its `/ui/html/oauth.html`. That redirect sets
+  the session's `JSESSIONID` and `validationKey` cookies on the service's
+  host, which the app takes (and not the cookies of the same name that
+  Telefónica's pages set on their own hosts) and hands to
+  `o2cloud --service <o2|movistar> login --json` in the environment. The web
+  login has no client ID or secret of its own.
+- **After the login** the session remembers its service, and every other
+  command uses it with no flag (the CLI takes it from the session; a session
+  is never sent to the other service). `status --json` says `service`, and
+  the app follows it: every text that names the service (the root in the
+  sidebar and the path bar, the search, the session messages, Ajustes,
+  notices) says Movistar Cloud. The app's own name (Cúmulo) and the CLI's
+  («CLI de O2 Cloud») don't change.
+- **Logging out and in with the other service** works, and what belongs to
+  an account stays with it: each service has its own upload library
+  (`library.json` for O2 Cloud, `library-movistar.json`), its own pinned
+  folders, and a queue job only runs with a session of the service it was
+  added with (its folder IDs are that account's); with the other one it fails
+  saying so, and «Reintentar» runs it after logging in there. The window
+  loads again when the session's service changes, so nothing listed from
+  the other account stays on screen. The CLI keeps each service's cache apart.
+- **One session at a time.** The CLI keeps one session (per profile), so
+  switching services means logging in again. An `O2CLOUD_SERVICE` in the
+  environment the app starts from isn't passed to the CLI, but a `service`
+  in the CLI's `config.toml` would make every run ask for that service and
+  refuse the other's session: don't set it if you use the app.
 
 ## Renamed from O2 Cloud
 
@@ -175,8 +223,8 @@ folder is moved by a job of the queue, without asking:
 
 ### Version and output
 
-The app requires `o2cloud` **2.2.1 or newer within 2.x**; release builds bundle
-**2.2.1**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
+The app requires `o2cloud` **2.3.0 or newer within 2.x**; release builds bundle
+**2.3.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
 moved the session's secrets to the system's keychain
 ([Session and keychain](#session-and-keychain)).
 
@@ -186,7 +234,7 @@ each item's `ids`; with `--json-lines` (`--format jsonl`), one event per line,
 the last always `end`. Errors are typed and carry O2's HTTP status and SAPI
 code, so the app tells retries and O2's refusals by those rather than by a
 message's text; cancelling ends with exit code 130. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.2.1/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.3.0/docs/SCHEMA.md)).
 
 2.0 also adds `capabilities`, filters for `find`, `du` with the account's folder
 count, a cloud-to-disk mirror (`download-dir --update --delete`) and
@@ -194,7 +242,10 @@ count, a cloud-to-disk mirror (`download-dir --update --delete`) and
 `remove`, `cover`); 2.2 lists and removes links to single files (`shares`,
 `unshare`). The app reads their output but doesn't offer these commands yet
 (they are in the [ROADMAP](../ROADMAP.md)), and «Enlaces compartidos» still
-lists folder links only.
+lists folder links only. 2.3 adds Movistar Cloud (`--service`, `service` in
+`status` and `login`, the `services` feature) and `faces`, which the app does
+use ([O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud),
+[features](features.md#personas)).
 
 ### Where the app finds it
 
@@ -215,12 +266,12 @@ In this order:
 3. `o2cloud` in `PATH`.
 4. `~/.local/bin` and `~/.cargo/bin`.
 
-A 1.x CLI, or a 2.x older than 2.2.1, is detected but not used; an older CLI is
+A 1.x CLI, or a 2.x older than 2.3.0, is detected but not used; an older CLI is
 kept only as a last resort, so the app can show which version needs updating.
 
 ### The bundled CLI
 
-Release builds bundle `o2cloud` **2.2.1** on every platform, the official
+Release builds bundle `o2cloud` **2.3.0** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -236,7 +287,7 @@ release binaries, each checked against the SHA-256 in the CLI release's
   or later, so it runs on Ubuntu 22.04 and later; it is built on Ubuntu 24.04,
   and its only GLIBC 2.39 references are weak ones that the loader skips when
   they're missing (earlier notes gave GLIBC 2.39 for 0.13 and later; on 1.9.1,
-  2.2.0 and 2.2.1 that figure comes only from those weak references). The
+  2.2.0, 2.2.1 and 2.3.0 that figure comes only from those weak references). The
   release workflow checks it before bundling it. Up to 0.5.x the app compiled
   the CLI from source for this; the published 0.9.0–0.12.0 binaries did need
   GLIBC 2.43. Not the static `-musl` builds, which have no keychain or login
@@ -269,11 +320,17 @@ pinned version: [`RELEASING.md`](../RELEASING.md#changing-the-bundled-cli).
 
 ### What each CLI version brought
 
-The 2.2.1 CLI brings schema 2, the session in the keychain, the new commands
+The 2.3.0 CLI brings schema 2, the session in the keychain, the new commands
 above and 2.0.1's fixes (a file uploaded moments ago found after a link change,
-a renewal meanwhile no longer failing a run); 2.2.1 itself only updates
-dependencies, among them serde_json for RUSTSEC-2026-0650 (a JSON nested deep
-enough could overflow the stack while O2's answers were read).
+a renewal meanwhile no longer failing a run); 2.2.1 updates dependencies,
+among them serde_json for RUSTSEC-2026-0650 (a JSON nested deep enough could
+overflow the stack while O2's answers were read). **2.3.0** adds Movistar Cloud,
+experimental (`--service movistar`; a session remembers its service and later
+runs use it; each service has its own cache; `status` and `login --json` say
+`service`, and `capabilities` has the `services` feature), and `faces`: whether
+face recognition is on (`on`, `off`, `turning_on`, `not_offered`), and `faces
+on`/`faces off`, which deletes the people found and their names and asks
+first (`-y` without a terminal).
 
 Before 2.0, in the order the app came to rely on them:
 
@@ -389,6 +446,20 @@ doesn't choose where the session goes; the CLI does.
 - `o2cloud status` says where the session is (`stored` in `--json`).
 - A web session ends after a while without use. The CLI reports it with exit
   code 4 (no login window); the app maps it to its own sign-in prompt.
+- **A session that renews itself** (since 1.1). The CLI's other login, the
+  mobile app's («Advanced: staying logged in without SMS» in its README, with an
+  OAuth client the user supplies to the CLI; the app never ships, asks for or
+  stores one), keeps a refresh token: `status --json` says
+  `renews_silently: true` (and `login: "app"`), and once the session expires,
+  `session: "expired"` until the next command, which renews it silently
+  before running. The app no longer takes that for a logout: it runs the
+  command as usual (no login dialog, no queue pause), and Ajustes says «Se
+  renueva sola». Only if the renewal is refused does the command answer
+  `session_expired` (exit 4); the CLI leaves the session as it was, so the
+  app remembers that a run said so and from then on asks for a login, as for
+  any ended session, until a login or a `status` that finds it active. A
+  renewal that fails on the network is that error, not a logout. A login made
+  with the app's window is always a web one.
 
 ## The shared upload library
 
@@ -484,6 +555,11 @@ default ([features](features.md#uploading)).
 
 ## Known limitations
 
+- **Movistar Cloud is experimental**: tried by the CLI's author with a real
+  account, not yet with Cúmulo. Its limits (4 GB per file, about 10,000
+  folders) are assumed to be O2 Cloud's, being the same platform; some rarer
+  messages of the CLI may still say O2 Cloud. See
+  [O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud).
 - O2's 4 GB per-file limit is enforced by the server. Files in parts are a
   workaround, not a bypass, and the parts are visible in O2's web UI and apps.
 - O2's internal API is unofficial and can change without notice.

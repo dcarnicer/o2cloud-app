@@ -3,7 +3,7 @@
 <h1 align="center">Cúmulo</h1>
 
 <p align="center">
-  <b>Cliente de escritorio para O2 Cloud.</b><br>
+  <b>Cliente de escritorio para O2 Cloud y Movistar Cloud (experimental).</b><br>
   macOS · Windows · Linux<br>
   <a href="README.md">Read in English</a>
 </p>
@@ -30,9 +30,13 @@ Está hecha con Tauri 2 y Rust sobre
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), que va
 incluido. Hasta la 0.5.6 se llamaba «O2 Cloud». La interfaz está en castellano.
 
-**Solo cuentas de O2 Cloud.** Movistar Cloud es otro servicio de Telefónica,
-con sus propias cuentas y servidores, y el CLI solo se conecta a O2 Cloud, así
-que Cúmulo no puede iniciar sesión en Movistar Cloud.
+**Movistar Cloud, en pruebas.** Desde la 1.1 (CLI 2.3.0) Cúmulo también puede
+iniciar sesión en Movistar Cloud, la misma plataforma de Telefónica con sus
+propias cuentas y servidores: elígelo en el diálogo de inicio de sesión. Es
+experimental: el autor del CLI lo ha probado con una cuenta real, pero con
+Cúmulo aún no se ha probado. Si lo usas, cuéntanos cómo va en
+[o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) o en
+los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositorio.
 
 ## Qué hace
 
@@ -43,7 +47,9 @@ que Cúmulo no puede iniciar sesión en Movistar Cloud.
   carpetas en la barra lateral.
 - **Fotos.** Cámara junta lo que sincroniza el móvil y lo que subes desde Fotos
   en una cuadrícula por meses, con un raíl de años. Los Momentos, Lugares (en
-  un mapa) y Personas (con caras) de O2, y pases de fotos. En macOS, sube
+  un mapa) y Personas (con caras; el reconocimiento de caras se activa o
+  desactiva en Ajustes, con un aviso antes de que borre las personas) de O2, y
+  pases de fotos. En macOS, sube
   directamente desde la fototeca, también los originales que solo están en
   iCloud, sin repetir lo que ya está en O2.
 - **Música y documentos.** Música por título, artista y álbum, con portadas y un
@@ -223,7 +229,7 @@ Los issues y los pull requests son bienvenidos: mira
 
 ## Marcas
 
-O2 Cloud es una marca de Telefónica. Cúmulo es un cliente no
+O2 Cloud y Movistar Cloud son marcas de Telefónica. Cúmulo es un cliente no
 oficial, no afiliado a Telefónica, O2, Movistar ni Synchronoss, ni respaldado ni
 soportado por ellos. Usa la misma API no oficial que el CLI, y el servicio puede
 cambiar en cualquier momento. Úsalo solo con tu propia cuenta y de acuerdo con

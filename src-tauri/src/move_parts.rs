@@ -136,7 +136,7 @@ impl Plan {
     /// D, as the user knows it.
     fn dest_name(&self) -> String {
         match last_segment(&self.to_path) {
-            "" => "O2 Cloud".to_string(),
+            "" => crate::service::current().name().to_string(),
             name => name.to_string(),
         }
     }
@@ -691,7 +691,7 @@ impl<O: MoveOps> Mover<'_, O> {
                 self.update(|state| state.making = None);
                 self.save();
                 let dest_name = match last_segment(&dest_path) {
-                    "" => "O2 Cloud",
+                    "" => crate::service::current().name(),
                     name => name,
                 };
                 if top {
@@ -1191,6 +1191,7 @@ pub async fn queue_move(
         partials: Vec::new(),
         conflicts: Vec::new(),
         move_state: None,
+        service: app.state::<crate::commands::AppState>().service(),
     };
     let parts = InParts {
         job: job.id.clone(),

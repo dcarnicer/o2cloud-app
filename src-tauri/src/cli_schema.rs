@@ -96,11 +96,20 @@ pub struct CliError {
 
 impl CliError {
     /// Not logged in, or O2 no longer accepts the session (exit 4).
+    ///
+    /// Every reading of a run's error comes here, so it also notes that a
+    /// session that renews itself failed to (see `cli::SESSION_ENDED`): the
+    /// CLI renews such a session before any command, and says
+    /// `session_expired` only when the renewal was refused.
     pub fn session_ended(&self) -> bool {
-        matches!(
+        let ended = matches!(
             self.code.as_str(),
             "session_expired" | "not_logged_in" | "auth_failed"
-        )
+        );
+        if ended {
+            crate::cli::note_session_ended();
+        }
+        ended
     }
 
     /// Cancelled: SIGTERM, Ctrl-C or a confirmation answered no (exit 130).
@@ -820,7 +829,7 @@ mod tests {
         assert!(message.contains("es del esquema 1"), "{message}");
     }
 
-    /// Every fixture the CLI 2.2.0 wrote (tests/fixtures/cli2, MANIFEST.md
+    /// Every fixture the CLI 2.2.0 and 2.3.0 wrote (tests/fixtures/cli2, MANIFEST.md
     /// there): the common types read each `--json` output and each
     /// `--json-lines` line, whatever the command.
     #[test]

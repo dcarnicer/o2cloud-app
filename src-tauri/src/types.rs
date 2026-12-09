@@ -351,6 +351,11 @@ pub struct PinnedFolder {
     pub id: u64,
     pub name: String,
     pub path: String,
+    /// The service of its account (IDs are each account's): the sidebar
+    /// shows the session's service's pins. None: O2 Cloud's, as every pin
+    /// from before 1.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<crate::service::Service>,
 }
 
 fn default_slideshow_music() -> String {
@@ -459,6 +464,10 @@ pub struct AccountItem {
     /// The CLI's profile; `None` for the default one.
     #[serde(default)]
     pub profile: Option<String>,
+    /// The service the session is for, `o2` or `movistar` (CLI 2.3; a
+    /// session from before says `o2`). Absent when not logged in.
+    #[serde(default)]
+    pub service: Option<String>,
 }
 
 /// The `summary` of `o2cloud status --json`.
@@ -627,6 +636,31 @@ pub struct SessionStatus {
     /// The CLI's profile; `None` for the default one.
     pub profile: Option<String>,
     pub storage: Option<StorageSpace>,
+    /// The service of the stored session (see `crate::service`), as the
+    /// CLI says it; `None` when there is none (logged out) or the CLI names
+    /// one the app doesn't know.
+    pub service: Option<crate::service::Service>,
+    /// The services the CLI can log in to: O2 Cloud, and Movistar Cloud
+    /// when its `capabilities` has the `services` feature (2.3). Empty
+    /// where the front isn't told (the session checks before a command).
+    pub services: Vec<crate::service::Service>,
+}
+
+/// Face recognition, as `o2cloud faces --json` gives it (CLI 2.3): its
+/// summary's `state` and `status`, and for `faces on|off`, `changed`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FacesState {
+    /// `on`, `off`, `turning_on`, `not_offered`, or the service's own word
+    /// for a state the CLI doesn't know (passed on as it is).
+    #[serde(default)]
+    pub state: String,
+    /// The service's word (`active`, `activatable`, `activating`,
+    /// `notactivatable`…).
+    #[serde(default)]
+    pub status: String,
+    /// Whether `faces on|off` changed it; `None` for `faces` alone.
+    #[serde(default)]
+    pub changed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -902,11 +936,13 @@ mod tests {
                     id: 1002,
                     name: "Viajes".into(),
                     path: "/Viajes".into(),
+                    service: None,
                 },
                 PinnedFolder {
                     id: 1007,
                     name: "Lisboa 2024".into(),
                     path: "/Viajes/Lisboa 2024".into(),
+                    service: Some(crate::service::Service::Movistar),
                 },
             ],
             ..AppSettings::default()
@@ -914,6 +950,9 @@ mod tests {
         let raw = serde_json::to_string(&settings).unwrap();
         let back: AppSettings = serde_json::from_str(&raw).unwrap();
         assert_eq!(back.pinned_folders, settings.pinned_folders);
+        // O2 Cloud's pins are written as before 1.1; another service's say it.
+        assert!(raw.contains(r#""path":"/Viajes"}"#), "{raw}");
+        assert!(raw.contains(r#""service":"movistar""#), "{raw}");
         // What the front sends: the same object, with its own fields.
         let sent: AppSettings = serde_json::from_str(
             r#"{"group_camera":true,"hash_non_media":false,"slideshow_music":"forget-me-not",

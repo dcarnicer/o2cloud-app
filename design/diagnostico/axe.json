@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 11:57",
+  "generated": "2026-12-09 14:42",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -1046,6 +1046,55 @@
           ]
         }
       ]
+    },
+    "74-login-movistar": {
+      "title": "Diálogo de login con «Movistar Cloud (experimental)» elegido",
+      "scope": "#login-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "75-raiz-movistar": {
+      "title": "Con sesión de Movistar Cloud: la raíz, la ruta y el buscador dicen «Movistar Cloud»",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "76-ajustes-personas": {
+      "title": "Ajustes › Personas: el interruptor «Reconocimiento de caras»",
+      "scope": "#settings-modal",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".settings-section:nth-child(5) > .help"
+          ],
+          "nodes": [
+            {
+              "target": ".settings-section:nth-child(5) > .help",
+              "html": "<p class=\"help\">",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "77-personas-sin-caras": {
+      "title": "Personas con el reconocimiento de caras desactivado: lo dice, con el botón que lo activa",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
     }
   }
 }

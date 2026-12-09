@@ -1,9 +1,28 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.0.1, publicada (9 dic 2026)
+## Ahora: Cúmulo 1.1.0 (por publicar)
 
-La 1.0.1 solo corrige que Cúmulo es para O2 Cloud, no para Movistar Cloud. Lo que
-trajo la 1.0.0:
+- **CLI 2.3.0**, exigido e incluido (el mínimo es siempre el último CLI).
+- **Movistar Cloud, en pruebas (experimental):** el diálogo de inicio de sesión
+  deja elegir «O2 Cloud» o «Movistar Cloud (experimental)», abre la página de
+  inicio de sesión de cada uno y recuerda la elección; con una sesión de
+  Movistar Cloud, todo lo que nombra el servicio dice Movistar Cloud. Cada
+  servicio tiene su biblioteca de subidas y sus carpetas fijadas, y un trabajo
+  de la cola solo va a la cuenta con la que se añadió. El autor del CLI lo ha
+  probado con una cuenta real; con Cúmulo falta probarlo
+  ([`PENDING_TESTS.md`](PENDING_TESTS.md) §39,
+  [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99)).
+- **Reconocimiento de caras** en Ajustes › Personas (`faces` del CLI): activarlo,
+  o desactivarlo tras un aviso nativo de que borra las personas y sus nombres; y
+  Personas dice cuándo está desactivado, con un botón para activarlo.
+- **Sesiones que se renuevan solas** (el inicio de sesión de app del CLI): una
+  caducada ya no pausa la cola ni pide entrar; la renueva la siguiente orden, y
+  solo si falla se pide el inicio de sesión. Ajustes dice «Se renueva sola».
+
+## Cúmulo 1.0.1, publicada (9 dic 2026)
+
+La 1.0.1 solo corrige que Cúmulo es para O2 Cloud, no para Movistar Cloud
+(entonces el CLI no podía conectarse a Movistar Cloud). Lo que trajo la 1.0.0:
 
 La rama `cli-v2-ux` (desde el 7 dic 2026) pasó a `main` y salió entera como
 **Cúmulo 1.0.0**. En macOS se probó con el borrador la actualización desde la
@@ -39,9 +58,9 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
 
 ## Después
 
-- **Movistar Cloud**, si el CLI llega a soportarlo
-  ([o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99)):
-  elegir el servicio al iniciar sesión.
+- **Movistar Cloud**, de en pruebas a normal, cuando se haya probado con una
+  cuenta real en Cúmulo (`PENDING_TESTS.md` §39). Las dos cuentas a la vez, sin
+  volver a iniciar sesión al cambiar (perfiles del CLI, `--profile`).
 
 - Mejoras que abre la 2.x y aún no usa la app: «Recientes», filtros de `find`,
   `du` (espacio por carpeta y límite de carpetas), espejo O2 → disco

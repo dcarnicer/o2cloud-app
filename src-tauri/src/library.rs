@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::cli;
 use crate::cli_schema::Envelope;
+use crate::service::Service;
 use crate::transfer;
 use crate::types::{LsResponse, MkdirOutput, RemoteFile, UploadItem, UploadOutput};
 
@@ -166,13 +167,27 @@ pub struct UploadLibrary {
     pending_snapshot: bool,
 }
 
+/// Where the library of `service`'s account is kept: O2 Cloud's in
+/// `library.json`, as before Movistar Cloud; another service's in
+/// `library-<service>.json`. Each account has its own hashes, copies and
+/// snapshot folder (an ID in that account), so one service's library never
+/// says a file is in the other, nor uploads a snapshot there.
+pub fn library_file(service: Service) -> String {
+    match service {
+        Service::O2 => "library.json".into(),
+        other => format!("library-{}.json", other.id()),
+    }
+}
+
 impl UploadLibrary {
-    pub fn load(app: &AppHandle) -> Self {
+    /// The library of `service`'s account.
+    pub fn load(app: &AppHandle, service: Service) -> Self {
+        let name = library_file(service);
         let path = app
             .path()
             .app_config_dir()
-            .map(|dir| dir.join("library.json"))
-            .unwrap_or_else(|_| std::env::temp_dir().join("o2cloud-library.json"));
+            .map(|dir| dir.join(&name))
+            .unwrap_or_else(|_| std::env::temp_dir().join(format!("o2cloud-{name}")));
         let stored: StoredLibrary = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -783,6 +798,13 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_each_services_library_apart() {
+        // O2 Cloud's where it always was; Movistar Cloud's beside it.
+        assert_eq!(library_file(Service::O2), "library.json");
+        assert_eq!(library_file(Service::Movistar), "library-movistar.json");
+    }
 
     #[test]
     fn reads_the_snapshot_upload() {
