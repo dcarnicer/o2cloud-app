@@ -1911,6 +1911,38 @@ export const scenarios = [
       await h.shot();
     },
   },
+  {
+    name: "ajustes-velocidad-numeros",
+    title: "Ajustes › Velocidad: los límites solo aceptan un número de MB/s, con coma",
+    how: "⚙ → «Límite de subida»: escribir «2.5 MB/s»; «Límite de descarga»: pegar «velocidad: 1234567,891» y escribir una «x» en medio.",
+    caveat: "El punto pasa a coma; letras, espacios y signos no entran; cinco cifras antes de la coma y dos después.",
+    async run(h) {
+      await h.ready();
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.evaluate(() => document.querySelector("#upload-limit").scrollIntoView({ block: "center" }));
+      await h.page.click("#upload-limit");
+      await h.page.keyboard.type("2.5 MB/s", { delay: 10 });
+      await h.page.click("#download-limit");
+      await h.page.keyboard.insertText("velocidad: 1234567,891");
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.keyboard.type("x");
+      const got = await h.page.evaluate(() => {
+        const download = document.querySelector("#download-limit");
+        return {
+          upload: document.querySelector("#upload-limit").value,
+          download: download.value,
+          caret: download.selectionStart,
+        };
+      });
+      if (got.upload !== "2,5" || got.download !== "12345,89" || got.caret !== 6) {
+        throw new Error(`Los límites dejan pasar otra cosa: ${JSON.stringify(got)}`);
+      }
+      await h.settle(200);
+      await h.shot();
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas
