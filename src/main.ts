@@ -1700,6 +1700,7 @@ function navigate(stack: Crumb[], how: "visit" | "history" = "visit") {
   state.selected.clear();
   state.anchor = null;
   state.cursor = null;
+  cancelFilter();
   state.filter = "";
   ($("#search") as HTMLInputElement).value = "";
   hideMenu();
@@ -7564,6 +7565,30 @@ function renderSearchScope() {
     : `Buscar «${text}» en todo ${serviceName()}`;
 }
 
+/** How long typing pauses before the view is filtered (from PR #4): a
+ * big folder isn't filtered again for every letter. Emptying the box
+ * shows everything at once. */
+const FILTER_PAUSE = 150;
+let filterTimer: number | undefined;
+
+/** Filter the view by what the search box says, now. */
+function applyFilter() {
+  cancelFilter();
+  const value = ($("#search") as HTMLInputElement).value;
+  if (value === state.filter) return;
+  state.filter = value;
+  state.visibleLimit = PAGE;
+  state.selected.clear();
+  renderListing();
+}
+
+/** Forget a filter waiting for typing to pause (the box was emptied, or
+ * the view changed, which empties it). */
+function cancelFilter() {
+  window.clearTimeout(filterTimer);
+  filterTimer = undefined;
+}
+
 /** Search the whole account for names with `text` (`o2cloud find`). */
 function searchAccount(text: string) {
   const query = text.trim();
@@ -10897,6 +10922,7 @@ function onKeyDown(event: KeyboardEvent) {
     else if (activityOpen() && (activityOverlays() || $("#activity").contains(document.activeElement))) {
       leaveActivity();
     } else if (event.target === search && search.value) {
+      cancelFilter();
       search.value = "";
       state.filter = "";
       renderListing();
@@ -11222,11 +11248,11 @@ async function bootstrap() {
   $("#loading-retry").addEventListener("click", () => window.location.reload());
   $("#refresh-btn").addEventListener("click", () => void refresh({ fresh: true }));
   $("#search").addEventListener("input", (event) => {
-    state.filter = (event.target as HTMLInputElement).value;
-    state.visibleLimit = PAGE;
-    state.selected.clear();
-    renderListing();
+    // What Intro would search shows at once; the view, once typing pauses.
     renderSearchScope();
+    cancelFilter();
+    if (!(event.target as HTMLInputElement).value.trim()) applyFilter();
+    else filterTimer = window.setTimeout(applyFilter, FILTER_PAUSE);
   });
   $("#search").addEventListener("focus", renderSearchScope);
   $("#search").addEventListener("blur", renderSearchScope);

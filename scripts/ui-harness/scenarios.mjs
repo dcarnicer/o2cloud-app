@@ -1876,6 +1876,41 @@ export const scenarios = [
       await h.shot();
     },
   },
+  {
+    name: "filtro-pausa",
+    title: "El filtro espera a que dejes de escribir; Intro sigue buscando en toda la cuenta y Esc sigue vaciando",
+    how: "«Viajes» → escribir «lista» deprisa; Esc; escribir «img» e Intro enseguida.",
+    caveat: "Comprueba tiempos (150 ms de pausa): la captura es la búsqueda que deja Intro.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      const rows = () => h.page.evaluate(() => document.querySelectorAll("#file-list tr").length);
+      const all = await rows();
+      await h.page.click("#search");
+      await h.page.keyboard.type("lista", { delay: 20 });
+      const typing = await rows();
+      if (typing !== all) throw new Error(`Filtra antes de la pausa: ${typing} de ${all} filas`);
+      await h.page.waitForFunction((all) => document.querySelectorAll("#file-list tr").length < all, all);
+      await h.page.keyboard.press("Escape");
+      const cleared = await rows();
+      const box = await h.page.inputValue("#search");
+      if (cleared !== all || box) throw new Error(`Esc no vacía al momento: ${cleared} de ${all} filas, «${box}»`);
+      await h.page.keyboard.type("img", { delay: 20 });
+      await h.page.keyboard.press("Enter");
+      await h.listed();
+      await h.wait(400);
+      const after = await h.page.evaluate(() => ({
+        box: document.querySelector("#search").value,
+        path: document.querySelector("#breadcrumbs").textContent,
+        rows: document.querySelectorAll("#file-list tr").length,
+      }));
+      if (after.box || !after.path.includes("img") || !after.rows) {
+        throw new Error(`Intro no deja la búsqueda en toda la cuenta: ${JSON.stringify(after)}`);
+      }
+      await h.settle();
+      await h.shot();
+    },
+  },
 ];
 
 /** La cuadrícula ahora: celdas y elementos en la página, miniaturas pedidas
