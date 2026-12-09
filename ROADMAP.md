@@ -4,7 +4,7 @@
 
 La rama `cli-v2-ux` (desde el 7 dic 2026) pasó a `main` y salió entera como
 **Cúmulo 1.0.0**. En macOS se probó con el borrador la actualización desde la
-0.5.6; Windows y Linux, con el actualizador real.
+0.5.6; en Windows y Linux falta probarla, ya con el actualizador real.
 
 - **Nombre nuevo: Cúmulo** («Cliente para O2 Cloud y Movistar Cloud»), con el
   icono C «Ventana», para no usar la marca de Telefónica como nombre ni como
