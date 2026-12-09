@@ -1908,10 +1908,12 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
 - [ ] Mover por partes una carpeta grande (más de 1.000 elementos) con la 2.5.0: acaba
       igual que con la 2.3.0.
 - [ ] **Una sesión que no se puede leer no es un cierre de sesión.** Con la app
-      cerrada, bloquear el llavero (Acceso a Llaveros › Bloquear) y abrir la app: sale
-      el aviso del llavero en español, no la ventana de inicio de sesión, y la cola no
-      se pausa; al desbloquearlo y pulsar «Recargar», todo sigue. (No tocar `auth.json`
-      de la cuenta real; el archivo dañado solo se ha probado con el arnés del CLI.)
+      cerrada y algo en la cola, bloquear el llavero (Acceso a Llaveros › Bloquear) y
+      abrir la app: sale el aviso del llavero en español una sola vez (no otra por cada
+      carpeta abierta), no la ventana de inicio de sesión; la cola se pausa y Actividad
+      dice por qué, con «Reanudar», sin dar ninguna por fallida. Al desbloquearlo,
+      «Reanudar» la sigue y «Recargar» lo demás. (No tocar `auth.json` de la cuenta
+      real; el archivo dañado solo se ha probado con el arnés del CLI.)
 - [ ] **`MED-1048` en Movistar Cloud** (si vuelve a pasar tras subir mucho): la fila
       dice «Movistar Cloud limita por ahora el tamaño de las subidas de esta cuenta…»,
       y una subida que se atasca lo explica igual.

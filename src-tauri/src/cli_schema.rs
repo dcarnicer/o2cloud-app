@@ -163,8 +163,8 @@ impl CliError {
     /// The error as the app reports it: `SESSION_EXPIRED` for an ended
     /// session (the front opens the login window on it), the keychain's
     /// refusal and a session file it can't read in Spanish (neither is an
-    /// ended session: no login window, the queue not stopped), else the
-    /// CLI's message.
+    /// ended session: no login window; a job ending on either pauses the
+    /// queue, `unreadable_session`), else the CLI's message.
     pub fn message_for_app(&self) -> String {
         self.message_noting(true)
     }
@@ -186,15 +186,15 @@ impl CliError {
             SESSION_EXPIRED.into()
         } else if self.keychain_refused() {
             format!(
-                "El llavero del sistema no ha dejado leer la sesión de {}: se denegó el \
-                 permiso o está bloqueado. Vuelve a intentarlo y, si el sistema pregunta, \
-                 pulsa «Permitir siempre»; o cierra sesión y vuelve a entrar.",
+                "{KEYCHAIN_REFUSED}{}: se denegó el permiso o está bloqueado. Vuelve a \
+                 intentarlo y, si el sistema pregunta, pulsa «Permitir siempre»; o cierra \
+                 sesión y vuelve a entrar.",
                 crate::service::of_work().short()
             )
         } else if self.session_unreadable() {
             format!(
-                "No se ha podido leer la sesión guardada en este equipo: su archivo está \
-                 dañado. Cierra sesión y vuelve a entrar.\n{}",
+                "{SESSION_FILE_UNREADABLE}su archivo está dañado. Cierra sesión y vuelve a \
+                 entrar.\n{}",
                 self.message
             )
         } else if self.message.trim().is_empty() {
@@ -203,6 +203,21 @@ impl CliError {
             self.message.clone()
         }
     }
+}
+
+/// How the app's words begin for a keychain that wouldn't give the CLI the
+/// session (`CliError::keychain_refused`) and for a session file it can't
+/// read (`CliError::session_unreadable`).
+const KEYCHAIN_REFUSED: &str = "El llavero del sistema no ha dejado leer la sesión de ";
+const SESSION_FILE_UNREADABLE: &str = "No se ha podido leer la sesión guardada en este equipo: ";
+
+/// Whether `text`, an error as the app reports it (`message_for_app`), is
+/// a session the CLI couldn't read: the keychain refused it, or its file is
+/// damaged. Not an ended session, so no login window; but no command can
+/// run until it is read again, so a queued job ending on it pauses the
+/// queue instead of failing (`queue::Paused::SessionUnreadable`).
+pub fn unreadable_session(text: &str) -> bool {
+    text.contains(KEYCHAIN_REFUSED) || text.contains(SESSION_FILE_UNREADABLE)
 }
 
 /// What a `--json-lines` run prints, one per line (`parse_event`): `start`
@@ -665,6 +680,7 @@ mod tests {
         };
         assert!(refused.keychain_refused() && !refused.session_ended());
         assert!(refused.message_for_app().starts_with("El llavero del sistema"));
+        assert!(unreadable_session(&refused.message_for_app()));
         // Another config error keeps the CLI's words.
         let other = CliError {
             code: "config".into(),
@@ -673,6 +689,8 @@ mod tests {
         };
         assert!(!other.keychain_refused() && !other.session_unreadable());
         assert_eq!(other.message_for_app(), other.message);
+        assert!(!unreadable_session(&other.message_for_app()));
+        assert!(!unreadable_session(SESSION_EXPIRED));
     }
 
     #[test]
@@ -694,6 +712,7 @@ mod tests {
         );
         // The CLI's words below, on hover.
         assert!(said.ends_with("Failed to parse auth file: EOF while parsing a value at line 1 column 18"));
+        assert!(unreadable_session(&said));
         // Not noted as ended.
         assert_eq!(crate::cli::ENDED_NOTES.with(std::cell::Cell::get), notes);
     }

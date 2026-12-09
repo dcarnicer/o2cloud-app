@@ -270,6 +270,25 @@ pub enum Paused {
     User,
     /// The O2 session ended: it goes on after logging in.
     Session,
+    /// The CLI couldn't read the session (the keychain refused it, or its
+    /// file is damaged: `cli_schema::unreadable_session`): no command
+    /// could run, so nothing fails meanwhile. It goes on after a «Reanudar»,
+    /// a login or a logout; `QueueView::pause_reason` says why.
+    SessionUnreadable,
+}
+
+impl Paused {
+    /// Whether a login ends it: it was for the session.
+    pub fn ends_on_login(self) -> bool {
+        matches!(self, Paused::Session | Paused::SessionUnreadable)
+    }
+
+    /// Whether a logout ends it: one for a session the CLI couldn't read,
+    /// which a logout takes away (the next job then finds none, and waits
+    /// for a login as for an ended one).
+    pub fn ends_on_logout(self) -> bool {
+        self == Paused::SessionUnreadable
+    }
 }
 
 /// What is saved, and what the frontend gets.
@@ -278,6 +297,10 @@ pub struct QueueView {
     pub jobs: Vec<Job>,
     #[serde(default)]
     pub paused: Option<Paused>,
+    /// Why, in the app's words, for a pause the queue made itself and the
+    /// front has no words of its own for (`Paused::SessionUnreadable`).
+    #[serde(default)]
+    pub pause_reason: Option<String>,
     /// The session's service, as the last `status` said (`None`: not known
     /// yet, or not since a run found it changed). Only jobs of this service
     /// run; the others wait for theirs (`settle`). Not saved: a `status`
@@ -293,6 +316,9 @@ pub struct Outcome {
     pub message: String,
     /// The O2 session ended: the job waits for a login.
     pub session_expired: bool,
+    /// The CLI couldn't read the session (`message` says why): the job
+    /// waits at its place, and the queue pauses.
+    pub session_unreadable: bool,
     /// The session is another service's than the job's (the CLI refused it,
     /// or a `status` said so): the job waits for a session of its own.
     pub other_service: bool,
@@ -321,8 +347,9 @@ impl QueueView {
             }
         }
         // A session pause is decided again by the next job.
-        if self.paused == Some(Paused::Session) {
+        if matches!(self.paused, Some(Paused::Session | Paused::SessionUnreadable)) {
             self.paused = None;
+            self.pause_reason = None;
         }
         self
     }
@@ -382,22 +409,30 @@ impl QueueView {
         self.jobs.iter_mut().find(|job| job.id == id)
     }
 
-    /// A job ended. A session that ended puts it back and pauses the queue;
-    /// a missing disk leaves it waiting. Whether it was still in the queue
-    /// to take the outcome.
+    /// A job ended. A session that ended, or that the CLI couldn't read,
+    /// puts it back and pauses the queue; a missing disk leaves it waiting.
+    /// Whether it was still in the queue to take the outcome.
     pub fn finish(&mut self, id: &str, outcome: &Outcome) -> bool {
         // Set aside for a session of its service as it ended (the session
         // changed service meanwhile): its end mustn't pause the queue of the
         // service now in use, and a result it did reach still counts.
         let set_aside = self.job_mut(id).is_some_and(|job| job.waits_for_service());
-        if outcome.session_expired && self.paused.is_none() && !set_aside {
-            self.paused = Some(Paused::Session);
+        if self.paused.is_none() && !set_aside {
+            if outcome.session_expired {
+                self.paused = Some(Paused::Session);
+            } else if outcome.session_unreadable {
+                self.paused = Some(Paused::SessionUnreadable);
+                self.pause_reason = Some(outcome.message.clone());
+            }
         }
         let Some(job) = self.job_mut(id) else {
             return false;
         };
-        let reached_an_end =
-            set_aside && !outcome.other_service && !outcome.session_expired && !outcome.missing;
+        let reached_an_end = set_aside
+            && !outcome.other_service
+            && !outcome.session_expired
+            && !outcome.session_unreadable
+            && !outcome.missing;
         // Running, or put back by a pause that came as it ended: what it
         // did counts. (One a pause did stop never gets here.)
         if !matches!(job.state, JobState::Running | JobState::Queued) && !reached_an_end {
@@ -417,6 +452,12 @@ impl QueueView {
         } else if outcome.session_expired {
             job.state = JobState::Queued;
             job.message = "Esperando a que inicies sesión en O2".into();
+        } else if outcome.session_unreadable {
+            // Back at its place, as a pause leaves it: the queue says why
+            // (no words of its own, that a restart, which doesn't keep this
+            // pause, would leave behind).
+            job.state = JobState::Queued;
+            job.message.clear();
         } else if outcome.missing {
             job.state = JobState::Waiting;
             job.message = waiting_message(&job.spec);
@@ -467,6 +508,7 @@ impl QueueView {
     /// Pause: the running jobs go back to wait at their place.
     pub fn pause(&mut self) -> Vec<String> {
         self.paused = Some(Paused::User);
+        self.pause_reason = None;
         let mut stopped = Vec::new();
         for job in &mut self.jobs {
             if job.state == JobState::Running {
@@ -480,6 +522,7 @@ impl QueueView {
 
     pub fn resume(&mut self) {
         self.paused = None;
+        self.pause_reason = None;
         for job in &mut self.jobs {
             if job.state == JobState::Queued {
                 job.message.clear();
@@ -656,6 +699,22 @@ fn read_saved(file: Option<&Path>) -> (QueueView, bool) {
     (view, unreadable)
 }
 
+/// `view` as queue.json keeps it. A pause for a session the CLI couldn't
+/// read isn't kept: the next job decides it again after a restart
+/// (`QueueView::restored`), and a version of the app before it, not knowing
+/// it, would take the whole file for unreadable.
+fn saved_form(view: &QueueView) -> std::borrow::Cow<'_, QueueView> {
+    if view.paused == Some(Paused::SessionUnreadable) {
+        std::borrow::Cow::Owned(QueueView {
+            paused: None,
+            pause_reason: None,
+            ..view.clone()
+        })
+    } else {
+        std::borrow::Cow::Borrowed(view)
+    }
+}
+
 impl Queue {
     /// `<app data>/queue.json`, as it was left.
     pub fn load(app: &AppHandle) -> Self {
@@ -742,7 +801,7 @@ impl Queue {
             return;
         }
         let Some(file) = &self.file else { return };
-        let Ok(json) = serde_json::to_vec(view) else {
+        let Ok(json) = serde_json::to_vec(&saved_form(view)) else {
             return;
         };
         if let Some(dir) = file.parent() {
@@ -906,6 +965,7 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                         "ok": outcome.ok,
                         "message": outcome.message,
                         "session_expired": outcome.session_expired,
+                        "session_unreadable": outcome.session_unreadable,
                         "other_service": outcome.other_service,
                         "missing": outcome.missing,
                         "detail": outcome.detail,
@@ -1081,6 +1141,65 @@ mod tests {
         assert_eq!(view.jobs[0].state, JobState::Queued);
         // After a restart the next job decides again.
         assert_eq!(view.clone().restored().paused, None);
+    }
+
+    #[test]
+    fn a_session_it_cant_read_pauses_without_failing_a_job() {
+        // Many queued; both lanes run one when the keychain refuses.
+        let mut jobs: Vec<Job> = (0..300).map(|n| upload(&format!("u{n}"), "/a")).collect();
+        jobs.push(download("d"));
+        let mut view = QueueView {
+            jobs,
+            ..QueueView::default()
+        };
+        let refused = Outcome {
+            session_unreadable: true,
+            message: "El llavero del sistema no ha dejado leer la sesión de O2: …".into(),
+            ..Outcome::default()
+        };
+        view.start_next(Lane::Upload);
+        view.start_next(Lane::Download);
+        assert!(view.finish("u0", &refused));
+        assert_eq!(view.paused, Some(Paused::SessionUnreadable));
+        assert_eq!(view.pause_reason.as_deref(), Some(refused.message.as_str()));
+        // Nothing else starts, and the other lane's job comes back too.
+        assert!(view.start_next(Lane::Upload).is_none());
+        assert!(view.finish("d", &refused));
+        // Every job kept, at its place, none failed.
+        assert_eq!(view.jobs.len(), 301);
+        assert!(view.jobs.iter().all(|job| job.state == JobState::Queued));
+        assert_eq!(view.jobs[0].id, "u0");
+        assert_eq!(view.jobs[0].message, "");
+        // The front gets why.
+        let told = serde_json::to_value(&view).unwrap();
+        assert_eq!(told["paused"], "session_unreadable");
+        assert_eq!(told["pause_reason"], refused.message.as_str());
+        // A login or a logout ends it; «Reanudar» too, with its reason.
+        let paused = view.paused.unwrap();
+        assert!(paused.ends_on_login() && paused.ends_on_logout());
+        let mut resumed = view.clone();
+        resumed.resume();
+        assert_eq!((resumed.paused, &resumed.pause_reason), (None, &None));
+        assert_eq!(resumed.start_next(Lane::Upload).unwrap().id, "u0");
+        // A restart decides again, and queue.json doesn't keep it (an
+        // older app wouldn't read it).
+        assert_eq!(view.clone().restored().paused, None);
+        let saved = serde_json::to_value(saved_form(&view)).unwrap();
+        assert_eq!(saved["paused"], serde_json::Value::Null);
+        assert_eq!(saved["jobs"].as_array().unwrap().len(), 301);
+        // Another pause isn't ended by a logout, nor the user's by a login.
+        assert!(Paused::Session.ends_on_login() && !Paused::Session.ends_on_logout());
+        assert!(!Paused::User.ends_on_login() && !Paused::User.ends_on_logout());
+        // A user's pause keeps its kind: a job ending so goes back to wait.
+        let mut user = QueueView {
+            jobs: vec![upload("a", "/a")],
+            ..QueueView::default()
+        };
+        user.start_next(Lane::Upload);
+        user.pause();
+        user.finish("a", &refused);
+        assert_eq!((user.paused, &user.pause_reason), (Some(Paused::User), &None));
+        assert_eq!(user.jobs[0].state, JobState::Queued);
     }
 
     #[test]

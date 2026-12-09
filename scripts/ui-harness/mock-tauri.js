@@ -16,6 +16,8 @@
   const F = window.__HARNESS_FIXTURE__;
   const C = Object.assign(
     {
+      // "in", "out", or "unreadable" (the keychain refuses the session:
+      // `status` fails); a list for each `status` in turn.
       session: "in",
       queue: null,
       delays: {},
@@ -692,6 +694,7 @@
     const sequence = Array.isArray(C.session) ? C.session : [C.session];
     const now = loggedOut() ? "out" : sequence[Math.min(sessionCalls++, sequence.length - 1)];
     if (now === "in") return signedIn(C.service);
+    if (now === "unreadable") throw KEYCHAIN_REFUSED;
     return {
       logged_in: false,
       raw: "",
@@ -707,6 +710,12 @@
       services: clone(C.services),
     };
   }
+
+  /** The backend's words when the keychain won't give the CLI the session
+   * (cli_schema.rs, `message_for_app`). */
+  const KEYCHAIN_REFUSED =
+    "El llavero del sistema no ha dejado leer la sesión de O2: se denegó el permiso o está bloqueado. " +
+    "Vuelve a intentarlo y, si el sistema pregunta, pulsa «Permitir siempre»; o cierra sesión y vuelve a entrar.";
 
   /** The session of `service`, as `status` says it (SessionStatus,
    * types.rs). `renewing`: the CLI's app login, expired; the next command
@@ -799,6 +808,15 @@
     queue = { ...queue, ...clone(change) };
     queue.jobs = settled(queue.jobs);
     emit("queue-changed", clone(queue));
+  }
+
+  /** Resume the queue, as the backend does (queue.rs, `resume`). */
+  function resumeQueue() {
+    changeQueue({
+      paused: null,
+      pause_reason: null,
+      jobs: queue.jobs.map((job) => (job.state === "queued" ? { ...job, message: "" } : job)),
+    });
   }
 
   /** Each job follows the session's service, as the backend's `settle`
@@ -909,12 +927,16 @@
     check_local_files: () => [],
     get_session_status: session,
     get_quota: () => (C.emptyTrash ? { ...F.storage, softdeleted: 0 } : F.storage),
+    // A pause for the session ends with a login; one for a session the
+    // CLI couldn't read, with a logout too (commands.rs, `Paused`).
     login: ({ service }) => {
       sessionStorage.removeItem(LOGGED_OUT);
+      if (queue.paused === "session" || queue.paused === "session_unreadable") resumeQueue();
       return signedIn(service ?? "o2");
     },
     logout: () => {
       sessionStorage.setItem(LOGGED_OUT, "1");
+      if (queue.paused === "session_unreadable") resumeQueue();
       return null;
     },
     get_faces: () => facesState(),
@@ -1088,12 +1110,13 @@
     queue_pause: () => {
       changeQueue({
         paused: "user",
+        pause_reason: null,
         jobs: queue.jobs.map((job) => (job.state === "running" ? { ...job, state: "queued", message: "En pausa" } : job)),
       });
       return null;
     },
     queue_resume: () => {
-      changeQueue({ paused: null, jobs: queue.jobs.map((job) => (job.state === "queued" ? { ...job, message: "" } : job)) });
+      resumeQueue();
       return null;
     },
     queue_clear_finished: () => {

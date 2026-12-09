@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 20:39",
+  "generated": "2026-12-09 23:25",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -175,6 +175,12 @@
     "107-camara-vacia": {
       "title": "Cámara vacía: qué hay ahí y el botón para subir desde Fotos",
       "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "109-transferencias-sesion-ilegible": {
+      "title": "Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login",
+      "scope": "#activity",
       "violations": [],
       "incomplete": []
     },

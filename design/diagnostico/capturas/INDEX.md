@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-09 20:39 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-09 23:25 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-237 capturas.
+239 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -258,6 +258,8 @@ idéntico al de la app.
 | [107-camara-vacia-filtro.png](107-camara-vacia-filtro.png) | Cámara vacía: qué hay ahí y el botón para subir desde Fotos — un filtro sin coincidencias, con «Quitar el filtro» | Cuenta sin fotos en la raíz → barra lateral → «Cámara». |  |
 | [108-abre-en-inicio.png](108-abre-en-inicio.png) | La app abre en Inicio, marcado en la barra lateral; «O2 Cloud» lleva a la raíz | Arrancar la app con sesión; luego «O2 Cloud» en la barra lateral. |  |
 | [108-abre-en-inicio-raiz.png](108-abre-en-inicio-raiz.png) | La app abre en Inicio, marcado en la barra lateral; «O2 Cloud» lleva a la raíz — tras «O2 Cloud»: la raíz de la cuenta | Arrancar la app con sesión; luego «O2 Cloud» en la barra lateral. |  |
+| [109-transferencias-sesion-ilegible.png](109-transferencias-sesion-ilegible.png) | Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login | Arranque con la cola a medias y `status` fallando porque el llavero deniega la sesión (CLI 2.3.2+) → el aviso sale una vez, no otra por cada carpeta abierta; la primera subida lo encuentra y el backend pausa la cola (queue-changed con paused: "session_unreadable" y pause_reason), sin dar ninguna por fallida. | «Reanudar» la sigue (aquí el arnés no la vuelve a pausar: no corre los trabajos). El escenario falla si sale el diálogo de login, si el aviso se repite al abrir carpetas o si «Reanudar» no sigue la cola. |
+| [109-transferencias-sesion-ilegible-cerrado.png](109-transferencias-sesion-ilegible-cerrado.png) | Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login — el panel cerrado: la llave y el punto ámbar en el botón, y el pie de la barra lateral | Arranque con la cola a medias y `status` fallando porque el llavero deniega la sesión (CLI 2.3.2+) → el aviso sale una vez, no otra por cada carpeta abierta; la primera subida lo encuentra y el backend pausa la cola (queue-changed con paused: "session_unreadable" y pause_reason), sin dar ninguna por fallida. | «Reanudar» la sigue (aquí el arnés no la vuelve a pausar: no corre los trabajos). El escenario falla si sale el diálogo de login, si el aviso se repite al abrir carpetas o si «Reanudar» no sigue la cola. |
 
 ## No capturado
 

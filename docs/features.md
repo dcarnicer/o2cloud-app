@@ -93,7 +93,10 @@ design; each of those commits credits him.
   noticed and the app asks to log in again; the transfer queue pauses until
   then and carries on afterwards. A session of the CLI's app login, which
   renews itself, isn't asked for again when it expires: the next thing done
-  renews it, and only if that fails does the app ask to log in.
+  renews it, and only if that fails does the app ask to log in. A session the
+  CLI can't read (a locked or refusing keychain, a damaged session file) is
+  said once, without the login window; the queue pauses with why, and goes on
+  with «Reanudar», a login or a logout.
 
 ## Files and folders
 
@@ -298,7 +301,9 @@ and folders onto the window.
   Pausing, removing a job or quitting asks the CLI to stop and only kills it
   after 3 seconds.
 - An upload from a disk that isn't connected waits for it instead of failing,
-  and an O2 session that ends pauses the queue until you log in again.
+  and an O2 session that ends pauses the queue until you log in again. One the
+  CLI can't read pauses it too, saying why in Actividad, with «Reanudar»: no
+  job is failed for it.
 - Files O2 has in another version are asked about once nothing more is queued
   for that folder; until you answer, the row says so with «Elegir…», also after
   a restart.

@@ -372,10 +372,12 @@ first (`-y` without a terminal).
 - **2.3.2**: `status` says "not logged in" only when there is no session;
   trouble reading one (a damaged file, a refusing keychain, the other
   service's with `--service`) is an error, which the app shows without
-  asking for a login or stopping the queue. An upload answered 503 once all
-  was sent is looked for before sending it again, as after a 504 (the app
-  then waits longer before its own retry). A `login` with no `--service`
-  logs in to the stored session's service, so the app's always says which.
+  asking for a login; a queued job that meets it pauses the queue, with
+  why, rather than fail ([below](#session-and-keychain)). An upload
+  answered 503 once all was sent is looked for before sending it again, as
+  after a 504 (the app then waits longer before its own retry). A `login`
+  with no `--service` logs in to the stored session's service, so the
+  app's always says which.
   `rm`, `mv`, `rename`, `cp`, `share` and `unshare` take names as they are
   (`Docs` is not `DOCS`; the app names what it acts on by ID or by the path
   a listing gave). `faces off` answered no ends with exit 130, a panic
@@ -523,9 +525,15 @@ doesn't choose where the session goes; the CLI does.
 - **A session the CLI can't read is no logout** (since CLI 2.3.2). `status`
   says "not logged in" only when there is no session; a damaged `auth.json`
   or a keychain that refuses is an error (`config`). The app shows it, in
-  Spanish, without its login window and without pausing the queue: the
-  session known stays on screen (with none, the window waits signed out,
-  its «Iniciar sesión» there). Before, it was taken for a logout.
+  Spanish, once while it lasts (not again for each folder opened), and
+  without its login window: the session known stays on screen (with none,
+  the window waits signed out, its «Iniciar sesión» there). Before, it was
+  taken for a logout. No command can run meanwhile, so a queued job that
+  meets it isn't failed: it goes back to its place and the queue pauses
+  (`Paused::SessionUnreadable`), Actividad saying why, until «Reanudar», a
+  login or a logout (after which, with no session, the next job waits for a
+  login). The pause isn't kept in `queue.json`: after a restart the first
+  job finds out again.
 - **A session that renews itself** (since 1.1). The CLI's other login, the
   mobile app's («Advanced: staying logged in without SMS» in its README, with an
   OAuth client the user supplies to the CLI; the app never ships, asks for or

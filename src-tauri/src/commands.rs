@@ -515,7 +515,11 @@ pub async fn login(
     status.services = services;
     if status.logged_in
         && resume_queue.unwrap_or(true)
-        && state.queue.view().paused == Some(crate::queue::Paused::Session)
+        && state
+            .queue
+            .view()
+            .paused
+            .is_some_and(crate::queue::Paused::ends_on_login)
     {
         state.queue.resume(&app);
     }
@@ -684,6 +688,16 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     cli::forget_session_trust();
     logged_out?;
     state.forget_listings();
+    // A queue paused because the CLI couldn't read the session goes on:
+    // with none now, its next job waits for a login instead.
+    if state
+        .queue
+        .view()
+        .paused
+        .is_some_and(crate::queue::Paused::ends_on_logout)
+    {
+        state.queue.resume(&app);
+    }
     Ok(())
 }
 
@@ -5032,23 +5046,44 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
     .await;
     match result {
         Ok(outcome) => outcome,
-        // The queue puts it back and pauses until a login.
-        Err(err) if err == SESSION_EXPIRED => Outcome {
+        Err(err) => {
+            let outcome = stopped_job(err);
+            if !outcome.session_expired && !outcome.session_unreadable {
+                let kind = match job.lane() {
+                    crate::queue::Lane::Upload => "upload",
+                    crate::queue::Lane::Download => "download",
+                    crate::queue::Lane::Move => "move",
+                };
+                transfer::emit_failed(app, &job.id, kind, &job.name, &outcome.message);
+            }
+            outcome
+        }
+    }
+}
+
+/// How a job that stopped on `err` ends. An ended session puts it back,
+/// and the queue pauses until a login. One the CLI couldn't read (the
+/// keychain refused it, its file is damaged) too: no command can run until
+/// it reads it again, so the queue pauses, saying why, rather than fail
+/// this job and every one after it. Anything else fails it.
+fn stopped_job(err: String) -> crate::queue::Outcome {
+    use crate::queue::Outcome;
+    if err == SESSION_EXPIRED {
+        Outcome {
             session_expired: true,
             message: err,
             ..Outcome::default()
-        },
-        Err(err) => {
-            let kind = match job.lane() {
-                crate::queue::Lane::Upload => "upload",
-                crate::queue::Lane::Download => "download",
-                crate::queue::Lane::Move => "move",
-            };
-            transfer::emit_failed(app, &job.id, kind, &job.name, &err);
-            Outcome {
-                message: err,
-                ..Outcome::default()
-            }
+        }
+    } else if crate::cli_schema::unreadable_session(&err) {
+        Outcome {
+            session_unreadable: true,
+            message: err,
+            ..Outcome::default()
+        }
+    } else {
+        Outcome {
+            message: err,
+            ..Outcome::default()
         }
     }
 }
@@ -9630,6 +9665,34 @@ mod tests {
         // A 2.2 `status`, which doesn't say whose: never trusted.
         note_session_trust(&status("status.json", false));
         assert_eq!(trusted(), [false, false]);
+    }
+
+    #[test]
+    fn a_job_stopped_by_a_session_it_cant_read_waits_and_isnt_failed() {
+        // The session's file damaged: the `status` of the job's first step.
+        let damaged = cli2_envelope::<AccountItem, StatusSummary>("status-session-damaged.json")
+            .into_result()
+            .unwrap_err();
+        // The keychain refusing it (CLI 2.2.0's words).
+        let refused = crate::cli_schema::CliError {
+            code: "config".into(),
+            message: "the session is kept in the system's keychain, but the keychain \
+                      refused it. Unlock the keychain, or log in again"
+                .into(),
+            ..Default::default()
+        }
+        .message_for_app();
+        for err in [damaged, refused] {
+            let outcome = stopped_job(err.clone());
+            assert!(outcome.session_unreadable && !outcome.session_expired, "{err}");
+            assert!(!outcome.ok);
+            assert_eq!(outcome.message, err);
+        }
+        let expired = stopped_job(SESSION_EXPIRED.into());
+        assert!(expired.session_expired && !expired.session_unreadable);
+        // Anything else fails it.
+        let failed = stopped_job("No se ha podido leer el archivo local.".into());
+        assert!(!failed.session_expired && !failed.session_unreadable && !failed.ok);
     }
 
     #[test]

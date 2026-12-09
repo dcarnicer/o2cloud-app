@@ -7517,6 +7517,16 @@ function renderActivityTotals(view: ActivityView) {
     setParts(dom.sub, [
       `La sesión de ${serviceShort()} ha caducado. ${what ? `La cola (${what}) seguirá sola al volver a entrar.` : "Inicia sesión para seguir."}`,
     ]);
+  } else if (queuePaused === "session_unreadable") {
+    const key = document.createElement("span");
+    key.className = "activity-totals-icon";
+    key.appendChild(icon("key-round"));
+    const what = [pending, bytes].filter(Boolean).join(", ");
+    setParts(dom.main, [key, strong("En pausa: no se puede leer la sesión")]);
+    setParts(dom.sub, [
+      `${unreadableReason()} ${what ? `La cola (${what}) sigue donde estaba al reanudarla o al volver a entrar.` : ""}`.trim(),
+    ]);
+    dom.sub.title = queuePauseReason;
   } else if (queuePaused) {
     setParts(dom.main, [strong("En pausa"), pending ? ` · ${[pending, bytes].filter(Boolean).join(", ")}` : ""]);
     setParts(dom.sub, [
@@ -7548,6 +7558,7 @@ function renderActivityTotals(view: ActivityView) {
     setParts(dom.sub, sub);
     progress = batchProgress(view);
   }
+  if (queuePaused !== "session_unreadable") dom.sub.removeAttribute("title");
   show(dom.bar, !!progress);
   if (progress) {
     const percent = Math.round((progress.done / progress.total) * 100);
@@ -7599,13 +7610,16 @@ function renderActivityHeader(view: ActivityView) {
     const glyph: IconName | null = mode === "pause" ? "pause" : mode === "resume" ? "play" : null;
     const label = mode === "login" ? "Iniciar sesión…" : mode === "resume" ? "Reanudar" : "Pausar";
     pause.replaceChildren(...(glyph ? [icon(glyph)] : []), label);
-    pause.title =
-      mode === "login"
-        ? "La cola sigue al iniciar sesión"
+  }
+  const title =
+    mode === "login"
+      ? "La cola sigue al iniciar sesión"
+      : queuePaused === "session_unreadable"
+        ? "Vuelve a intentar leer la sesión y sigue con la cola donde se quedó"
         : mode === "resume"
           ? "Sigue con la cola donde se quedó"
           : "Para lo que está en curso; seguirá donde se quedó al reanudar";
-  }
+  if (pause.title !== title) pause.title = title;
   show(pause, visible);
   const any = activityMenu(view).some((entry) => entry !== "separator" && !entry.disabled);
   show($("#activity-more"), any);
@@ -7617,7 +7631,8 @@ function renderActivityHeader(view: ActivityView) {
  * left, and a dot when something needs you; all of it in its name. */
 function renderActivityButton(view: ActivityView) {
   const button = $("#activity-btn");
-  const glyph: IconName = queuePaused === "session" ? "key-round" : queuePaused ? "pause" : "arrow-down-up";
+  const forSession = queuePaused === "session" || queuePaused === "session_unreadable";
+  const glyph: IconName = forSession ? "key-round" : queuePaused ? "pause" : "arrow-down-up";
   const slot = $("#activity-btn-icon");
   if (slot.dataset.icon !== glyph) {
     slot.dataset.icon = glyph;
@@ -7627,13 +7642,14 @@ function renderActivityButton(view: ActivityView) {
   setText(count, view.left.toLocaleString("es-ES"));
   show(count, view.left > 0);
   count.classList.toggle("quiet", !!queuePaused);
-  const tone = view.failed ? "danger" : view.attention.length || queuePaused === "session" ? "warning" : "";
+  const tone = view.failed ? "danger" : view.attention.length || forSession ? "warning" : "";
   const dot = $("#activity-dot");
   dot.dataset.tone = tone;
   show(dot, !!tone);
   button.classList.toggle("active", view.left > 0 && !queuePaused);
   const parts: string[] = [];
   if (queuePaused === "session") parts.push("sesión caducada");
+  else if (queuePaused === "session_unreadable") parts.push("en pausa, no se puede leer la sesión");
   else if (queuePaused) parts.push("en pausa");
   if (view.left) parts.push(plural(view.left, "pendiente", "pendientes"));
   if (view.attention.length) {
@@ -7727,6 +7743,8 @@ function renderActivitySummary(view: ActivityView) {
   }
   if (queuePaused === "session") {
     setActivityLine("status", "key-round", "warning", "Sesión caducada", "", "La cola espera: inicia sesión y seguirá donde estaba");
+  } else if (queuePaused === "session_unreadable") {
+    setActivityLine("status", "key-round", "warning", "Sesión inaccesible", "", `La cola espera. ${unreadableReason()}`);
   } else if (status.dataset.action) {
     setActivityLine("status", "key-round", "warning", "Sin sesión", "", `Inicia sesión en ${serviceName()}`);
   } else if (queuePaused) {
@@ -7941,9 +7959,11 @@ function noteMilestones(
     said =
       queuePaused === "session"
         ? `La sesión de ${serviceShort()} ha caducado: la cola espera a que inicies sesión.`
-        : queuePaused
-          ? "Cola en pausa."
-          : "Cola reanudada.";
+        : queuePaused === "session_unreadable"
+          ? `Cola en pausa. ${unreadableReason()}`
+          : queuePaused
+            ? "Cola en pausa."
+            : "Cola reanudada.";
   } else if (hadPending && !pending) said = "Ya no queda nada pendiente.";
   else if (!hadPending && pending) said = "Empieza la cola.";
   if (said) milestones.state = said;
@@ -8124,7 +8144,12 @@ interface FolderMoved {
 
 interface QueueState {
   jobs: QueueJob[];
-  paused: "user" | "session" | null;
+  /** «session»: the session ended, it goes on after a login.
+   * «session_unreadable»: the CLI couldn't read it (the keychain refused
+   * it, its file is damaged): it goes on after «Reanudar», a login or a
+   * logout, and `pause_reason` says why. */
+  paused: "user" | "session" | "session_unreadable" | null;
+  pause_reason?: string | null;
 }
 
 interface JobFinished {
@@ -8133,6 +8158,8 @@ interface JobFinished {
   ok: boolean;
   message: string;
   session_expired: boolean;
+  /** The CLI couldn't read the session: back at its place, the queue paused. */
+  session_unreadable?: boolean;
   /** The session is another service's: it waits for one of its own. */
   other_service?: boolean;
   missing: boolean;
@@ -8143,6 +8170,14 @@ interface JobFinished {
 /** The queue's jobs by ID (their rows' IDs), as the backend last said. */
 const queueJobs = new Map<string, QueueJob>();
 let queuePaused: QueueState["paused"] = null;
+/** Why the queue paused itself (`QueueState.pause_reason`). */
+let queuePauseReason = "";
+
+/** Why the CLI couldn't read the session, as the queue was told: its first
+ * line, in Spanish (the CLI's own words, after it, go on hover). */
+function unreadableReason(): string {
+  return queuePauseReason.split("\n")[0];
+}
 /** The view each job added here was asked from, to refresh it when done. */
 const jobViews = new Map<string, string>();
 /** Set before restarting for an update, to carry on with the queue after it. */
@@ -8221,6 +8256,7 @@ function applyQueueView(view: QueueState) {
   );
   const hadPending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
   queuePaused = view.paused ?? null;
+  queuePauseReason = view.pause_reason ?? "";
   const now = new Map(view.jobs.map((job) => [job.id, job]));
   let pendingGone = false;
   for (const [id, job] of queueJobs) {
@@ -8546,8 +8582,9 @@ function answerConflicts(jobs: QueueJob[]) {
 }
 
 function jobFinished(event: JobFinished) {
-  // Back in the queue, waiting for a login, its service or its disk: not over.
-  if (event.session_expired || event.other_service || event.missing) return;
+  // Back in the queue, waiting for a login, the session, its service or its
+  // disk: not over.
+  if (event.session_expired || event.session_unreadable || event.other_service || event.missing) return;
   const spec = event.spec;
   if (spec.kind === "move_folder") {
     folderMoved(event, spec);

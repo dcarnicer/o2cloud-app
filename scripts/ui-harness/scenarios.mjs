@@ -158,6 +158,26 @@ const SESSION_QUEUE = (() => {
   };
 })();
 
+/** Lo que dice el backend cuando el llavero no da la sesión al CLI
+ * (cli_schema.rs, `message_for_app`; el mismo texto que el arnés). */
+const KEYCHAIN_REFUSED =
+  "El llavero del sistema no ha dejado leer la sesión de O2: se denegó el permiso o está bloqueado. " +
+  "Vuelve a intentarlo y, si el sistema pregunta, pulsa «Permitir siempre»; o cierra sesión y vuelve a entrar.";
+
+/** El llavero no deja leer la sesión al arrancar, con la cola a medias:
+ * antes (cuatro en cola y una hecha) y después (en pausa, con el porqué;
+ * la primera, que lo encontró, otra vez en su sitio; ninguna fallida). */
+const UNREADABLE_QUEUE = (() => {
+  const queued = [4160, 4161, 4162, 4163].map((n) =>
+    upload(`job-k${n}`, `/Users/usuario/Pictures/Exportadas/IMG_${n}.MOV`, ROOT, "queued", { size: Math.round(400 * MB) }),
+  );
+  const done = upload("job-k-done", "/Users/usuario/Documents/Factura agua T2.pdf", FACTURAS, "done", { size: 180_224, message: "Subido" });
+  return {
+    waiting: { paused: null, jobs: [...queued, done] },
+    paused: { paused: "session_unreadable", pause_reason: KEYCHAIN_REFUSED, jobs: [...queued, done] },
+  };
+})();
+
 // ---------- Ayudas comunes ----------
 
 /** Abre Actividad con su botón de la barra (cerrado al empezar: cada
@@ -2902,6 +2922,61 @@ export const scenarios = [
       if (!(await h.page.locator("#home").evaluate((el) => el.classList.contains("hidden")))) throw new Error("«O2 Cloud» no sale de Inicio");
       if (!(await h.row("Viajes").isVisible())) throw new Error("«O2 Cloud» no lleva a la raíz");
       await h.shot("raiz");
+    },
+  },
+  {
+    name: "transferencias-sesion-ilegible",
+    title: "Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login",
+    how:
+      "Arranque con la cola a medias y `status` fallando porque el llavero deniega la sesión (CLI 2.3.2+) → el aviso sale una vez, " +
+      "no otra por cada carpeta abierta; la primera subida lo encuentra y el backend pausa la cola " +
+      "(queue-changed con paused: \"session_unreadable\" y pause_reason), sin dar ninguna por fallida.",
+    caveat:
+      "«Reanudar» la sigue (aquí el arnés no la vuelve a pausar: no corre los trabajos). " +
+      "El escenario falla si sale el diálogo de login, si el aviso se repite al abrir carpetas o si «Reanudar» no sigue la cola.",
+    parts: { cerrado: "el panel cerrado: la llave y el punto ámbar en el botón, y el pie de la barra lateral" },
+    config: { session: "unreadable", queue: UNREADABLE_QUEUE.waiting },
+    async run(h) {
+      await h.ready();
+      const notices = () => h.page.locator(".toast.error", { hasText: "El llavero del sistema" }).count();
+      if ((await notices()) !== 1) throw new Error(`el aviso del llavero sale ${await notices()} veces al arrancar, no una`);
+      await closeToasts(h);
+      // Cada carpeta abierta sin sesión vuelve a preguntar a `status`.
+      await h.page.evaluate(() => {
+        window.__toastsAdded = 0;
+        new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) if (node.classList?.contains("toast")) window.__toastsAdded++;
+          }
+        }).observe(document.querySelector("#toast-container"), { childList: true });
+      });
+      await h.sidebar("Viajes", "files");
+      await h.sidebar("Facturas 2025", "files");
+      const asked = await h.page.evaluate(() => window.__harness.calls.filter((call) => call.cmd === "get_session_status").length);
+      if (asked < 3) throw new Error(`se esperaba que abrir carpetas volviera a mirar la sesión (${asked} veces)`);
+      if (await h.page.evaluate(() => window.__toastsAdded)) throw new Error("el aviso del llavero se repite al abrir cada carpeta");
+      await openActivity(h);
+      await h.page.evaluate((queue) => window.__harness.setQueue(queue), UNREADABLE_QUEUE.paused);
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#activity");
+      if (await h.page.locator("#login-modal:not(.hidden)").count()) {
+        throw new Error("el diálogo de login se ha abierto al pausarse la cola por el llavero");
+      }
+      if (!(await h.page.locator("#activity-totals").innerText()).includes("El llavero del sistema no ha dejado leer la sesión")) {
+        throw new Error("Actividad no dice por qué está en pausa la cola");
+      }
+      if (h.base) {
+        await h.page.click("#activity-close");
+        await h.page.waitForSelector("#activity.hidden", { state: "attached" });
+        await h.wait(200);
+        await h.shot("cerrado");
+        await openActivity(h);
+      }
+      await h.page.locator("#activity-pause", { hasText: "Reanudar" }).click();
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "queue_resume"));
+      await h.page.waitForFunction(() => document.querySelector("#activity-totals")?.dataset.state === "");
+      if (await h.page.evaluate(() => window.__harness.calls.some((call) => call.cmd === "login"))) throw new Error("«Reanudar» ha pedido un login");
     },
   },
 ];

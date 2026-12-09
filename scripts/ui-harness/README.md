@@ -135,8 +135,8 @@ Lo que un escenario puede configurar (`config`):
 
 | Clave | Efecto |
 | --- | --- |
-| `session` | `"in"` (por defecto), `"out"`, o una secuencia por llamada a `get_session_status`, p. ej. `["in", "out"]`. |
-| `queue` | El `QueueState` que devuelve `queue_view` al arrancar. Después, `queue_add`, `queue_remove`, `queue_retry`, `queue_pause`, `queue_resume`, `queue_clear_finished` y `queue_conflicts_answered` la cambian como el backend (`src-tauri/src/queue.rs`) y emiten `queue-changed`; nada se ejecuta. |
+| `session` | `"in"` (por defecto), `"out"`, `"unreadable"` (`get_session_status` falla con el aviso del llavero, como desde el CLI 2.3.2), o una secuencia por llamada a `get_session_status`, p. ej. `["in", "out"]`. |
+| `queue` | El `QueueState` que devuelve `queue_view` al arrancar. Después, `queue_add`, `queue_remove`, `queue_retry`, `queue_pause`, `queue_resume`, `queue_clear_finished` y `queue_conflicts_answered` (y `login` o `logout`, que siguen una cola en pausa por la sesión) la cambian como el backend (`src-tauri/src/queue.rs`) y emiten `queue-changed`; nada se ejecuta. |
 | `delays` | `{ comando: ms }`, o `"never"` para que no conteste nunca (estados de carga). |
 | `fail` / `failOnce` | `{ comando: "mensaje" }`: lo rechaza siempre / una vez. |
 | `appUpdate` | Versión que devuelve el updater (aviso de versión nueva). |

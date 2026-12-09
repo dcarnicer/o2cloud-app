@@ -13,9 +13,8 @@ export function isSessionError(message: string): boolean {
  * trouble reading the one there is (its file damaged, the keychain locked
  * or refusing) is an error, as is a CLI that couldn't run. Only an ended
  * session is a logout, with the login window; anything else is said,
- * without it, and the session the window knew of stays (the queue isn't
- * stopped for it either: the backend stops it for an ended session
- * only). */
+ * without it, and the session the window knew of stays (the backend
+ * pauses the queue for it, with its reason, when a job meets it). */
 export function statusFailure(message: string): "logged_out" | "error" {
   return isSessionError(message) ? "logged_out" : "error";
 }
