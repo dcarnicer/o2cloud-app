@@ -31,7 +31,7 @@ How to build, run and test Cúmulo from source. How it works is in
   builds use `src-tauri/bin/<platform>/` when present, and on Windows and Linux
   the app can download the CLI from its GitHub release on first run (Settings ›
   «Buscar actualización»).
-- An O2 Cloud / Movistar Cloud account, for anything beyond the UI harness.
+- An O2 Cloud account, for anything beyond the UI harness.
 
 ## Build
 

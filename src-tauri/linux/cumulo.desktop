@@ -7,7 +7,7 @@ Exec={{exec}}
 StartupWMClass={{exec}}
 Icon={{icon}}
 Name=Cúmulo
-Keywords=O2;Movistar;Cloud;nube;
+Keywords=O2;Cloud;nube;
 Terminal=false
 Type=Application
 {{#if mime_type}}

@@ -6,7 +6,7 @@ La rama `cli-v2-ux` (desde el 7 dic 2026) pasó a `main` y salió entera como
 **Cúmulo 1.0.0**. En macOS se probó con el borrador la actualización desde la
 0.5.6; en Windows y Linux falta probarla, ya con el actualizador real.
 
-- **Nombre nuevo: Cúmulo** («Cliente para O2 Cloud y Movistar Cloud»), con el
+- **Nombre nuevo: Cúmulo** («Cliente para O2 Cloud»), con el
   icono C «Ventana», para no usar la marca de Telefónica como nombre ni como
   logo. Las instalaciones 0.5.x pasan a Cúmulo al actualizar, sin dejar una
   segunda copia: en macOS la app se renombra sola en Aplicaciones, en Windows
@@ -35,6 +35,10 @@ Windows, Linux, Mac Intel, VoiceOver) está en
 migración, en [`V2_PLAN.md`](V2_PLAN.md).
 
 ## Después
+
+- **Movistar Cloud**, si el CLI llega a soportarlo
+  ([o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99)):
+  elegir el servicio al iniciar sesión.
 
 - Mejoras que abre la 2.x y aún no usa la app: «Recientes», filtros de `find`,
   `du` (espacio por carpeta y límite de carpetas), espejo O2 → disco

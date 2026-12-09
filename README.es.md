@@ -3,7 +3,7 @@
 <h1 align="center">Cúmulo</h1>
 
 <p align="center">
-  <b>Cliente de escritorio para O2 Cloud y Movistar Cloud.</b><br>
+  <b>Cliente de escritorio para O2 Cloud.</b><br>
   macOS · Windows · Linux<br>
   <a href="README.md">Read in English</a>
 </p>
@@ -20,7 +20,7 @@
 <p align="center"><img src="docs/screenshots/main-window.png" alt="Ventana principal de Cúmulo en macOS: la barra lateral con Archivos, Fotos y Biblioteca; la carpeta «Viajes» con miniaturas de las fotos, tamaños y fechas; y a la derecha el panel Actividad, con una subida y una descarga en curso y cinco subidas en cola" width="900"></p>
 
 Cúmulo es una aplicación de escritorio nativa para tu almacenamiento de
-**O2 Cloud / Movistar Cloud** (Telefónica España): recórrelo como una carpeta
+**O2 Cloud** (Telefónica España): recórrelo como una carpeta
 de tu ordenador, sube y descarga con una cola que sobrevive a los reinicios, y
 mira tus fotos, tu música y tus documentos. O2 Cloud da 10 TB, pero rechaza
 cualquier archivo de más de 4 GB; Cúmulo los sube en partes que se pueden
@@ -29,6 +29,10 @@ verificar.
 Está hecha con Tauri 2 y Rust sobre
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), que va
 incluido. Hasta la 0.5.6 se llamaba «O2 Cloud». La interfaz está en castellano.
+
+**Solo cuentas de O2 Cloud.** Movistar Cloud es otro servicio de Telefónica,
+con sus propias cuentas y servidores, y el CLI solo se conecta a O2 Cloud, así
+que Cúmulo no puede iniciar sesión en Movistar Cloud.
 
 ## Qué hace
 
@@ -219,7 +223,7 @@ Los issues y los pull requests son bienvenidos: mira
 
 ## Marcas
 
-O2 Cloud y Movistar Cloud son marcas de Telefónica. Cúmulo es un cliente no
+O2 Cloud es una marca de Telefónica. Cúmulo es un cliente no
 oficial, no afiliado a Telefónica, O2, Movistar ni Synchronoss, ni respaldado ni
 soportado por ellos. Usa la misma API no oficial que el CLI, y el servicio puede
 cambiar en cualquier momento. Úsalo solo con tu propia cuenta y de acuerdo con

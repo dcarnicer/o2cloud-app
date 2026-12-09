@@ -1338,6 +1338,18 @@ Borrador de la release:
       Cloud»; `dpkg-deb -c` contiene `usr/share/applications/Cumulo.desktop`
       (con `Name=Cúmulo`) y `usr/lib/Cumulo/bin/linux-x86_64/o2cloud`.
 
+1.0.1 (9 dic): Cúmulo dejaba de decir «Cliente para O2 Cloud y Movistar Cloud»: nunca
+pudo iniciar sesión en Movistar Cloud, que es otro servicio de Telefónica (cuentas y
+servidores propios); el CLI solo se conecta a `cloud.o2online.es`. Ahora dice «Cliente
+para O2 Cloud» en el inicio de sesión, Ajustes, la descripción del paquete y la
+documentación; los README dicen que Movistar Cloud no se puede usar. Pregunta al CLI
+por Movistar Cloud: [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99).
+
+- [x] `cargo test` (219), `npm run build`; arnés: cambian solo el inicio de sesión
+      y Ajustes (el texto), y el diálogo de Fotos, que salía distinto también sin
+      este cambio (una fila de filtros desplazada unos píxeles; el código no ha
+      cambiado: es el entorno de Chrome); `a11y.mjs --baseline`: 0 empeoran.
+
 Publicada (9 dic 2026, 10:12 UTC): `gh release edit v1.0.0 --draft=false --latest`.
 El `latest.json` público (`releases/latest/download/latest.json`, el que mira la
 0.5.6) da la 1.0.0; una descarga pública coincide con `SHA256SUMS.txt`. Cuarto

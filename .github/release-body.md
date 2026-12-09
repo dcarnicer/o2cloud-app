@@ -1,6 +1,16 @@
-**Cúmulo** is a native desktop client for **O2 Cloud and Movistar Cloud**
+**Cúmulo** is a native desktop client for **O2 Cloud**
 (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
+
+## 1.0.1
+
+- **Cúmulo is a client for O2 Cloud only.** 1.0.0 called itself a client
+  «for O2 Cloud and Movistar Cloud», but it could never sign in to Movistar
+  Cloud: that is a separate Telefónica service, with its own accounts and
+  servers, and the CLI only connects to O2 Cloud. The app, its installers and
+  the docs now say so. Nothing else changes.
+
+Coming from 0.5.x? Everything below, from 1.0.0, applies too.
 
 ## New name: O2 Cloud is now Cúmulo
 
@@ -140,8 +150,7 @@ The CLI, its O2 API implementation and the file-splitting logic come from
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), created by
 [Daniel Pérez Fernández (@danielperez9430)](https://github.com/danielperez9430)
 and released under the MIT license. Cúmulo is an independent GUI layer and is
-not affiliated with Telefónica, O2 or Movistar. O2 Cloud and Movistar Cloud
-are trademarks of Telefónica.
+not affiliated with Telefónica or O2. O2 Cloud is a trademark of Telefónica.
 
 See
 [THIRD_PARTY_NOTICES.md](https://github.com/dcarnicer/o2cloud-app/blob/main/THIRD_PARTY_NOTICES.md)

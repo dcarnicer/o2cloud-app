@@ -3,7 +3,7 @@
 <h1 align="center">Cúmulo</h1>
 
 <p align="center">
-  <b>A desktop client for O2 Cloud and Movistar Cloud.</b><br>
+  <b>A desktop client for O2 Cloud.</b><br>
   macOS · Windows · Linux<br>
   <a href="README.es.md">Leer en español</a>
 </p>
@@ -19,7 +19,7 @@
 
 <p align="center"><img src="docs/screenshots/main-window.png" alt="Cúmulo's main window on macOS: the sidebar with Archivos, Fotos and Biblioteca; the folder «Viajes» listed with photo thumbnails, sizes and dates; and the Actividad panel on the right with an upload and a download in progress and five uploads queued" width="900"></p>
 
-Cúmulo is a native desktop app for your **O2 Cloud / Movistar Cloud**
+Cúmulo is a native desktop app for your **O2 Cloud**
 (Telefónica España) storage: browse it like a folder on your computer, upload
 and download in a queue that survives restarts, and see your photos, music and
 documents. O2 Cloud gives 10 TB but refuses any file over 4 GB; Cúmulo uploads
@@ -28,6 +28,10 @@ those in verifiable parts.
 It is built with Tauri 2 and Rust on top of
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), which it
 includes. Up to 0.5.6 it was called «O2 Cloud». The interface is in Spanish.
+
+**Only O2 Cloud accounts.** Movistar Cloud is a separate Telefónica service,
+with its own accounts and servers, and the CLI only connects to O2 Cloud, so
+Cúmulo can't sign in to Movistar Cloud.
 
 ## What it does
 
@@ -204,7 +208,7 @@ Issues and pull requests are welcome: see
 
 ## Trademarks
 
-O2 Cloud and Movistar Cloud are trademarks of Telefónica. Cúmulo is an
+O2 Cloud is a trademark of Telefónica. Cúmulo is an
 unofficial client, not affiliated with, endorsed by or supported by Telefónica,
 O2, Movistar or Synchronoss. It uses the same unofficial API as the CLI, and the
 service can change at any time. Use it only with your own account and in
