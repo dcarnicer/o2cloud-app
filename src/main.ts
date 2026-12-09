@@ -142,14 +142,25 @@ interface TrashEmptied {
   not_deleted: { id: number; kind: string; name: string; error: string }[];
 }
 
-/** A folder's public link (`o2cloud shares`). */
+/** A public link (`o2cloud shares`): to a folder, or (CLI 2.2) to files. */
 interface FolderLink {
   id: number;
   url: string;
   uses: number | null;
   folderid: number | null;
   path: string | null;
+  /** The folder's name, or for a link to files its first file's. */
   foldername: string | null;
+  target_kind: "folder" | "file";
+  /** A link to files: how many, when it was made, its first one's thumbnail. */
+  count: number | null;
+  created: string | null;
+  thumbnail: string | null;
+}
+
+/** Whether a link is to files (not to a folder). */
+function isFileLink(link: FolderLink): boolean {
+  return link.target_kind === "file";
 }
 
 interface VirtualFolder {
@@ -215,7 +226,7 @@ interface LogicalListing {
   stale: boolean;
   /** Papelera's view: what O2's trash has (front only). */
   trash?: TrashListing;
-  /** Enlaces compartidos' view: the folders with a public link (front only). */
+  /** Enlaces compartidos' view: the public links, to folders and files (front only). */
   shares?: FolderLink[];
   /** Música's songs with their tags (its table's columns, and the player). */
   tracks?: Track[];
@@ -427,7 +438,7 @@ type FolderEntry = { kind: "folder"; key: string; name: string; folder: RemoteFo
 type FileEntry = { kind: "file"; key: string; name: string; file: LogicalFile };
 /** Something in the trash, in Papelera's view. */
 type TrashEntry = { kind: "trash"; key: string; name: string; item: TrashItem };
-/** A folder's public link, in Enlaces compartidos' view. */
+/** A public link (to a folder or to files), in Enlaces compartidos' view. */
 type ShareEntry = { kind: "share"; key: string; name: string; link: FolderLink };
 type Entry = VirtualEntry | FolderEntry | FileEntry | TrashEntry | ShareEntry;
 
@@ -2034,8 +2045,14 @@ function selectedShares(): ShareEntry[] {
   );
 }
 
-/** A shared folder's name: its own, or the last part of its path. */
+/** A shared folder's name (its own, or the last part of its path); for a
+ * link to files, its first file's and how many more: «playa.jpg y 3 más». */
 function shareName(link: FolderLink): string {
+  if (isFileLink(link)) {
+    const first = link.foldername || "Archivos";
+    const more = (link.count ?? 1) - 1;
+    return more > 0 ? `${first} y ${more} más` : first;
+  }
   return link.foldername || (link.path ? lastSegment(link.path) : link.url);
 }
 
@@ -2101,7 +2118,12 @@ function entryKind(entry: Entry): { icon: IconName; kind: string; folder: boolea
     const [glyph, kind] = TRASH_KINDS[entry.item.mediatype ?? ""] ?? fileKind(entry.name);
     return { icon: glyph, kind, folder: false };
   }
-  if (entry.kind === "share") return folder("folder", "carpeta compartida");
+  if (entry.kind === "share") {
+    if (!isFileLink(entry.link)) return folder("folder", "carpeta compartida");
+    const [glyph] = fileKind(entry.link.foldername ?? "");
+    const many = (entry.link.count ?? 1) > 1;
+    return { icon: glyph, kind: many ? "archivos compartidos" : "archivo compartido", folder: false };
+  }
   if (entry.kind === "virtual") {
     const kinds: Record<string, [IconName, string]> = {
       camera: ["camera", "vista de fotos"],
@@ -2175,11 +2197,14 @@ function renderTrashCells(tr: HTMLTableRowElement, entry: TrashEntry, nameCell: 
 }
 
 /** A row of Enlaces compartidos: the folder, where it is, its visits, and
- * copying or removing its link. */
+ * copying or removing its link. A link to files says how many and when it
+ * was made, where a folder's says where it is. */
 function renderShareCells(tr: HTMLTableRowElement, entry: ShareEntry) {
   const link = entry.link;
   const path = cell("col-path");
-  path.textContent = link.path ?? "—";
+  path.textContent = isFileLink(link)
+    ? `${plural(link.count ?? 1, "archivo", "archivos")}${link.created ? ` · compartido el ${formatDate(link.created)}` : ""}`
+    : (link.path ?? "—");
   path.title = link.url;
   const uses = cell("col-size");
   uses.textContent = link.uses == null ? "—" : link.uses.toLocaleString("es-ES");
@@ -2237,6 +2262,10 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   glyph.className = `row-icon${kind.folder ? " is-folder" : ""}`;
   glyph.appendChild(icon(kind.icon));
   if (entry.kind === "file" && previewable(entry.file)) watchRowThumbnail(tr, glyph, entry.file);
+  // A link to files: its first file's picture, which `shares` gives.
+  if (entry.kind === "share" && entry.link.thumbnail) {
+    showRowThumbnail(glyph, { thumbnail: entry.link.thumbnail } as FileThumbnail, -entry.link.id);
+  }
   const name = document.createElement("span");
   name.className = "name-text";
   name.textContent = song ? songTitle(entry) : entry.name;
@@ -2692,8 +2721,8 @@ function emptyTexts(view: string): [string, string] {
       ];
     case SHARES_VIEW:
       return [
-        "No hay carpetas compartidas.",
-        "Comparte una con clic derecho › Compartir enlace…. Los enlaces a archivos sueltos no se listan.",
+        "No hay enlaces compartidos.",
+        "Comparte una carpeta o archivos con clic derecho › Compartir enlace….",
       ];
     case "labels:moments":
       return [`${serviceShort()} no ha creado momentos todavía.`, "Los crea a partir de las fechas de tus fotos."];
@@ -4554,7 +4583,10 @@ function renderStatus(entries: Entry[]) {
 function openEntry(entry: Entry) {
   if (entry.kind === "trash") return;
   if (entry.kind === "share") {
-    openSharedFolder(entry.link);
+    // A folder's link opens the folder; one to files has none: its link
+    // is copied, as the website does.
+    if (isFileLink(entry.link)) void copyLinks([entry]);
+    else openSharedFolder(entry.link);
     return;
   }
   if (entry.kind === "virtual") openVirtualFolder(entry.folder);
@@ -4946,7 +4978,7 @@ function trashMenu(): MenuEntry[] {
 function sharesMenu(): MenuEntry[] {
   const entries = selectedShares();
   const items: MenuEntry[] = [];
-  if (entries.length === 1) {
+  if (entries.length === 1 && !isFileLink(entries[0].link)) {
     items.push({ label: "Abrir la carpeta", icon: "folder-open", hint: "↩", run: () => openSharedFolder(entries[0].link) }, "separator");
   }
   items.push(
@@ -9587,13 +9619,13 @@ async function copyLinks(entries: ShareEntry[]) {
   }
 }
 
-/** Remove these folders' public links. More than one, after asking. */
+/** Remove these public links (to folders or files). More than one, after asking. */
 async function unshareEntries(entries: ShareEntry[]) {
   if (!entries.length) return;
   if (
     entries.length > 1 &&
     !(await confirm(
-      `¿Dejar de compartir ${plural(entries.length, "carpeta", "carpetas")}? Sus enlaces dejarán de funcionar.`,
+      `¿Dejar de compartir ${plural(entries.length, "enlace", "enlaces")}? Dejarán de funcionar.`,
       { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
     ))
   ) {

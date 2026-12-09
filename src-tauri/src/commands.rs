@@ -5442,6 +5442,14 @@ struct LinkItem {
     /// How many times a folder's link was opened.
     #[serde(default)]
     uses: Option<u64>,
+    /// A link to files: how many, when it was made, and its first file's
+    /// thumbnail.
+    #[serde(default)]
+    count: Option<u64>,
+    #[serde(default)]
+    created: Option<String>,
+    #[serde(default)]
+    thumbnail: Option<String>,
 }
 
 impl LinkItem {
@@ -5487,7 +5495,8 @@ pub async fn share_entry(
         .map_err(|err| explain_organize_error(&err))
 }
 
-/// A folder's public link (`o2cloud shares --json`), as the front reads it.
+/// A public link (`o2cloud shares --json`), as the front reads it: to a
+/// folder, or (CLI 2.2) to files, as O2's website lists them too.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct FolderLink {
     pub id: u64,
@@ -5495,18 +5504,25 @@ pub struct FolderLink {
     pub uses: Option<u64>,
     pub folderid: Option<u64>,
     pub path: Option<String>,
+    /// The folder's name, or for a link to files its first file's.
     pub foldername: Option<String>,
+    /// `folder` or `file`.
+    pub target_kind: String,
+    /// For a link to files: how many, when it was made (ISO), and its
+    /// first file's thumbnail (a signed URL), if O2 gave one.
+    pub count: Option<u64>,
+    pub created: Option<String>,
+    pub thumbnail: Option<String>,
 }
 
-/// The folders' links `shares` lists. Since CLI 2.2 it lists links to
-/// files too; the app's «Enlaces compartidos» is its shared folders, as it
-/// was with 1.x (which only listed those), so those are left out.
+/// The links `shares` lists: to folders, and since CLI 2.2 to files.
 fn folder_links(shares: Envelope<LinkItem, serde_json::Value>) -> Vec<FolderLink> {
     shares
         .items
         .into_iter()
-        .filter(|link| link.item.kind == Some(Kind::Link) && link.is_folder_link())
+        .filter(|link| link.item.kind == Some(Kind::Link))
         .filter_map(|link| {
+            let target_kind = if link.is_folder_link() { "folder" } else { "file" };
             Some(FolderLink {
                 id: link.item.id()?,
                 url: link.url?,
@@ -5514,6 +5530,10 @@ fn folder_links(shares: Envelope<LinkItem, serde_json::Value>) -> Vec<FolderLink
                 folderid: link.item.folderid,
                 path: link.item.path,
                 foldername: link.item.name,
+                target_kind: target_kind.into(),
+                count: link.count,
+                created: link.created,
+                thumbnail: link.thumbnail,
             })
         })
         .collect()
@@ -7485,20 +7505,42 @@ mod tests {
         .unwrap();
         assert!(shared_link(none).is_err());
 
-        // `shares`: the folders' links, as the app listed them with 1.x;
-        // the two to files (2.2) are left out.
+        // `shares`: the folders' links and (2.2) those to files.
         let links = folder_links(cli2_envelope("shares.json"));
+        assert_eq!(links.len(), 3);
         assert_eq!(
-            links,
-            [FolderLink {
+            links[0],
+            FolderLink {
                 id: 401,
                 url: "https://cloud.o2online.es/share/fixture-folder-401".into(),
                 uses: Some(3),
                 folderid: Some(2),
                 path: Some("/Fotos".into()),
                 foldername: Some("Fotos".into()),
-            }]
+                target_kind: "folder".into(),
+                count: None,
+                created: None,
+                thumbnail: None,
+            }
         );
+        assert_eq!(
+            links[1],
+            FolderLink {
+                id: 402,
+                url: "https://cloud.o2online.es/share/fixture-files-402".into(),
+                uses: None,
+                folderid: None,
+                path: None,
+                foldername: Some("a.jpg".into()),
+                target_kind: "file".into(),
+                count: Some(1),
+                created: Some("2026-11-30T08:15:00Z".into()),
+                thumbnail: Some(
+                    "https://cloud.o2online.es/sapi/download/picture?action=get&k=thumb-101-s".into()
+                ),
+            }
+        );
+        assert_eq!((links[2].count, links[2].thumbnail.as_deref()), (Some(2), None));
         let front = serde_json::to_value(&links[0]).unwrap();
         assert_eq!(front["foldername"], "Fotos");
         assert!(folder_links(cli2_envelope("shares-empty.json")).is_empty());
