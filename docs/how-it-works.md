@@ -488,8 +488,10 @@ doesn't choose where the session goes; the CLI does.
   preceded by a `status`. Now a `status` that finds the session usable is
   trusted for 45 s, for that service only; it is forgotten on login, logout, a
   service switch and any command that says the session ended. Work for a
-  service (the queue, the library, people changes) still passes `--service`,
-  so the CLI itself refuses a session of the other one. The quota comes from
+  service passes `--service`, so the CLI itself refuses a session of the
+  other one: the queue and the library always did, and since 1.2 every change
+  made from the window too (trash, rename, move, copy, new folder, links,
+  Papelera, people, face recognition), for the service the window shows. The quota comes from
   that same `status` when the CLI gives it.
 - **Reads kept for 90 s** (since 1.2): `labels` (Momentos, Lugares, Personas)
   and `media <kind>` (Música, Documentos), in memory only and per service,

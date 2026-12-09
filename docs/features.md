@@ -166,14 +166,18 @@ design; each of those commits credits him.
   amber at three days or less.
 - **Moving to the trash** sends up to 200 files per `rm` (1.2; one run per
   file before), the parts of a file in parts before its manifest. A file only
-  counts as gone when the CLI says that file went. A selection made while it
-  runs is kept.
+  counts as gone when the CLI says that file went, and a file whose ID is also
+  a folder's isn't sent (the CLI would take the folder:
+  [o2cloud-cli#108](https://github.com/danielperez9430/o2cloud-cli/issues/108)).
+  A selection made while it runs is kept.
 - **Public links:** «Compartir enlace…» makes a link anyone can open (the CLI's
   `share`) and copies it. «Enlaces compartidos», a view, lists the links
   (`shares`): to folders and, since 1.2, to files, with a thumbnail, when it was
   made, and «En partes» for a file uploaded in parts. Several can be copied or
   unshared at once (`unshare`). Unsharing always asks first, since a removed
-  link can't be recovered, and a link that couldn't be removed stays selected
+  link can't be recovered; a link already gone (removed on the web) is said
+  and the list reloads, never passed on to the CLI, which would take its
+  number for a folder's; and a link that couldn't be removed stays selected
   with why. Moving a file to the trash ends its link.
 
 ## Uploading
