@@ -142,7 +142,10 @@ fn prune_cache(root: &Path, jobs: impl Fn() -> Vec<Job>, library_idle: bool) -> 
 /// queue's `jobs` need; `webview`, the web view's cache.
 fn usage_of(root: &Path, jobs: &[Job], webview: u64) -> CacheUsage {
     let in_use = |folder: &str, names: &HashSet<String>| -> u64 {
-        names.iter().map(|name| dir_size(&root.join(folder).join(name))).sum()
+        names
+            .iter()
+            .map(|name| dir_size(&root.join(folder).join(name)))
+            .sum()
     };
     let jobs_names = job_names(jobs);
     let pending = in_use("transfers", &jobs_names)
@@ -221,7 +224,8 @@ mod tests {
     use crate::service::Service;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("o2cloud-cache-{name}-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("o2cloud-cache-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -268,7 +272,13 @@ mod tests {
             "id": 12, "name": "Película.mkv", "dest": "/tmp/Película.mkv", "chunked": true,
         }))
         .unwrap();
-        Job::new(id.into(), JobSpec::Download { args }, "Película.mkv".into(), 0, None)
+        Job::new(
+            id.into(),
+            JobSpec::Download { args },
+            "Película.mkv".into(),
+            0,
+            None,
+        )
     }
 
     #[test]
@@ -304,15 +314,33 @@ mod tests {
         // A folder zipped, waiting for its disk; and a failed one to retry.
         let mut zipped = upload("job-zip", "/Volumes/Disco/Fotos 2024", true);
         zipped.state = JobState::Waiting;
-        write(&root.join(format!("zips/{}/Fotos 2024.zip", commands::zip_key(Path::new("/Volumes/Disco/Fotos 2024")))), 10);
+        write(
+            &root.join(format!(
+                "zips/{}/Fotos 2024.zip",
+                commands::zip_key(Path::new("/Volumes/Disco/Fotos 2024"))
+            )),
+            10,
+        );
         let mut failed = upload("job-failed", "/Users/x/Recetas", true);
         failed.state = JobState::Failed;
-        write(&root.join(format!("zips/{}/Recetas.zip", commands::zip_key(Path::new("/Users/x/Recetas")))), 10);
+        write(
+            &root.join(format!(
+                "zips/{}/Recetas.zip",
+                commands::zip_key(Path::new("/Users/x/Recetas"))
+            )),
+            10,
+        );
         // What jobs gone from the queue left, and what syncs left.
         write(&root.join("transfers/job-gone/part.001"), 3);
         write(&root.join("transfers/stray.part"), 1);
         write(&root.join("photos/job-gone/IMG_0002.HEIC"), 3);
-        write(&root.join(format!("zips/{}/Trabajo.zip", commands::zip_key(Path::new("/Users/x/Trabajo")))), 3);
+        write(
+            &root.join(format!(
+                "zips/{}/Trabajo.zip",
+                commands::zip_key(Path::new("/Users/x/Trabajo"))
+            )),
+            3,
+        );
         write(&root.join("manifests/123.json"), 2);
         write(&root.join("library/o2cloud-library-snapshot.json"), 2);
         write(&root.join("listings.json"), 4);
@@ -320,7 +348,10 @@ mod tests {
 
         let before = usage_of(&root, &jobs, 0);
         assert_eq!(before.pending, 50);
-        assert_eq!((before.transfers, before.photos, before.zips, before.library), (24, 13, 23, 4));
+        assert_eq!(
+            (before.transfers, before.photos, before.zips, before.library),
+            (24, 13, 23, 4)
+        );
 
         // A sync running: its folders stay.
         assert_eq!(prune_cache(&root, || jobs.clone(), false), 10);
@@ -330,7 +361,10 @@ mod tests {
 
         let after = usage_of(&root, &jobs, 0);
         assert_eq!(after.pending, 50);
-        assert_eq!((after.transfers, after.photos, after.zips, after.library), (20, 10, 20, 0));
+        assert_eq!(
+            (after.transfers, after.photos, after.zips, after.library),
+            (20, 10, 20, 0)
+        );
         assert!(root.join("transfers/job-queued/file-1/part.001").exists());
         assert!(root.join("transfers/job-running/part.003").exists());
         assert!(root.join("photos/job-movistar/IMG_0001.HEIC").exists());
@@ -381,7 +415,10 @@ mod tests {
     fn an_empty_or_missing_cache_is_nothing() {
         let root = scratch("empty");
         assert_eq!(prune_cache(&root, Vec::new, true), 0);
-        assert_eq!(usage_of(&root.join("missing"), &[], 0), CacheUsage::default());
+        assert_eq!(
+            usage_of(&root.join("missing"), &[], 0),
+            CacheUsage::default()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }
