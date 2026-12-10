@@ -572,9 +572,10 @@ fn login_error(service: Service, error: String) -> String {
     }
 }
 
-/// The app's own login window. The CLI's winit login window crashes on macOS
-/// when it loses key while the OAuth page is open (seen on macOS 27), which
-/// made clicking outside it end the login; this one is a Tauri window.
+/// The app's own login window. The CLI's winit login window crashed on macOS
+/// when it lost key while the OAuth page was open (seen on macOS 27; fixed in
+/// CLI 2.6.0), which made clicking outside it end the login; this one is a
+/// Tauri window.
 const LOGIN_WINDOW: &str = "o2cloud-login";
 
 fn login_device_id() -> String {

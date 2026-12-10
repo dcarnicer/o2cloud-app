@@ -23,7 +23,12 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 2.5.0 takes typed IDs (`file:<id>`, `folder:<id>`,
+/// with the app. 2.6.0 lets the mobile-app login (set up with the CLI: the
+/// session that renews itself) sign in to Movistar Cloud too, so a
+/// Movistar session can renew itself as O2's does; and the CLI's own login
+/// window no longer aborts on macOS when it loses focus (the app has its
+/// own, `commands::LOGIN_WINDOW`).
+/// 2.5.0 takes typed IDs (`file:<id>`, `folder:<id>`,
 /// `link:<id>`), which name only that kind and never fall back to a name:
 /// the app addresses everything by them. 2.4.2 refuses a `.tmp`
 /// name before uploading, and says what Movistar Cloud's MED-1048 and a
@@ -78,7 +83,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "2.5.0";
+pub const MIN_VERSION: &str = "2.6.0";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -1798,34 +1803,34 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "2.5.0"), cli("bundled", "2.5.1")];
-        assert_eq!(chosen(&found), some("bundled 2.5.1"));
+        let found = [cli("managed", "2.6.0"), cli("bundled", "2.6.1")];
+        assert_eq!(chosen(&found), some("bundled 2.6.1"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "2.5.1"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("managed 2.5.1"));
-        let found = [cli("managed", "2.5.0"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("managed 2.5.0"));
+        let found = [cli("managed", "2.6.1"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("managed 2.6.1"));
+        let found = [cli("managed", "2.6.0"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("managed 2.6.0"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "2.5.0"), cli("bundled", "2.5.1")];
-        assert_eq!(chosen(&found), some("env 2.5.0"));
-        let found = [cli("env", "2.4.2"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("bundled 2.5.0"));
-        let found = [cli("env", "1.9.1"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("bundled 2.5.0"));
+        let found = [cli("env", "2.6.0"), cli("bundled", "2.6.1")];
+        assert_eq!(chosen(&found), some("env 2.6.0"));
+        let found = [cli("env", "2.5.0"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("bundled 2.6.0"));
+        let found = [cli("env", "1.9.1"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("bundled 2.6.0"));
         // Unsupported ones (too old, another major) are skipped: a 1.x
-        // left managed from an older app, a 2.4 from before typed IDs,
-        // or a 3.x.
-        let found = [cli("managed", "1.9.1"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("bundled 2.5.0"));
-        let found = [cli("managed", "2.4.2"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("bundled 2.5.0"));
-        let found = [cli("managed", "3.0.0"), cli("bundled", "2.5.0")];
-        assert_eq!(chosen(&found), some("bundled 2.5.0"));
+        // left managed from an older app, a 2.5 (whose login window
+        // aborts), or a 3.x.
+        let found = [cli("managed", "1.9.1"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("bundled 2.6.0"));
+        let found = [cli("managed", "2.5.0"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("bundled 2.6.0"));
+        let found = [cli("managed", "3.0.0"), cli("bundled", "2.6.0")];
+        assert_eq!(chosen(&found), some("bundled 2.6.0"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "2.5.0"), cli("system", "2.6.0")];
-        assert_eq!(chosen(&found), some("bundled 2.5.0"));
-        let found = [cli("system", "2.5.0")];
-        assert_eq!(chosen(&found), some("system 2.5.0"));
+        let found = [cli("bundled", "2.6.0"), cli("system", "2.7.0")];
+        assert_eq!(chosen(&found), some("bundled 2.6.0"));
+        let found = [cli("system", "2.6.0")];
+        assert_eq!(chosen(&found), some("system 2.6.0"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.9.1"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.9.1"));
@@ -2056,9 +2061,10 @@ mod tests {
         assert!(!version_supported("2.3.2"));
         assert!(!version_supported("2.4.0"));
         assert!(!version_supported("2.4.2"));
-        assert!(!version_supported("2.5.0-rc.1"));
-        assert!(version_supported("2.5.0"));
-        assert!(version_supported("2.5.1"));
+        assert!(!version_supported("2.5.0"));
+        assert!(!version_supported("2.6.0-rc.1"));
+        assert!(version_supported("2.6.0"));
+        assert!(version_supported("2.6.1"));
         assert!(version_supported("2.10.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("3.0.0"));
@@ -2066,8 +2072,8 @@ mod tests {
 
     #[test]
     fn says_why_a_cli_is_not_used() {
-        let old = unsupported_version("El CLI", "2.4.2");
-        assert_eq!(old, "El CLI (2.4.2) es anterior a la versión mínima 2.5.0.");
+        let old = unsupported_version("El CLI", "2.5.0");
+        assert_eq!(old, "El CLI (2.5.0) es anterior a la versión mínima 2.6.0.");
         assert!(unsupported_version("El CLI", "1.9.1").contains("anterior"));
         let newer = unsupported_version("El CLI", "3.0.0");
         assert!(newer.contains("todavía no admite"), "{newer}");
@@ -2076,13 +2082,13 @@ mod tests {
 
     #[test]
     fn offers_updates_within_the_major_version() {
-        assert!(update_offered("2.4.2", "2.5.0"));
+        assert!(update_offered("2.5.0", "2.6.0"));
         // From a 1.x left over, to the 2.x the app reads.
-        assert!(update_offered("1.9.1", "2.5.0"));
-        assert!(!update_offered("2.5.0", "2.5.0"));
-        assert!(!update_offered("2.5.0", "3.0.0"));
+        assert!(update_offered("1.9.1", "2.6.0"));
+        assert!(!update_offered("2.6.0", "2.6.0"));
+        assert!(!update_offered("2.6.0", "3.0.0"));
         assert!(!update_offered("1.9.1", "1.9.2"));
-        assert!(update_offered("unknown", "2.5.0"));
+        assert!(update_offered("unknown", "2.6.0"));
     }
 
     #[test]
@@ -2101,24 +2107,24 @@ mod tests {
         };
         let releases = [
             release("v1.9.2", false, false),
-            release("v2.7.0", true, false),
+            release("v2.8.0", true, false),
             release("v3.0.0", false, false),
-            release("v2.6.0-beta.1", false, true),
-            release("v2.6.0-rc.1", false, false),
-            release("v2.5.1", false, false),
+            release("v2.7.0-beta.1", false, true),
+            release("v2.7.0-rc.1", false, false),
+            release("v2.6.1", false, false),
+            release("v2.6.0", false, false),
             release("v2.5.0", false, false),
-            release("v2.4.2", false, false),
             release("v1.9.1", false, false),
         ];
         let chosen = newest_supported_release(&releases).expect("a 2.x");
-        assert_eq!(chosen["tag_name"], "v2.5.1");
-        assert_eq!(chosen["body"], "notes v2.5.1");
+        assert_eq!(chosen["tag_name"], "v2.6.1");
+        assert_eq!(chosen["body"], "notes v2.6.1");
         // Listed in another order, the same one.
         let mut shuffled = releases.clone();
         shuffled.reverse();
         assert_eq!(
             newest_supported_release(&shuffled).unwrap()["tag_name"],
-            "v2.5.1"
+            "v2.6.1"
         );
         // None of the supported major version (or none at all): none.
         assert!(newest_supported_release(&releases[..5]).is_none());
