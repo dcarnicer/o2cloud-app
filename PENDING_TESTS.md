@@ -1993,6 +1993,17 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       con aire, ni debajo ni pegado (desde macOS 26 son más anchos: acaban a 80 pt). Con
       ⌘+ hasta el cajón, la barra de herramientas también empieza después de ellos; el
       título de un pase con un nombre largo no llega a ellos.
+- [ ] Cerrar el visor con Esc y hacer un solo clic en la barra lateral («Lugares»): se
+      abre. No se ha podido reproducir el clic perdido: en Chrome y en un WKWebView de
+      macOS 27 con la app compilada (clics y teclas simulados) el primer clic va siempre.
+      Si vuelve a pasar, anotar qué se tocó antes de Esc (¿la fila de arriba del visor,
+      que arrastra la ventana?) y si la ventana se movió con el ratón. Tras Esc, ↑ ↓
+      siguen en la lista, también si la lista se volvió a dibujar con el visor abierto.
+- [ ] Ajustes desde la rueda y Esc sin tocar nada: se cierra; también tras un clic en un
+      hueco del diálogo, en una casilla o en «Tema». Tampoco se ha podido reproducir (en
+      el mismo WKWebView, Esc lo cierra en todos esos casos): si vuelve a pasar, anotar
+      qué se tocó antes (¿el fondo oscuro, fuera del diálogo, que arrastra la ventana?) y
+      si otras teclas (↑ ↓, ⌘F) respondían.
 
 ## Cómo limpiar después de una prueba
 

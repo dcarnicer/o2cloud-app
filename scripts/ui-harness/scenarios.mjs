@@ -549,6 +549,13 @@ export const scenarios = [
         const left = await h.page.evaluate(() => document.querySelector("#viewer-title").getBoundingClientRect().left);
         if (left < 86) throw new Error(`El nombre de la foto empieza a ${left} px, junto a los botones de la ventana o debajo (acaban a 80)`);
       }
+      // La lista se vuelve a dibujar con el visor abierto (p. ej., acaba una subida a
+      // esta carpeta): Esc lo cierra y el foco vuelve a la lista, no a Cerrar, oculto.
+      await h.page.evaluate(() => document.querySelector("#refresh-btn").click());
+      await h.settle(100);
+      await h.page.keyboard.press("Escape");
+      const focused = await h.page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+      if (focused !== "table-wrap") throw new Error(`Tras Esc, el foco está en «${focused}», no en la lista`);
     },
   },
   {

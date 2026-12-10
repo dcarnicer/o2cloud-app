@@ -3523,8 +3523,13 @@ function closeViewer() {
   viewer.resumePlayer = false;
   $("#viewer").classList.add("hidden");
   ($("#viewer-image") as HTMLImageElement).removeAttribute("src");
+  // Back where it was; if that is gone (the list was drawn again while it
+  // was open) or hidden, to the list, as from a dialog. Else WebKit leaves
+  // the focus on Cerrar, hidden, then on nothing: ↑ ↓ did nothing until a
+  // click.
   const opener = viewer.opener;
-  if (opener && document.contains(opener)) opener.focus();
+  if (opener && opener !== document.body && document.contains(opener) && opener.offsetParent !== null) opener.focus();
+  else focusView();
 }
 
 async function showViewerFile() {
