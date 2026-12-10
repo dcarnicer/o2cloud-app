@@ -5,8 +5,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::commands::{join_path, normalize_path};
+use crate::library::parent_path;
 use crate::service::Service;
-use crate::types::LsResponse;
+use crate::types::{LsResponse, RemoteFile, RemoteFolder};
 
 /// How long a listing is reused without asking the CLI again.
 const TTL: Duration = Duration::from_secs(300);
@@ -45,6 +47,81 @@ struct StoredEntry {
 #[derive(Default)]
 struct Inner {
     entries: HashMap<String, StoredEntry>,
+}
+
+impl Inner {
+    /// The path of the folder `id` of `service`'s account, as the listings
+    /// kept say it: its own listing's, or its parent's and its name.
+    fn folder_path(&self, id: u64, service: Service) -> Option<String> {
+        let own = self
+            .entries
+            .get(&format!("id:{id}"))
+            .filter(|entry| entry.service == service && !entry.listing.path.trim().is_empty())
+            .map(|entry| normalize_path(&entry.listing.path))
+            .filter(|path| path != "/");
+        own.or_else(|| {
+            self.entries
+                .iter()
+                .filter(|(_, entry)| entry.service == service)
+                .find_map(|(key, entry)| {
+                    let folder = entry.listing.folders.iter().find(|f| f.id == id)?;
+                    Some(join_path(&listing_path(key, entry)?, &folder.name))
+                })
+        })
+    }
+
+    /// Take the files and folders out of `service`'s listings; the folders'
+    /// own listings go, and those of the folders in them.
+    fn remove(&mut self, file_ids: &HashSet<u64>, folder_ids: &HashSet<u64>, service: Service) {
+        let paths: Vec<(u64, Option<String>)> = folder_ids
+            .iter()
+            .map(|&id| (id, self.folder_path(id, service)))
+            .collect();
+        for entry in self
+            .entries
+            .values_mut()
+            .filter(|entry| entry.service == service)
+        {
+            entry
+                .listing
+                .folders
+                .retain(|folder| !folder_ids.contains(&folder.id));
+            entry
+                .listing
+                .files
+                .retain(|file| !file_ids.contains(&file.id));
+        }
+        for (id, path) in paths {
+            self.forget_folder(id, path.as_deref(), service);
+        }
+    }
+
+    /// Forget the listing of the folder `id` of `service`'s account (at
+    /// `path`, if known: by its path too), and those of the folders in it.
+    fn forget_folder(&mut self, id: u64, path: Option<&str>, service: Service) {
+        let own = format!("id:{id}");
+        self.entries.retain(|key, entry| {
+            let gone = *key == own
+                || path.is_some_and(|folder| {
+                    listing_path(key, entry).is_some_and(|listed| within(&listed, folder))
+                });
+            entry.service != service || !gone
+        });
+    }
+}
+
+/// The path of the folder a kept listing is of: its own (`listing.path`),
+/// or for one kept by path, its key's.
+fn listing_path(key: &str, entry: &StoredEntry) -> Option<String> {
+    if !entry.listing.path.trim().is_empty() {
+        return Some(normalize_path(&entry.listing.path));
+    }
+    key.strip_prefix("path:").map(normalize_path)
+}
+
+/// Whether `path` is the folder `folder` or in it (never the root's).
+fn within(path: &str, folder: &str) -> bool {
+    folder != "/" && (path == folder || path.starts_with(&format!("{folder}/")))
 }
 
 /// The folder listings (kept on disk too) and the account-wide reads
@@ -124,16 +201,51 @@ impl ListingCache {
         self.save();
     }
 
+    /// Keep the listing of the folder `id`, of `service`'s account, by its
+    /// ID and by its path (`listing.path`). The app browses folders by ID,
+    /// but opens some by path («Mostrar en su carpeta», a folder of the
+    /// path bar): both find what the folder had when last listed, not an
+    /// older listing kept apart under its path (the empty one a new folder
+    /// started with, before anything was uploaded to it). The root's
+    /// listing (`path:/`, which has the files with no folder too) is never
+    /// a folder's.
+    pub fn put_folder(&self, id: u64, listing: LsResponse, service: Service) {
+        let path = normalize_path(&listing.path);
+        let fetched_at_ms = now_ms();
+        let mut inner = self.inner.lock().unwrap();
+        if !listing.path.trim().is_empty() && path != "/" {
+            inner.entries.insert(
+                format!("path:{path}"),
+                StoredEntry {
+                    fetched_at_ms,
+                    listing: listing.clone(),
+                    service,
+                },
+            );
+        }
+        inner.entries.insert(
+            format!("id:{id}"),
+            StoredEntry {
+                fetched_at_ms,
+                listing,
+                service,
+            },
+        );
+        drop(inner);
+        self.save();
+    }
+
     /// Keep every saved listing but mark it stale, so the UI can show it at
     /// once while a background refresh runs. Uploads change folder counts in
     /// many places, but deleting the cache would make the next root open wait
-    /// for the whole-account `ls` again.
+    /// for the whole-account `ls` again. A listing older than that keeps its
+    /// age: marking it stale doesn't make it last longer (`MAX_DISK_AGE`).
     pub fn mark_all_stale(&self) {
         self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
         let stale_at = now_ms().saturating_sub(TTL.as_millis() as u64);
         for entry in inner.entries.values_mut() {
-            entry.fetched_at_ms = stale_at;
+            entry.fetched_at_ms = entry.fetched_at_ms.min(stale_at);
         }
         drop(inner);
         self.save();
@@ -175,30 +287,134 @@ impl ListingCache {
     ) {
         self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
+        inner.remove(file_ids, folder_ids, service);
+        drop(inner);
+        self.save();
+    }
+
+    /// Files and folders of `service`'s account moved into the folder `to`
+    /// (`None`, the root): gone from where they were (as `remove_entries`),
+    /// and in `to`'s listings as they were listed. If `to` is another
+    /// folder and not all of them were in a listing kept, its listings go
+    /// instead (listed again when opened: a folder's `ls` is quick, the
+    /// root's isn't).
+    pub fn move_entries(
+        &self,
+        file_ids: &HashSet<u64>,
+        folder_ids: &HashSet<u64>,
+        to: Option<u64>,
+        service: Service,
+    ) {
+        self.reads.clear();
+        let mut inner = self.inner.lock().unwrap();
+        let mut folders: Vec<RemoteFolder> = Vec::new();
+        let mut files: Vec<RemoteFile> = Vec::new();
+        for entry in inner.entries.values().filter(|entry| entry.service == service) {
+            for folder in &entry.listing.folders {
+                if folder_ids.contains(&folder.id) && !folders.iter().any(|f| f.id == folder.id) {
+                    folders.push(folder.clone());
+                }
+            }
+            for file in &entry.listing.files {
+                if file_ids.contains(&file.id) && !files.iter().any(|f| f.id == file.id) {
+                    files.push(file.clone());
+                }
+            }
+        }
+        let all_known = folders.len() == folder_ids.len() && files.len() == file_ids.len();
+        let to_path = match to {
+            None => Some("/".to_string()),
+            Some(id) => inner.folder_path(id, service),
+        };
+        inner.remove(file_ids, folder_ids, service);
+
+        let is_to = |key: &str, entry: &StoredEntry| match to {
+            None => key == "path:/",
+            Some(id) => {
+                key == format!("id:{id}")
+                    || (to_path.is_some() && listing_path(key, entry) == to_path)
+            }
+        };
+        if to.is_some() && !all_known {
+            inner
+                .entries
+                .retain(|key, entry| entry.service != service || !is_to(key, entry));
+        } else {
+            for (key, entry) in inner.entries.iter_mut() {
+                if entry.service != service || !is_to(key, entry) {
+                    continue;
+                }
+                for folder in &folders {
+                    if !entry.listing.folders.iter().any(|f| f.id == folder.id) {
+                        entry.listing.folders.push(folder.clone());
+                    }
+                }
+                for file in &files {
+                    if !entry.listing.files.iter().any(|f| f.id == file.id) {
+                        let mut file = file.clone();
+                        file.path = to_path.as_deref().map(|to| join_path(to, &file.name));
+                        entry.listing.files.push(file);
+                    }
+                }
+            }
+        }
+        drop(inner);
+        self.save();
+    }
+
+    /// The folder `id` of `service`'s account is now called `name`: so it
+    /// is in the listings that have it. What was listed of it and of the
+    /// folders in it goes, their paths being others now: listed again when
+    /// opened.
+    pub fn rename_folder(&self, id: u64, name: &str, service: Service) {
+        let mut inner = self.inner.lock().unwrap();
+        let old_path = inner.folder_path(id, service);
         for entry in inner
             .entries
             .values_mut()
             .filter(|entry| entry.service == service)
         {
-            entry
-                .listing
-                .folders
-                .retain(|folder| !folder_ids.contains(&folder.id));
-            entry
-                .listing
-                .files
-                .retain(|file| !file_ids.contains(&file.id));
-        }
-        for id in folder_ids {
-            let key = format!("id:{id}");
-            if inner
-                .entries
-                .get(&key)
-                .is_some_and(|entry| entry.service == service)
-            {
-                inner.entries.remove(&key);
+            for folder in entry.listing.folders.iter_mut().filter(|f| f.id == id) {
+                folder.name = name.to_string();
             }
         }
+        inner.forget_folder(id, old_path.as_deref(), service);
+        drop(inner);
+        self.save();
+    }
+
+    /// The file `id` of `service`'s account is now called `name`: so it is
+    /// in the listings that have it.
+    pub fn rename_file(&self, id: u64, name: &str, service: Service) {
+        let mut inner = self.inner.lock().unwrap();
+        for entry in inner
+            .entries
+            .values_mut()
+            .filter(|entry| entry.service == service)
+        {
+            for file in entry.listing.files.iter_mut().filter(|f| f.id == id) {
+                file.name = name.to_string();
+                if let Some(path) = &file.path {
+                    file.path = Some(join_path(&parent_path(path), name));
+                }
+            }
+        }
+        drop(inner);
+        self.save();
+    }
+
+    /// Forget the listings of the folder `id` of `service`'s account, by
+    /// its ID and by its path (not those of the folders in it): something
+    /// went into it that no listing kept has (a copy, with its new ID).
+    /// Listed again when opened.
+    pub fn forget_listing_of(&self, id: u64, service: Service) {
+        let mut inner = self.inner.lock().unwrap();
+        let path = inner.folder_path(id, service);
+        inner.entries.retain(|key, entry| {
+            entry.service != service
+                || !(*key == format!("id:{id}")
+                    || (path.is_some() && listing_path(key, entry) == path))
+        });
         drop(inner);
         self.save();
     }
@@ -680,5 +896,251 @@ mod tests {
 
         let cached = cache.get("path:/", Service::O2).expect("stale listing");
         assert!(cached.stale);
+    }
+
+    fn folder(id: u64, name: &str) -> RemoteFolder {
+        RemoteFolder {
+            id,
+            name: name.into(),
+            files: 0,
+            size: 0,
+        }
+    }
+
+    fn file(id: u64, path: &str) -> RemoteFile {
+        RemoteFile {
+            id,
+            name: path.rsplit('/').next().unwrap().into(),
+            size: Some(4),
+            date: None,
+            added: None,
+            path: Some(path.into()),
+        }
+    }
+
+    fn with(path: &str, folders: Vec<RemoteFolder>, files: Vec<RemoteFile>) -> LsResponse {
+        LsResponse {
+            path: path.into(),
+            folders,
+            files,
+        }
+    }
+
+    /// What a kept listing has: its folders («name/»), then its files.
+    fn names(cache: &ListingCache, key: &str) -> Vec<String> {
+        let listing = cache.get(key, Service::O2).expect(key).listing;
+        let folders = listing.folders.into_iter().map(|f| format!("{}/", f.name));
+        folders
+            .chain(listing.files.into_iter().map(|f| f.name))
+            .collect()
+    }
+
+    /// «Mostrar en su carpeta» opens a folder by its path: it found the
+    /// listing a new folder started with (empty, then with the subfolder
+    /// made in it), kept apart from the one by ID the app browses with,
+    /// and never listed again. Listed by ID, the folder is kept by its
+    /// path too.
+    #[test]
+    fn a_folder_listed_by_id_is_kept_by_its_path_too() {
+        let cache = ListingCache::default();
+        // «Nueva carpeta» «Viaje», and «destino» in it (`create_folder`).
+        cache.put_folder(5, with("/Viaje", vec![], vec![]), Service::O2);
+        for key in ["path:/Viaje", "id:5"] {
+            cache.update(key, Service::O2, |l| l.folders.push(folder(6, "destino")));
+        }
+        // An upload to it, then the folder opened (by its ID).
+        cache.mark_all_stale();
+        let listed = with(
+            "/Viaje",
+            vec![folder(6, "destino")],
+            vec![file(10, "/Viaje/prueba-a.txt")],
+        );
+        cache.put_folder(5, listed, Service::O2);
+
+        let by_path = cache.get("path:/Viaje", Service::O2).expect("by its path");
+        assert!(!by_path.stale);
+        assert_eq!(names(&cache, "path:/Viaje"), ["destino/", "prueba-a.txt"]);
+        assert_eq!(names(&cache, "id:5"), ["destino/", "prueba-a.txt"]);
+
+        // The root's listing (`path:/`) is never a folder's; nor is one
+        // without a path kept by any.
+        let root = with("/", vec![folder(5, "Viaje")], vec![]);
+        cache.put("path:/".into(), root, Service::O2);
+        cache.put_folder(1, with("/", vec![], vec![]), Service::O2);
+        cache.put_folder(2, with("", vec![], vec![]), Service::O2);
+        assert_eq!(names(&cache, "path:/"), ["Viaje/"]);
+        assert!(cache.get("path:", Service::O2).is_none());
+        assert!(cache.get("id:2", Service::O2).is_some());
+    }
+
+    /// Every upload, rename, move or copy marks the listings stale: one
+    /// older than that stays as old, and goes after `MAX_DISK_AGE` as any.
+    #[test]
+    fn marking_stale_does_not_make_an_old_listing_last_longer() {
+        let cache = ListingCache::default();
+        let old = now_ms() - MAX_DISK_AGE.as_millis() as u64 + 60_000;
+        cache.inner.lock().unwrap().entries.insert(
+            "path:/Viaje".into(),
+            StoredEntry {
+                fetched_at_ms: old,
+                listing: listing("/Viaje"),
+                service: Service::O2,
+            },
+        );
+        cache.put("path:/".into(), listing("/"), Service::O2);
+
+        cache.mark_all_stale();
+
+        let inner = cache.inner.lock().unwrap();
+        assert_eq!(inner.entries["path:/Viaje"].fetched_at_ms, old);
+        let root = inner.entries["path:/"].fetched_at_ms;
+        assert!(root <= now_ms() - TTL.as_millis() as u64);
+        drop(inner);
+        assert!(cache.get("path:/", Service::O2).unwrap().stale);
+    }
+
+    /// «Mover a…» lists the folders from the listings kept: a folder
+    /// renamed in the app shows its new name there at once.
+    #[test]
+    fn a_renamed_folder_has_its_new_name_and_its_listings_go() {
+        let cache = ListingCache::default();
+        let root = with("/", vec![folder(5, "Viaje")], vec![]);
+        cache.put("path:/".into(), root, Service::O2);
+        let viaje = with(
+            "/Viaje",
+            vec![folder(6, "destino"), folder(9, "destino-b")],
+            vec![],
+        );
+        cache.put_folder(5, viaje, Service::O2);
+        let destino = with("/Viaje/destino", vec![folder(7, "dentro")], vec![]);
+        cache.put_folder(6, destino, Service::O2);
+        let dentro = listing("/Viaje/destino/dentro");
+        cache.put("path:/Viaje/destino/dentro".into(), dentro, Service::O2);
+        cache.put_folder(9, with("/Viaje/destino-b", vec![], vec![]), Service::O2);
+        // The other service's account, with the same IDs: not touched.
+        let other = with("/Otra", vec![folder(6, "destino")], vec![]);
+        cache.put("path:/Otra".into(), other, Service::Movistar);
+
+        cache.rename_folder(6, "carpeta-renombrada", Service::O2);
+
+        assert_eq!(names(&cache, "id:5"), ["carpeta-renombrada/", "destino-b/"]);
+        assert_eq!(names(&cache, "path:/Viaje"), ["carpeta-renombrada/", "destino-b/"]);
+        for gone in ["id:6", "path:/Viaje/destino", "path:/Viaje/destino/dentro"] {
+            assert!(cache.get(gone, Service::O2).is_none(), "{gone}");
+        }
+        // A folder whose name starts the same isn't in it.
+        assert!(cache.get("id:9", Service::O2).is_some());
+        assert!(cache.get("path:/Viaje/destino-b", Service::O2).is_some());
+        let kept = cache.get("path:/Otra", Service::Movistar).unwrap().listing;
+        assert_eq!(kept.folders[0].name, "destino");
+
+        // Its path found from its parent's listing, without one of its own.
+        let inside = listing("/Viaje/destino-b/x");
+        cache.put("path:/Viaje/destino-b/x".into(), inside, Service::O2);
+        cache.inner.lock().unwrap().entries.remove("id:9");
+        cache.rename_folder(9, "otra", Service::O2);
+        assert!(cache.get("path:/Viaje/destino-b", Service::O2).is_none());
+        assert!(cache.get("path:/Viaje/destino-b/x", Service::O2).is_none());
+        assert_eq!(names(&cache, "id:5"), ["carpeta-renombrada/", "otra/"]);
+    }
+
+    #[test]
+    fn a_renamed_file_has_its_new_name() {
+        let cache = ListingCache::default();
+        let files = vec![file(10, "/Viaje/prueba-a.txt"), file(11, "/Viaje/prueba-b.txt")];
+        cache.put_folder(5, with("/Viaje", vec![], files), Service::O2);
+
+        cache.rename_file(10, "prueba-c.txt", Service::O2);
+
+        let listing = cache.get("path:/Viaje", Service::O2).unwrap().listing;
+        assert_eq!(listing.files[0].name, "prueba-c.txt");
+        assert_eq!(listing.files[0].path.as_deref(), Some("/Viaje/prueba-c.txt"));
+        assert_eq!(listing.files[1].name, "prueba-b.txt");
+    }
+
+    #[test]
+    fn moved_entries_go_where_they_were_moved() {
+        let cache = ListingCache::default();
+        let root = with(
+            "/",
+            vec![folder(5, "Viaje"), folder(8, "destino")],
+            vec![file(12, "/prueba-r.txt")],
+        );
+        cache.put("path:/".into(), root, Service::O2);
+        let viaje = with(
+            "/Viaje",
+            vec![folder(6, "fotos")],
+            vec![file(10, "/Viaje/prueba-a.txt")],
+        );
+        cache.put_folder(5, viaje, Service::O2);
+        cache.put_folder(6, with("/Viaje/fotos", vec![], vec![]), Service::O2);
+        cache.put_folder(8, with("/destino", vec![], vec![]), Service::O2);
+
+        // «fotos» and «prueba-a.txt» into «destino».
+        let (files, folders) = (HashSet::from([10]), HashSet::from([6]));
+        cache.move_entries(&files, &folders, Some(8), Service::O2);
+
+        assert!(names(&cache, "id:5").is_empty());
+        assert!(names(&cache, "path:/Viaje").is_empty());
+        assert_eq!(names(&cache, "id:8"), ["fotos/", "prueba-a.txt"]);
+        assert_eq!(names(&cache, "path:/destino"), ["fotos/", "prueba-a.txt"]);
+        let moved = cache.get("id:8", Service::O2).unwrap().listing.files[0].clone();
+        assert_eq!(moved.path.as_deref(), Some("/destino/prueba-a.txt"));
+        // Its own listing had its old path.
+        assert!(cache.get("id:6", Service::O2).is_none());
+        assert!(cache.get("path:/Viaje/fotos", Service::O2).is_none());
+
+        // To the root: in its listing (its `ls` is the whole account's).
+        cache.move_entries(&files, &HashSet::new(), None, Service::O2);
+        assert_eq!(
+            names(&cache, "path:/"),
+            ["Viaje/", "destino/", "prueba-r.txt", "prueba-a.txt"]
+        );
+        assert_eq!(names(&cache, "id:8"), ["fotos/"]);
+
+        // Something no listing kept had (moved from a search): where it went
+        // is listed again.
+        cache.move_entries(&HashSet::from([99]), &HashSet::new(), Some(8), Service::O2);
+        assert!(cache.get("id:8", Service::O2).is_none());
+        assert!(cache.get("path:/destino", Service::O2).is_none());
+        assert!(cache.get("id:5", Service::O2).is_some());
+    }
+
+    #[test]
+    fn a_deleted_folder_takes_its_listings_by_path_and_those_in_it() {
+        let cache = ListingCache::default();
+        let root = with("/", vec![folder(5, "Viaje")], vec![]);
+        cache.put("path:/".into(), root, Service::O2);
+        let viaje = with("/Viaje", vec![folder(6, "destino")], vec![]);
+        cache.put("path:/Viaje".into(), viaje, Service::O2);
+        let destino = listing("/Viaje/destino");
+        cache.put("path:/Viaje/destino".into(), destino, Service::O2);
+        cache.put("path:/Viaje-b".into(), listing("/Viaje-b"), Service::O2);
+
+        cache.remove_entries(&HashSet::new(), &HashSet::from([5]), Service::O2);
+
+        assert!(names(&cache, "path:/").is_empty());
+        assert!(cache.get("path:/Viaje", Service::O2).is_none());
+        assert!(cache.get("path:/Viaje/destino", Service::O2).is_none());
+        assert!(cache.get("path:/Viaje-b", Service::O2).is_some());
+    }
+
+    /// A copy has an ID no listing has: the folder it went to is listed
+    /// again, not the folders in it.
+    #[test]
+    fn forgets_the_listings_of_a_folder_copied_to() {
+        let cache = ListingCache::default();
+        let root = with("/", vec![folder(8, "destino")], vec![]);
+        cache.put("path:/".into(), root, Service::O2);
+        let destino = with("/destino", vec![folder(9, "dentro")], vec![]);
+        cache.put_folder(8, destino, Service::O2);
+        cache.put_folder(9, with("/destino/dentro", vec![], vec![]), Service::O2);
+
+        cache.forget_listing_of(8, Service::O2);
+
+        assert!(cache.get("id:8", Service::O2).is_none());
+        assert!(cache.get("path:/destino", Service::O2).is_none());
+        assert!(cache.get("id:9", Service::O2).is_some());
+        assert_eq!(names(&cache, "path:/"), ["destino/"]);
     }
 }

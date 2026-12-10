@@ -284,7 +284,7 @@ fn load_settings(app: &AppHandle) -> AppSettings {
         .unwrap_or_default()
 }
 
-fn normalize_path(path: &str) -> String {
+pub(crate) fn normalize_path(path: &str) -> String {
     let trimmed = path.trim();
     if trimmed.is_empty() || trimmed == "/" {
         "/".into()
@@ -787,21 +787,31 @@ async fn fetch_listing(
     ensure_session(app, cli_path).await?;
     let service = state.work_service();
     let listing = run_ls(app, cli_path, &args).await?;
-    keep_listing(&state, key, &listing, service);
+    keep_listing(&state, folder_id, key, &listing, service);
     Ok(CachedListing {
         listing,
         stale: false,
     })
 }
 
-/// Keep `listing`, made with a session of `service`, unless the session has
-/// changed service since: a listing on its way when the other account
-/// logged in isn't kept as this one's.
-fn keep_listing(state: &AppState, key: String, listing: &LsResponse, service: Option<Service>) {
+/// Keep `listing` (of the folder `folder_id`, if listed by ID: by its path
+/// too, `ListingCache::put_folder`), made with a session of `service`,
+/// unless the session has changed service since: a listing on its way when
+/// the other account logged in isn't kept as this one's.
+fn keep_listing(
+    state: &AppState,
+    folder_id: Option<u64>,
+    key: String,
+    listing: &LsResponse,
+    service: Option<Service>,
+) {
     if let Some(service) = service
         && state.service() == Some(service)
     {
-        state.listings.put(key, listing.clone(), service);
+        match folder_id {
+            Some(id) => state.listings.put_folder(id, listing.clone(), service),
+            None => state.listings.put(key, listing.clone(), service),
+        }
     }
 }
 
@@ -2969,19 +2979,14 @@ pub async fn create_folder(
     // A folder created by this command is empty, so opening it does not need
     // another whole-account `ls` (up to a minute on a large account).
     // In the window's account, where it was made.
-    let folder_path = join_path(&parent_path, &name);
+    // By its ID and its path, as any folder listed (`put_folder`).
     if created {
         let empty = LsResponse {
-            path: folder_path.clone(),
+            path: join_path(&parent_path, &name),
             folders: Vec::new(),
             files: Vec::new(),
         };
-        state
-            .listings
-            .put(format!("id:{}", folder.id), empty.clone(), service);
-        state
-            .listings
-            .put(format!("path:{folder_path}"), empty, service);
+        state.listings.put_folder(folder.id, empty, service);
     }
 
     // Update the parent's cached listing instead of clearing every listing:
@@ -5801,7 +5806,12 @@ pub async fn rename_entry(
     }
     let cli_path = state.cli.path_or_err()?;
     let target = entry_target(id, folder, split_path.as_deref());
-    let args = vec!["rename".to_string(), target, new_name, "--json".to_string()];
+    let args = vec![
+        "rename".to_string(),
+        target,
+        new_name.clone(),
+        "--json".to_string(),
+    ];
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
@@ -5810,6 +5820,16 @@ pub async fn rename_entry(
             .map_err(|err| explain_organize_error(&err))
     })
     .await;
+    // With its new name in the listings kept (the folders of «Mover a…»
+    // too); a folder's own listing, and those in it, have another path now
+    // and go. A file in parts (a name in each part) as before.
+    if result.is_ok() {
+        if folder {
+            state.listings.rename_folder(id, &new_name, service);
+        } else if split_path.is_none() {
+            state.listings.rename_file(id, &new_name, service);
+        }
+    }
     // Saved listings show it after «Recargar», as after an upload.
     invalidate_after_upload(&state);
     result
@@ -5909,15 +5929,15 @@ pub async fn move_entries(
         }
     };
     if errors.is_empty() {
-        // Gone from where they were; where they went shows them after
-        // «Recargar», as after an upload.
+        // Gone from where they were, and where they went in the listings
+        // kept (the folders of «Mover a…» too); stale, as after an upload.
         let file_ids: HashSet<u64> = files
             .iter()
             .flat_map(|file| file.ids.iter().copied().chain(file.manifest_id))
             .collect();
         state
             .listings
-            .remove_entries(&file_ids, &folder_ids, service);
+            .move_entries(&file_ids, &folder_ids, to, service);
         invalidate_after_upload(&state);
     } else {
         state.listings.clear();
@@ -5967,7 +5987,12 @@ pub async fn copy_entries(
 ) -> Result<(), String> {
     let cli_path = state.cli.path_or_err()?;
     let result = for_window_service(&state, service, copy_files(&app, &cli_path, files, to)).await;
-    // Where they went shows them after «Recargar», as after an upload.
+    // The copies have IDs no listing kept has: a folder they went to is
+    // listed again when opened (the root, whose `ls` is the whole account's,
+    // after «Recargar», as after an upload).
+    if let Some(to) = to {
+        state.listings.forget_listing_of(to, service);
+    }
     invalidate_after_upload(&state);
     result
 }
