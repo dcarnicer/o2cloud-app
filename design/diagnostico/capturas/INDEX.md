@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-09 23:25 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-10 07:52 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-239 capturas.
+241 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -89,8 +89,8 @@ idéntico al de la app.
 | [38-sesion-caducada.png](38-sesion-caducada.png) | Sesión caducada: aviso de error y diálogo de login | Arranque con sesión, pero Inicio y el listado fallan con «La sesión de O2 ha caducado…»; la sesión ya no está. |  |
 | [39-modal-nueva-carpeta.png](39-modal-nueva-carpeta.png) | Diálogo «Nueva carpeta» | Raíz → Subir › Nueva carpeta… → escribir un nombre. |  |
 | [40-modal-renombrar.png](40-modal-renombrar.png) | Diálogo «Renombrar archivo» | «Viajes» → clic derecho en «Notas del viaje.docx» → «Renombrar…». |  |
-| [41-modal-mover.png](41-modal-mover.png) | Diálogo «Mover a…» con el árbol de carpetas | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
-| [41-modal-mover-casa.png](41-modal-mover-casa.png) | Diálogo «Mover a…» con el árbol de carpetas — tras entrar en «Casa» dentro del diálogo (ruta y subcarpeta) | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
+| [41-modal-mover.png](41-modal-mover.png) | Diálogo «Mover a…» con el árbol de carpetas, abierto en la carpeta en la que se está («Viajes»: «Mover» apagado, ya están ahí) | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
+| [41-modal-mover-casa.png](41-modal-mover-casa.png) | Diálogo «Mover a…» con el árbol de carpetas, abierto en la carpeta en la que se está («Viajes»: «Mover» apagado, ya están ahí) — tras subir a la raíz y entrar en «Casa» dentro del diálogo (ruta y subcarpeta) | «Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…». |  |
 | [42-modal-compartir.png](42-modal-compartir.png) | Diálogo «Enlace para compartir» de una carpeta | «Viajes» → clic derecho en «Lisboa 2024» → «Compartir enlace…». | El enlace es inventado. |
 | [43-enlaces.png](43-enlaces.png) | Vista «Enlaces compartidos» (4 carpetas y 3 enlaces a archivos: varias fotos con miniatura, un PDF y un vídeo en partes): Nombre · Ruta · Usos · Creado | Barra lateral → «Enlaces compartidos». | Los enlaces son inventados; la miniatura es un degradado SVG del arnés. O2 no dice ni la ruta ni los usos de un enlace a archivos, ni cuándo se creó el de una carpeta. Antes era un diálogo (43-modal-enlaces). |
 | [43-enlaces-seleccion.png](43-enlaces-seleccion.png) | Vista «Enlaces compartidos» (4 carpetas y 3 enlaces a archivos: varias fotos con miniatura, un PDF y un vídeo en partes): Nombre · Ruta · Usos · Creado — una fila seleccionada: «Copiar enlace» y «Dejar de compartir» en la barra de selección | Barra lateral → «Enlaces compartidos». | Los enlaces son inventados; la miniatura es un degradado SVG del arnés. O2 no dice ni la ruta ni los usos de un enlace a archivos, ni cuándo se creó el de una carpeta. Antes era un diálogo (43-modal-enlaces). |
@@ -260,6 +260,8 @@ idéntico al de la app.
 | [108-abre-en-inicio-raiz.png](108-abre-en-inicio-raiz.png) | La app abre en Inicio, marcado en la barra lateral; «O2 Cloud» lleva a la raíz — tras «O2 Cloud»: la raíz de la cuenta | Arrancar la app con sesión; luego «O2 Cloud» en la barra lateral. |  |
 | [109-transferencias-sesion-ilegible.png](109-transferencias-sesion-ilegible.png) | Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login | Arranque con la cola a medias y `status` fallando porque el llavero deniega la sesión (CLI 2.3.2+) → el aviso sale una vez, no otra por cada carpeta abierta; la primera subida lo encuentra y el backend pausa la cola (queue-changed con paused: "session_unreadable" y pause_reason), sin dar ninguna por fallida. | «Reanudar» la sigue (aquí el arnés no la vuelve a pausar: no corre los trabajos). El escenario falla si sale el diálogo de login, si el aviso se repite al abrir carpetas o si «Reanudar» no sigue la cola. |
 | [109-transferencias-sesion-ilegible-cerrado.png](109-transferencias-sesion-ilegible-cerrado.png) | Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login — el panel cerrado: la llave y el punto ámbar en el botón, y el pie de la barra lateral | Arranque con la cola a medias y `status` fallando porque el llavero deniega la sesión (CLI 2.3.2+) → el aviso sale una vez, no otra por cada carpeta abierta; la primera subida lo encuentra y el backend pausa la cola (queue-changed con paused: "session_unreadable" y pause_reason), sin dar ninguna por fallida. | «Reanudar» la sigue (aquí el arnés no la vuelve a pausar: no corre los trabajos). El escenario falla si sale el diálogo de login, si el aviso se repite al abrir carpetas o si «Reanudar» no sigue la cola. |
+| [110-mover-carpeta.png](110-mover-carpeta.png) | «Mover a…» de una carpeta: se abre en la carpeta en la que está, sin poder entrar en ella ni moverla donde ya está; el diálogo no cambia de alto al ir de una carpeta a otra | «Viajes» → clic derecho en «Roma 2023» → «Mover a…»; luego «Lisboa 2024» y subir a la raíz por la ruta. |  |
+| [110-mover-carpeta-raiz.png](110-mover-carpeta-raiz.png) | «Mover a…» de una carpeta: se abre en la carpeta en la que está, sin poder entrar en ella ni moverla donde ya está; el diálogo no cambia de alto al ir de una carpeta a otra — tras subir a la raíz: «Viajes» se puede elegir, y el diálogo mide lo mismo | «Viajes» → clic derecho en «Roma 2023» → «Mover a…»; luego «Lisboa 2024» y subir a la raíz por la ruta. |  |
 
 ## No capturado
 

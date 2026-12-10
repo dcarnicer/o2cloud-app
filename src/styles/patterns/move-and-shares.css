@@ -1,14 +1,21 @@
 /* Mover a… y Enlace para compartir */
 
+/* The dialog keeps its height from folder to folder: the path stays on one
+   line (its folders narrow, with «…», the one you're in last), and the list
+   has a height of its own, scrolling what doesn't fit. */
 .move-path {
   margin-bottom: var(--ui-space-2);
-  flex-wrap: wrap;
+}
+
+.move-path .crumb:not(.current) {
+  flex: 0 1 auto;
+  min-width: 32px;
 }
 
 .move-list {
   display: flex;
   flex-direction: column;
-  max-height: 46vh;
+  height: 46vh;
   overflow-y: auto;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-lg);

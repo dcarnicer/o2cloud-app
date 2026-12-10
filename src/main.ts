@@ -14,6 +14,7 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { shareKey, trashKey } from "./row-keys";
+import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 
@@ -10927,24 +10928,49 @@ interface MovedEntries {
   in_parts: { job: string; id: number; name: string }[];
 }
 
-/** «Mover a…» and «Copiar a…»: what goes, the folder being looked at (from
- * the root), and the folders that go (nothing can go into them). */
-let moving: {
-  mode: "move" | "copy";
-  entries: (FolderEntry | FileEntry)[];
-  stack: Crumb[];
-  blocked: string[];
-  seq: number;
-} | null = null;
+/** «Mover a…» and «Copiar a…»: what goes (`MoveSource`: where it can't
+ * go), and the folder being looked at. */
+let moving:
+  | (MoveSource & {
+      entries: (FolderEntry | FileEntry)[];
+      stack: Crumb[];
+      seq: number;
+    })
+  | null = null;
 
+/** Open «Mover a…» or «Copiar a…» at the folder on show, with the path
+ * above it to go up (from a view that isn't a folder, at the root). */
 function openMove(entries: (FolderEntry | FileEntry)[], mode: "move" | "copy" = "move") {
   if (!entries.length) return;
   const here = currentCrumb();
-  const blocked = entries
-    .filter((entry): entry is FolderEntry => entry.kind === "folder")
+  const folders = entries.filter((entry): entry is FolderEntry => entry.kind === "folder");
+  const blocked = folders
     .map((entry) => entry.folder.path ?? (here.virtual ? null : joinPath(here.path, entry.folder.name)))
-    .filter((path): path is string => path != null);
-  moving = { mode, entries, stack: [ROOT], blocked: mode === "move" ? blocked : [], seq: 0 };
+    .filter((path): path is string => path != null)
+    .map(normalPath);
+  const sources = new Set(
+    entries.map((entry) => {
+      const path =
+        entry.kind === "file"
+          ? folderPathOf(entry.file)
+          : entry.folder.path
+            ? parentPath(entry.folder.path)
+            : here.virtual
+              ? null
+              : here.path;
+      return path == null ? null : normalPath(path);
+    }),
+  );
+  const stack = state.stack.some((crumb) => crumb.virtual) ? [ROOT] : state.stack.map((crumb) => ({ ...crumb }));
+  moving = {
+    mode,
+    entries,
+    stack,
+    blockedIds: new Set(mode === "move" ? folders.map((entry) => entry.folder.id) : []),
+    blocked: mode === "move" ? blocked : [],
+    from: sources.size === 1 ? [...sources][0] : null,
+    seq: 0,
+  };
   $("#move-title").textContent = mode === "move" ? "Mover a…" : "Copiar a…";
   $("#move-what").textContent =
     entries.length === 1 ? `«${entries[0].name}»` : `${entries.length} elementos`;
@@ -10959,14 +10985,49 @@ function hideMove() {
   moving = null;
 }
 
-/** Whether `path` is a folder that goes, or inside one. */
-function insideMoved(path: string): boolean {
-  return !!moving?.blocked.some((blocked) => path === blocked || path.startsWith(`${blocked}/`));
+/** `stack` with the ID of each folder in it, as far as they're found: one
+ * opened by its path («Mostrar en su carpeta», a folder of the path bar)
+ * has none yet, and things are moved or copied to a folder by its ID. From
+ * the root's folders or its parent's listing (one kept, usually). */
+async function stackWithIds(stack: Crumb[]): Promise<Crumb[]> {
+  const found: Crumb[] = [stack[0]];
+  for (const crumb of stack.slice(1)) {
+    let id = crumb.id;
+    if (id == null) {
+      const parent = found[found.length - 1];
+      const named = (folders: RemoteFolder[]) => folders.find((folder) => folder.name === crumb.name)?.id ?? null;
+      id = parent.path === "/" ? named(state.rootFolders) : null;
+      if (id == null) {
+        try {
+          const listing = await invoke<LogicalListing>("list_dir", {
+            folderId: parent.id,
+            path: parent.path,
+            virtualPath: null,
+            fresh: false,
+          });
+          id = named(listing.folders);
+        } catch {
+          id = null;
+        }
+      }
+    }
+    if (id == null) break;
+    found.push({ ...crumb, id });
+  }
+  return found;
 }
 
 async function renderMoveTarget() {
   if (!moving) return;
   const seq = ++moving.seq;
+  if (moving.stack.some((crumb, index) => index > 0 && crumb.id == null)) {
+    ($("#move-ok") as HTMLButtonElement).disabled = true;
+    $("#move-list").replaceChildren();
+    $("#move-list").dataset.empty = "Cargando carpetas…";
+    const known = await stackWithIds(moving.stack);
+    if (!moving || seq !== moving.seq) return;
+    moving.stack = known;
+  }
   const stack = moving.stack;
   const crumb = stack[stack.length - 1];
   const nav = $("#move-path");
@@ -10989,7 +11050,10 @@ async function renderMoveTarget() {
     nav.appendChild(button);
   });
   const ok = $("#move-ok") as HTMLButtonElement;
-  ok.disabled = insideMoved(crumb.path);
+  ok.disabled = !canGoTo(
+    moving,
+    stack.map((item) => ({ id: item.id, path: normalPath(item.path) })),
+  );
   const verb = moving.mode === "move" ? "Mover" : "Copiar";
   ok.textContent = crumb.id == null ? `${verb} a ${serviceName()}` : `${verb} a «${crumb.name}»`;
   const list = $("#move-list");
@@ -11016,7 +11080,7 @@ async function renderMoveTarget() {
       label.className = "move-item-name";
       label.textContent = folder.name;
       button.append(icon("folder"), label);
-      button.disabled = insideMoved(path);
+      button.disabled = insideMoved(moving, folder.id, normalPath(path));
       if (button.disabled) button.title = "Es lo que se mueve";
       button.addEventListener("click", () => {
         if (!moving) return;
@@ -11036,7 +11100,9 @@ async function submitMove() {
   if (!moving) return;
   const { entries, stack } = moving;
   const target = stack[stack.length - 1];
-  if (insideMoved(target.path)) return;
+  // What «Mover a…» doesn't offer (or not yet: its folders on their way);
+  // and never the root for a folder whose ID isn't known.
+  if (($("#move-ok") as HTMLButtonElement).disabled || (target.id == null && stack.length > 1)) return;
   if (moving.mode === "copy") {
     hideMove();
     await submitCopy(entries, target);
@@ -11055,6 +11121,8 @@ async function submitMove() {
   state.selected.clear();
   const where = target.id == null ? serviceName() : target.path;
   const operation = queueOperation("move", `${what} → ${where}`, "Moviendo…", true);
+  // A folder made a moment ago isn't empty any more.
+  if (target.id != null) knownEmptyFolders.delete(target.id);
   try {
     const moved = await invoke<MovedEntries | null>("move_entries", {
       files: files.map(({ file }) => fileIds(file)),
@@ -11100,6 +11168,7 @@ async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
   const what = files.length === 1 ? `«${files[0].name}»` : `${files.length} archivos`;
   const where = target.id == null ? serviceName() : target.path;
   const operation = queueOperation("copy", `${what} → ${where}`, "Copiando…", true);
+  if (target.id != null) knownEmptyFolders.delete(target.id);
   try {
     await invoke("copy_entries", {
       files: files.map((entry) => {

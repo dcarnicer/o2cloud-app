@@ -203,6 +203,15 @@ async function menuItem(h, label) {
   await h.page.locator("#menu .menu-item", { hasText: label }).first().click();
 }
 
+/** «Mover a…» abierto: de la carpeta en la que se abre a la raíz, por la
+ * primera carpeta de su ruta. */
+async function moveToRoot(h) {
+  await h.page.waitForFunction(() => document.querySelector("#move-list").dataset.empty !== "Cargando carpetas…");
+  await h.page.locator("#move-path .crumb").first().click();
+  await h.page.waitForFunction(() => document.querySelector("#move-path .crumb.current") === document.querySelector("#move-path .crumb"));
+  await h.page.waitForSelector("#move-list .move-item");
+}
+
 async function contextMenu(h, name) {
   // Desplazar la lista cierra el menú (como en la app): primero a la vista.
   await h.row(name).scrollIntoViewIfNeeded();
@@ -951,9 +960,9 @@ export const scenarios = [
   },
   {
     name: "modal-mover",
-    title: "Diálogo «Mover a…» con el árbol de carpetas",
+    title: "Diálogo «Mover a…» con el árbol de carpetas, abierto en la carpeta en la que se está («Viajes»: «Mover» apagado, ya están ahí)",
     how: "«Viajes» → seleccionar 4 fotos → clic derecho → «Mover a…».",
-    parts: { casa: "tras entrar en «Casa» dentro del diálogo (ruta y subcarpeta)" },
+    parts: { casa: "tras subir a la raíz y entrar en «Casa» dentro del diálogo (ruta y subcarpeta)" },
     async run(h) {
       await h.ready();
       await h.sidebar("Viajes", "files");
@@ -965,6 +974,10 @@ export const scenarios = [
       await h.settle(200);
       await h.shot();
       await h.axe("#move-modal");
+      const at = await h.page.locator("#move-path .crumb.current").innerText();
+      if (at !== "Viajes") throw new Error(`«Mover a…» debía abrirse en «Viajes»: ${at}`);
+      if (!(await h.page.locator("#move-ok").isDisabled())) throw new Error("«Mover» a la carpeta en la que ya están no debía poder pulsarse");
+      await moveToRoot(h);
       await h.page.locator("#move-list .move-item", { hasText: "Casa" }).click();
       await h.page.waitForFunction(() => document.querySelector("#move-ok").textContent.includes("Casa"));
       await h.settle(200);
@@ -1507,7 +1520,7 @@ export const scenarios = [
       await h.sidebar("Viajes", "files");
       await contextMenu(h, "Roma 2023");
       await menuItem(h, "Mover a…");
-      await h.page.waitForSelector("#move-list .move-item");
+      await moveToRoot(h);
       await h.page.locator("#move-list .move-item", { hasText: "Casa" }).click();
       await h.page.waitForFunction(() => document.querySelector("#move-ok").textContent.includes("Casa"));
       await h.page.click("#move-ok");
@@ -2977,6 +2990,44 @@ export const scenarios = [
       await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "queue_resume"));
       await h.page.waitForFunction(() => document.querySelector("#activity-totals")?.dataset.state === "");
       if (await h.page.evaluate(() => window.__harness.calls.some((call) => call.cmd === "login"))) throw new Error("«Reanudar» ha pedido un login");
+    },
+  },
+  {
+    name: "mover-carpeta",
+    title:
+      "«Mover a…» de una carpeta: se abre en la carpeta en la que está, sin poder entrar en ella ni moverla donde ya está; el " +
+      "diálogo no cambia de alto al ir de una carpeta a otra",
+    how: "«Viajes» → clic derecho en «Roma 2023» → «Mover a…»; luego «Lisboa 2024» y subir a la raíz por la ruta.",
+    parts: { raiz: "tras subir a la raíz: «Viajes» se puede elegir, y el diálogo mide lo mismo" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await contextMenu(h, "Roma 2023");
+      await menuItem(h, "Mover a…");
+      await h.page.waitForSelector("#move-list .move-item");
+      await h.settle(200);
+      const height = () => h.page.evaluate(() => document.querySelector("#move-modal .modal-card").getBoundingClientRect().height);
+      const tall = await height();
+      const at = await h.page.locator("#move-path .crumb.current").innerText();
+      if (at !== "Viajes") throw new Error(`«Mover a…» debía abrirse en «Viajes»: ${at}`);
+      const itself = h.page.locator("#move-list .move-item", { hasText: "Roma 2023" });
+      if (!(await itself.isDisabled())) throw new Error("«Roma 2023» no debía ofrecerse como destino de sí misma");
+      if (!(await h.page.locator("#move-ok").isDisabled())) throw new Error("«Mover» a donde ya está no debía poder pulsarse");
+      await h.shot();
+      await h.axe("#move-modal");
+      await h.page.locator("#move-list .move-item", { hasText: "Lisboa 2024" }).click();
+      await h.page.waitForFunction(() => document.querySelector("#move-ok").textContent.includes("Lisboa 2024"));
+      await h.settle(200);
+      if (await h.page.locator("#move-ok").isDisabled()) throw new Error("«Mover a «Lisboa 2024»» debía poder pulsarse");
+      const empty = await height();
+      await moveToRoot(h);
+      await h.settle(200);
+      const root = await height();
+      if (Math.abs(empty - tall) > 0.5 || Math.abs(root - tall) > 0.5) {
+        throw new Error(`el diálogo cambia de alto: ${tall} en «Viajes», ${empty} en «Lisboa 2024», ${root} en la raíz`);
+      }
+      if (await h.page.locator("#move-list .move-item", { hasText: "Viajes" }).isDisabled()) throw new Error("«Viajes» debía poder elegirse");
+      await h.shot("raiz");
     },
   },
 ];

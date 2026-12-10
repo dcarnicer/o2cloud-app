@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 23:25",
+  "generated": "2026-12-10 07:52",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -181,6 +181,12 @@
     "109-transferencias-sesion-ilegible": {
       "title": "Actividad: el llavero no deja leer la sesión; la cola en pausa, con el porqué y «Reanudar», sin el diálogo de login",
       "scope": "#activity",
+      "violations": [],
+      "incomplete": []
+    },
+    "110-mover-carpeta": {
+      "title": "«Mover a…» de una carpeta: se abre en la carpeta en la que está, sin poder entrar en ella ni moverla donde ya está; el diálogo no cambia de alto al ir de una carpeta a otra",
+      "scope": "#move-modal",
       "violations": [],
       "incomplete": []
     },
@@ -684,7 +690,7 @@
       "incomplete": []
     },
     "41-modal-mover": {
-      "title": "Diálogo «Mover a…» con el árbol de carpetas",
+      "title": "Diálogo «Mover a…» con el árbol de carpetas, abierto en la carpeta en la que se está («Viajes»: «Mover» apagado, ya están ahí)",
       "scope": "#move-modal",
       "violations": [],
       "incomplete": []

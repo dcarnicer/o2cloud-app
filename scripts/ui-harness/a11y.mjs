@@ -998,6 +998,8 @@ const checks = [
       const listAx = await t.axOf("document.querySelector('#move-list')");
       const itemAx = await t.axOf("document.querySelector('#move-list .move-item')");
       t.expect("mover-roles", itemAx?.role === "option", `#move-list es ${listAx?.role} pero sus hijos son ${itemAx?.role} «${itemAx?.name}» (un listbox necesita option)`);
+      // Se abre en «Viajes»: a la raíz, por su ruta.
+      await page.locator("#move-path .crumb").first().click();
       await page.locator("#move-list .move-item", { hasText: "Casa" }).focus();
       await t.press("Enter", 400);
       await t.settle();
