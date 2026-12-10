@@ -129,7 +129,10 @@ rechaza con «harness: comando sin simular «x»», queda en `__harness.unknown`
 ejecución lo da como fallo: al añadir un `invoke` nuevo a la app, simúlalo aquí.
 
 Los diálogos nativos (`plugin:dialog|message/open/save`) no se pueden dibujar:
-se anotan en `__harness.dialogs` y contestan «Cancelar» (o `config.dialogAnswer`).
+se anotan en `__harness.dialogs` y contestan «Cancel» (o `config.dialogAnswer`, el
+texto del botón que se pulsa: «Mover a la papelera», «Fusionar»…). Una confirmación o
+un mensaje sin botones propios (`src/dialogs.ts`) los tendría en inglés, «OK» y
+«Cancel»: la ejecución lo da como fallo.
 
 Lo que un escenario puede configurar (`config`):
 

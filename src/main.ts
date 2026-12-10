@@ -5,7 +5,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import * as L from "leaflet";
 // Leaflet's CSS is imported by src/styles/index.css, in the "vendor" layer: imported
 // here it would be unlayered and win over all of the app's CSS.
-import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
+// Not `confirm` and `message`: dialogs.ts, which gives them Spanish buttons.
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
@@ -13,6 +14,7 @@ import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { choose, confirmAction, inform } from "./dialogs";
 import { shareKey, trashKey } from "./row-keys";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -7869,12 +7871,7 @@ async function clearFailedTransfers() {
     : stay.trim();
   if (
     halfway.length &&
-    !(await confirm(question, {
-      title: "Quitar las fallidas",
-      kind: "warning",
-      okLabel: "Quitar",
-      cancelLabel: "Cancelar",
-    }))
+    !(await confirmAction(question, { title: "Quitar las fallidas", ok: "Quitar" }))
   ) {
     return;
   }
@@ -8381,11 +8378,10 @@ async function removeJob(id: string) {
   }
   if (
     question &&
-    !(await confirm(question, {
+    !(await confirmAction(question, {
       title: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar de la cola",
-      kind: "warning",
-      okLabel: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar",
-      cancelLabel: running ? "Seguir" : isMove ? "Dejarlo" : "Dejarla",
+      ok: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar",
+      cancel: running ? "Seguir" : isMove ? "Dejarlo" : "Dejarla",
     }))
   ) {
     return;
@@ -9386,19 +9382,19 @@ async function repairJob(job: QueueJob) {
   }
   const repairable = problems.filter((p) => canRepair(p, [spec.path]));
   if (!repairable.length) {
-    await message(
+    await inform(
       problems.length
         ? describeLocalProblems(problems, [spec.path])
         : `No hay nada que se pueda reparar: la extensión es la correcta y el perfil de color se lee bien. ${serviceShort()} lo rechaza por otra causa (vacío, dañado o incompleto).`,
-      { title: "Reparar", kind: "info" },
+      { title: "Reparar" },
     );
     return;
   }
-  const choice = await message(
+  const choice = await choose(
     `${describeLocalProblems(problems, [spec.path])}\n\n«Reparar y reintentar» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y vuelve a subir.`,
-    { title: "Reparar", kind: "warning", buttons: { ok: "Reparar y reintentar", cancel: "Cancelar" } },
+    { title: "Reparar", buttons: { ok: "Reparar y reintentar", cancel: "Cancelar" } },
   );
-  if (!(choice === "Ok" || choice === "Reparar y reintentar")) return;
+  if (choice !== "ok") return;
   try {
     const done = await invoke<LocalProblem[]>("check_local_files", { paths: [spec.path], apply: true });
     const fixed = done.filter((p) => p.fixed);
@@ -9508,18 +9504,16 @@ async function offerLocalRepairs(paths: string[]): Promise<string[] | null> {
       ? "\n\n«Reparar y subir» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y luego sube."
       : "");
   const choice = repairable.length
-    ? await message(text, {
+    ? await choose(text, {
         title: "Antes de subir",
-        kind: "warning",
         buttons: { yes: "Reparar y subir", no: "Subir sin reparar", cancel: "Cancelar" },
       })
-    : await message(text, {
+    : await choose(text, {
         title: "Antes de subir",
-        kind: "warning",
         buttons: { ok: "Subir igualmente", cancel: "Cancelar" },
       });
-  if (choice === "Cancel" || choice === "Cancelar") return null;
-  if (!(choice === "Yes" || choice === "Reparar y subir")) return paths;
+  if (choice === "cancel") return null;
+  if (choice !== "yes") return paths;
   try {
     const done = await invoke<LocalProblem[]>("check_local_files", { paths, apply: true });
     const fixed = done.filter((p) => p.fixed);
@@ -9748,18 +9742,17 @@ async function chooseSyncFolder() {
   }
   lines.push("", "Se añade a la cola de transferencias.");
   const choice = deletions
-    ? await message(lines.join("\n"), {
+    ? await choose(lines.join("\n"), {
         title: "Sincronizar carpeta",
-        kind: "warning",
         buttons: { yes: "Sincronizar y quitar lo borrado", no: "Sincronizar sin quitar nada", cancel: "Cancelar" },
       })
-    : await message(lines.join("\n"), {
+    : await choose(lines.join("\n"), {
         title: "Sincronizar carpeta",
         kind: "info",
         buttons: { ok: "Sincronizar", cancel: "Cancelar" },
       });
-  if (choice === "Cancel" || choice === "Cancelar") return;
-  const withDelete = deletions > 0 && (choice === "Yes" || choice === "Sincronizar y quitar lo borrado");
+  if (choice === "cancel") return;
+  const withDelete = deletions > 0 && choice === "yes";
   if (!toSend && !withDelete) return;
   await addJobs(
     [
@@ -10720,9 +10713,9 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
     : groupedView()
       ? ` Se borra el archivo de ${serviceName()}, no solo de esta vista.`
       : "";
-  const ok = await confirm(`¿Mover ${what} a la papelera de ${serviceShort()}?${note}`, {
+  const ok = await confirmAction(`¿Mover ${what} a la papelera de ${serviceShort()}?${note}`, {
     title: "Mover a la papelera",
-    kind: "warning",
+    ok: "Mover a la papelera",
   });
   if (!ok) return;
 
@@ -11205,11 +11198,11 @@ async function copyLinks(entries: ShareEntry[]) {
 /** Ask before removing links: one removed can't be had again (sharing
  * again makes another). */
 function confirmUnshare(names: string[]): Promise<boolean> {
-  return confirm(
+  return confirmAction(
     names.length === 1
       ? `¿Dejar de compartir «${names[0]}»? Quien tenga el enlace ya no podrá abrirlo, y no se puede recuperar: si lo vuelves a compartir, el enlace será otro.`
       : `¿Dejar de compartir ${plural(names.length, "enlace", "enlaces")}? Quien los tenga ya no podrá abrirlos, y no se pueden recuperar: si los vuelves a compartir, los enlaces serán otros.`,
-    { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
+    { title: "Dejar de compartir", ok: "Dejar de compartir" },
   );
 }
 
@@ -11396,9 +11389,9 @@ async function restoreTrash(entries: TrashEntry[]) {
 
 async function deleteTrash(entries: TrashEntry[]) {
   if (!entries.length || trash.busy) return;
-  const ok = await confirm(
+  const ok = await confirmAction(
     `¿Borrar para siempre ${plural(entries.length, "elemento", "elementos")} de la papelera? No se puede deshacer.`,
-    { title: "Borrar para siempre", kind: "warning" },
+    { title: "Borrar para siempre", ok: "Borrar para siempre" },
   );
   if (!ok) return;
   await trashAction("delete", entries, async () => {
@@ -11413,9 +11406,9 @@ async function deleteTrash(entries: TrashEntry[]) {
 
 async function emptyTrash() {
   if (trash.busy) return;
-  const ok = await confirm(
+  const ok = await confirmAction(
     "¿Vaciar la papelera? Todo lo que hay en ella se borra para siempre y no se puede deshacer. Así se libera también el hueco de sus carpetas.",
-    { title: "Vaciar papelera", kind: "warning" },
+    { title: "Vaciar papelera", ok: "Vaciar papelera" },
   );
   if (!ok) return;
   const entries = (state.listing?.trash?.items ?? []).map(
@@ -11685,9 +11678,9 @@ async function switchFaces(on: boolean) {
   if (!on) {
     // On until they say yes.
     renderFaces();
-    const ok = await confirm(
+    const ok = await confirmAction(
       `¿Desactivar el reconocimiento de caras? ${name} borrará las personas que ha encontrado y los nombres que les has dado. No se puede deshacer: si lo vuelves a activar, tendrá que buscarlas de nuevo y tendrás que volver a nombrarlas.`,
-      { title: "Desactivar el reconocimiento de caras", kind: "warning", okLabel: "Desactivar y borrar", cancelLabel: "Cancelar" },
+      { title: "Desactivar el reconocimiento de caras", ok: "Desactivar y borrar" },
     );
     if (!ok) return;
   }
@@ -12108,9 +12101,9 @@ function openMergePeople(entry: VirtualEntry) {
       },
       confirm: (other) => {
         const { into } = merged(other);
-        return confirm(
+        return confirmAction(
           `¿Fusionar «${name}» y «${personName(other)}»? Quedará una sola persona, «${personName(into)}», con las fotos de las dos. ${serviceShort()} no permite deshacerlo.`,
-          { title: "Es la misma persona", kind: "warning", okLabel: "Fusionar", cancelLabel: "Cancelar" },
+          { title: "Es la misma persona", ok: "Fusionar" },
         );
       },
       run: async (other) => {
@@ -12439,12 +12432,9 @@ async function forgetUploadLibrary() {
   const reconcileButton = $("#settings-library-reconcile") as HTMLButtonElement;
   const forgetButton = $("#settings-library-forget") as HTMLButtonElement;
   const indexButton = $("#settings-library-index") as HTMLButtonElement;
-  const ok = await confirm(
+  const ok = await confirmAction(
     `Se borrarán los hashes y los snapshots de este equipo en ${serviceShort()}. Los snapshots de otros equipos se conservarán y se volverán a sincronizar. ¿Olvidar la biblioteca de este equipo?`,
-    {
-      title: "Olvidar biblioteca",
-      kind: "warning",
-    },
+    { title: "Olvidar biblioteca", ok: "Olvidar biblioteca" },
   );
   if (!ok) return;
 

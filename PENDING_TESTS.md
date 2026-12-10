@@ -1982,6 +1982,14 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
 - [ ] Momentos, Lugares, Personas y Documentos: volver antes de 90 s no los vuelve a
       pedir; «Recargar» sí.
 
+**Arreglos de la prueba a mano del 10 dic** (arnés y `npm run test:web`; esto, en la app)
+
+- [ ] Las confirmaciones nativas dicen en castellano lo que hacen, ninguna «OK» ni
+      «Cancel»: «Mover a la papelera» / «Cancelar», «Borrar para siempre» / «Cancelar»,
+      «Vaciar papelera» / «Cancelar», «Olvidar biblioteca» / «Cancelar»; y «Aceptar» en
+      «Reparar» de una subida fallida sin nada que reparar. Esc y «Cancelar» no hacen
+      nada; el botón de la acción, sí.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

@@ -287,6 +287,11 @@ async function runScenario(browser, scenario, variant, report) {
     await scenario.run(h);
     const unknown = await page.evaluate(() => window.__harness?.unknown ?? []);
     if (unknown.length) problems.push(`comandos sin simular: ${[...new Set(unknown)].join(", ")}`);
+    // Un diálogo nativo sin botones propios los tendría en inglés («OK», «Cancel»): src/dialogs.ts.
+    const english = await page.evaluate(() =>
+      (window.__harness?.dialogs ?? []).filter((d) => "message" in d && (!d.buttons || typeof d.buttons !== "object")).map((d) => d.title),
+    );
+    if (english.length) problems.push(`diálogos nativos con los botones del sistema, en inglés: ${english.join(", ")}`);
   } catch (error) {
     problems.push(`fallo: ${error.message.split("\n")[0]}`);
     try {
