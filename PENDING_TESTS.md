@@ -2004,6 +2004,11 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       el mismo WKWebView, Esc lo cierra en todos esos casos): si vuelve a pasar, anotar
       qué se tocó antes (¿el fondo oscuro, fuera del diálogo, que arrastra la ventana?) y
       si otras teclas (↑ ↓, ⌘F) respondían.
+- [ ] Papelera: borrar para siempre un elemento dice «1 elemento borrado para siempre»;
+      restaurar uno, «1 elemento restaurado». Personas con el reconocimiento de caras
+      desactivado: la barra de abajo no dice «0 archivos» (no dice nada); un filtro sin
+      resultados en Personas o Lugares, «0 personas · de 6». Enlaces compartidos vacío
+      acaba en «› Compartir enlace…», sin punto de más.
 
 ## Cómo limpiar después de una prueba
 

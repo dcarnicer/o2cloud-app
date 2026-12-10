@@ -15,6 +15,7 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { choose, confirmAction, inform } from "./dialogs";
+import { agree, plural } from "./counts";
 import { shareKey, trashKey } from "./row-keys";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -791,10 +792,6 @@ function joinPath(parent: string, name: string): string {
   return parent === "/" ? `/${name}` : `${parent.replace(/\/+$/, "")}/${name}`;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString("es-ES")} ${count === 1 ? one : many}`;
-}
-
 function formatSize(bytes: number | null | undefined): string {
   if (bytes == null || bytes < 0) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -832,7 +829,7 @@ function formatAgo(timestamp: number | null): string {
   if (seconds < 60) return "hace un momento";
   if (seconds < 3600) return `hace ${Math.round(seconds / 60)} min`;
   if (seconds < 86400) return `hace ${Math.round(seconds / 3600)} h`;
-  return `hace ${Math.round(seconds / 86400)} días`;
+  return `hace ${plural(Math.round(seconds / 86400), "día", "días")}`;
 }
 
 interface ToastAction {
@@ -2978,9 +2975,14 @@ function describeListing(entries: Entry[], shown: number): string {
   };
   const albums = view === "media:music" && musicView === "albums";
   const [one, many] = albums ? ["álbum", "álbumes"] : (nouns[view] ?? ["carpeta", "carpetas"]);
+  // Momentos, Lugares, Personas and Música's albums and folders hold only
+  // those: they're what is counted, none too when a filter leaves none.
+  // With none at all, the empty state says so (as Papelera's).
+  const grouped = view in nouns || view === "media:music";
+  if (grouped && !entries.length && !state.filter.trim()) return "";
   const parts = [
-    folders ? plural(folders, one, many) : "",
-    files || !folders ? plural(files, "archivo", "archivos") : "",
+    folders || grouped ? plural(folders, one, many) : "",
+    files || (!folders && !grouped) ? plural(files, "archivo", "archivos") : "",
   ].filter(Boolean);
   if (state.filter.trim()) {
     const virtual = listing.virtual_folders ?? [];
@@ -3225,7 +3227,7 @@ function emptyTexts(view: string): [string, string, IconName] {
     case SHARES_VIEW:
       return [
         "No hay enlaces compartidos.",
-        "Comparte una carpeta o un archivo con clic derecho › Compartir enlace….",
+        "Comparte una carpeta o un archivo con clic derecho › Compartir enlace…",
         "link",
       ];
     case "labels:moments":
@@ -7016,7 +7018,7 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
     };
   }
   const bytes = item.bytes_total > 0;
-  const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${item.total} archivos`;
+  const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${plural(item.total, "archivo", "archivos")}`;
   let meta: string;
   if (sending(item) && bytes) {
     meta = [up ? "Subiendo" : "Descargando", amount, rate > 0 && left > 0 ? `${formatSize(rate)}/s` : ""]
@@ -9319,14 +9321,14 @@ function reportUploadSummary(summary: UploadSummary) {
     (conflicts ? ` ${conflicts} con otra versión en ${serviceShort()}: elige qué hacer.` : "");
   if (summary.failed.length) {
     toast(
-      `Subidos ${summary.uploaded}. Fallaron ${summary.failed.length}.${skipped} ${summary.failed[0]}`,
+      `${agree(summary.uploaded, "Subido", "Subidos")} ${summary.uploaded}. ${agree(summary.failed.length, "Falló", "Fallaron")} ${summary.failed.length}.${skipped} ${summary.failed[0]}`,
       "error",
       10000,
     );
     console.error(summary.failed);
   } else {
     toast(
-      `Subidos ${summary.uploaded} archivo${summary.uploaded === 1 ? "" : "s"}.${skipped} ${serviceShort()} puede tardar unos segundos en mostrarlos.`,
+      `${agree(summary.uploaded, "Subido", "Subidos")} ${plural(summary.uploaded, "archivo", "archivos")}.${skipped} ${serviceShort()} puede tardar unos segundos en mostrarlos.`,
       "success",
     );
   }
@@ -11366,10 +11368,14 @@ async function trashAction(
   else void refreshTrashCount();
 }
 
-function reportTrashOutcome(outcome: TrashOutcome, did: string): string {
+/** Say how a Papelera action went: «1 elemento borrado para siempre», «3
+ * elementos restaurados; 1 no: …». `one` and `many`, what was done, agree
+ * with how many. */
+function reportTrashOutcome(outcome: TrashOutcome, one: string, many: string): string {
   const failed = outcome.failed.length;
+  const done = outcome.done.length;
   const said =
-    `${plural(outcome.done.length, "elemento", "elementos")} ${did}` +
+    `${plural(done, "elemento", "elementos")} ${agree(done, one, many)}` +
     (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
     (outcome.warnings.length ? `. ${outcome.warnings[0]}` : "");
   toast(said, failed ? "error" : "success", failed || outcome.warnings.length ? 10000 : undefined);
@@ -11385,7 +11391,7 @@ async function restoreTrash(entries: TrashEntry[]) {
       items: trashRefs(entries),
       service: currentService,
     });
-    const message = reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
+    const message = reportTrashOutcome(outcome, "restaurado", "restaurados");
     // They're back in their folders: list those afresh.
     freshNextListing = true;
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
@@ -11404,7 +11410,7 @@ async function deleteTrash(entries: TrashEntry[]) {
       items: trashRefs(entries),
       service: currentService,
     });
-    const message = reportTrashOutcome(outcome, "borrados para siempre");
+    const message = reportTrashOutcome(outcome, "borrado para siempre", "borrados para siempre");
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Borrado para siempre" };
   });
 }
