@@ -47,6 +47,9 @@
       unshareFails: {},
       // Papelera: lo que no se puede restaurar ni borrar, con su error, por `kind:id`.
       trashFails: {},
+      // Carpetas (por su ruta) con un listado guardado de antes: pedidas por
+      // su ruta y sin `fresh`, sus carpetas, ninguno de sus archivos y `stale`.
+      staleListings: [],
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -561,7 +564,7 @@
     return { used: folders.size + trashed, max: 10_000, account: folders.size, trash: trashed, at_least: trashed > 0 };
   }
 
-  function listDir({ folderId, path, virtualPath }) {
+  function listDir({ folderId, path, virtualPath, fresh }) {
     const v = virtualPath ?? null;
     if (v?.startsWith("labels:")) {
       const kind = v.slice("labels:".length);
@@ -618,6 +621,12 @@
     const entry =
       folderId == null ? [...folders.values()].find((f) => f.path === path) : folders.get(Number(folderId));
     if (!entry) throw `No existe la carpeta ${folderId ?? path}`;
+    // Lo que «Mostrar en su carpeta» encontró el 10 dic 2026: el listado que
+    // el backend guardaba por la ruta de una carpeta nueva (vacía, con la
+    // subcarpeta hecha en ella), aparte del que tenía por su ID.
+    if (folderId == null && !fresh && C.staleListings.includes(entry.path)) {
+      return listing({ path: entry.path, folders: entry.folders.map((id) => remoteFolder(folders.get(id))), stale: true });
+    }
     return listing({
       path: entry.path,
       folders: entry.folders.map((id) => remoteFolder(folders.get(id))),

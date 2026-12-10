@@ -157,6 +157,7 @@ Lo que un escenario puede configurar (`config`):
 | `faces` | El reconocimiento de caras (`get_faces`): `on` (por defecto), `off`, `turning_on` o `not_offered`. `set_faces` lo cambia como el CLI (activarlo deja `turning_on`) y rechaza desactivarlo sin `confirmed`; sin él activado, Personas no tiene personas. |
 | `renewing` | La sesión es la del login de app del CLI y ha caducado (`renews_silently`, `session: "expired"`): la app la usa igual, porque la siguiente orden la renueva. |
 | _(personas)_ | `rename_person`, `merge_people`, `remove_from_person`, `move_to_person` y `set_person_cover` cambian las personas de la cuenta sintética como O2, y cada llamada queda en `__harness.calls` (los escenarios comprueban que se envía una sola vez). |
+| `staleListings` | `[ruta…]`: carpetas con un listado guardado de antes. `list_dir` por su ruta y sin `fresh` da sus carpetas, ninguno de sus archivos y `stale` (lo que encontró «Mostrar en su carpeta» el 10 dic 2026); con `fresh`, el listado entero. |
 | `moveItems` | `{ ruta: n }`: los elementos que tiene esa carpeta al moverla. `move_entries` deja la de más de 1.000 a un trabajo `move_folder` de la cola (en curso), como el backend cuando O2 contesta FOL-1036, y la nombra en `in_parts`; las demás se mueven sin más. |
 
 Y lo que deja en `window.__harness` para el guion:

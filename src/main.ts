@@ -14,6 +14,7 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { shareKey, trashKey } from "./row-keys";
+import { revealStep } from "./reveal";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -9135,6 +9136,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
   renderPathbar();
   renderPlaces();
   renderListing();
+  let listed = false;
   try {
     const listing = await withTimeout(
       loadListing(crumb, options.fresh ?? false),
@@ -9143,6 +9145,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
     if (!stillHere()) return;
     state.listing = applyPendingMutations(view, listing);
     listingView = view;
+    listed = true;
     // Every song came with Música's listing: the player has them (with
     // fresh links) without asking the CLI again.
     if (crumb.virtual === MUSIC.virtual && listing.tracks?.length) allTracks = listing.tracks;
@@ -9208,15 +9211,17 @@ async function refresh(options: { fresh?: boolean } = {}) {
     }
     if (stillHere()) {
       state.loading = false;
-      const revealed = takeReveal(view);
+      const revealed = takeReveal(view, { fresh: options.fresh ?? false, listed });
       renderListing();
       if (revealed) revealEntry(revealed);
     }
   }
 }
 
-/** A file to select once its folder is listed («Mostrar en su carpeta»). */
-let pendingReveal: { view: string; key: string } | null = null;
+/** A file to select once its folder is listed («Mostrar en su carpeta»):
+ * its view, its key there, its name, whether that view has been asked for
+ * afresh for it, and whether it was said not to be there. */
+let pendingReveal: { view: string; key: string; name: string; fresh: boolean; told: boolean } | null = null;
 
 /** Open the folder `file` is in (it comes from a view that gathers files
  * from all over the account), with it selected. A photo at the root may be
@@ -9225,26 +9230,58 @@ function showInFolder(file: LogicalFile) {
   const folder = normalPath(file.folder_path ?? "/");
   const stack = folder === "/" ? [ROOT] : stackForPath(folder, null);
   // Its key as its folder lists it (not where a search found it).
-  pendingReveal = { view: crumbKey(stack[stack.length - 1]), key: fileKey({ ...file, folder_path: undefined }) };
+  pendingReveal = {
+    view: crumbKey(stack[stack.length - 1]),
+    key: fileKey({ ...file, folder_path: undefined }),
+    name: file.name,
+    fresh: false,
+    told: false,
+  };
   navigate(stack);
 }
 
 /** The file `showInFolder` is after, selected, if `view` is its folder and
- * lists it; else (the root, with Cámara) on to Cámara. */
-function takeReveal(view: string): string | null {
+ * lists it; else on to Cámara, or the view listed afresh (`revealStep`).
+ * It's waited for while the view is on show, so «Recargar» chooses it too;
+ * `listed` is false when the listing failed. */
+function takeReveal(view: string, { fresh, listed }: { fresh: boolean; listed: boolean }): string | null {
   const reveal = pendingReveal;
-  if (!reveal || reveal.view !== view) return null;
-  pendingReveal = null;
-  const entries = visibleEntries();
-  const index = entries.findIndex((entry) => entry.key === reveal.key);
-  if (index < 0) {
-    const camera = entries.find((entry) => entry.kind === "virtual" && entry.folder.key === CAMERA.virtual);
-    if (camera && state.stack.length === 1) {
-      pendingReveal = { view: crumbKey(CAMERA), key: reveal.key };
-      window.setTimeout(() => navigate([ROOT, CAMERA]));
-    }
+  if (!reveal) return null;
+  if (reveal.view !== view) {
+    // Somewhere else now.
+    pendingReveal = null;
     return null;
   }
+  if (!listed) return null;
+  const entries = visibleEntries();
+  const index = entries.findIndex((entry) => entry.key === reveal.key);
+  const step = revealStep({
+    found: index >= 0,
+    camera:
+      state.stack.length === 1 &&
+      entries.some((entry) => entry.kind === "virtual" && entry.folder.key === CAMERA.virtual),
+    media: IMAGE_NAME.test(reveal.name) || VIDEO_NAME.test(reveal.name),
+    fresh,
+    askedFresh: reveal.fresh,
+    told: reveal.told,
+  });
+  if (step === "camera") {
+    pendingReveal = { ...reveal, view: crumbKey(CAMERA), fresh: false };
+    window.setTimeout(() => navigate([ROOT, CAMERA]));
+  } else if (step === "again") {
+    reveal.fresh = true;
+    // Unless a «Recargar» is on its way already (only those wait their turn).
+    if (!listingsInFlight.has(view)) {
+      window.setTimeout(() => {
+        if (pendingReveal === reveal && crumbKey(currentCrumb()) === view) void refresh({ fresh: true });
+      });
+    }
+  } else if (step === "missing") {
+    reveal.told = true;
+    toast(`«${reveal.name}» no está aquí: puede que se haya movido o borrado.`, "info", 8000);
+  }
+  if (step !== "select") return null;
+  pendingReveal = null;
   state.visibleLimit = Math.max(state.visibleLimit, index + 1);
   state.selected = new Set([reveal.key]);
   state.anchor = reveal.key;

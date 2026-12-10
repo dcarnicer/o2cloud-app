@@ -3030,6 +3030,64 @@ export const scenarios = [
       await h.shot("raiz");
     },
   },
+  {
+    name: "mostrar-en-su-carpeta-guardado",
+    title:
+      "«Mostrar en su carpeta» cuando lo guardado de la carpeta no tiene el archivo: se vuelve a listar sola y el archivo sale " +
+      "elegido, sin el aviso del listado guardado",
+    how:
+      "Barra lateral → «Recientes» → buscar «caldera» → clic derecho en la factura → «Mostrar en su carpeta». Después, clic " +
+      "derecho en ella → «Copiar a…»: se abre en esa carpeta.",
+    caveat:
+      "El mock contesta el listado de «Casa» pedido por su ruta sin `fresh` como el que guardaba el backend (su subcarpeta, " +
+      "ningún archivo y `stale`), y el pedido de nuevo, entero.",
+    parts: { copiar: "«Copiar a…» desde la carpeta abierta por su ruta: en esa carpeta, con «Copiar» a ella" },
+    config: { staleListings: ["/Casa"] },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Recientes", "home");
+      await h.page.locator("#search").fill("caldera");
+      await h.settle(200);
+      const row = h.page.locator("#file-list tr.row").first();
+      const name = await row.locator(".name-text").innerText();
+      const asked = await h.page.evaluate(() => window.__harness.calls.length);
+      await row.click({ button: "right" });
+      await h.page.locator("#menu .menu-item", { hasText: "Mostrar en su carpeta" }).click();
+      await h.page.waitForFunction(
+        (name) => [...document.querySelectorAll("#file-list tr.row.selected .name-text")].some((el) => el.textContent === name),
+        name,
+        { timeout: 15000 },
+      );
+      await h.listed();
+      const chosen = await h.page.locator("#file-list tr.row.selected .name-text").allInnerTexts();
+      if (chosen.length !== 1 || chosen[0] !== name) throw new Error(`«Mostrar en su carpeta» debía elegir «${name}»: ${chosen.join(", ")}`);
+      const listings = await h.page.evaluate(
+        (asked) => window.__harness.calls.slice(asked).filter((call) => call.cmd === "list_dir").map((call) => call.args),
+        asked,
+      );
+      const byPath = listings.filter((args) => args.path === "/Casa" && args.folderId == null);
+      if (byPath.length !== 2 || byPath[0].fresh || !byPath[1].fresh) {
+        throw new Error(`se esperaba el listado guardado y otro pedido de nuevo: ${JSON.stringify(listings)}`);
+      }
+      if ((await h.page.locator("#warnings").innerText()).includes("último listado guardado")) {
+        throw new Error("sigue el aviso del listado guardado tras listarla de nuevo");
+      }
+      await h.shot();
+      if (!h.base) return;
+      // Abierta por su ruta (sin su ID): «Copiar a…» la busca en la raíz y copia a ella por su ID.
+      await h.row(name).click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await menuItem(h, "Copiar a…");
+      await h.page.waitForFunction(() => document.querySelector("#move-ok")?.textContent.includes("«Casa»"));
+      await h.settle(200);
+      if (await h.page.locator("#move-ok").isDisabled()) throw new Error("«Copiar» a su propia carpeta debía poder pulsarse («(copia)»)");
+      await h.shot("copiar");
+      await h.page.click("#move-ok");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "copy_entries"));
+      const to = await h.page.evaluate(() => window.__harness.calls.find((call) => call.cmd === "copy_entries").args.to);
+      if (to !== folderAt("/Casa").id) throw new Error(`se copió a ${to}, no a «Casa» por su ID`);
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

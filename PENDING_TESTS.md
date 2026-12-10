@@ -1982,6 +1982,23 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
 - [ ] Momentos, Lugares, Personas y Documentos: volver antes de 90 s no los vuelve a
       pedir; «Recargar» sí.
 
+**«Mostrar en su carpeta» y «Mover a…» (arreglos tras la prueba del 10 dic 2026)**
+- [ ] En una carpeta de prueba hecha con «Nueva carpeta» y con una subcarpeta hecha
+      igual: subir archivos, renombrar, mover, copiar y mandar a la papelera otras cosas
+      de ella y de sus subcarpetas; luego Recientes › «Mostrar en su carpeta» de un
+      archivo de esa carpeta: se abre con el archivo elegido y a la vista. Si lo guardado
+      no lo tenía, la carpeta se lista otra vez sola, sin pulsar Recargar, y no queda el
+      aviso del listado guardado.
+- [ ] Renombrar una subcarpeta y abrir «Mover a…» y «Copiar a…»: sale con el nombre
+      nuevo, sin recargar nada. Mover una carpeta a otra y abrir el destino en «Mover
+      a…»: ya está ahí.
+- [ ] «Mover a…» de una carpeta: no se puede elegir ni entrar en ella (tampoco recién
+      renombrada); «Mover» está apagado en la carpeta donde ya está.
+- [ ] «Mover a…» y «Copiar a…» se abren en la carpeta en la que se está, también en una
+      abierta con «Mostrar en su carpeta»; mover a otra y copiar a esa misma («(copia)»)
+      van a donde dicen (mirarlo en la web de O2). El diálogo no cambia de alto al ir de
+      una carpeta a otra.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.
