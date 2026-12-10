@@ -225,6 +225,10 @@ eventos.
   nombres con punto delante y `MED-1048` se explican (2.4.1, 2.4.2). Sus
   salidas nuevas se grabaron con el arnés (los `cli25_`); las de antes siguen
   valiendo.
+- **CLI 2.6.0** (10 dic, para Cúmulo 1.2.0): exigida e incluida. El login de
+  la app móvil del CLI sirve también para Movistar Cloud (una sesión así se
+  renueva sola, como la de O2) y su ventana de login ya no se cierra en macOS
+  al perder el foco (la app usa la suya). No cambia nada de lo que lee la app.
 - **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
   él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
   macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una

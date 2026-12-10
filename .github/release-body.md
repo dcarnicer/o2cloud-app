@@ -34,8 +34,8 @@ commit.
 - Notices show their time left and «Ver detalles», empty columns are hidden,
   empty views say what to do, and logging out leaves nothing of the account
   behind.
-- **CLI 2.5.0**, bundled and required. Everything the app names by its ID now
-  says what it is (`file:<id>`, `folder:<id>`, `link:<id>`;
+- **CLI 2.6.0**, bundled and required. Since 2.5.0, everything the app names
+  by its ID says what it is (`file:<id>`, `folder:<id>`, `link:<id>`;
   [o2cloud-cli#108](https://github.com/danielperez9430/o2cloud-cli/issues/108)).
   Up to CLI 2.4 a number was looked up as a folder before a file, so
   deleting, moving, renaming, copying, sharing or downloading a file whose ID
@@ -46,7 +46,8 @@ commit.
   with that reason instead of failing every job; `.tmp` files, names that
   start with a dot and Movistar Cloud's upload limit (`MED-1048`) are
   explained in Spanish; and the CLI no longer sends its `validationkey` to a
-  redirect.
+  redirect. With 2.6.0, the CLI's app login (set up with the CLI) works for
+  Movistar Cloud too, so such a session renews itself there as well.
 - **Fixes.** «Mostrar en su carpeta» could open a folder with an old saved
   listing that lacked the file (a folder made with «Nueva carpeta» was kept
   twice, and one copy never refreshed): the folder is listed again and the
@@ -166,7 +167,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.5.0 since 1.2.0). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 since 1.2.0). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -206,7 +207,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.5.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.6.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.

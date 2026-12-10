@@ -26,8 +26,8 @@ diseño de Cúmulo, con su crédito en cada commit
   90 s, por servicio; el filtro espera a que dejes de escribir.
 - Avisos con el tiempo que les queda y «Ver detalles», columnas vacías ocultas,
   estados vacíos que dicen qué hacer, y cerrar sesión no deja nada de la cuenta.
-- **CLI 2.5.0**, exigido e incluido (como siempre, el último): todo lo que la
-  app nombra por su ID lleva su tipo (`file:<id>`, `folder:<id>`,
+- **CLI 2.6.0**, exigido e incluido (como siempre, el último). Desde la 2.5.0
+  todo lo que la app nombra por su ID lleva su tipo (`file:<id>`, `folder:<id>`,
   `link:<id>`;
   [o2cloud-cli#108](https://github.com/danielperez9430/o2cloud-cli/issues/108)).
   Hasta la 2.4 un número se buscaba antes como carpeta que como archivo, así
@@ -39,7 +39,8 @@ diseño de Cúmulo, con su crédito en cada commit
   vez de fallar cada trabajo; los `.tmp`, los nombres que empiezan por un punto y el
   límite de subidas de Movistar Cloud (`MED-1048`) se explican en español; y
   la corrección del `Referer` (el CLI ya no manda la `validationkey` a una
-  redirección).
+  redirección). Con la 2.6.0, el login de app del CLI sirve también para
+  Movistar Cloud: una sesión así se renueva sola también allí.
 - **Arreglos de la prueba con la cuenta real (10 dic):** «Mostrar en su
   carpeta» ya no abre un listado guardado viejo sin el archivo (una carpeta
   hecha con «Nueva carpeta» se guardaba dos veces y una no se renovaba);

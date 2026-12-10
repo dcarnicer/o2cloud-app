@@ -1875,6 +1875,26 @@ Todo se ha probado con el arnés (datos inventados) y con salidas reales del CLI
 2.3.0 y 2.5.0 contra su O2 de pruebas; nada con una cuenta real. Usar solo
 archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
 
+**CLI 2.6.0, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
+
+- [x] Los cuatro archivos que usa la release coinciden con el `SHA256SUMS` de la 2.6.0 y
+      con los resúmenes de GitHub, y `gh attestation verify` dice de cada uno que lo hizo
+      su `release.yml` desde la etiqueta `v2.6.0` (commit `29241a7`). `release.yml` con
+      esos hashes; `MIN_VERSION = "2.6.0"`.
+- [x] `src-tauri/bin/macos/o2cloud` rehecho con `lipo`, cada mitad idéntica al binario
+      oficial (la de arm64, firmada ad hoc por el enlazador); `--version` da 2.6.0. Linux:
+      lo que exige de glibc sin las referencias débiles sigue acabando en `GLIBC_2.34`.
+- [x] De la 2.5.0 a la 2.6.0 solo cambia el login de la app móvil (`login_native`, ahora
+      también para Movistar Cloud, y comprueba el `state`) y la ventana de login del CLI
+      en macOS, que ya no se cierra al perder el foco. La app entra con su propia ventana
+      y las cookies (`login_manual`), y el JSON de los demás comandos no cambia: no hay
+      salidas nuevas que grabar.
+- [x] `cargo test --locked`, `npm run build`, `npm run test:web`; el arnés, sin cambios
+      salvo la versión del CLI en Ajustes (cuatro capturas).
+- [ ] Una sesión de Movistar Cloud hecha con el login de app del CLI (`--service
+      movistar --oauth-client-id …`) se renueva sola en la app, como la de O2: Ajustes
+      dice «Se renueva sola». Solo si alguien tiene ese cliente; la app no lo pide.
+
 **CLI 2.5.0, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
 
 - [x] Los cuatro archivos que usa la release (macOS arm64 y x86_64, Windows x64, Linux
@@ -1895,11 +1915,11 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       fallar rompiendo una vez el código que prueba.
 - [x] `cargo test --locked`, `npm run build`, `npm run test:web`; el arnés sin cambios
       salvo la versión del CLI en Ajustes, y la accesibilidad igual que la línea base.
-- [ ] **IDs con tipo.** Con una cuenta real, en una carpeta de prueba: mandar a la
-      papelera, mover, renombrar, copiar, compartir y descargar un archivo, y un archivo
-      en partes; mover, renombrar y compartir una carpeta; dejar de compartir un enlace
-      a una carpeta y uno a archivos. Todo va a lo suyo (en el registro del CLI, cada
-      orden lleva `file:`, `folder:` o `link:`).
+- [x] **IDs con tipo.** Con la cuenta real, en una carpeta de prueba (10 dic, en `tauri
+      dev`): mandar a la papelera, mover, renombrar, copiar, compartir y descargar un
+      archivo; mover, renombrar y compartir una carpeta; dejar de compartir el enlace de
+      un archivo (el de su carpeta siguió) y el de una carpeta. Todo fue a lo suyo.
+- [ ] Lo mismo con un archivo en partes (más de 4 GB).
 - [ ] Si se encuentra un archivo cuyo ID tenga también una carpeta (los IDs salen en
       el registro del CLI, o con `o2cloud ls --json`): borrarlo, moverlo y renombrarlo
       afectan al archivo, nunca a la carpeta.

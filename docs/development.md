@@ -25,7 +25,7 @@ How to build, run and test Cúmulo from source. How it works is in
   [`WINDOWS.md`](../WINDOWS.md) (Spanish).
 - On Linux: WebKitGTK 4.1 and GTK 3 development packages; the full `apt` command
   is in [`LINUX.md`](../LINUX.md) (Spanish).
-- The `o2cloud` CLI 2.5.0 or later within 2.x, from
+- The `o2cloud` CLI 2.6.0 or later within 2.x, from
   [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli). The repo
   tracks the universal macOS binary at `src-tauri/bin/macos/o2cloud`; local
   builds use `src-tauri/bin/<platform>/` when present, and on Windows and Linux
@@ -213,7 +213,7 @@ git push origin v1.0.1
 
 CI verifies that the tag matches every version file, creates a draft release,
 builds macOS universal, Windows x64 and Linux x64, bundles the pinned `o2cloud`
-2.5.0 CLI, and uploads `SHA256SUMS.txt`. Review the draft, verify the checksums
+2.6.0 CLI, and uploads `SHA256SUMS.txt`. Review the draft, verify the checksums
 and smoke-test the installers before publishing it.
 
 These artifacts are **not code-signed** with Apple or Windows certificates:
@@ -233,7 +233,7 @@ tracks the result as `src-tauri/bin/macos/o2cloud`):
 
 ```bash
 work="$(mktemp -d)"
-gh release download v2.5.0 --repo danielperez9430/o2cloud-cli --dir "$work" \
+gh release download v2.6.0 --repo danielperez9430/o2cloud-cli --dir "$work" \
   --pattern 'o2cloud-*-apple-darwin.tar.gz' --pattern SHA256SUMS
 (cd "$work" && shasum -a 256 --ignore-missing -c SHA256SUMS)
 for f in "$work"/o2cloud-*-apple-darwin.tar.gz; do
@@ -244,7 +244,7 @@ tar -xzf "$work/o2cloud-aarch64-apple-darwin.tar.gz" -C "$work/arm"
 tar -xzf "$work/o2cloud-x86_64-apple-darwin.tar.gz" -C "$work/intel"
 lipo -create "$work/arm/o2cloud" "$work/intel/o2cloud" \
   -output src-tauri/bin/macos/o2cloud
-src-tauri/bin/macos/o2cloud --version   # o2cloud 2.5.0
+src-tauri/bin/macos/o2cloud --version   # o2cloud 2.6.0
 ```
 
 Or build both architectures from source and combine them:
@@ -252,7 +252,7 @@ Or build both architectures from source and combine them:
 ```bash
 git clone https://github.com/danielperez9430/o2cloud-cli.git
 cd o2cloud-cli
-git checkout v2.5.0
+git checkout v2.6.0
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 cargo build --release --target aarch64-apple-darwin
 cargo build --release --target x86_64-apple-darwin
