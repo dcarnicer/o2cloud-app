@@ -1095,14 +1095,17 @@ function loginChoice(): ServiceId {
   return value && SERVICES.includes(value) && !$("#login-service").classList.contains("hidden") ? value : "o2";
 }
 
-/** The login dialog's title and help, for the service chosen. */
+/** The login dialog's title and help, for the service chosen. The login
+ * makes a web session, which the service ends after a while unused; the
+ * backend keeps it alive while the app is open (keep_alive.rs). As
+ * index.html has it for O2. */
 function renderLoginChoice() {
   const service = loginChoice();
   setText($("#login-service-name"), serviceName(service));
   $("#login-help").textContent =
     service === "movistar"
-      ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
-      : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. La sesión dura aproximadamente 24 horas.";
+      ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
+      : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. O2 cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.";
 }
 
 function showLoginModal() {

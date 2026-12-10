@@ -2063,6 +2063,9 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       despertarlo, sin tocar nada, en un minuto o dos la barra lateral dice «Sin sesión»
       y Ajustes «No hay sesión iniciada», sin que se abra el diálogo de login; lo
       siguiente que se haga lo pide. Si la red tarda en volver, no sale ningún error.
+- [ ] El diálogo de login ya no dice que la sesión dura 24 horas: «O2 cierra la sesión
+      si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.», y
+      con Movistar Cloud elegido, lo mismo con «Movistar».
 
 ## Cómo limpiar después de una prueba
 
