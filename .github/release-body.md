@@ -48,6 +48,13 @@ commit.
   explained in Spanish; and the CLI no longer sends its `validationkey` to a
   redirect. With 2.6.0, the CLI's app login (set up with the CLI) works for
   Movistar Cloud too, so such a session renews itself there as well.
+- **The session stays open while Cúmulo is.** O2 ends a session made with
+  the app's login window after a while unused (in under an hour, in our
+  tests), and the next thing done asked for the SMS code again. Now, while the
+  app is open and nothing has used the session for 20 minutes, the app checks
+  it with O2, which keeps it alive: left alone for an hour and a half, it
+  still listed without a login. It can't while the Mac sleeps or the app is
+  closed. The login dialog no longer says a session lasts 24 hours.
 - **Fixes.** «Mostrar en su carpeta» could open a folder with an old saved
   listing that lacked the file (a folder made with «Nueva carpeta» was kept
   twice, and one copy never refreshed): the folder is listed again and the

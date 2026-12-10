@@ -157,7 +157,8 @@ clave propia de la app. Notas de cada sistema: [`WINDOWS.md`](WINDOWS.md) y
 
 1. **Inicia sesión.** Abre Cúmulo y pulsa «Iniciar sesión»: se abre una ventana
    de O2 en la que escribes tu número de teléfono y el código que O2 te envía
-   por SMS.
+   por SMS. O2 cierra la sesión si pasa un rato sin usarse; mientras Cúmulo
+   está abierto, la mantiene activa.
 2. **Permite el llavero una vez (macOS).** La sesión se guarda en el llavero del
    sistema (el Llavero de macOS, el Administrador de credenciales de Windows, o
    GNOME Keyring / KWallet en Linux). En macOS, la primera vez, el sistema puede

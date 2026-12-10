@@ -47,12 +47,13 @@ diseño de Cúmulo, con su crédito en cada commit
   «Mover a…» y «Copiar a…» se abren donde estás, con los nombres de ahora y
   sin ofrecer lo que se mueve; las confirmaciones nativas, en castellano; el
   título del visor, fuera de los botones de la ventana; y los números
-  concuerdan («1 elemento borrado»).
-
-Antes de publicarla:
-
-- Comprobar en `tauri dev` con la cuenta real los arreglos del 10 dic
-  (`PENDING_TESTS.md` §40, sus dos últimos grupos).
+  concuerdan («1 elemento borrado»). Comprobados con la cuenta real el 11 dic.
+- **La sesión web se mantiene viva mientras Cúmulo está abierto:** O2 la
+  cerraba tras un rato sin usarse (el 10 dic, en menos de una hora) y lo
+  siguiente pedía otra vez el SMS. Ahora, tras 20 minutos sin que nada la use,
+  la app la comprueba (`status`) y eso la mantiene; el 11 dic, hora y media sin
+  tocar la app y seguía listando. No puede con el Mac dormido o la app cerrada.
+  El diálogo de entrar ya no dice que la sesión dura 24 horas.
 
 ## Ahora: Cúmulo 1.1.0, publicada (9 dic 2026)
 

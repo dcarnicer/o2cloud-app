@@ -149,7 +149,8 @@ app's own key. Notes for each system: [`WINDOWS.md`](WINDOWS.md) and
 ## First steps
 
 1. **Sign in.** Open Cúmulo and press «Iniciar sesión»: a window from O2 opens,
-   where you enter your phone number and the code O2 sends you by SMS.
+   where you enter your phone number and the code O2 sends you by SMS. O2 ends
+   the session after a while unused; while Cúmulo is open, it keeps it alive.
 2. **Allow the keychain once (macOS).** The session is kept in your system's
    keychain (the macOS Keychain, the Windows Credential Manager, or GNOME
    Keyring / KWallet on Linux). On macOS, the first time, the system may ask for
