@@ -111,7 +111,13 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   (`download-dir --update/--delete`).
 - Los 12 controles de accesibilidad que aún fallan
   (`scripts/ui-harness/a11y.mjs --strict`) y una pasada con VoiceOver.
-- **Visor:** leer un PDF entero (hoy, la primera página).
+- **Listados al día solos:** tras subir, mover, copiar o renombrar, las otras
+  carpetas abiertas luego dicen «Mostrando el último listado guardado…» hasta
+  «Recargar» (ya en la 1.1). Que se vuelvan a pedir en segundo plano.
+- **Visor:** leer un PDF entero (hoy, la primera página). Un vídeo de un
+  segundo marca 00:00/00:00; en Cámara › Meses, las duraciones tardan en salir.
+- **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
+  archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
 - **La biblioteca de subidas por cuenta**, no solo por servicio: otra cuenta
   del mismo servicio hereda hoy los hashes de la primera y podría dar archivos
   por «ya estaba».
