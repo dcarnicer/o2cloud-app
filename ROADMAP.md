@@ -116,6 +116,13 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   cuenta real en Cúmulo (`PENDING_TESTS.md` §39). Las dos cuentas a la vez, sin
   volver a iniciar sesión al cambiar (perfiles del CLI, `--profile`).
 
+- **Sesión que se renueva sola desde Cúmulo** (decidido el 10 dic 2026): que
+  el diálogo de entrar o Ajustes ofrezcan también el login de app del CLI, el
+  que se renueva unos 60 días sin SMS, con el client id y el secret que escriba
+  quien lo use (los guarda el CLI en el llavero; la app no trae ninguno ni dice
+  de dónde sacarlo). Cambia lo decidido en la 1.1.0, cuando la app no los pedía.
+  Hoy solo se puede hacer en una terminal, y la app ya acepta esa sesión.
+
 - Mejoras que abre la 2.x y aún no usa la app: filtros de `find`, `du` por
   carpeta (Inicio ya lo usa para el límite de carpetas), espejo O2 → disco
   (`download-dir --update/--delete`).
