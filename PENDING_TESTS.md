@@ -2009,15 +2009,23 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       archivo de esa carpeta: se abre con el archivo elegido y a la vista. Si lo guardado
       no lo tenía, la carpeta se lista otra vez sola, sin pulsar Recargar, y no queda el
       aviso del listado guardado.
+      *11 dic, en `tauri dev` con la cuenta real:* tras subir tres archivos a una carpeta
+      nueva, «Mostrar en su carpeta» desde Recientes la abre con el archivo elegido
+      seleccionado. Falta con copias y papelera en las subcarpetas antes.
 - [ ] Renombrar una subcarpeta y abrir «Mover a…» y «Copiar a…»: sale con el nombre
       nuevo, sin recargar nada. Mover una carpeta a otra y abrir el destino en «Mover
       a…»: ya está ahí.
-- [ ] «Mover a…» de una carpeta: no se puede elegir ni entrar en ella (tampoco recién
-      renombrada); «Mover» está apagado en la carpeta donde ya está.
+      *11 dic:* «Mover a…» sí, con el nombre nuevo sin recargar; falta «Copiar a…» y
+      mover una carpeta a otra.
+- [x] «Mover a…» de una carpeta: no se puede elegir ni entrar en ella (tampoco recién
+      renombrada); «Mover» está apagado en la carpeta donde ya está. *11 dic: sí.*
 - [ ] «Mover a…» y «Copiar a…» se abren en la carpeta en la que se está, también en una
       abierta con «Mostrar en su carpeta»; mover a otra y copiar a esa misma («(copia)»)
       van a donde dicen (mirarlo en la web de O2). El diálogo no cambia de alto al ir de
       una carpeta a otra.
+      *11 dic:* se abre en la carpeta en que se está; mover un archivo a una subcarpeta
+      lo deja ahí (Recientes lo dice); el alto es el mismo con la subcarpeta vacía. Falta
+      «Copiar a…» y abrirlo desde una carpeta abierta con «Mostrar en su carpeta».
 
 **Arreglos de la prueba a mano del 10 dic** (arnés y `npm run test:web`; esto, en la app)
 
@@ -2026,36 +2034,49 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       «Vaciar papelera» / «Cancelar», «Olvidar biblioteca» / «Cancelar»; y «Aceptar» en
       «Reparar» de una subida fallida sin nada que reparar. Esc y «Cancelar» no hacen
       nada; el botón de la acción, sí.
+      *11 dic:* «Mover a la papelera» / «Cancelar» y «Borrar para siempre» / «Cancelar»
+      sí, y su botón hace la acción; faltan las otras.
 - [ ] Visor de fotos y vídeos: el nombre empieza después de los botones de la ventana,
       con aire, ni debajo ni pegado (desde macOS 26 son más anchos: acaban a 80 pt). Con
       ⌘+ hasta el cajón, la barra de herramientas también empieza después de ellos; el
       título de un pase con un nombre largo no llega a ellos.
-- [ ] Cerrar el visor con Esc y hacer un solo clic en la barra lateral («Lugares»): se
-      abre. No se ha podido reproducir el clic perdido: en Chrome y en un WKWebView de
+      *11 dic:* el nombre de una foto empieza después de los botones; falta con ⌘+ y un
+      pase.
+- [x] Cerrar el visor con Esc y hacer un solo clic en la barra lateral («Lugares»): se
+      abre (*11 dic: sí, también tras cerrar «Mover a…» con Esc*). No se ha podido reproducir el clic perdido: en Chrome y en un WKWebView de
       macOS 27 con la app compilada (clics y teclas simulados) el primer clic va siempre.
       Si vuelve a pasar, anotar qué se tocó antes de Esc (¿la fila de arriba del visor,
       que arrastra la ventana?) y si la ventana se movió con el ratón. Tras Esc, ↑ ↓
       siguen en la lista, también si la lista se volvió a dibujar con el visor abierto.
-- [ ] Ajustes desde la rueda y Esc sin tocar nada: se cierra; también tras un clic en un
+- [x] Ajustes desde la rueda y Esc sin tocar nada: se cierra; también tras un clic en un
       hueco del diálogo, en una casilla o en «Tema». Tampoco se ha podido reproducir (en
       el mismo WKWebView, Esc lo cierra en todos esos casos): si vuelve a pasar, anotar
       qué se tocó antes (¿el fondo oscuro, fuera del diálogo, que arrastra la ventana?) y
       si otras teclas (↑ ↓, ⌘F) respondían. La vez que pasó: filtro de la Papelera
       vaciado con su ⊗, rueda de Ajustes y luego rueda del ratón dentro del diálogo.
+      *11 dic: se cierra, también con esa secuencia.* Lo del 10 dic venía de cómo se
+      mandaban las teclas en la prueba: el script activaba la ventana (AXRaise) antes de
+      cada tecla, y así ni Esc ni Intro llegan; mandadas con System Events, sí.
 - [ ] Papelera: borrar para siempre un elemento dice «1 elemento borrado para siempre»;
       restaurar uno, «1 elemento restaurado». Personas con el reconocimiento de caras
       desactivado: la barra de abajo no dice «0 archivos» (no dice nada); un filtro sin
       resultados en Personas o Lugares, «0 personas · de 6». Enlaces compartidos vacío
       acaba en «› Compartir enlace…», sin punto de más. Subir una carpeta con un solo
       archivo: «0 de 1 archivo» y «Carpeta completada (1 archivo)».
+      *11 dic:* «1 elemento borrado para siempre», Personas sin pie y Enlaces sin punto,
+      sí; falta restaurar, los filtros y la carpeta de un archivo.
 
 **Mantener viva la sesión web** (`cargo test` y el escenario 112 del arnés; esto, en la app)
 
-- [ ] Con una sesión web (la de la ventana de login de la app), dejar Cúmulo abierto
+- [x] Con una sesión web (la de la ventana de login de la app), dejar Cúmulo abierto
       sin tocarlo más de una hora, sin que el Mac se duerma: al volver, abrir una carpeta
       y «Recargar» lista sin pedir el login ni el SMS. El informe de fallo (Ajustes)
       lleva las últimas órdenes del CLI: mientras no se hizo nada, un `status` cada unos
       20 minutos; ninguno mientras iba una transferencia.
+      *11 dic, en `tauri dev` con la cuenta real:* sin tocar la app desde las 22:49, un
+      `status` a las 23:10, 23:31, 23:52 y 00:13 (vistos en la lista de procesos), y a
+      las 00:18 O2 Cloud y «Recargar» listan sin pedir nada. El 10 dic, sin esto, una
+      sesión web se cerró en menos de 50 minutos. Falta mirarlo con una transferencia.
 - [ ] Con una sesión que se renueva sola (Ajustes dice «Se renueva sola»), dejar la app
       abierta sin usarla más de 20 minutos: el informe de fallo no tiene ningún `status`
       de ese rato.
