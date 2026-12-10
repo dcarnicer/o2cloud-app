@@ -23,9 +23,10 @@
   color: var(--ui-text-on-media);
 }
 
-/* macOS: the window's buttons are over its corner (they're the system's). */
+/* macOS: the window's buttons are over its corner (they're the system's):
+   the name starts after them, as far from them as the toolbar's first icon. */
 :root[data-platform="mac"] .viewer-head {
-  padding-left: var(--ui-traffic-lights-width);
+  padding-left: calc(var(--ui-traffic-lights-width) + var(--ui-space-1-5));
 }
 
 .viewer-title {

@@ -1999,6 +1999,36 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       van a donde dicen (mirarlo en la web de O2). El diálogo no cambia de alto al ir de
       una carpeta a otra.
 
+**Arreglos de la prueba a mano del 10 dic** (arnés y `npm run test:web`; esto, en la app)
+
+- [ ] Las confirmaciones nativas dicen en castellano lo que hacen, ninguna «OK» ni
+      «Cancel»: «Mover a la papelera» / «Cancelar», «Borrar para siempre» / «Cancelar»,
+      «Vaciar papelera» / «Cancelar», «Olvidar biblioteca» / «Cancelar»; y «Aceptar» en
+      «Reparar» de una subida fallida sin nada que reparar. Esc y «Cancelar» no hacen
+      nada; el botón de la acción, sí.
+- [ ] Visor de fotos y vídeos: el nombre empieza después de los botones de la ventana,
+      con aire, ni debajo ni pegado (desde macOS 26 son más anchos: acaban a 80 pt). Con
+      ⌘+ hasta el cajón, la barra de herramientas también empieza después de ellos; el
+      título de un pase con un nombre largo no llega a ellos.
+- [ ] Cerrar el visor con Esc y hacer un solo clic en la barra lateral («Lugares»): se
+      abre. No se ha podido reproducir el clic perdido: en Chrome y en un WKWebView de
+      macOS 27 con la app compilada (clics y teclas simulados) el primer clic va siempre.
+      Si vuelve a pasar, anotar qué se tocó antes de Esc (¿la fila de arriba del visor,
+      que arrastra la ventana?) y si la ventana se movió con el ratón. Tras Esc, ↑ ↓
+      siguen en la lista, también si la lista se volvió a dibujar con el visor abierto.
+- [ ] Ajustes desde la rueda y Esc sin tocar nada: se cierra; también tras un clic en un
+      hueco del diálogo, en una casilla o en «Tema». Tampoco se ha podido reproducir (en
+      el mismo WKWebView, Esc lo cierra en todos esos casos): si vuelve a pasar, anotar
+      qué se tocó antes (¿el fondo oscuro, fuera del diálogo, que arrastra la ventana?) y
+      si otras teclas (↑ ↓, ⌘F) respondían. La vez que pasó: filtro de la Papelera
+      vaciado con su ⊗, rueda de Ajustes y luego rueda del ratón dentro del diálogo.
+- [ ] Papelera: borrar para siempre un elemento dice «1 elemento borrado para siempre»;
+      restaurar uno, «1 elemento restaurado». Personas con el reconocimiento de caras
+      desactivado: la barra de abajo no dice «0 archivos» (no dice nada); un filtro sin
+      resultados en Personas o Lugares, «0 personas · de 6». Enlaces compartidos vacío
+      acaba en «› Compartir enlace…», sin punto de más. Subir una carpeta con un solo
+      archivo: «0 de 1 archivo» y «Carpeta completada (1 archivo)».
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

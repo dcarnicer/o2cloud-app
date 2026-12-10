@@ -12,11 +12,14 @@
   --ui-sidebar-width: 208px;
   --ui-drawer-width: 240px; /* la barra lateral como cajón (ventana estrecha o zoom) */
   /* Lo que ocupan los botones de la ventana de macOS (semáforos) desde el
-     borde izquierdo: 20 px de margen + 3 × 12 px + 2 × 8 px + aire. Con la
-     barra lateral como cajón, la barra de herramientas empieza después. Son
-     del sistema y no crecen con el zoom: main.ts (applyPlatformChrome) lo
-     divide por el zoom de la vista web. */
-  --ui-traffic-lights-width: 78px;
+     borde izquierdo: 20 pt de margen (`trafficLightPosition`) + 2 × 23 + 14
+     (desde macOS 26 cada uno mide 14 pt y empieza 23 pt después del
+     anterior: medido el 10 dic en macOS 27.2) = 80, + 6 de aire. Con la
+     barra lateral como cajón, la barra de herramientas empieza después, y
+     la cabecera del visor y el título del pase también. Son del sistema y
+     no crecen con el zoom: main.ts (applyPlatformChrome) lo divide por el
+     zoom de la vista web. */
+  --ui-traffic-lights-width: 86px;
   --ui-activity-width: 320px; /* panel Actividad (patterns/activity.css) */
   --ui-activity-header-height: var(--ui-toolbar-height); /* su cabecera, en la misma fila */
   --ui-dialog-width-sm: 440px;

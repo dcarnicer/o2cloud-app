@@ -551,6 +551,20 @@ export const scenarios = [
       await viewer(h, "IMG_2045.jpg");
       await h.shot();
       await h.axe("#viewer");
+      // En macOS el nombre empieza después de los botones de la ventana. Los de
+      // verdad son más anchos que los que dibuja el arnés: desde macOS 26 miden 14 pt
+      // y van cada 23 desde `trafficLightPosition` (x 20), así que acaban a 80.
+      if (h.variant.platform === "mac") {
+        const left = await h.page.evaluate(() => document.querySelector("#viewer-title").getBoundingClientRect().left);
+        if (left < 86) throw new Error(`El nombre de la foto empieza a ${left} px, junto a los botones de la ventana o debajo (acaban a 80)`);
+      }
+      // La lista se vuelve a dibujar con el visor abierto (p. ej., acaba una subida a
+      // esta carpeta): Esc lo cierra y el foco vuelve a la lista, no a Cerrar, oculto.
+      await h.page.evaluate(() => document.querySelector("#refresh-btn").click());
+      await h.settle(100);
+      await h.page.keyboard.press("Escape");
+      const focused = await h.page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+      if (focused !== "table-wrap") throw new Error(`Tras Esc, el foco está en «${focused}», no en la lista`);
     },
   },
   {
@@ -2643,7 +2657,7 @@ export const scenarios = [
     how:
       "«Papelera» → clic en «IMG_1988.jpg», ⌘+clic en «Factura duplicada.pdf» y en «Canción demo.mp3» → «Restaurar» " +
       "(trash_restore tarda 1,5 s; «Factura duplicada.pdf» falla con el error de O2). Luego «Borrar para siempre» (el arnés " +
-      "contesta «Ok»), y trash_delete falla entero.",
+      "contesta «Borrar para siempre»), y trash_delete falla entero.",
     caveat: "La confirmación de «Borrar para siempre» es una hoja nativa (plugin-dialog): no sale en la captura.",
     parts: {
       hecho: "al terminar: los dos restaurados ya no están; el que falló sigue seleccionado, con el error de O2 en ámbar",
@@ -2651,7 +2665,7 @@ export const scenarios = [
     },
     dark: true,
     config: {
-      dialogAnswer: "Ok",
+      dialogAnswer: "Borrar para siempre",
       delays: { trash_restore: 1500 },
       trashFails: { "file:900003": "API error: Restore failed: Unable to retrieve media with given id (MED-1005)" },
       failOnce: { trash_delete: "O2 no responde (error 503). Inténtalo de nuevo en un momento." },
@@ -2686,6 +2700,11 @@ export const scenarios = [
       await closeToasts(h);
       await h.page.click("#selection-delete");
       await h.page.waitForFunction(() => /503/.test(document.querySelector("#warnings")?.textContent ?? ""), null, { timeout: 10000 });
+      // Sus botones dicen lo que hacen, en castellano (no «OK» y «Cancel»).
+      const buttons = await h.page.evaluate(() => JSON.stringify(window.__harness.dialogs.at(-1)?.buttons));
+      if (buttons !== JSON.stringify({ OkCancelCustom: ["Borrar para siempre", "Cancelar"] })) {
+        throw new Error(`Los botones de «Borrar para siempre» no son los suyos: ${buttons}`);
+      }
       await closeToasts(h);
       await h.settle(200);
       await h.shot("error");
@@ -2699,10 +2718,10 @@ export const scenarios = [
     name: "papelera-mientras-borra",
     title: "Mover a la papelera no quita la selección hecha mientras iba",
     how:
-      "«Viajes» → seleccionar «Entradas museo.pdf» → Supr (el arnés contesta «Ok»; delete_entries tarda 1,5 s) → " +
+      "«Viajes» → seleccionar «Entradas museo.pdf» → Supr (el arnés contesta «Mover a la papelera»; delete_entries tarda 1,5 s) → " +
       "mientras, clic en «IMG_2042.jpg».",
     caveat: "La confirmación es una hoja nativa (plugin-dialog): no sale en la captura.",
-    config: { dialogAnswer: "Ok", delays: { delete_entries: 1500 } },
+    config: { dialogAnswer: "Mover a la papelera", delays: { delete_entries: 1500 } },
     async run(h) {
       await h.ready();
       await h.sidebar("Viajes", "files");
@@ -2724,6 +2743,9 @@ export const scenarios = [
       await h.wait(300);
       const next = await h.page.evaluate((asked) => JSON.stringify(window.__harness.dialogs.slice(asked)), asked);
       if (!next.includes("IMG_2042.jpg")) throw new Error(`Supr no pidió mover la selección que quedó: ${next}`);
+      if (!next.includes(JSON.stringify({ OkCancelCustom: ["Mover a la papelera", "Cancelar"] }))) {
+        throw new Error(`Los botones de «Mover a la papelera» no son los suyos: ${next}`);
+      }
     },
   },
   {

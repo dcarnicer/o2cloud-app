@@ -3169,6 +3169,12 @@ fn folder_room_problem(live: usize, trashed: usize, new: usize) -> Option<String
     ))
 }
 
+/// «archivo» after 1 and «archivos» after any other count: «1 de 1
+/// archivo», «Carpeta completada (2 archivos)».
+pub(crate) fn files_noun(count: u64) -> &'static str {
+    if count == 1 { "archivo" } else { "archivos" }
+}
+
 /// `count` and the word, with Spanish thousands («9.884 carpetas»).
 fn plural_es(count: usize, one: &str, many: &str) -> String {
     format!("{} {}", thousands(count), if count == 1 { one } else { many })
@@ -3695,7 +3701,7 @@ async fn upload_paths(
                 },
             );
         };
-        folder_progress(0, "scan", format!("0 de {files_in_folder} archivos"));
+        folder_progress(0, "scan", format!("0 de {files_in_folder} {}", files_noun(files_in_folder)));
         // Folders it would make: O2 refuses the 10,001st, and an upload
         // that needs more than there is room for would stop half done.
         let to_make: Vec<&PathBuf> = scan
@@ -3854,7 +3860,7 @@ async fn upload_paths(
                 folder_progress(
                     folder_done,
                     "upload",
-                    format!("{folder_done} de {files_in_folder} archivos"),
+                    format!("{folder_done} de {files_in_folder} {}", files_noun(files_in_folder)),
                 );
             }
         }
@@ -3865,19 +3871,24 @@ async fn upload_paths(
         let not_tried = files_in_folder.saturating_sub(folder_done + no_folder);
         if not_tried > 0 {
             summary.failed.push(format!(
-                "{raw_path}: {not_tried} archivos sin subir: no se pudo leer la carpeta entera"
+                "{raw_path}: {not_tried} {} sin subir: no se pudo leer la carpeta entera",
+                files_noun(not_tried)
             ));
         }
         let folder_failed = summary.failed.len() - failed_before;
         let (phase, mut message) = if folder_failed == 0 && left_out > 0 {
             (
                 "done",
-                format!("Carpeta completada ({folder_done} archivos; {left_out} omitidos)"),
+                format!(
+                    "Carpeta completada ({folder_done} {}; {left_out} {})",
+                    files_noun(folder_done),
+                    if left_out == 1 { "omitido" } else { "omitidos" }
+                ),
             )
         } else if folder_failed == 0 {
             (
                 "done",
-                format!("Carpeta completada ({folder_done} archivos)"),
+                format!("Carpeta completada ({folder_done} {})", files_noun(folder_done)),
             )
         } else if not_tried > 0 {
             (
@@ -4822,7 +4833,8 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
         };
         if summary.uploaded > 0 {
             format!(
-                "Subidos {}; {}: elige qué hacer",
+                "{} {}; {}: elige qué hacer",
+                if summary.uploaded == 1 { "Subido" } else { "Subidos" },
                 summary.uploaded,
                 which.to_lowercase()
             )
@@ -4831,8 +4843,9 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
         }
     } else if summary.left_out > 0 {
         format!(
-            "Subido; {} omitidos\n{}",
+            "Subido; {} {}\n{}",
             summary.left_out,
+            if summary.left_out == 1 { "omitido" } else { "omitidos" },
             left_out_note(summary.left_out)
         )
     } else if summary.uploaded == 0 && summary.skipped > 0 {
@@ -9543,6 +9556,11 @@ mod tests {
         );
         assert!(left_out_note(1).starts_with("No se han subido 1 archivo que O2 no acepta"));
         assert!(left_out_note(1).ends_with("O2 lo rechaza siempre."));
+        // One is singular.
+        assert!(upload_outcome(summary(1, Vec::new())).message.starts_with("Subido; 1 omitido\n"));
+        assert_eq!(files_noun(1), "archivo");
+        assert_eq!(files_noun(0), "archivos");
+        assert_eq!(files_noun(2), "archivos");
         assert_eq!(upload_outcome(summary(0, Vec::new())).message, "Subido");
         let failed = upload_outcome(summary(2, vec!["a: boom".into()]));
         assert!(!failed.ok);

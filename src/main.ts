@@ -5,7 +5,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import * as L from "leaflet";
 // Leaflet's CSS is imported by src/styles/index.css, in the "vendor" layer: imported
 // here it would be unlayered and win over all of the app's CSS.
-import { confirm, message, open, save } from "@tauri-apps/plugin-dialog";
+// Not `confirm` and `message`: dialogs.ts, which gives them Spanish buttons.
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
@@ -13,6 +14,8 @@ import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { choose, confirmAction, inform } from "./dialogs";
+import { agree, plural } from "./counts";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
@@ -791,10 +794,6 @@ function joinPath(parent: string, name: string): string {
   return parent === "/" ? `/${name}` : `${parent.replace(/\/+$/, "")}/${name}`;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count.toLocaleString("es-ES")} ${count === 1 ? one : many}`;
-}
-
 function formatSize(bytes: number | null | undefined): string {
   if (bytes == null || bytes < 0) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -832,7 +831,7 @@ function formatAgo(timestamp: number | null): string {
   if (seconds < 60) return "hace un momento";
   if (seconds < 3600) return `hace ${Math.round(seconds / 60)} min`;
   if (seconds < 86400) return `hace ${Math.round(seconds / 3600)} h`;
-  return `hace ${Math.round(seconds / 86400)} días`;
+  return `hace ${plural(Math.round(seconds / 86400), "día", "días")}`;
 }
 
 interface ToastAction {
@@ -2978,9 +2977,14 @@ function describeListing(entries: Entry[], shown: number): string {
   };
   const albums = view === "media:music" && musicView === "albums";
   const [one, many] = albums ? ["álbum", "álbumes"] : (nouns[view] ?? ["carpeta", "carpetas"]);
+  // Momentos, Lugares, Personas and Música's albums and folders hold only
+  // those: they're what is counted, none too when a filter leaves none.
+  // With none at all, the empty state says so (as Papelera's).
+  const grouped = view in nouns || view === "media:music";
+  if (grouped && !entries.length && !state.filter.trim()) return "";
   const parts = [
-    folders ? plural(folders, one, many) : "",
-    files || !folders ? plural(files, "archivo", "archivos") : "",
+    folders || grouped ? plural(folders, one, many) : "",
+    files || (!folders && !grouped) ? plural(files, "archivo", "archivos") : "",
   ].filter(Boolean);
   if (state.filter.trim()) {
     const virtual = listing.virtual_folders ?? [];
@@ -3225,7 +3229,7 @@ function emptyTexts(view: string): [string, string, IconName] {
     case SHARES_VIEW:
       return [
         "No hay enlaces compartidos.",
-        "Comparte una carpeta o un archivo con clic derecho › Compartir enlace….",
+        "Comparte una carpeta o un archivo con clic derecho › Compartir enlace…",
         "link",
       ];
     case "labels:moments":
@@ -3523,8 +3527,13 @@ function closeViewer() {
   viewer.resumePlayer = false;
   $("#viewer").classList.add("hidden");
   ($("#viewer-image") as HTMLImageElement).removeAttribute("src");
+  // Back where it was; if that is gone (the list was drawn again while it
+  // was open) or hidden, to the list, as from a dialog. Else WebKit leaves
+  // the focus on Cerrar, hidden, then on nothing: ↑ ↓ did nothing until a
+  // click.
   const opener = viewer.opener;
-  if (opener && document.contains(opener)) opener.focus();
+  if (opener && opener !== document.body && document.contains(opener) && opener.offsetParent !== null) opener.focus();
+  else focusView();
 }
 
 async function showViewerFile() {
@@ -7011,7 +7020,7 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
     };
   }
   const bytes = item.bytes_total > 0;
-  const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${item.total} archivos`;
+  const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${plural(item.total, "archivo", "archivos")}`;
   let meta: string;
   if (sending(item) && bytes) {
     meta = [up ? "Subiendo" : "Descargando", amount, rate > 0 && left > 0 ? `${formatSize(rate)}/s` : ""]
@@ -7871,12 +7880,7 @@ async function clearFailedTransfers() {
     : stay.trim();
   if (
     halfway.length &&
-    !(await confirm(question, {
-      title: "Quitar las fallidas",
-      kind: "warning",
-      okLabel: "Quitar",
-      cancelLabel: "Cancelar",
-    }))
+    !(await confirmAction(question, { title: "Quitar las fallidas", ok: "Quitar" }))
   ) {
     return;
   }
@@ -8383,11 +8387,10 @@ async function removeJob(id: string) {
   }
   if (
     question &&
-    !(await confirm(question, {
+    !(await confirmAction(question, {
       title: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar de la cola",
-      kind: "warning",
-      okLabel: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar",
-      cancelLabel: running ? "Seguir" : isMove ? "Dejarlo" : "Dejarla",
+      ok: running ? (isMove ? "Cancelar movimiento" : "Cancelar transferencia") : "Quitar",
+      cancel: running ? "Seguir" : isMove ? "Dejarlo" : "Dejarla",
     }))
   ) {
     return;
@@ -9356,14 +9359,14 @@ function reportUploadSummary(summary: UploadSummary) {
     (conflicts ? ` ${conflicts} con otra versión en ${serviceShort()}: elige qué hacer.` : "");
   if (summary.failed.length) {
     toast(
-      `Subidos ${summary.uploaded}. Fallaron ${summary.failed.length}.${skipped} ${summary.failed[0]}`,
+      `${agree(summary.uploaded, "Subido", "Subidos")} ${summary.uploaded}. ${agree(summary.failed.length, "Falló", "Fallaron")} ${summary.failed.length}.${skipped} ${summary.failed[0]}`,
       "error",
       10000,
     );
     console.error(summary.failed);
   } else {
     toast(
-      `Subidos ${summary.uploaded} archivo${summary.uploaded === 1 ? "" : "s"}.${skipped} ${serviceShort()} puede tardar unos segundos en mostrarlos.`,
+      `${agree(summary.uploaded, "Subido", "Subidos")} ${plural(summary.uploaded, "archivo", "archivos")}.${skipped} ${serviceShort()} puede tardar unos segundos en mostrarlos.`,
       "success",
     );
   }
@@ -9424,19 +9427,19 @@ async function repairJob(job: QueueJob) {
   }
   const repairable = problems.filter((p) => canRepair(p, [spec.path]));
   if (!repairable.length) {
-    await message(
+    await inform(
       problems.length
         ? describeLocalProblems(problems, [spec.path])
         : `No hay nada que se pueda reparar: la extensión es la correcta y el perfil de color se lee bien. ${serviceShort()} lo rechaza por otra causa (vacío, dañado o incompleto).`,
-      { title: "Reparar", kind: "info" },
+      { title: "Reparar" },
     );
     return;
   }
-  const choice = await message(
+  const choice = await choose(
     `${describeLocalProblems(problems, [spec.path])}\n\n«Reparar y reintentar» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y vuelve a subir.`,
-    { title: "Reparar", kind: "warning", buttons: { ok: "Reparar y reintentar", cancel: "Cancelar" } },
+    { title: "Reparar", buttons: { ok: "Reparar y reintentar", cancel: "Cancelar" } },
   );
-  if (!(choice === "Ok" || choice === "Reparar y reintentar")) return;
+  if (choice !== "ok") return;
   try {
     const done = await invoke<LocalProblem[]>("check_local_files", { paths: [spec.path], apply: true });
     const fixed = done.filter((p) => p.fixed);
@@ -9546,18 +9549,16 @@ async function offerLocalRepairs(paths: string[]): Promise<string[] | null> {
       ? "\n\n«Reparar y subir» cambia esos archivos en tu disco (renombra o corrige el perfil de color, sin tocar su contenido ni su fecha) y luego sube."
       : "");
   const choice = repairable.length
-    ? await message(text, {
+    ? await choose(text, {
         title: "Antes de subir",
-        kind: "warning",
         buttons: { yes: "Reparar y subir", no: "Subir sin reparar", cancel: "Cancelar" },
       })
-    : await message(text, {
+    : await choose(text, {
         title: "Antes de subir",
-        kind: "warning",
         buttons: { ok: "Subir igualmente", cancel: "Cancelar" },
       });
-  if (choice === "Cancel" || choice === "Cancelar") return null;
-  if (!(choice === "Yes" || choice === "Reparar y subir")) return paths;
+  if (choice === "cancel") return null;
+  if (choice !== "yes") return paths;
   try {
     const done = await invoke<LocalProblem[]>("check_local_files", { paths, apply: true });
     const fixed = done.filter((p) => p.fixed);
@@ -9786,18 +9787,17 @@ async function chooseSyncFolder() {
   }
   lines.push("", "Se añade a la cola de transferencias.");
   const choice = deletions
-    ? await message(lines.join("\n"), {
+    ? await choose(lines.join("\n"), {
         title: "Sincronizar carpeta",
-        kind: "warning",
         buttons: { yes: "Sincronizar y quitar lo borrado", no: "Sincronizar sin quitar nada", cancel: "Cancelar" },
       })
-    : await message(lines.join("\n"), {
+    : await choose(lines.join("\n"), {
         title: "Sincronizar carpeta",
         kind: "info",
         buttons: { ok: "Sincronizar", cancel: "Cancelar" },
       });
-  if (choice === "Cancel" || choice === "Cancelar") return;
-  const withDelete = deletions > 0 && (choice === "Yes" || choice === "Sincronizar y quitar lo borrado");
+  if (choice === "cancel") return;
+  const withDelete = deletions > 0 && choice === "yes";
   if (!toSend && !withDelete) return;
   await addJobs(
     [
@@ -10758,9 +10758,9 @@ async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
     : groupedView()
       ? ` Se borra el archivo de ${serviceName()}, no solo de esta vista.`
       : "";
-  const ok = await confirm(`¿Mover ${what} a la papelera de ${serviceShort()}?${note}`, {
+  const ok = await confirmAction(`¿Mover ${what} a la papelera de ${serviceShort()}?${note}`, {
     title: "Mover a la papelera",
-    kind: "warning",
+    ok: "Mover a la papelera",
   });
   if (!ok) return;
 
@@ -11311,11 +11311,11 @@ async function copyLinks(entries: ShareEntry[]) {
 /** Ask before removing links: one removed can't be had again (sharing
  * again makes another). */
 function confirmUnshare(names: string[]): Promise<boolean> {
-  return confirm(
+  return confirmAction(
     names.length === 1
       ? `¿Dejar de compartir «${names[0]}»? Quien tenga el enlace ya no podrá abrirlo, y no se puede recuperar: si lo vuelves a compartir, el enlace será otro.`
       : `¿Dejar de compartir ${plural(names.length, "enlace", "enlaces")}? Quien los tenga ya no podrá abrirlos, y no se pueden recuperar: si los vuelves a compartir, los enlaces serán otros.`,
-    { title: "Dejar de compartir", kind: "warning", okLabel: "Dejar de compartir", cancelLabel: "Cancelar" },
+    { title: "Dejar de compartir", ok: "Dejar de compartir" },
   );
 }
 
@@ -11474,10 +11474,14 @@ async function trashAction(
   else void refreshTrashCount();
 }
 
-function reportTrashOutcome(outcome: TrashOutcome, did: string): string {
+/** Say how a Papelera action went: «1 elemento borrado para siempre», «3
+ * elementos restaurados; 1 no: …». `one` and `many`, what was done, agree
+ * with how many. */
+function reportTrashOutcome(outcome: TrashOutcome, one: string, many: string): string {
   const failed = outcome.failed.length;
+  const done = outcome.done.length;
   const said =
-    `${plural(outcome.done.length, "elemento", "elementos")} ${did}` +
+    `${plural(done, "elemento", "elementos")} ${agree(done, one, many)}` +
     (failed ? `; ${failed} no: ${outcome.failed[0]?.error ?? ""}` : "") +
     (outcome.warnings.length ? `. ${outcome.warnings[0]}` : "");
   toast(said, failed ? "error" : "success", failed || outcome.warnings.length ? 10000 : undefined);
@@ -11493,7 +11497,7 @@ async function restoreTrash(entries: TrashEntry[]) {
       items: trashRefs(entries),
       service: currentService,
     });
-    const message = reportTrashOutcome(outcome, outcome.done.length === 1 ? "restaurado" : "restaurados");
+    const message = reportTrashOutcome(outcome, "restaurado", "restaurados");
     // They're back in their folders: list those afresh.
     freshNextListing = true;
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
@@ -11502,9 +11506,9 @@ async function restoreTrash(entries: TrashEntry[]) {
 
 async function deleteTrash(entries: TrashEntry[]) {
   if (!entries.length || trash.busy) return;
-  const ok = await confirm(
+  const ok = await confirmAction(
     `¿Borrar para siempre ${plural(entries.length, "elemento", "elementos")} de la papelera? No se puede deshacer.`,
-    { title: "Borrar para siempre", kind: "warning" },
+    { title: "Borrar para siempre", ok: "Borrar para siempre" },
   );
   if (!ok) return;
   await trashAction("delete", entries, async () => {
@@ -11512,16 +11516,16 @@ async function deleteTrash(entries: TrashEntry[]) {
       items: trashRefs(entries),
       service: currentService,
     });
-    const message = reportTrashOutcome(outcome, "borrados para siempre");
+    const message = reportTrashOutcome(outcome, "borrado para siempre", "borrados para siempre");
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Borrado para siempre" };
   });
 }
 
 async function emptyTrash() {
   if (trash.busy) return;
-  const ok = await confirm(
+  const ok = await confirmAction(
     "¿Vaciar la papelera? Todo lo que hay en ella se borra para siempre y no se puede deshacer. Así se libera también el hueco de sus carpetas.",
-    { title: "Vaciar papelera", kind: "warning" },
+    { title: "Vaciar papelera", ok: "Vaciar papelera" },
   );
   if (!ok) return;
   const entries = (state.listing?.trash?.items ?? []).map(
@@ -11791,9 +11795,9 @@ async function switchFaces(on: boolean) {
   if (!on) {
     // On until they say yes.
     renderFaces();
-    const ok = await confirm(
+    const ok = await confirmAction(
       `¿Desactivar el reconocimiento de caras? ${name} borrará las personas que ha encontrado y los nombres que les has dado. No se puede deshacer: si lo vuelves a activar, tendrá que buscarlas de nuevo y tendrás que volver a nombrarlas.`,
-      { title: "Desactivar el reconocimiento de caras", kind: "warning", okLabel: "Desactivar y borrar", cancelLabel: "Cancelar" },
+      { title: "Desactivar el reconocimiento de caras", ok: "Desactivar y borrar" },
     );
     if (!ok) return;
   }
@@ -12214,9 +12218,9 @@ function openMergePeople(entry: VirtualEntry) {
       },
       confirm: (other) => {
         const { into } = merged(other);
-        return confirm(
+        return confirmAction(
           `¿Fusionar «${name}» y «${personName(other)}»? Quedará una sola persona, «${personName(into)}», con las fotos de las dos. ${serviceShort()} no permite deshacerlo.`,
-          { title: "Es la misma persona", kind: "warning", okLabel: "Fusionar", cancelLabel: "Cancelar" },
+          { title: "Es la misma persona", ok: "Fusionar" },
         );
       },
       run: async (other) => {
@@ -12545,12 +12549,9 @@ async function forgetUploadLibrary() {
   const reconcileButton = $("#settings-library-reconcile") as HTMLButtonElement;
   const forgetButton = $("#settings-library-forget") as HTMLButtonElement;
   const indexButton = $("#settings-library-index") as HTMLButtonElement;
-  const ok = await confirm(
+  const ok = await confirmAction(
     `Se borrarán los hashes y los snapshots de este equipo en ${serviceShort()}. Los snapshots de otros equipos se conservarán y se volverán a sincronizar. ¿Olvidar la biblioteca de este equipo?`,
-    {
-      title: "Olvidar biblioteca",
-      kind: "warning",
-    },
+    { title: "Olvidar biblioteca", ok: "Olvidar biblioteca" },
   );
   if (!ok) return;
 
@@ -12956,7 +12957,8 @@ function applyPlatformChrome() {
   const fitTrafficLights = () => {
     const zoom = window.outerWidth > 0 && window.innerWidth > 0 ? window.outerWidth / window.innerWidth : 1;
     const scale = Math.min(4, Math.max(1, Math.round(zoom * 20) / 20));
-    document.documentElement.style.setProperty("--ui-traffic-lights-width", `${Math.ceil(78 / scale)}px`);
+    // --ui-traffic-lights-width (tokens/components.css), in points.
+    document.documentElement.style.setProperty("--ui-traffic-lights-width", `${Math.ceil(86 / scale)}px`);
   };
   fitTrafficLights();
   window.addEventListener("resize", fitTrafficLights);
