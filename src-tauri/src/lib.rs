@@ -6,6 +6,7 @@ mod cli_schema;
 mod commands;
 mod download_dir;
 mod home;
+mod keep_alive;
 mod library;
 mod local_cache;
 mod move_parts;
@@ -80,6 +81,8 @@ pub fn run() {
             for lane in queue::Lane::ALL {
                 tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));
             }
+            // A web session is kept alive while the app is open.
+            tauri::async_runtime::spawn(keep_alive::run(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

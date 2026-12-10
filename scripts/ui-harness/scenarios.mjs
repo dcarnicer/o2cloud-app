@@ -3110,6 +3110,67 @@ export const scenarios = [
       if (to !== folderAt("/Casa").id) throw new Error(`se copió a ${to}, no a «Casa» por su ID`);
     },
   },
+  {
+    name: "sesion-web-caducada-sola",
+    title: "La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login",
+    how:
+      "Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web " +
+      "la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos).",
+    caveat:
+      "El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir " +
+      "`status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud.",
+    parts: { cerrado: "Ajustes cerrado: la ventana sin sesión" },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.evaluate(() => document.querySelector("#settings-session").scrollIntoView({ block: "center" }));
+      const asked = await h.page.evaluate(() => window.__harness.calls.length);
+      await h.emit("session-ended", {
+        logged_in: false,
+        raw: "",
+        phone: "+34600000000",
+        since: "2026-12-07T08:12:00Z",
+        session: "expired",
+        renews_silently: false,
+        login: "web",
+        stored: "keychain",
+        profile: null,
+        storage: null,
+        service: "o2",
+        services: [],
+      });
+      await h.settle(200);
+      await h.shot();
+      const seen = await h.page.evaluate((asked) => ({
+        session: document.body.dataset.session,
+        settings: document.querySelector("#settings-session").textContent,
+        login: !document.querySelector("#settings-login").classList.contains("hidden"),
+        logout: !document.querySelector("#settings-logout").classList.contains("hidden"),
+        modal: !document.querySelector("#login-modal").classList.contains("hidden"),
+        status: window.__harness.calls.slice(asked).filter((call) => call.cmd === "get_session_status").length,
+      }), asked);
+      if (seen.modal) throw new Error("el diálogo de login se ha abierto solo al caducar la sesión sin usarla");
+      if (seen.status) throw new Error(`la app ha vuelto a pedir status (${seen.status}) en vez de usar el del aviso`);
+      if (seen.session !== "out" || !seen.settings.includes("No hay sesión") || !seen.login || seen.logout) {
+        throw new Error(`la ventana o Ajustes siguen con sesión: ${JSON.stringify(seen)}`);
+      }
+      if (!h.base) return;
+      await h.page.click("#settings-close");
+      await h.page.waitForSelector("#settings-modal.hidden", { state: "attached" });
+      await h.settle(200);
+      await h.shot("cerrado");
+      // Lo siguiente pide el login, que sigue ofreciendo Movistar Cloud.
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await h.page.click("#settings-login");
+      await h.page.waitForSelector("#login-modal:not(.hidden)");
+      if (await h.page.locator("#login-service.hidden").count()) {
+        throw new Error("tras el aviso, el diálogo de login ya no ofrece Movistar Cloud");
+      }
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

@@ -673,6 +673,27 @@ pub struct SessionStatus {
     pub services: Vec<crate::service::Service>,
 }
 
+impl SessionStatus {
+    /// No session the app can use, as a `status` that failed for it said
+    /// (`raw`): the front's own for that case (`refreshSession`).
+    pub fn logged_out(raw: String) -> Self {
+        Self {
+            logged_in: false,
+            raw,
+            phone: None,
+            since: None,
+            session: None,
+            renews_silently: false,
+            login: None,
+            stored: None,
+            profile: None,
+            storage: None,
+            service: None,
+            services: Vec::new(),
+        }
+    }
+}
+
 /// Face recognition, as `o2cloud faces --json` gives it (CLI 2.3): its
 /// summary's `state` and `status`, and for `faces on|off`, `changed`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
