@@ -137,7 +137,12 @@ impl Progress {
     /// What the transfer row says while it runs.
     fn message(&self) -> String {
         if self.started {
-            format!("{} de {} archivos", self.files_done, self.files_total)
+            format!(
+                "{} de {} {}",
+                self.files_done,
+                self.files_total,
+                crate::commands::files_noun(self.files_total)
+            )
         } else {
             "Preparando la lista de archivos…".into()
         }

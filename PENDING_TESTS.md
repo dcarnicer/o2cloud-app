@@ -2008,7 +2008,8 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       restaurar uno, «1 elemento restaurado». Personas con el reconocimiento de caras
       desactivado: la barra de abajo no dice «0 archivos» (no dice nada); un filtro sin
       resultados en Personas o Lugares, «0 personas · de 6». Enlaces compartidos vacío
-      acaba en «› Compartir enlace…», sin punto de más.
+      acaba en «› Compartir enlace…», sin punto de más. Subir una carpeta con un solo
+      archivo: «0 de 1 archivo» y «Carpeta completada (1 archivo)».
 
 ## Cómo limpiar después de una prueba
 

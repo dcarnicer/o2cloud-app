@@ -472,7 +472,12 @@ impl Progress {
 
     fn message(&self) -> String {
         if self.started {
-            format!("{} de {} archivos", self.files_done, self.files_total)
+            format!(
+                "{} de {} {}",
+                self.files_done,
+                self.files_total,
+                crate::commands::files_noun(self.files_total)
+            )
         } else {
             "Comparando con O2…".into()
         }
