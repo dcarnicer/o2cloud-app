@@ -564,6 +564,27 @@ doesn't choose where the session goes; the CLI does.
   made from the window too (trash, rename, move, copy, new folder, links,
   Papelera, people, face recognition), for the service the window shows. The quota comes from
   that same `status` when the CLI gives it.
+- **A web session kept alive while the app is open.** O2 ends a web session
+  after a while with no requests: about 2 h in the CLI author's tests, but
+  one ended in under 50 minutes with the app open and idle (10 Dec 2026),
+  while one in constant use lasted over 14 h. A login with the app's window
+  is always a web one, and with fewer `status` runs a window left open sent
+  nothing, so the next thing done asked for an SMS code again. Now the app
+  notes when each CLI run that talked to the service ends (any command, the
+  queue's and the library's too; not one that failed on the network), and
+  once a minute, if it knows a web session that is logged in and nothing has
+  used it for 20 minutes (`keep_alive::KEEP_ALIVE_AFTER`), it sends the
+  same `status` as ever, whose requests (the account's role, then its
+  storage) are real use of the session; it renews nothing. Never during a
+  login or a logout, for a session that renews itself, or with a CLI the
+  app can't use; and one at a time. One that fails on the network says
+  nothing and is sent again a minute later. One that finds the session
+  ended tells the window (`session-ended`), which shows it ended (the
+  sidebar, Ajustes) without the login dialog: the next thing done asks for
+  a login, and a queued job meets the ended session as before. The time
+  since is the wall clock's, so the first check after the Mac wakes counts
+  the hours it slept, and finds out at once. Nothing can keep the session
+  alive while the Mac sleeps or the app is closed.
 - **Reads kept for 90 s** (since 1.2): `labels` (Momentos, Lugares, Personas)
   and `media <kind>` (Música, Documentos), in memory only and per service,
   since their signed links shouldn't reach the disk. Anything that changes the

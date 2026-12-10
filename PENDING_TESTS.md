@@ -2049,6 +2049,24 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       acaba en «› Compartir enlace…», sin punto de más. Subir una carpeta con un solo
       archivo: «0 de 1 archivo» y «Carpeta completada (1 archivo)».
 
+**Mantener viva la sesión web** (`cargo test` y el escenario 112 del arnés; esto, en la app)
+
+- [ ] Con una sesión web (la de la ventana de login de la app), dejar Cúmulo abierto
+      sin tocarlo más de una hora, sin que el Mac se duerma: al volver, abrir una carpeta
+      y «Recargar» lista sin pedir el login ni el SMS. El informe de fallo (Ajustes)
+      lleva las últimas órdenes del CLI: mientras no se hizo nada, un `status` cada unos
+      20 minutos; ninguno mientras iba una transferencia.
+- [ ] Con una sesión que se renueva sola (Ajustes dice «Se renueva sola»), dejar la app
+      abierta sin usarla más de 20 minutos: el informe de fallo no tiene ningún `status`
+      de ese rato.
+- [ ] Con una sesión web, dormir el Mac unas horas, hasta que O2 la haya cerrado: al
+      despertarlo, sin tocar nada, en un minuto o dos la barra lateral dice «Sin sesión»
+      y Ajustes «No hay sesión iniciada», sin que se abra el diálogo de login; lo
+      siguiente que se haga lo pide. Si la red tarda en volver, no sale ningún error.
+- [ ] El diálogo de login ya no dice que la sesión dura 24 horas: «O2 cierra la sesión
+      si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.», y
+      con Movistar Cloud elegido, lo mismo con «Movistar».
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

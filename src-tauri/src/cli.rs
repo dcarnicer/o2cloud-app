@@ -242,6 +242,108 @@ pub fn note_session_active() {
     SESSION_ENDED.store(false, Ordering::SeqCst);
 }
 
+/// The exit code of a run that failed on the network, or with server
+/// errors O2 kept giving (`network`, `server_error`): it may never have
+/// reached the account, so it says nothing of the session.
+const NETWORK_FAILED: i32 = 7;
+
+/// Whether a run of `args` talks to the service with the session. Not the
+/// commands that read nothing of the account (`fix` looks at local files,
+/// `debug-report` gathers the CLI's own logs, `capabilities` and
+/// `--version` say what the CLI is), nor `logout`, which ends it.
+fn talks_to_service(args: &[String]) -> bool {
+    !matches!(
+        subcommand(args),
+        None | Some("capabilities" | "--version" | "version" | "fix" | "debug-report" | "logout")
+    )
+}
+
+/// When the CLI's runs last used the session: when the last one that
+/// talked to the service ended (`talks_to_service`), and how many such runs
+/// are going now. Any run counts, the front's, the queue's and the
+/// library's, `status` included; one that failed on the network
+/// (`NETWORK_FAILED`) doesn't. The app keeps a web session alive by it
+/// (`keep_alive`).
+///
+/// In wall-clock time (`SystemTime`), not `Instant`: on macOS an `Instant`
+/// doesn't advance while the Mac sleeps, so after a night asleep a run from
+/// before would look minutes old, and the app would wait up to
+/// `keep_alive::KEEP_ALIVE_AFTER` more before asking O2, whose clock ran all
+/// the while, whether the session is still there. With the wall clock the
+/// first check after waking sees the hours gone, and asks.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CliActivity {
+    last: Option<std::time::SystemTime>,
+    running: usize,
+}
+
+impl CliActivity {
+    fn started(&mut self) {
+        self.running += 1;
+    }
+
+    /// A run ended at `now`; `used` unless it failed on the network.
+    fn ended(&mut self, now: std::time::SystemTime, used: bool) {
+        self.running = self.running.saturating_sub(1);
+        if used {
+            self.last = Some(now);
+        }
+    }
+
+    /// When the session was last used: `now` while a run is going (an
+    /// upload of hours uses it all along), else when the last one ended;
+    /// the epoch if none has since the app started.
+    fn last_used(&self, now: std::time::SystemTime) -> std::time::SystemTime {
+        if self.running > 0 {
+            now
+        } else {
+            self.last.unwrap_or(std::time::UNIX_EPOCH)
+        }
+    }
+}
+
+static CLI_ACTIVITY: Mutex<CliActivity> = Mutex::new(CliActivity {
+    last: None,
+    running: 0,
+});
+
+fn with_activity<T>(f: impl FnOnce(&mut CliActivity) -> T) -> T {
+    f(&mut CLI_ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// When a CLI run last used the session (see `CliActivity`).
+pub fn session_last_used() -> std::time::SystemTime {
+    with_activity(|activity| activity.last_used(std::time::SystemTime::now()))
+}
+
+/// A run of the CLI that talks to the service, noted in `CLI_ACTIVITY`
+/// while it lasts and when it ends, however it ends (a kill, the login
+/// window, an error): as having used the session unless it failed on the
+/// network.
+struct ServiceRun {
+    network_failed: bool,
+}
+
+impl ServiceRun {
+    /// A run of `args` that has started, if it talks to the service.
+    fn start(args: &[String]) -> Option<Self> {
+        if !talks_to_service(args) {
+            return None;
+        }
+        with_activity(CliActivity::started);
+        Some(Self {
+            network_failed: false,
+        })
+    }
+}
+
+impl Drop for ServiceRun {
+    fn drop(&mut self) {
+        let used = !self.network_failed;
+        with_activity(|activity| activity.ended(std::time::SystemTime::now(), used));
+    }
+}
+
 /// What the app runs for one service's account: a queued job (its folder
 /// IDs are that account's) or a library sync (its snapshots are). See
 /// `for_service`.
@@ -1216,6 +1318,8 @@ async fn run_inner(
 
     // Not if the app has begun quitting meanwhile (see `Running::spawn`).
     let mut running = Running::spawn(&mut cmd, path)?;
+    // Noted as using the session until it ends (see `CliActivity`).
+    let mut service_run = ServiceRun::start(args);
     let stdout = running.child().stdout.take().ok_or("sin stdout")?;
     let stderr = running.child().stderr.take().ok_or("sin stderr")?;
 
@@ -1281,6 +1385,11 @@ async fn run_inner(
             note_session_ended();
         }
         return Err(SESSION_EXPIRED.into());
+    }
+    if status.code() == Some(NETWORK_FAILED)
+        && let Some(run) = service_run.as_mut()
+    {
+        run.network_failed = true;
     }
     let stdout = drain_stream(out_task).await?;
     let stderr = drain_stream(err_task).await?;
@@ -1701,6 +1810,50 @@ mod tests {
         assert!(trust.trusts(Service::Movistar, now) && !trust.trusts(Service::O2, now));
         trust.forget();
         assert!(!trust.trusts(Service::Movistar, now));
+    }
+
+    #[test]
+    fn notes_when_a_run_last_used_the_session() {
+        let start = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let later = |secs| start + Duration::from_secs(secs);
+        let mut activity = CliActivity::default();
+        // None since the app started: as long ago as can be.
+        assert_eq!(activity.last_used(start), std::time::UNIX_EPOCH);
+        // While a run goes (an upload of hours), the session is in use.
+        activity.started();
+        assert_eq!(activity.last_used(later(3600)), later(3600));
+        activity.ended(later(3600), true);
+        assert_eq!(activity.last_used(later(5000)), later(3600));
+        // One that failed on the network is no use of it, while another
+        // still going is.
+        activity.started();
+        activity.started();
+        activity.ended(later(5000), false);
+        assert_eq!(activity.last_used(later(5100)), later(5100));
+        activity.ended(later(5200), false);
+        assert_eq!(activity.last_used(later(6000)), later(3600));
+
+        // What talks to the service: every command on the account, `status`
+        // and `login` too; not what only looks at the CLI or local files.
+        for args in [
+            &["status", "--json"][..],
+            &["--service", "o2", "login", "--json"],
+            &["--service", "movistar", "ls", "--json", "folder:5"],
+            &["upload", "/a", "--folder", "folder:3", "--json-lines"],
+            &["du", "--json"],
+        ] {
+            assert!(talks_to_service(&strings(args)), "{args:?}");
+        }
+        for args in [
+            &["capabilities", "--json"][..],
+            &["--version"],
+            &["fix", "/a", "--json"],
+            &["debug-report", "-o", "/tmp/x.zip", "--json"],
+            &["logout", "--json"],
+            &[],
+        ] {
+            assert!(!talks_to_service(&strings(args)), "{args:?}");
+        }
     }
 
     #[tokio::test]

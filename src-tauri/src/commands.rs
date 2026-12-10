@@ -66,6 +66,9 @@ pub struct AppState {
     /// one has: the app has just started, or nobody has logged in). The
     /// upload library is this service's (see `note_service`).
     service: RwLock<Option<Service>>,
+    /// The session the last `status` found, and the logins and logouts
+    /// under way: what keeping a web session alive goes by (`keep_alive`).
+    pub session_watch: crate::keep_alive::SessionWatch,
 }
 
 impl AppState {
@@ -87,6 +90,7 @@ impl AppState {
             all_files: RwLock::new(AllFilesCache::default()),
             root_folder_files: RwLock::new(None),
             service: RwLock::new(None),
+            session_watch: crate::keep_alive::SessionWatch::default(),
         }
     }
 
@@ -346,9 +350,41 @@ pub fn save_settings(
 }
 
 async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionStatus, String> {
+    let exit = run_session_status(app, path).await?;
+    take_session_status(app, exit)
+}
+
+/// Run `status --json`: what `fetch_session_status` reads
+/// (`take_session_status`).
+pub(crate) async fn run_session_status(
+    app: &AppHandle,
+    path: &Path,
+) -> Result<cli::CliExit, String> {
     let args = vec!["status".to_string(), "--json".to_string()];
-    let exit = cli::run_exit(app, path, &args).await?;
-    let status = cli::envelope_of::<AccountItem, StatusSummary>(&exit)?.into_result()?;
+    cli::run_exit(app, path, &args).await
+}
+
+/// What a `status --json` run said of the session, noted: the session
+/// active again, its service, whether to trust it (`note_session_trust`)
+/// and what keeping it alive goes by (`AppState::session_watch`). A session
+/// the CLI can't read is no longer known there, so the keychain isn't asked
+/// again to keep it alive.
+pub(crate) fn take_session_status(
+    app: &AppHandle,
+    exit: cli::CliExit,
+) -> Result<SessionStatus, String> {
+    let state = app.state::<AppState>();
+    let status = match cli::envelope_of::<AccountItem, StatusSummary>(&exit)
+        .and_then(Envelope::into_result)
+    {
+        Ok(status) => status,
+        Err(error) => {
+            if crate::cli_schema::unreadable_session(&error) {
+                state.session_watch.forget();
+            }
+            return Err(error);
+        }
+    };
     let status = session_status(
         status,
         exit.output.stdout,
@@ -361,6 +397,7 @@ async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionSta
         note_service(app, service);
     }
     note_session_trust(&status);
+    state.session_watch.note(&status);
     Ok(status)
 }
 
@@ -413,7 +450,7 @@ fn session_status(
 
 /// The services a CLI that can do `capabilities` logs in to: O2 Cloud, and
 /// Movistar Cloud with the `services` feature (2.3).
-fn services_of(capabilities: &crate::cli_schema::Capabilities) -> Vec<Service> {
+pub(crate) fn services_of(capabilities: &crate::cli_schema::Capabilities) -> Vec<Service> {
     if capabilities.has_feature("services") {
         vec![Service::O2, Service::Movistar]
     } else {
@@ -490,6 +527,8 @@ pub async fn login(
     service: Option<String>,
     resume_queue: Option<bool>,
 ) -> Result<SessionStatus, String> {
+    // No `status` to keep the session alive meanwhile (`keep_alive`).
+    let _change = state.session_watch.change();
     let path = state.cli.path_or_err()?;
     let capabilities = state.cli.capabilities().await?;
     let services = services_of(&capabilities);
@@ -682,12 +721,15 @@ async fn wait_for_cookies(
 
 #[tauri::command]
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    // No `status` to keep the session alive meanwhile (`keep_alive`).
+    let _change = state.session_watch.change();
     let path = state.cli.path_or_err()?;
     let args = ["logout".to_string(), "--json".to_string()];
     cli::forget_session_trust();
     let logged_out = cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await;
     cli::forget_session_trust();
     logged_out?;
+    state.session_watch.forget();
     state.forget_listings();
     // A queue paused because the CLI couldn't read the session goes on:
     // with none now, its next job waits for a login instead.

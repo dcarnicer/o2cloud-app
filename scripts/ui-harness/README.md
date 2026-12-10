@@ -354,9 +354,10 @@ node scripts/ui-harness/a11y.mjs --no-build --out scripts/ui-harness/out/a11y \
 
 Un escenario puede además comprobar algo y fallar si no se cumple (después de su
 captura, para que se vea): `lugares-mapa-encima` falla si algún punto del mapa de
-Lugares queda por encima de «Ajustes» o de Actividad superpuesta (a 900 px), y
+Lugares queda por encima de «Ajustes» o de Actividad superpuesta (a 900 px),
 `transferencias-sesion-caducada`, si el diálogo de login se abre solo al pausarse la
-cola por la sesión.
+cola por la sesión, y `sesion-web-caducada-sola`, si se abre solo cuando el `status`
+que manda el backend para mantener viva la sesión la encuentra caducada.
 
 ## Comprobaciones de accesibilidad (`a11y.mjs`)
 

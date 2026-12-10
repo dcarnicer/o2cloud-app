@@ -1095,14 +1095,17 @@ function loginChoice(): ServiceId {
   return value && SERVICES.includes(value) && !$("#login-service").classList.contains("hidden") ? value : "o2";
 }
 
-/** The login dialog's title and help, for the service chosen. */
+/** The login dialog's title and help, for the service chosen. The login
+ * makes a web session, which the service ends after a while unused; the
+ * backend keeps it alive while the app is open (keep_alive.rs). As
+ * index.html has it for O2. */
 function renderLoginChoice() {
   const service = loginChoice();
   setText($("#login-service-name"), serviceName(service));
   $("#login-help").textContent =
     service === "movistar"
-      ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
-      : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. La sesión dura aproximadamente 24 horas.";
+      ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
+      : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. O2 cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.";
 }
 
 function showLoginModal() {
@@ -1387,6 +1390,8 @@ function renderSession() {
   // The content's empty state and the footer say it.
   renderListing();
   renderQueue();
+  // And Ajustes, if open: the session may change behind it (keep_alive.rs).
+  if (!$("#settings-modal").classList.contains("hidden")) renderSettingsSession();
 }
 
 function storageLabel(storage: StorageSpace): string {
@@ -9316,8 +9321,9 @@ async function refreshSession(prompt = true) {
     renews_silently: false,
     storage: null,
   });
+  let status: SessionStatus;
   try {
-    state.session = await invoke<SessionStatus>("get_session_status");
+    status = await invoke<SessionStatus>("get_session_status");
   } catch (error) {
     const message = String(error);
     // Not an ended session (`statusFailure`): said, without the login
@@ -9331,17 +9337,34 @@ async function refreshSession(prompt = true) {
       }
       return;
     }
-    state.session = loggedOut(message);
+    status = loggedOut(message);
   }
+  showSession(status, prompt);
+}
+
+/** What a `status` said of the session, on screen: the sidebar and the
+ * content (`renderSession`), and the login window closed if the session is
+ * usable, or opened if not and `prompt`. */
+function showSession(status: SessionStatus, prompt: boolean) {
+  state.session = status;
   statusErrorsSaid.answered();
-  if (noteService(state.session)) return;
+  if (noteService(status)) return;
   renderSession();
-  if (state.session.logged_in) {
+  if (status.logged_in) {
     hideLoginModal();
   } else if (prompt) {
     showLoginModal();
     setLoginStatus("Inicia sesión para acceder a tus archivos.");
   }
+}
+
+/** A `status` the backend sent to keep the web session alive found it
+ * ended (keep_alive.rs, `session-ended`): shown as `refreshSession(false)`
+ * would, without the login window. The next thing done asks for a login,
+ * as for any ended session. The services the CLI logs in to stay as known
+ * if the backend couldn't say them. */
+function sessionEnded(status: SessionStatus) {
+  showSession({ ...status, services: status.services?.length ? status.services : state.session?.services }, false);
 }
 
 // ---------- Actions ----------
@@ -12404,7 +12427,12 @@ function populateSettings() {
 
   // Asked again each time Ajustes opens (showSettings).
   renderFaces();
+  renderSettingsSession();
+}
 
+/** Ajustes › Sesión: the session as the last `status` said, and the button
+ * to log in or out. */
+function renderSettingsSession() {
   const sessionDetails = $("#settings-session");
   sessionDetails.replaceChildren();
   if (state.session?.logged_in) {
@@ -13519,6 +13547,9 @@ async function bootstrap() {
   await listen<ServiceId>("service-changed", (event) => {
     if (SERVICES.includes(event.payload)) reloadForService(event.payload);
   });
+  // The backend keeps a web session alive while the app is open; when a
+  // `status` it sent finds it ended, the window shows so (keep_alive.rs).
+  await listen<SessionStatus>("session-ended", (event) => sessionEnded(event.payload));
   await listen<{ stream: string; line: string }>("cli-log", (event) => {
     console.log(`[o2cloud:${event.payload.stream}] ${event.payload.line}`);
   });
