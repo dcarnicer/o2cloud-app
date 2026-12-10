@@ -542,6 +542,13 @@ export const scenarios = [
       await viewer(h, "IMG_2045.jpg");
       await h.shot();
       await h.axe("#viewer");
+      // En macOS el nombre empieza después de los botones de la ventana. Los de
+      // verdad son más anchos que los que dibuja el arnés: desde macOS 26 miden 14 pt
+      // y van cada 23 desde `trafficLightPosition` (x 20), así que acaban a 80.
+      if (h.variant.platform === "mac") {
+        const left = await h.page.evaluate(() => document.querySelector("#viewer-title").getBoundingClientRect().left);
+        if (left < 86) throw new Error(`El nombre de la foto empieza a ${left} px, junto a los botones de la ventana o debajo (acaban a 80)`);
+      }
     },
   },
   {

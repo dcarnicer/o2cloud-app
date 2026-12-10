@@ -1989,6 +1989,10 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       «Vaciar papelera» / «Cancelar», «Olvidar biblioteca» / «Cancelar»; y «Aceptar» en
       «Reparar» de una subida fallida sin nada que reparar. Esc y «Cancelar» no hacen
       nada; el botón de la acción, sí.
+- [ ] Visor de fotos y vídeos: el nombre empieza después de los botones de la ventana,
+      con aire, ni debajo ni pegado (desde macOS 26 son más anchos: acaban a 80 pt). Con
+      ⌘+ hasta el cajón, la barra de herramientas también empieza después de ellos; el
+      título de un pase con un nombre largo no llega a ellos.
 
 ## Cómo limpiar después de una prueba
 

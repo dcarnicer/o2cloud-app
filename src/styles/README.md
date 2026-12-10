@@ -92,7 +92,7 @@ Las escalas (las del prototipo):
 | Radios | `xs` 3 (miniaturas) · `sm` 5 (filas, lugares, menús) · `md` 6 (controles) · `lg` 8 (menús, avisos, listas) · `xl` 12 (diálogos, tarjetas) · `full` |
 | Duraciones | `fast` 120 · `normal` 200 · `ambient` 1200 ms |
 | Capas | `sticky` 10 · `sticky-over` 11 · `dropzone` 20 · `panel` 100 (Actividad encima) · `drawer-scrim` 150 · `drawer` 160 (el cajón) · `menu` 400 · `viewer` 500 · `slideshow` 550 · `modal` 600 · `toast` 700 |
-| Ventana | barra de herramientas 52 · barra de una vista 44 · barra de estado 36 · barra lateral 208 · cajón 240 · semáforos 78 (dividido por el zoom) · Actividad 320 |
+| Ventana | barra de herramientas 52 · barra de una vista 44 · barra de estado 36 · barra lateral 208 · cajón 240 · semáforos 86 (dividido por el zoom) · Actividad 320 |
 | Controles | alturas `sm` 24 (fila, panel, aviso) · `md` 28 (barra, campos, diálogos) · `lg` 32 (▶ del reproductor); radio `md` |
 | Lista | fila 28 · sangrado 10 · caja del icono o miniatura 20 (miniatura 20×15) |
 

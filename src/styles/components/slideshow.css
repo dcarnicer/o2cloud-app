@@ -28,6 +28,12 @@
   text-overflow: ellipsis;
 }
 
+/* macOS: a long name stops before the window's buttons, over its corner;
+   as far on the right, so that it stays centred. */
+:root[data-platform="mac"] .slideshow-title {
+  padding-inline: calc(var(--ui-traffic-lights-width) + var(--ui-space-1-5));
+}
+
 .slideshow-stage {
   position: relative;
   flex: 1;

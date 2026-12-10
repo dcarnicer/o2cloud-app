@@ -12840,7 +12840,8 @@ function applyPlatformChrome() {
   const fitTrafficLights = () => {
     const zoom = window.outerWidth > 0 && window.innerWidth > 0 ? window.outerWidth / window.innerWidth : 1;
     const scale = Math.min(4, Math.max(1, Math.round(zoom * 20) / 20));
-    document.documentElement.style.setProperty("--ui-traffic-lights-width", `${Math.ceil(78 / scale)}px`);
+    // --ui-traffic-lights-width (tokens/components.css), in points.
+    document.documentElement.style.setProperty("--ui-traffic-lights-width", `${Math.ceil(86 / scale)}px`);
   };
   fitTrafficLights();
   window.addEventListener("resize", fitTrafficLights);
