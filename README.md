@@ -39,14 +39,19 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
 
 ## What it does
 
-- **Files and folders.** Browse the account with thumbnails, sort by name, size,
-  date or when a file was added, and preview photos, videos and PDFs. Search a
+- **Inicio and Recientes.** The app opens on Inicio: the space used, folders
+  against O2's limit of 10,000, the trash, the latest files and what takes up
+  space. Recientes lists what was added last across the account.
+- **Files and folders.** Browse the account as a list or as icons, with
+  thumbnails; sort by name, size, date or when a file was added, and preview
+  photos, PDFs and videos (streamed from O2). Search a
   folder or the whole account. Download files or whole folders, rename, move,
   copy on O2's side (nothing is downloaded), and pin folders to the sidebar.
 - **Photos.** Cámara gathers what your phone syncs and what you upload from
-  Fotos in a grid by month, with a rail of years. O2's Momentos, Lugares (on a
-  map) and Personas (with faces; face recognition turned on or off from
-  Ajustes, with a warning before it deletes the people), and slideshows. On
+  Fotos in a grid by years, months or days. O2's Momentos, Lugares (on a map,
+  nearby places grouped) and Personas (with faces, which you can rename, merge
+  or correct in O2; face recognition turned on or off from Ajustes, with a
+  warning before it deletes the people), and slideshows. On
   macOS, upload straight from
   the Photos library, iCloud originals included, skipping what is already in O2.
 - **Music and documents.** Música by title, artist and album, with covers and a
@@ -73,7 +78,7 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
   so.
 - **Trash and links.** Papelera to restore, delete for good or empty O2's trash;
   public links to share a file or folder, and Enlaces compartidos to copy or
-  remove them.
+  remove them, one or several at a time.
 - **Keyboard and accessibility.** Every action from the keyboard (Shift+F10 for a
   row's menu, arrows in lists and grids, F6 between areas), names and
   announcements for screen readers, zoom, and light and dark themes measured
@@ -90,6 +95,10 @@ All made with invented data (no real account) by the
 [UI harness](scripts/ui-harness/README.md).
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/home.png" alt="Inicio: three cards with the space used (201 GB of 500 GB), folders (31 of 10,000, three of them in the trash) and the trash (3.4 GB, 15 items); below, the eight latest files with where they are and when they were added, and what takes up space: videos, documents, photos and music, each with its size and a bar"><br><sub><b>Inicio:</b> where the app opens.</sub></td>
+    <td width="50%"><img src="docs/screenshots/recent.png" alt="Recientes: the files added last across the account, newest first, with their location, size, date and when they were added"><br><sub><b>Recientes:</b> what was added last, wherever it is.</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/activity.png" alt="The Actividad panel beside the account's root: four items that need attention, each with its message and one button (Elegir…, Reintentar, Reparar…), then two transfers in progress with their speed and time left, and five uploads in the queue"><br><sub><b>Actividad:</b> what needs you first, then what is running.</sub></td>
     <td width="50%"><img src="docs/screenshots/camera.png" alt="Cámara as a photo grid grouped by month: three photos on their way from Fotos, one of them at 60 %, then November and October 2026, with videos showing their length and a rail of years on the right"><br><sub><b>Cámara:</b> your phone's photos, by month.</sub></td>
@@ -207,7 +216,9 @@ shared-library layer on top of it.
 Thanks also for the quick fixes and the detailed work on 0.10–1.2, for the
 labels and media commands that power the photo and music views, and for
 answering the performance, split-upload and conflict issues that shaped this
-client.
+client. And for [PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4), where
+most of what is new in Cúmulo 1.2 comes from: Inicio and Recientes, editing
+people, the map of places, links to files, videos in the viewer and more.
 
 Issues and pull requests are welcome: see
 [development.md](docs/development.md#contributing).

@@ -2,6 +2,63 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.2.0
+
+Most of what's new comes from
+[PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4) by
+[Daniel Pérez Fernández](https://github.com/danielperez9430), the CLI's
+author. It was built on 0.5.6 and couldn't be merged into Cúmulo, so its
+features were redone on Cúmulo's code and design, with his credit on each
+commit.
+
+- **Inicio and Recientes.** The app opens on Inicio: the space used, folders
+  against O2's limit of 10,000, the trash, the latest files and what takes up
+  space. Recientes lists what was added last across the account, with
+  «Mostrar en su carpeta».
+- **People you can edit in O2.** Rename a person, «Es la misma persona
+  que…», «Es otra persona…», «No es esta persona» and «Usar como foto
+  principal».
+- **Lugares on a map**, with nearby places grouped, a cover and the number of
+  photos, a card with «Ver fotos» and «Ver como pase», and «Ver todos».
+- **Links to files**, not only folders, in Enlaces compartidos, with multiple
+  selection.
+- **Videos in the viewer**, streamed from O2 without saving anything to disk.
+- **Papelera** says what it is doing, what failed and why, and warns about
+  what is in its last days; files go to the trash in batches of 200.
+- **List or Icons** in any folder; Cámara by years, months or days.
+- **Ajustes:** Automatic, Light or Dark theme; the cache, with «Vaciar
+  caché»; listen to the slideshow music; speed limits as plain numbers.
+- **Faster:** a checked session is trusted for 45 s, and Momentos, Lugares,
+  Personas and Documentos are kept for 90 s, per service; the filter waits
+  until you stop typing.
+- Notices show their time left and «Ver detalles», empty columns are hidden,
+  empty views say what to do, and logging out leaves nothing of the account
+  behind.
+- **CLI 2.5.0**, bundled and required. Everything the app names by its ID now
+  says what it is (`file:<id>`, `folder:<id>`, `link:<id>`;
+  [o2cloud-cli#108](https://github.com/danielperez9430/o2cloud-cli/issues/108)).
+  Up to CLI 2.4 a number was looked up as a folder before a file, so
+  deleting, moving, renaming, copying, sharing or downloading a file whose ID
+  was also a folder's acted on the folder (this already happened in 1.1).
+  Also with 2.5.0: a folder that only partly goes to the trash says what it
+  took; a session the CLI can't read (a locked keychain, a damaged session
+  file) is shown as such, without the login window, and the queue pauses
+  with that reason instead of failing every job; `.tmp` files, names that
+  start with a dot and Movistar Cloud's upload limit (`MED-1048`) are
+  explained in Spanish; and the CLI no longer sends its `validationkey` to a
+  redirect.
+- **Fixes.** «Mostrar en su carpeta» could open a folder with an old saved
+  listing that lacked the file (a folder made with «Nueva carpeta» was kept
+  twice, and one copy never refreshed): the folder is listed again and the
+  file selected. «Mover a…» and «Copiar a…» open in the folder you are in,
+  show folders by their current name and never offer the folder being moved.
+  Native confirmations say in Spanish what they do instead of «OK» and
+  «Cancel». The viewer's title no longer sits under the window buttons of
+  macOS 26 and later. Counts agree with their number («1 elemento borrado»).
+
+Coming from 1.1.0? That's all. Coming from 1.0.x? 1.1.0 below applies too.
+Coming from 0.5.x? Everything below, from 1.0.0, applies too.
+
 ## 1.1.0
 
 - **Movistar Cloud, experimental.** With CLI 2.3.0, Cúmulo can sign in to
@@ -26,7 +83,7 @@
   with the next command once it expires: the app no longer pauses the queue or
   asks you to log in for it, and Ajustes says «Se renueva sola». Only if the
   renewal fails does it ask for a login.
-- **CLI 2.5.0**, bundled and required (it brings Movistar Cloud and `faces`).
+- **CLI 2.3.0**, bundled and required (it brings Movistar Cloud and `faces`).
 
 Coming from 1.0.0? 1.0.1 below applies too. Coming from 0.5.x? Everything
 below, from 1.0.0, applies too.
@@ -109,7 +166,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.5.0 since 1.1.0). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.5.0 since 1.2.0). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -179,9 +236,10 @@ open them:
 The CLI, its O2 API implementation and the file-splitting logic come from
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), created by
 [Daniel Pérez Fernández (@danielperez9430)](https://github.com/danielperez9430)
-and released under the MIT license. Cúmulo is an independent GUI layer and is
-not affiliated with Telefónica, O2 or Movistar. O2 Cloud and Movistar Cloud
-are trademarks of Telefónica.
+and released under the MIT license; most of 1.2.0's new features come from
+his [PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4). Cúmulo is an
+independent GUI layer and is not affiliated with Telefónica, O2 or Movistar.
+O2 Cloud and Movistar Cloud are trademarks of Telefónica.
 
 See
 [THIRD_PARTY_NOTICES.md](https://github.com/dcarnicer/o2cloud-app/blob/main/THIRD_PARTY_NOTICES.md)

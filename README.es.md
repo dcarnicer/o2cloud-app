@@ -40,16 +40,20 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
 
 ## Qué hace
 
-- **Archivos y carpetas.** Recorre la cuenta con miniaturas, ordena por nombre,
-  tamaño, fecha o cuándo se añadió cada archivo, y previsualiza fotos, vídeos y
-  PDF. Busca en una carpeta o en toda la cuenta. Descarga archivos o carpetas
+- **Inicio y Recientes.** La app se abre en Inicio: el espacio usado, las
+  carpetas frente al límite de 10.000 de O2, la papelera, lo último y qué ocupa
+  espacio. Recientes muestra lo último que se ha añadido en toda la cuenta.
+- **Archivos y carpetas.** Recorre la cuenta en lista o en iconos, con
+  miniaturas; ordena por nombre, tamaño, fecha o cuándo se añadió cada archivo,
+  y previsualiza fotos, PDF y vídeos (en streaming desde O2). Busca en una carpeta o en toda la cuenta. Descarga archivos o carpetas
   enteras, renombra, mueve, copia dentro de O2 (sin descargar nada) y fija
   carpetas en la barra lateral.
 - **Fotos.** Cámara junta lo que sincroniza el móvil y lo que subes desde Fotos
-  en una cuadrícula por meses, con un raíl de años. Los Momentos, Lugares (en
-  un mapa) y Personas (con caras; el reconocimiento de caras se activa o
-  desactiva en Ajustes, con un aviso antes de que borre las personas) de O2, y
-  pases de fotos. En macOS, sube
+  en una cuadrícula por años, meses o días. Los Momentos, Lugares (en un mapa,
+  con los lugares cercanos agrupados) y Personas (con caras, a las que puedes
+  cambiar el nombre, juntar o corregir en O2; el reconocimiento de caras se
+  activa o desactiva en Ajustes, con un aviso antes de que borre las personas)
+  de O2, y pases de fotos. En macOS, sube
   directamente desde la fototeca, también los originales que solo están en
   iCloud, sin repetir lo que ya está en O2.
 - **Música y documentos.** Música por título, artista y álbum, con portadas y un
@@ -78,7 +82,8 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
   dices.
 - **Papelera y enlaces.** Papelera para restaurar, borrar para siempre o vaciar
   la papelera de O2; enlaces públicos para compartir un archivo o una carpeta, y
-  Enlaces compartidos para copiarlos o quitarlos.
+  Enlaces compartidos para copiarlos o quitarlos, de uno en uno o varios a la
+  vez.
 - **Teclado y accesibilidad.** Todo se puede hacer con el teclado (Mayús+F10
   para el menú de una fila, flechas en listas y cuadrículas, F6 entre zonas),
   con nombres y avisos para lectores de pantalla, zoom, y temas claro y oscuro
@@ -96,6 +101,10 @@ Todas hechas con datos inventados (ninguna cuenta real) por el
 [arnés de la interfaz](scripts/ui-harness/README.md).
 
 <table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/home.png" alt="Inicio: tres tarjetas con el espacio usado (201 GB de 500 GB), las carpetas (31 de 10.000, tres de ellas en la papelera) y la papelera (3,4 GB, 15 elementos); debajo, los ocho últimos archivos con dónde están y cuándo se añadieron, y qué ocupa espacio: vídeos, documentos, fotos y música, cada uno con su tamaño y una barra"><br><sub><b>Inicio:</b> donde se abre la app.</sub></td>
+    <td width="50%"><img src="docs/screenshots/recent.png" alt="Recientes: los últimos archivos añadidos en toda la cuenta, lo más nuevo primero, con su ubicación, tamaño, fecha y cuándo se añadieron"><br><sub><b>Recientes:</b> lo último que se ha añadido, esté donde esté.</sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/activity.png" alt="El panel Actividad junto a la raíz de la cuenta: cuatro elementos que necesitan atención, cada uno con su mensaje y un botón (Elegir…, Reintentar, Reparar…), después dos transferencias en curso con su velocidad y el tiempo que falta, y cinco subidas en cola"><br><sub><b>Actividad:</b> primero lo que te necesita, después lo que está en marcha.</sub></td>
     <td width="50%"><img src="docs/screenshots/camera.png" alt="Cámara como cuadrícula de fotos por meses: tres fotos camino de O2 desde Fotos, una al 60 %, y después noviembre y octubre de 2026, con la duración de los vídeos y el raíl de años a la derecha"><br><sub><b>Cámara:</b> las fotos del móvil, por meses.</sub></td>
@@ -222,7 +231,10 @@ verificación, Fotos y biblioteca compartida que va encima.
 Gracias también por los arreglos rápidos y el trabajo detallado de la 0.10 a la
 1.2, por los comandos de etiquetas y multimedia en los que se apoyan las vistas
 de fotos y música, y por atender las incidencias de rendimiento, subidas en
-partes y conflictos que han dado forma a este cliente.
+partes y conflictos que han dado forma a este cliente. Y por la
+[PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4), de la que viene casi
+todo lo nuevo de Cúmulo 1.2: Inicio y Recientes, editar personas, el mapa de
+lugares, los enlaces a archivos, los vídeos en el visor y más.
 
 Los issues y los pull requests son bienvenidos: mira
 [development.md](docs/development.md#contributing).

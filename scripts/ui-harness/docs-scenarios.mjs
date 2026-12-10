@@ -50,6 +50,9 @@ export const scenarios = [
       await h.shot();
     },
   },
+  // The app opens on Inicio (1.2.0).
+  reuse("inicio", { name: "home" }),
+  reuse("recientes", { name: "recent" }),
   reuse("transferencias", { name: "activity" }),
   reuse("camara-cuadricula", { name: "camera" }),
   // Seis caras en una ventana de 1280 dejan casi todo en blanco: la ventana

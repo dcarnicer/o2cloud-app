@@ -34,15 +34,24 @@ diseño de Cúmulo, con su crédito en cada commit
   que borrar, mover, renombrar, copiar, compartir o descargar un archivo cuyo
   ID tuviera también una carpeta actuaba sobre la carpeta (ya pasaba en la
   1.1). Con él: una carpeta que va a la papelera solo en parte dice qué se
-  llevó; una sesión que el CLI no puede leer se dice, sin pedir entrar ni
-  pausar la cola; los `.tmp`, los nombres que empiezan por un punto y el
+  llevó; una sesión que el CLI no puede leer (llavero bloqueado, archivo
+  dañado) se dice, sin la ventana de entrar, y la cola se pausa por eso en
+  vez de fallar cada trabajo; los `.tmp`, los nombres que empiezan por un punto y el
   límite de subidas de Movistar Cloud (`MED-1048`) se explican en español; y
   la corrección del `Referer` (el CLI ya no manda la `validationkey` a una
   redirección).
+- **Arreglos de la prueba con la cuenta real (10 dic):** «Mostrar en su
+  carpeta» ya no abre un listado guardado viejo sin el archivo (una carpeta
+  hecha con «Nueva carpeta» se guardaba dos veces y una no se renovaba);
+  «Mover a…» y «Copiar a…» se abren donde estás, con los nombres de ahora y
+  sin ofrecer lo que se mueve; las confirmaciones nativas, en castellano; el
+  título del visor, fuera de los botones de la ventana; y los números
+  concuerdan («1 elemento borrado»).
 
 Antes de publicarla:
 
-- Que el dueño la pruebe en `tauri dev` con su cuenta (`PENDING_TESTS.md` §40).
+- Comprobar en `tauri dev` con la cuenta real los arreglos del 10 dic
+  (`PENDING_TESTS.md` §40, sus dos últimos grupos).
 
 ## Ahora: Cúmulo 1.1.0, publicada (9 dic 2026)
 
