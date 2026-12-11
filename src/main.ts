@@ -12867,7 +12867,9 @@ async function notifyAppUpdate() {
  */
 async function installAppUpdate() {
   const update = pendingAppUpdate;
-  if (!update) return;
+  // One at a time: pressed again while this one pauses the queue or
+  // downloads, it would pause and install a second time.
+  if (!update || updatingApp) return;
   const result = $("#app-update-result");
   if (operationsRunning()) {
     result.textContent =
@@ -12878,6 +12880,11 @@ async function installAppUpdate() {
   // Windows the installer ends the app without a word to the CLI).
   const paused = queuePaused === null;
   updatingApp = true;
+  // Said at once: pausing the queue takes over a second, with nothing to
+  // see and the button still there to press.
+  const button = $("#settings-install-app-update") as HTMLButtonElement;
+  button.disabled = true;
+  result.textContent = `Descargando ${update.version}…`;
   const resumeQueue = () => {
     updatingApp = false;
     if (!paused) return;
@@ -12892,17 +12899,15 @@ async function installAppUpdate() {
       updatingApp = false;
       localStorage.removeItem(RESUME_AFTER_UPDATE);
       result.textContent = `No se pudo pausar la cola: ${String(error)}`;
+      button.disabled = false;
       return;
     }
     // Let the stopped CLI exit.
     await new Promise((resolve) => window.setTimeout(resolve, 1000));
   }
-  const button = $("#settings-install-app-update") as HTMLButtonElement;
-  button.disabled = true;
   dismissAppUpdateNotice?.();
   let total = 0;
   let received = 0;
-  result.textContent = `Descargando ${update.version}…`;
   try {
     await update.downloadAndInstall((event) => {
       if (event.event === "Started") {
