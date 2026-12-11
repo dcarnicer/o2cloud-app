@@ -3096,6 +3096,9 @@ pub struct UploadSummary {
     pub skipped: u64,
     /// Left out of a folder because O2 never takes them (`o2_refuses`).
     pub left_out: u64,
+    /// Symbolic links in a folder (uploaded as it is, or as a .zip), which
+    /// aren't followed: what they point at didn't go up.
+    pub links: u64,
     pub failed: Vec<String>,
     /// Files O2 already has with the same name and another size (`local`,
     /// `name`, `size`, `modified`, and the cloud's copy in `cloud`, the
@@ -3330,6 +3333,8 @@ struct FolderScan {
     /// Files it leaves out because O2 never takes them (`o2_refuses`),
     /// there or in a folder below.
     left_out: u64,
+    /// Symbolic links it passes over: it follows none.
+    links: u64,
     /// The folders below `root` it walks into.
     folders: u64,
     /// Their paths.
@@ -3369,6 +3374,8 @@ fn scan_folder(root: &Path) -> FolderScan {
                     break;
                 }
             }
+        } else if entry.file_type().is_symlink() {
+            scan.links += 1;
         }
     }
     scan
@@ -3394,6 +3401,18 @@ fn left_out_note(left_out: u64) -> String {
         "No se han subido {files} que {cloud} no acepta: temporales .tmp y metadatos de \
          FrontPage (carpetas {FRONTPAGE_METADATA}). {cloud} {them} rechaza siempre."
     )
+}
+
+/// What a folder upload (or a folder's .zip) says of the symbolic links it
+/// didn't follow, on a line of its own as `left_out_note`.
+fn links_note(links: u64) -> String {
+    if links == 1 {
+        "No se ha seguido 1 enlace simbólico: aquello a lo que apunta no se ha subido.".into()
+    } else {
+        format!(
+            "No se han seguido {links} enlaces simbólicos: aquello a lo que apuntan no se ha subido."
+        )
+    }
 }
 
 /// A remote folder being uploaded into. `existing` is filled the first
@@ -3642,6 +3661,7 @@ async fn upload_paths(
         uploaded: 0,
         skipped: 0,
         left_out: 0,
+        links: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
@@ -3752,6 +3772,9 @@ async fn upload_paths(
         let scan = scan_folder(&path);
         let (files_in_folder, left_out) = (scan.files, scan.left_out);
         summary.left_out += left_out;
+        // The walk below passes over them; said at the end, with those.
+        let links = scan.links;
+        summary.links += links;
         // Folders with nothing to upload aren't created, if so set: they'd
         // only use up O2's limit of about 10,000.
         let empty_folders = if skip_empty {
@@ -3955,13 +3978,14 @@ async fn upload_paths(
             ));
         }
         let folder_failed = summary.failed.len() - failed_before;
-        let (phase, mut message) = if folder_failed == 0 && left_out > 0 {
+        let omitted = left_out + links;
+        let (phase, mut message) = if folder_failed == 0 && omitted > 0 {
             (
                 "done",
                 format!(
-                    "Carpeta completada ({folder_done} {}; {left_out} {})",
+                    "Carpeta completada ({folder_done} {}; {omitted} {})",
                     files_noun(folder_done),
-                    if left_out == 1 { "omitido" } else { "omitidos" }
+                    if omitted == 1 { "omitido" } else { "omitidos" }
                 ),
             )
         } else if folder_failed == 0 {
@@ -3994,6 +4018,9 @@ async fn upload_paths(
         };
         if left_out > 0 {
             message = format!("{message}\n{}", left_out_note(left_out));
+        }
+        if links > 0 {
+            message = format!("{message}\n{}", links_note(links));
         }
         if empty_folders > 0 {
             message = format!(
@@ -4121,6 +4148,7 @@ async fn upload_photos(
         uploaded: 0,
         skipped: 0,
         left_out: 0,
+        links: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
@@ -4758,6 +4786,9 @@ async fn upload_zip_job(
             ..Outcome::default()
         })
     };
+    // The links the zip leaves out, for its row to say (known when it is
+    // made, not of one kept from an earlier try).
+    let mut links = 0;
     if !zip_path.exists() {
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         let row = {
@@ -4788,6 +4819,7 @@ async fn upload_zip_job(
             Ok(plan) => plan,
             Err(err) => return missing().ok_or(err),
         };
+        links = plan.links;
         // The zip is made on this disk, about as big as the folder.
         const MARGIN: u64 = 512 * 1024 * 1024;
         if let Some(free) = zipper::free_space(&work)
@@ -4871,6 +4903,7 @@ async fn upload_zip_job(
         conflict.local = dir.to_string_lossy().to_string();
         conflict.zip = true;
     }
+    summary.links = links;
     if summary.failed.is_empty() && summary.conflicts.is_empty() {
         let _ = std::fs::remove_dir_all(&work);
     }
@@ -4920,13 +4953,19 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
         } else {
             format!("{which}: elige qué hacer")
         }
-    } else if summary.left_out > 0 {
-        format!(
-            "Subido; {} {}\n{}",
-            summary.left_out,
-            if summary.left_out == 1 { "omitido" } else { "omitidos" },
-            left_out_note(summary.left_out)
-        )
+    } else if summary.left_out + summary.links > 0 {
+        let omitted = summary.left_out + summary.links;
+        let mut message = format!(
+            "Subido; {omitted} {}",
+            if omitted == 1 { "omitido" } else { "omitidos" }
+        );
+        if summary.left_out > 0 {
+            message = format!("{message}\n{}", left_out_note(summary.left_out));
+        }
+        if summary.links > 0 {
+            message = format!("{message}\n{}", links_note(summary.links));
+        }
+        message
     } else if summary.uploaded == 0 && summary.skipped > 0 {
         "Ya estaba en O2".to_string()
     } else {
@@ -9471,6 +9510,26 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn counts_the_links_a_folder_upload_passes_over() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("o2-links-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(root.join("a/1.jpg"), "x").unwrap();
+        // To a file, to a folder, to nothing; and a hidden one.
+        symlink(root.join("a/1.jpg"), root.join("2.jpg")).unwrap();
+        symlink(root.join("a"), root.join("b")).unwrap();
+        symlink(root.join("no-esta"), root.join("c")).unwrap();
+        symlink(root.join("a/1.jpg"), root.join(".d")).unwrap();
+        let scan = scan_folder(&root);
+        // None is followed (the file isn't sent twice, nor «b» walked
+        // into), and those in sight are counted.
+        assert_eq!((scan.files, scan.left_out, scan.links), (1, 0, 3), "{scan:?}");
+        assert_eq!(scan.dirs, [root.join("a")]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn counts_the_folders_an_upload_would_create() {
         let root = PathBuf::from("/Volumes/X/pueblo");
@@ -9622,6 +9681,7 @@ mod tests {
             uploaded: 3,
             skipped: 0,
             left_out,
+            links: 0,
             failed,
             conflicts: Vec::new(),
             library_warning: None,
@@ -9644,6 +9704,30 @@ mod tests {
         let failed = upload_outcome(summary(2, vec!["a: boom".into()]));
         assert!(!failed.ok);
         assert_eq!(failed.message, "a: boom");
+        // The links it didn't follow (a folder's, or its .zip's) are said
+        // too, with the rest and on a line of their own.
+        let links = upload_outcome(UploadSummary {
+            links: 2,
+            ..summary(0, Vec::new())
+        });
+        assert!(links.ok);
+        assert_eq!(
+            links.message,
+            "Subido; 2 omitidos\nNo se han seguido 2 enlaces simbólicos: aquello a lo que apuntan \
+             no se ha subido."
+        );
+        let both = upload_outcome(UploadSummary {
+            links: 1,
+            ..summary(2, Vec::new())
+        });
+        assert!(both.message.starts_with("Subido; 3 omitidos\nNo se han subido 2 archivos"), "{}", both.message);
+        assert!(
+            both.message.ends_with(
+                "\nNo se ha seguido 1 enlace simbólico: aquello a lo que apunta no se ha subido."
+            ),
+            "{}",
+            both.message
+        );
     }
 
     #[test]
