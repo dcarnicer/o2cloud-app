@@ -571,16 +571,19 @@ doesn't choose where the session goes; the CLI does.
   is always a web one, and with fewer `status` runs a window left open sent
   nothing, so the next thing done asked for an SMS code again. Now the app
   notes when each CLI run that talked to the service ends (any command, the
-  queue's and the library's too; not one that failed on the network), and
+  queue's and the library's too; only one whose exit shows the service
+  answered: not one that failed on the network, or was killed), and
   once a minute, if it knows a web session that is logged in and nothing has
   used it for 20 minutes (`keep_alive::KEEP_ALIVE_AFTER`), it sends the
   same `status` as ever, whose requests (the account's role, then its
   storage) are real use of the session; it renews nothing. Never during a
   login or a logout, for a session that renews itself, or with a CLI the
   app can't use; and one at a time. One that fails on the network says
-  nothing and is sent again a minute later. One that finds the session
+  nothing and is sent again after a wait that doubles (2, 4, 8, 16, then 20
+  minutes). One that finds the session
   ended tells the window (`session-ended`), which shows it ended (the
-  sidebar, Ajustes) without the login dialog: the next thing done asks for
+  sidebar, Ajustes) without the login dialog, and none is sent again until a
+  login: the next thing done asks for
   a login, and a queued job meets the ended session as before. The time
   since is the wall clock's, so the first check after the Mac wakes counts
   the hours it slept, and finds out at once. Nothing can keep the session

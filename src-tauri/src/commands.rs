@@ -350,8 +350,9 @@ pub fn save_settings(
 }
 
 async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionStatus, String> {
+    let changes = app.state::<AppState>().session_watch.changes();
     let exit = run_session_status(app, path).await?;
-    take_session_status(app, exit)
+    take_session_status(app, exit, changes)
 }
 
 /// Run `status --json`: what `fetch_session_status` reads
@@ -368,19 +369,29 @@ pub(crate) async fn run_session_status(
 /// active again, its service, whether to trust it (`note_session_trust`)
 /// and what keeping it alive goes by (`AppState::session_watch`). A session
 /// the CLI can't read is no longer known there, so the keychain isn't asked
-/// again to keep it alive.
+/// again to keep it alive, and one that ended is known as not logged in.
+///
+/// `changes` is what `SessionWatch::changes` said before the run: if a
+/// login or a logout began or ended since, the status is of a session that
+/// may be gone, and is returned without noting anything.
 pub(crate) fn take_session_status(
     app: &AppHandle,
     exit: cli::CliExit,
+    changes: u64,
 ) -> Result<SessionStatus, String> {
     let state = app.state::<AppState>();
+    let stale = state.session_watch.changes() != changes;
     let status = match cli::envelope_of::<AccountItem, StatusSummary>(&exit)
         .and_then(Envelope::into_result)
     {
         Ok(status) => status,
         Err(error) => {
-            if crate::cli_schema::unreadable_session(&error) {
-                state.session_watch.forget();
+            if !stale {
+                if error == SESSION_EXPIRED {
+                    state.session_watch.ended();
+                } else if crate::cli_schema::unreadable_session(&error) {
+                    state.session_watch.forget();
+                }
             }
             return Err(error);
         }
@@ -390,6 +401,9 @@ pub(crate) fn take_session_status(
         exit.output.stdout,
         cli::session_ended_since_active(),
     );
+    if stale {
+        return Ok(status);
+    }
     if status.session.as_deref() == Some("active") {
         cli::note_session_active();
     }

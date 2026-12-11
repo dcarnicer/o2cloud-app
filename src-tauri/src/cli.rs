@@ -258,11 +258,18 @@ fn talks_to_service(args: &[String]) -> bool {
     )
 }
 
+/// Whether a run that ended with this exit code (none: a signal) shows the
+/// service answered it. One killed, stalled or dropped (`Err` before an
+/// exit), or that failed on the network, didn't reach it.
+fn service_answered(code: Option<i32>) -> bool {
+    code.is_some_and(|code| code != NETWORK_FAILED)
+}
+
 /// When the CLI's runs last used the session: when the last one that
 /// talked to the service ended (`talks_to_service`), and how many such runs
 /// are going now. Any run counts, the front's, the queue's and the
-/// library's, `status` included; one that failed on the network
-/// (`NETWORK_FAILED`) doesn't. The app keeps a web session alive by it
+/// library's, `status` included; one that didn't reach the service
+/// (`service_answered`) doesn't. The app keeps a web session alive by it
 /// (`keep_alive`).
 ///
 /// In wall-clock time (`SystemTime`), not `Instant`: on macOS an `Instant`
@@ -282,7 +289,7 @@ impl CliActivity {
         self.running += 1;
     }
 
-    /// A run ended at `now`; `used` unless it failed on the network.
+    /// A run ended at `now`; `used` if the service answered it.
     fn ended(&mut self, now: std::time::SystemTime, used: bool) {
         self.running = self.running.saturating_sub(1);
         if used {
@@ -312,16 +319,19 @@ fn with_activity<T>(f: impl FnOnce(&mut CliActivity) -> T) -> T {
 }
 
 /// When a CLI run last used the session (see `CliActivity`).
-pub fn session_last_used() -> std::time::SystemTime {
-    with_activity(|activity| activity.last_used(std::time::SystemTime::now()))
+///
+/// `now` is the instant the caller compares it with: read apart, a run that
+/// went on between the two readings would be "used after now".
+pub fn session_last_used(now: std::time::SystemTime) -> std::time::SystemTime {
+    with_activity(|activity| activity.last_used(now))
 }
 
 /// A run of the CLI that talks to the service, noted in `CLI_ACTIVITY`
 /// while it lasts and when it ends, however it ends (a kill, the login
-/// window, an error): as having used the session unless it failed on the
-/// network.
+/// window, an error): as having used the session only if it ended with an
+/// exit that proves the service answered (`service_answered`).
 struct ServiceRun {
-    network_failed: bool,
+    answered: bool,
 }
 
 impl ServiceRun {
@@ -331,16 +341,13 @@ impl ServiceRun {
             return None;
         }
         with_activity(CliActivity::started);
-        Some(Self {
-            network_failed: false,
-        })
+        Some(Self { answered: false })
     }
 }
 
 impl Drop for ServiceRun {
     fn drop(&mut self) {
-        let used = !self.network_failed;
-        with_activity(|activity| activity.ended(std::time::SystemTime::now(), used));
+        with_activity(|activity| activity.ended(std::time::SystemTime::now(), self.answered));
     }
 }
 
@@ -1412,10 +1419,10 @@ async fn run_inner(
         }
         return Err(SESSION_EXPIRED.into());
     }
-    if status.code() == Some(NETWORK_FAILED)
+    if service_answered(status.code())
         && let Some(run) = service_run.as_mut()
     {
-        run.network_failed = true;
+        run.answered = true;
     }
     let stdout = drain_stream(out_task).await?;
     let stderr = drain_stream(err_task).await?;
@@ -1839,6 +1846,16 @@ mod tests {
     }
 
     #[test]
+    fn only_an_exit_that_shows_the_service_answered_is_a_use() {
+        assert!(service_answered(Some(0)));
+        // An error the service gave: it answered.
+        assert!(service_answered(Some(4)) && service_answered(Some(1)));
+        // The network failed, or a signal ended it (a kill, a stall).
+        assert!(!service_answered(Some(NETWORK_FAILED)));
+        assert!(!service_answered(None));
+    }
+
+    #[test]
     fn notes_when_a_run_last_used_the_session() {
         let start = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let later = |secs| start + Duration::from_secs(secs);
@@ -1858,6 +1875,20 @@ mod tests {
         assert_eq!(activity.last_used(later(5100)), later(5100));
         activity.ended(later(5200), false);
         assert_eq!(activity.last_used(later(6000)), later(3600));
+        // With a run going, read at the instant the caller compares with,
+        // it is never after it: no `status` is sent over a run.
+        activity.started();
+        let known = Some(crate::keep_alive::KnownSession {
+            logged_in: true,
+            renews_silently: false,
+        });
+        assert!(!crate::keep_alive::status_due(
+            later(9000),
+            activity.last_used(later(9000)),
+            known,
+            false
+        ));
+        activity.ended(later(9001), true);
 
         // What talks to the service: every command on the account, `status`
         // and `login` too; not what only looks at the CLI or local files.
