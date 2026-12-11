@@ -14,6 +14,7 @@ import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { shareKey, trashKey } from "./row-keys";
@@ -13435,17 +13436,22 @@ function onKeyDown(event: KeyboardEvent) {
     moveSelection(steps[key], event.shiftKey);
   } else if (!mod && key === " ") {
     // Space: a preview, as Quick Look; with the list focused, never a scroll.
+    // On a button or another control the focus is on, it is the control's,
+    // as Intro (above). A row's checkbox and buttons are their row's: they
+    // aren't Tab stops.
     const row = target?.closest<HTMLTableRowElement>("#file-list tr.row, .photo-grid__cell");
+    const control = target?.closest("button, a[href], [role=button], select, input");
+    const on: ListSpaceTarget =
+      control && !row ? "control" : row || target?.id === "table-wrap" || target?.id === "content" ? "list" : "other";
     const focused = focusedEntry(target);
     const files =
       focused?.kind === "file" && !state.selected.has(focused.key)
         ? [focused]
         : selectedEntries().filter((e): e is FileEntry => e.kind === "file");
-    if (row || target?.id === "table-wrap" || target?.id === "content") event.preventDefault();
-    if (files.length === 1 && previewable(files[0].file)) {
-      event.preventDefault();
-      openViewer(files[0].file);
-    }
+    const action = listSpace(on, files.length === 1 && previewable(files[0].file));
+    if (action === "own") return;
+    event.preventDefault();
+    if (action === "preview") openViewer(files[0].file);
   }
 }
 
