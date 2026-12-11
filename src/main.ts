@@ -10488,10 +10488,14 @@ function matchPhotoAssets(assets: PhotoAsset[]) {
 
 async function loadMorePhotos() {
   if (state.photos.loading || !state.photos.truncated) return;
+  // A filter changed meanwhile asks for another list (loadPhotos): this
+  // page is then of the one before, and what is loading is the new one.
+  const seq = photosSeq;
   state.photos.loading = true;
   renderPhotos();
   try {
     const list = await invoke<PhotoList>("photos_list", photoListArgs(state.photos.assets.length));
+    if (seq !== photosSeq) return;
     state.photos.assets.push(...list.assets);
     state.photos.total = list.total;
     state.photos.truncated = list.truncated;
@@ -10500,6 +10504,7 @@ async function loadMorePhotos() {
     renderPhotos();
     matchPhotoAssets(list.assets);
   } catch (error) {
+    if (seq !== photosSeq) return;
     state.photos.loading = false;
     renderPhotos();
     reportError(error);
