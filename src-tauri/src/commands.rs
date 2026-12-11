@@ -4890,6 +4890,14 @@ fn local_work_shared(jobs: &[crate::queue::Job], gone: &crate::queue::Job) -> bo
         })
 }
 
+/// Whether an upload that ended as `summary` waits for its disk: something
+/// of it failed, and its path isn't `there` now (the disk went away
+/// halfway). One that all went up is done, whatever became of its file
+/// since: waiting, it would say it can't find it, and go again once back.
+fn waits_for_disk(summary: &UploadSummary, there: bool) -> bool {
+    !there && !summary.failed.is_empty()
+}
+
 fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
     let conflicts = summary.conflicts.len();
     let message = if let Some(first) = summary.failed.first() {
@@ -5056,7 +5064,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 )
                 .await?;
                 // The disk went away meanwhile: wait for it.
-                if !Path::new(path).exists() {
+                if waits_for_disk(&summary, Path::new(path).exists()) {
                     return Ok(Outcome {
                         missing: true,
                         ..Outcome::default()
@@ -9641,6 +9649,11 @@ mod tests {
         let failed = upload_outcome(summary(2, vec!["a: boom".into()]));
         assert!(!failed.ok);
         assert_eq!(failed.message, "a: boom");
+        // All of it up: done, though its file has gone from the disk since.
+        // Only one that failed with its disk away waits for it.
+        assert!(!waits_for_disk(&summary(0, Vec::new()), false));
+        assert!(waits_for_disk(&summary(0, vec!["a: boom".into()]), false));
+        assert!(!waits_for_disk(&summary(0, vec!["a: boom".into()]), true));
     }
 
     #[test]
