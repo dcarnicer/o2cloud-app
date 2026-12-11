@@ -14,8 +14,10 @@ import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { afterFailure } from "./player";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
+import { transferVerb } from "./activity";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
@@ -1387,11 +1389,24 @@ function manageDialogFocus() {
  * Ajustes › Sesión and in the space used's tooltip. */
 function renderSession() {
   document.body.dataset.session = state.session?.logged_in ? "in" : "out";
+  // The space used and Papelera's count were the session's: they go with
+  // it, and a login asks for them again.
+  if (!state.session?.logged_in) {
+    $("#quota").classList.add("hidden");
+    if (trashCount !== null) {
+      trashCount = null;
+      renderPlaces();
+    }
+  }
   // The content's empty state and the footer say it.
   renderListing();
   renderQueue();
   // And Ajustes, if open: the session may change behind it (keep_alive.rs).
-  if (!$("#settings-modal").classList.contains("hidden")) renderSettingsSession();
+  // Its switch for Personas is off without one.
+  if (!$("#settings-modal").classList.contains("hidden")) {
+    renderSettingsSession();
+    renderFaces();
+  }
 }
 
 function storageLabel(storage: StorageSpace): string {
@@ -1427,6 +1442,11 @@ async function refreshQuota() {
       .join(" · ");
   } catch {
     box.classList.add("hidden");
+    // Inicio's cards say so, unless they have what it said before.
+    if (!homeState.quota) {
+      homeState.quota = null;
+      if (currentCrumb().virtual === HOME.virtual) renderHome();
+    }
   }
 }
 
@@ -1917,7 +1937,7 @@ function announce(text: string) {
   window.setTimeout(() => (region.textContent = text), 50);
 }
 
-/** How many items Papelera has, for the sidebar. */
+/** How many items Papelera has, for the sidebar and Inicio's card. */
 let trashCountSeq = 0;
 async function refreshTrashCount() {
   if (!state.session?.logged_in) return;
@@ -1927,6 +1947,7 @@ async function refreshTrashCount() {
     if (seq !== trashCountSeq) return;
     trashCount = listing.items.length;
     renderPlaces();
+    if (currentCrumb().virtual === HOME.virtual) renderHomeCards();
   } catch {
     // The sidebar shows no count.
   }
@@ -2216,6 +2237,9 @@ function activeSort(): { key: SortKey; dir: 1 | -1 } {
 
 function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
   const kind = tableKind();
+  // An album keeps its songs' order (by track number): its headers sort
+  // nothing, and the folders' order isn't theirs to change.
+  if (kind === "album") return;
   if (kind === "music") {
     viewSorts.music = sort;
     saveSort(MUSIC_SORT_STORAGE, sort);
@@ -4593,11 +4617,12 @@ function renderLabelViews() {
   // Nothing goes into a moment or place (O2 makes them). Música and
   // Documentos take uploads: they go to O2 Cloud's root, and O2 files them
   // there by their kind. Nor does anything go into Papelera or Enlaces:
-  // Papelera can be emptied.
+  // Papelera can be emptied. Nor into a search's results, which are no
+  // folder: «Subir» there would send to the root.
   const ownTable = view === TRASH_VIEW || view === SHARES_VIEW;
   $("#upload-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || ownTable,
+    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || view.startsWith(SEARCH) || ownTable,
   );
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
@@ -4678,8 +4703,9 @@ function renderCards() {
 // its place.
 
 const homeState = {
-  /** The space, as `get_quota` said it last (Espacio and Papelera). */
-  quota: null as StorageSpace | null,
+  /** The space, as `get_quota` said it last (Espacio and Papelera):
+   * undefined until it does; null if it couldn't. */
+  quota: undefined as StorageSpace | null | undefined,
   /** What `du` said of the folders: undefined until it does; null if it
    * couldn't (`foldersError`). */
   folders: undefined as FolderLimit | null | undefined,
@@ -4752,8 +4778,14 @@ function renderHomeCards() {
   const percent = quota && limited ? (quota.used / quota.quota) * 100 : null;
   setHomeCard(
     "space",
-    quota ? formatSize(quota.used) : null,
-    quota ? (limited ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado` : "Sin límite de espacio") : "",
+    quota === undefined ? null : quota ? formatSize(quota.used) : "—",
+    !quota
+      ? quota === null
+        ? "No se ha podido leer."
+        : ""
+      : limited
+        ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado`
+        : "Sin límite de espacio",
     percent,
   );
 
@@ -4784,10 +4816,22 @@ function renderHomeCards() {
 
   const items = trashCount;
   const trashed = quota?.softdeleted ?? 0;
+  // The space couldn't be read: Papelera says what its count does or,
+  // without that either, that it couldn't.
+  const unread = quota === null && items == null;
+  const known = quota !== undefined && !unread;
   setHomeCard(
     "trash",
-    quota ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : null,
-    quota ? (trashed && items ? plural(items, "elemento", "elementos") : trashed || items ? "" : "Nada que vaciar") : "",
+    known ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : unread ? "—" : null,
+    known
+      ? trashed && items
+        ? plural(items, "elemento", "elementos")
+        : trashed || items
+          ? ""
+          : "Nada que vaciar"
+      : unread
+        ? "No se ha podido leer."
+        : "",
   );
 }
 
@@ -5298,7 +5342,7 @@ async function openSlideshow(label?: { id: string; name: string }) {
   try {
     slides = await invoke<Slide[]>("label_slides", { id });
   } catch (error) {
-    toast(String(error), "error");
+    reportError(error);
     return;
   } finally {
     slideshow.opening = false;
@@ -5583,15 +5627,21 @@ function currentTrackSource(): TrackSource {
 
 /** Play a whole source from its first song (a folder of Música's ▶). */
 async function playSource(source: TrackSource) {
+  // What plays now stays as it is until this is known to have a song.
+  let found = tracksFor(source);
+  if (!found.length) found = await loadTracks(source);
+  if (!found.length) return;
   trackSource = source;
-  tracks = tracksFor(source);
-  if (!tracks.length && !(await loadTracks())) return;
+  tracks = found;
   playTrack(0);
 }
 let trackIndex = -1;
 /** The song whose link was asked for again (once per song, until it
  * plays), in case it had expired. */
 let retriedTrackId: number | null = null;
+/** How many songs have failed one after another, none playing in between
+ * (`afterFailure`). */
+let failedInARow = 0;
 
 function inMusic(): boolean {
   // All the songs, or one of Música's folders or albums.
@@ -5617,40 +5667,48 @@ function formatTime(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-async function loadTracks(): Promise<boolean> {
+/** Ask for every song again (their links, fresh) and give `source`'s: none
+ * if they couldn't be fetched or it has none, as it says. What the player
+ * goes through is the caller's to change. */
+async function loadTracks(source: TrackSource): Promise<Track[]> {
   try {
     allTracks = await invoke<Track[]>("music_tracks");
   } catch (error) {
-    toast(String(error), "error");
-    return false;
+    reportError(error);
+    return [];
   }
-  tracks = tracksFor(trackSource);
-  if (!tracks.length) {
+  const found = tracksFor(source);
+  if (!found.length) {
     toast(
-      trackSource.kind === "ids"
+      source.kind === "ids"
         ? `${serviceShort()} no trata estas canciones como música (por ejemplo .flac u .ogg), así que no se pueden escuchar aquí. Descárgalas para oírlas.`
         : "No hay música que reproducir.",
       "info",
       8000,
     );
   }
-  return tracks.length > 0;
+  return found;
 }
 
 /** Play `file` (a row of Música), or the selection, or from the first. */
 async function playFile(file?: LogicalFile) {
   // It plays through what's on screen: one folder's songs, or all of them.
-  trackSource = currentTrackSource();
-  tracks = tracksFor(trackSource);
+  // What plays now stays as it is until the song is known to be one of
+  // them: a file that can't be played here leaves it alone.
+  const source = currentTrackSource();
+  let found = tracksFor(source);
   const id = file?.normal_id ?? null;
   // A song uploaded since the list was fetched: fetch it again.
-  const known = id === null ? tracks.length > 0 : tracks.some((t) => t.id === id);
-  if (!known && !(await loadTracks())) return;
+  const known = id === null ? found.length > 0 : found.some((t) => t.id === id);
+  if (!known) {
+    found = await loadTracks(source);
+    if (!found.length) return;
+  }
   if (id === null && file) {
     toast("Este archivo no se puede reproducir aquí.", "info");
     return;
   }
-  const index = id === null ? 0 : tracks.findIndex((t) => t.id === id);
+  const index = id === null ? 0 : found.findIndex((t) => t.id === id);
   if (index < 0) {
     toast(
       inMusic()
@@ -5661,6 +5719,8 @@ async function playFile(file?: LogicalFile) {
     );
     return;
   }
+  trackSource = source;
+  tracks = found;
   playTrack(index);
 }
 
@@ -5743,6 +5803,7 @@ function bindPlayer() {
   audio.addEventListener("play", updatePlayButton);
   audio.addEventListener("playing", () => {
     retriedTrackId = null;
+    failedInARow = 0;
   });
   audio.addEventListener("pause", updatePlayButton);
   audio.addEventListener("ended", () => playTrack(trackIndex + 1));
@@ -5764,16 +5825,34 @@ function bindPlayer() {
     // Its link may have expired: ask for them again, once per song.
     if (failed && retriedTrackId !== failed.id) {
       retriedTrackId = failed.id;
-      if (await loadTracks()) {
-        // Another song was chosen meanwhile: leave it.
-        if (audio.getAttribute("src") !== failed.url) return;
-        const again = tracks.findIndex((t) => t.id === failed.id);
-        if (again >= 0) return playTrack(again);
+      const source = trackSource;
+      const fresh = await loadTracks(source);
+      // Another song was chosen meanwhile: leave it.
+      if (trackSource !== source || audio.getAttribute("src") !== failed.url) return;
+      if (!fresh.length) {
+        // No links to be had (no network, the session ended), as it has
+        // just said: the next song would fail the same. It stops here, and
+        // asks again the next time.
+        retriedTrackId = null;
+        return;
       }
+      tracks = fresh;
+      const again = tracks.findIndex((t) => t.id === failed.id);
+      if (again >= 0) return playTrack(again);
     }
-    toast(`No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`, "error");
-    // On with the next one, unless it is the only one.
-    if (tracks.length > 1) playTrack(trackIndex + 1);
+    failedInARow += 1;
+    const after = afterFailure(failedInARow, tracks.length);
+    toast(
+      after === "none"
+        ? "No se pudo reproducir ninguna canción."
+        : `No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`,
+      "error",
+    );
+    // On with the next one, until they have all failed in turn (or it is
+    // the only one): it stops there, and the next try asks for the links
+    // again.
+    if (after === "next") playTrack(trackIndex + 1);
+    else retriedTrackId = null;
   });
   seek.addEventListener("input", () => {
     seeking = true;
@@ -5784,13 +5863,20 @@ function bindPlayer() {
     seeking = false;
   });
   if ("mediaSession" in navigator) {
-    // Media keys act only while there is a song, and not over the slideshow.
+    // Media keys act only while there is a song, and not over the slideshow
+    // or a video: previous and next would start one too (after the player
+    // was closed, from the songs it had).
+    const keysAct = () => !!audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown();
     navigator.mediaSession.setActionHandler("play", () => {
-      if (audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown()) void audio.play().catch(() => {});
+      if (keysAct()) void audio.play().catch(() => {});
     });
     navigator.mediaSession.setActionHandler("pause", () => audio.pause());
-    navigator.mediaSession.setActionHandler("previoustrack", () => playTrack(trackIndex - 1));
-    navigator.mediaSession.setActionHandler("nexttrack", () => playTrack(trackIndex + 1));
+    navigator.mediaSession.setActionHandler("previoustrack", () => {
+      if (keysAct()) playTrack(trackIndex - 1);
+    });
+    navigator.mediaSession.setActionHandler("nexttrack", () => {
+      if (keysAct()) playTrack(trackIndex + 1);
+    });
   }
 }
 
@@ -7026,13 +7112,16 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
   }
   const bytes = item.bytes_total > 0;
   const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${plural(item.total, "archivo", "archivos")}`;
+  // Counted in files, a transfer says which it is; the duplicate check
+  // counts them too, and says what it is looking at (its message).
+  const verb = transferVerb(item.kind);
   let meta: string;
   if (sending(item) && bytes) {
     meta = [up ? "Subiendo" : "Descargando", amount, rate > 0 && left > 0 ? `${formatSize(rate)}/s` : ""]
       .filter(Boolean)
       .join(" · ");
-  } else if (!bytes && item.total > 0 && item.phase !== "scan") {
-    meta = `${up ? "Subiendo" : "Descargando"} · ${amount}`;
+  } else if (verb && !bytes && item.total > 0 && item.phase !== "scan") {
+    meta = `${verb} · ${amount}`;
   } else if (item.phase === "starting") {
     meta = "Empezando…";
   } else {
@@ -11710,6 +11799,7 @@ async function startLogin() {
     hideLoginModal();
     toast("Sesión iniciada", "success");
     await refresh({ fresh: true });
+    void refreshTrashCount();
   } catch (error) {
     setLoginStatus(String(error), "error");
   } finally {
