@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -43,6 +43,78 @@ static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn shut_down() {
     SHUTTING_DOWN.store(true, Ordering::SeqCst);
+    // What was changed before is still to reach the disk.
+    let writers = WRITERS.lock().unwrap().clone();
+    for writer in writers {
+        writer.flush(Duration::from_secs(5));
+    }
+}
+
+/// What the writer thread is asked.
+enum WriteMsg {
+    /// The queue as it must be on disk now.
+    Save(Vec<u8>),
+    /// Tell when everything sent before is written.
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+/// The writers alive, to flush as the app quits.
+static WRITERS: Mutex<Vec<SaveWriter>> = Mutex::new(Vec::new());
+
+/// Writes queue.json off the thread that changed the queue. The snapshots
+/// are made under the queue's lock and reach this thread in that order, so
+/// the file never goes back to an older one. No delay: each is written as
+/// soon as the thread is free (one superseded while it waited is skipped:
+/// the newest is what counts).
+#[derive(Clone)]
+struct SaveWriter {
+    tx: std::sync::mpsc::Sender<WriteMsg>,
+}
+
+impl SaveWriter {
+    /// `done` hears how each write went.
+    fn spawn(file: PathBuf, done: impl Fn(Result<(), String>) + Send + 'static) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<WriteMsg>();
+        let spawned = std::thread::Builder::new()
+            .name("queue-writer".into())
+            .spawn(move || {
+                while let Ok(first) = rx.recv() {
+                    let mut latest = None;
+                    let mut acks = Vec::new();
+                    // The newest snapshot among those already waiting; the
+                    // flushes are answered once it is written.
+                    for msg in std::iter::once(first).chain(rx.try_iter()) {
+                        match msg {
+                            WriteMsg::Save(json) => latest = Some(json),
+                            WriteMsg::Flush(ack) => acks.push(ack),
+                        }
+                    }
+                    if let Some(json) = latest {
+                        done(write_json(&file, &json).map_err(|error| error.to_string()));
+                    }
+                    for ack in acks {
+                        let _ = ack.send(());
+                    }
+                }
+            });
+        let writer = Self { tx };
+        if spawned.is_ok() {
+            WRITERS.lock().unwrap().push(writer.clone());
+        }
+        writer
+    }
+
+    fn save(&self, json: Vec<u8>) {
+        let _ = self.tx.send(WriteMsg::Save(json));
+    }
+
+    /// Wait (up to `patience`) until what was sent is written.
+    fn flush(&self, patience: Duration) {
+        let (ack, done) = std::sync::mpsc::channel();
+        if self.tx.send(WriteMsg::Flush(ack)).is_ok() {
+            let _ = done.recv_timeout(patience);
+        }
+    }
 }
 
 /// Whether the end of a job is the queue's to note: not when the app is
@@ -874,7 +946,9 @@ pub struct Queue {
     in_the_way: bool,
     /// When a save that failed was last told, while they go on failing
     /// (`tells_unsaved`).
-    unsaved: Mutex<Option<std::time::Instant>>,
+    unsaved: Arc<Mutex<Option<std::time::Instant>>>,
+    /// Writes `file` off the thread that changes the queue.
+    writer: Option<SaveWriter>,
 }
 
 /// The queue saved in `file`, and whether it couldn't be read: such a
@@ -925,15 +999,21 @@ fn saved_form(view: &QueueView) -> std::borrow::Cow<'_, QueueView> {
 /// Save `view` in `file`. Written to a temporary file first, which takes
 /// the place of the last one only once the disk has it all (`sync_all`):
 /// neither a reader nor a power cut finds half a queue.
+#[cfg(test)]
 fn write_saved(file: &Path, view: &QueueView) -> std::io::Result<()> {
+    write_json(file, &serde_json::to_vec(&saved_form(view))?)
+}
+
+/// `json` into `file` through a temporary one, on disk before it takes the
+/// place of the old: a reader (or a crash) never finds half.
+fn write_json(file: &Path, json: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let json = serde_json::to_vec(&saved_form(view))?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = file.with_extension("json.tmp");
     let mut written = std::fs::File::create(&tmp)?;
-    written.write_all(&json)?;
+    written.write_all(json)?;
     written.sync_all()?;
     drop(written);
     std::fs::rename(&tmp, file)
@@ -941,6 +1021,29 @@ fn write_saved(file: &Path, view: &QueueView) -> std::io::Result<()> {
 
 /// How often a queue that can't be saved is told again, while it lasts.
 const UNSAVED_TOLD_EVERY: Duration = Duration::from_secs(60);
+
+/// A save that failed isn't kept quiet: logged, and told to the window
+/// (which shows a `library-warning` as it comes), as `tells_unsaved` says.
+fn tell_unsaved(
+    app: &AppHandle,
+    unsaved: &Mutex<Option<std::time::Instant>>,
+    saved: Result<(), String>,
+) {
+    let tell = tells_unsaved(
+        &mut unsaved.lock().unwrap(),
+        saved.is_err(),
+        std::time::Instant::now(),
+    );
+    if let (true, Err(error)) = (tell, saved) {
+        eprintln!("queue.json: {error}");
+        let _ = app.emit(
+            "library-warning",
+            format!(
+                "No se ha podido guardar la cola: {error}. Si Cúmulo se cierra así, al volver a abrirlo no estará como la dejas."
+            ),
+        );
+    }
+}
 
 /// Whether a save that `failed` is told, `told` being when the last one
 /// was (None: the last save worked). Every change of the queue saves it,
@@ -973,6 +1076,14 @@ impl Queue {
             .map(|dir| dir.join("queue.json"));
         let (view, set_aside) = read_saved(file.as_deref());
         let in_the_way = in_the_way(file.as_deref(), set_aside);
+        let unsaved = Arc::new(Mutex::new(None));
+        // A write that fails is told as `tell_if_unsaved` does, from the
+        // writer's thread.
+        let writer = file.clone().filter(|_| !in_the_way).map(|file| {
+            let app = app.clone();
+            let unsaved = unsaved.clone();
+            SaveWriter::spawn(file, move |saved| tell_unsaved(&app, &unsaved, saved))
+        });
         Self {
             view: Mutex::new(QueueView {
                 started: Some(Instant::now()),
@@ -983,7 +1094,8 @@ impl Queue {
             wake: tokio::sync::Notify::new(),
             set_aside,
             in_the_way,
-            unsaved: Mutex::new(None),
+            unsaved,
+            writer,
         }
     }
 
@@ -1065,27 +1177,20 @@ impl Queue {
                 file.display()
             ));
         }
-        write_saved(file, view).map_err(|error| error.to_string())
+        // Under the caller's lock: the snapshot is in order; the disk
+        // write is the writer thread's, and told from there if it fails.
+        let json = serde_json::to_vec(&saved_form(view)).map_err(|error| error.to_string())?;
+        if let Some(writer) = &self.writer {
+            writer.save(json);
+        }
+        Ok(())
     }
 
     /// A save that failed isn't kept quiet: logged, and told to the window
     /// (which shows a `library-warning` as it comes), as often as
     /// `tells_unsaved` says.
     fn tell_if_unsaved(&self, app: &AppHandle, saved: Result<(), String>) {
-        let tell = tells_unsaved(
-            &mut self.unsaved.lock().unwrap(),
-            saved.is_err(),
-            std::time::Instant::now(),
-        );
-        if let (true, Err(error)) = (tell, saved) {
-            eprintln!("queue.json: {error}");
-            let _ = app.emit(
-                "library-warning",
-                format!(
-                    "No se ha podido guardar la cola: {error}. Si Cúmulo se cierra así, al volver a abrirlo no estará como la dejas."
-                ),
-            );
-        }
+        tell_unsaved(app, &self.unsaved, saved);
     }
 
     pub fn add(&self, app: &AppHandle, mut jobs: Vec<Job>) {
@@ -1334,6 +1439,33 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn writer_keeps_order_and_flushes() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let writer = SaveWriter::spawn(file.clone(), |saved| assert_eq!(saved, Ok(())));
+        for n in 0..200 {
+            writer.save(format!("{{\"n\":{n}}}").into_bytes());
+        }
+        writer.flush(Duration::from_secs(5));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"n\":199}");
+        assert!(!file.with_extension("json.tmp").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn writer_reports_a_failed_write() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("queue.json.tmp")).unwrap();
+        let (told, heard) = std::sync::mpsc::channel();
+        let writer = SaveWriter::spawn(dir.join("queue.json"), move |saved| {
+            let _ = told.send(saved);
+        });
+        writer.save(b"{}".to_vec());
+        assert!(heard.recv_timeout(Duration::from_secs(5)).unwrap().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     use super::*;
 
     fn upload(id: &str, path: &str) -> Job {
@@ -2629,11 +2761,12 @@ mod tests {
         let queue = Queue {
             view: Mutex::new(QueueView::default()),
             file: Some(file.clone()),
+            writer: Some(SaveWriter::spawn(file.clone(), |_| {})),
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
             set_aside: false,
             in_the_way: false,
-            unsaved: Mutex::new(None),
+            unsaved: Arc::new(Mutex::new(None)),
         };
         let mut view = QueueView {
             jobs: vec![upload("a", "/a"), download("d")],
@@ -2653,6 +2786,7 @@ mod tests {
         assert!(!ends_for_the_queue(&Outcome::default()));
         assert!(view.finish("d", &ok));
         let saved = queue.save(&view);
+        queue.writer.as_ref().unwrap().flush(Duration::from_secs(5));
         SHUTTING_DOWN.store(false, Ordering::SeqCst);
         assert_eq!(saved, Ok(()));
         // On the next launch the upload runs again, and the download doesn't.
