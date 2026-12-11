@@ -35,12 +35,20 @@ const DISK_ANSWER: Duration = Duration::from_secs(2);
 const MAX_FINISHED: usize = 100;
 
 /// Set as the app quits: the CLI processes it stops then end in errors,
-/// which mustn't be saved as the jobs' outcome; the queue is left on disk
-/// as it was, so they run again on the next launch.
+/// which mustn't be saved as the jobs' outcome. No lane takes such an end
+/// from then on (`ends_for_the_queue`), so those jobs stay on disk as they
+/// were, and run again on the next launch. What does happen until the app
+/// is gone is still saved: a job that ended well, the parts one sent.
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn shut_down() {
     SHUTTING_DOWN.store(true, Ordering::SeqCst);
+}
+
+/// Whether the end of a job is the queue's to note: not when the app is
+/// quitting and it didn't end well (the CLI it stopped failed it).
+fn ends_for_the_queue(outcome: &Outcome) -> bool {
+    outcome.ok || !SHUTTING_DOWN.load(Ordering::SeqCst)
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -872,9 +880,6 @@ impl Queue {
 
     /// Save `view` in the queue's file (`write_saved`), or say why not.
     fn save(&self, view: &QueueView) -> Result<(), String> {
-        if SHUTTING_DOWN.load(Ordering::SeqCst) {
-            return Ok(());
-        }
         let Some(file) = &self.file else {
             return Ok(());
         };
@@ -1032,6 +1037,7 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         let ready = {
             let view = queue.view.lock().unwrap();
             view.paused.is_none()
+                && !SHUTTING_DOWN.load(Ordering::SeqCst)
                 && view
                     .jobs
                     .iter()
@@ -1091,6 +1097,9 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         queue.running.lock().unwrap().remove(&lane);
         match result {
             Ok(outcome) => {
+                if !ends_for_the_queue(&outcome) {
+                    continue;
+                }
                 if !queue.change(&app, |view| view.finish(&job.id, &outcome)) {
                     continue;
                 }
@@ -1116,6 +1125,9 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                     message: "Error interno al transferir".into(),
                     ..Outcome::default()
                 };
+                if !ends_for_the_queue(&outcome) {
+                    continue;
+                }
                 queue.change(&app, |view| view.finish(&job.id, &outcome));
             }
         }
@@ -2097,6 +2109,51 @@ mod tests {
         assert!(
             kept.len() == 1 && kept[0].starts_with("queue.json.bad-"),
             "{kept:?}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_happens_as_the_app_quits_is_still_saved() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let queue = Queue {
+            view: Mutex::new(QueueView::default()),
+            file: Some(file.clone()),
+            running: Mutex::new(HashMap::new()),
+            wake: tokio::sync::Notify::new(),
+            set_aside: false,
+            in_the_way: false,
+            unsaved: Mutex::new(None),
+        };
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), download("d")],
+            ..QueueView::default()
+        };
+        view.start_next(Lane::Upload);
+        view.start_next(Lane::Download);
+        // The app quits with both running, and the download ends well
+        // before it is gone: that is saved. The upload it stopped ends in
+        // an error no lane takes (`run_lane`): it stays as it was.
+        shut_down();
+        let ok = Outcome {
+            ok: true,
+            ..Outcome::default()
+        };
+        assert!(ends_for_the_queue(&ok));
+        assert!(!ends_for_the_queue(&Outcome::default()));
+        assert!(view.finish("d", &ok));
+        let saved = queue.save(&view);
+        SHUTTING_DOWN.store(false, Ordering::SeqCst);
+        assert_eq!(saved, Ok(()));
+        // On the next launch the upload runs again, and the download doesn't.
+        let (read, _) = read_saved(Some(&file));
+        assert_eq!(
+            states(&read),
+            [
+                ("a".into(), JobState::Queued),
+                ("d".into(), JobState::Done)
+            ]
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
