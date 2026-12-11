@@ -1136,7 +1136,7 @@ async fn upload_own_snapshot(
     };
     let is_delta = delta.is_some();
     let mut snapshot = delta.unwrap_or_else(|| full.clone());
-    if snapshot.entries.is_empty() {
+    if snapshot.entries.is_empty() && snapshot.photos_ids.is_empty() {
         let mut library = state.library.write().unwrap();
         library.set_folder_id(folder_id);
         library.mark_snapshot_done(waiting, !is_delta);
@@ -1208,9 +1208,10 @@ fn record_library_in_background(
     app: &AppHandle,
     cli_path: &Path,
     uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
     service: Service,
 ) {
-    if uploads.is_empty() {
+    if uploads.is_empty() && photos_ids.is_empty() {
         return;
     }
     let warn = |app: &AppHandle, error: String| {
@@ -1227,7 +1228,7 @@ fn record_library_in_background(
     let added = {
         let state = app.state::<AppState>();
         let mut library = state.library.write().unwrap();
-        add_uploads_for(&mut library, service, uploads, || {
+        add_uploads_for(&mut library, service, uploads, photos_ids, || {
             UploadLibrary::load(app, service)
         })
     };
@@ -1268,15 +1269,18 @@ fn add_uploads_for(
     current: &mut UploadLibrary,
     service: Service,
     uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
     other: impl FnOnce() -> UploadLibrary,
 ) -> Result<bool, String> {
     if current.service() == service {
         current.add_uploads(uploads);
+        current.add_photos_ids(photos_ids);
         current.save()?;
         return Ok(true);
     }
     let mut library = other();
     library.add_uploads(uploads);
+    library.add_photos_ids(photos_ids);
     library.mark_snapshot_pending();
     library.save()?;
     Ok(false)
@@ -3440,6 +3444,8 @@ struct UploadTarget {
     path: String,
     existing: Option<ExistingFiles>,
     logical: Option<ExistingFiles>,
+    /// What listed, for the IDs of what is there (`ids_of`).
+    files: Vec<RemoteFile>,
     /// Its subfolders, to go into one that is there under the same name
     /// (`name_key`) instead of making a twin.
     folders: Option<Vec<RemoteFolder>>,
@@ -3454,6 +3460,7 @@ impl UploadTarget {
             path,
             existing: None,
             logical: None,
+            files: Vec::new(),
             folders: None,
         }
     }
@@ -3465,6 +3472,7 @@ impl UploadTarget {
             path,
             existing: created.then(ExistingFiles::new),
             logical: created.then(ExistingFiles::new),
+            files: Vec::new(),
             folders: created.then(Vec::new),
         }
     }
@@ -3508,7 +3516,13 @@ impl UploadTarget {
             .unwrap_or_default();
         self.logical = Some(transfer::logical_files_existing(&files));
         self.existing = Some(transfer::existing_files(&files));
+        self.files = files;
         self.folders = Some(folders);
+    }
+
+    /// The IDs of the file there with that name and size.
+    fn ids_of(&self, name: &str, size: u64) -> Vec<u64> {
+        transfer::existing_ids(&self.files, name, size)
     }
 
     fn has_logical(&self, name: &str, size: u64) -> bool {
@@ -3627,6 +3641,47 @@ fn new_upload_from_receipt(
     })
 }
 
+/// What an upload sent that the library has to know: the files (by hash)
+/// and the IDs of those it found already in O2 to be from Photos. It is
+/// recorded when this goes out of scope, whichever way the upload ends: it
+/// returns, fails, or the task is aborted (pause, removal, quitting). Files
+/// that already went up are in O2 whether or not the upload finished, and
+/// the listings are stale either way.
+struct SentFiles {
+    uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
+    record: Option<Box<dyn FnOnce(Vec<NewUpload>, Vec<u64>) + Send>>,
+}
+
+impl SentFiles {
+    fn new(app: &AppHandle, cli_path: &Path, service: Service) -> Self {
+        let (app, cli_path) = (app.clone(), cli_path.to_path_buf());
+        Self::recording(move |uploads, photos_ids| {
+            record_library_in_background(&app, &cli_path, uploads, photos_ids, service);
+            invalidate_after_upload(&app.state::<AppState>());
+        })
+    }
+
+    fn recording(record: impl FnOnce(Vec<NewUpload>, Vec<u64>) + Send + 'static) -> Self {
+        Self {
+            uploads: Vec::new(),
+            photos_ids: Vec::new(),
+            record: Some(Box::new(record)),
+        }
+    }
+}
+
+impl Drop for SentFiles {
+    fn drop(&mut self) {
+        if let Some(record) = self.record.take() {
+            record(
+                std::mem::take(&mut self.uploads),
+                std::mem::take(&mut self.photos_ids),
+            );
+        }
+    }
+}
+
 /// Where the library has a copy of the file `sha256`, in the account the
 /// work running now is for: another service's library says nothing of it.
 fn library_copy_folder(state: &AppState, sha256: &str) -> Option<String> {
@@ -3682,7 +3737,7 @@ async fn upload_paths(
         conflicts: Vec::new(),
         library_warning: None,
     };
-    let mut library_uploads = Vec::new();
+    let mut sent = SentFiles::new(app, &cli_path, job_service(state));
     let skip_known = skip_known.unwrap_or(false);
     let skip_empty = state.settings.read().unwrap().skip_empty_folders;
 
@@ -3762,7 +3817,7 @@ async fn upload_paths(
                         folder_id,
                         target.path.clone(),
                     ) {
-                        library_uploads.push(upload);
+                        sent.uploads.push(upload);
                     }
                 }
                 // The queue puts the job back and waits for a login.
@@ -3965,7 +4020,7 @@ async fn upload_paths(
                             parent_id,
                             parent_path,
                         ) {
-                            library_uploads.push(upload);
+                            sent.uploads.push(upload);
                         }
                     }
                     Err(err) if err == SESSION_EXPIRED => return Err(err),
@@ -4047,9 +4102,7 @@ async fn upload_paths(
         folder_progress(folder_done, phase, message);
     }
 
-    // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
-    invalidate_after_upload(state);
+    // `sent` records them, and the list shows the new files without waiting.
     Ok(summary)
 }
 
@@ -4169,7 +4222,7 @@ async fn upload_photos(
         conflicts: Vec::new(),
         library_warning: None,
     };
-    let mut library_uploads = Vec::new();
+    let mut sent = SentFiles::new(app, &cli_path, job_service(state));
     let skip_known = skip_known.unwrap_or(false);
     let mut target = UploadTarget::existing_folder(folder_id, normalize_path(&folder_path));
     let cache_root = transfer::app_cache_dir(app)?.join("photos");
@@ -4195,6 +4248,11 @@ async fn upload_photos(
                 transfer::already_uploaded(existing, &name, asset.size)
             };
             if already_uploaded || target.has_logical(&name, asset.size) {
+                // It is there, so it came from Photos for Cámara whether or
+                // not the library recorded the upload that put it there.
+                if target.path == "/" {
+                    sent.photos_ids.extend(target.ids_of(&name, asset.size));
+                }
                 let _ = app.emit(
                     "transfer-progress",
                     TransferProgress {
@@ -4309,7 +4367,7 @@ async fn upload_photos(
             Ok(receipt) => {
                 partial.done();
                 summary.add(&receipt.outcome);
-                if let Some(upload) = new_upload_from_receipt(
+                match new_upload_from_receipt(
                     &receipt,
                     asset.name.clone(),
                     asset.date,
@@ -4317,7 +4375,11 @@ async fn upload_photos(
                     folder_id,
                     target.path.clone(),
                 ) {
-                    library_uploads.push(upload);
+                    Some(upload) => sent.uploads.push(upload),
+                    // No hash to record it by (or O2 had it): still from
+                    // Photos, by the ID of its copy.
+                    None if target.path == "/" => sent.photos_ids.extend(receipt.remote_id),
+                    None => {}
                 }
             }
             Err(err) if err == SESSION_EXPIRED => {
@@ -4329,9 +4391,7 @@ async fn upload_photos(
         let _ = tokio::fs::remove_dir_all(&temp_root).await;
     }
 
-    // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
-    invalidate_after_upload(state);
+    // `sent` records them, and the list shows the new files without waiting.
     Ok(summary)
 }
 
@@ -10209,6 +10269,34 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn what_an_upload_sent_is_recorded_however_it_ends() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sent_to = |seen: &Arc<std::sync::Mutex<Vec<(usize, Vec<u64>)>>>| {
+            let seen = seen.clone();
+            SentFiles::recording(move |uploads, ids| seen.lock().unwrap().push((uploads.len(), ids)))
+        };
+        // It returns (an early return, `SESSION_EXPIRED`, is the same).
+        {
+            let mut sent = sent_to(&seen);
+            sent.uploads.push(uploaded("aa", "a.jpg"));
+            sent.photos_ids.push(9);
+        }
+        assert_eq!(*seen.lock().unwrap(), [(1, vec![9])]);
+        // The task is aborted while it waits on the next file.
+        let mut sent = sent_to(&seen);
+        sent.uploads.push(uploaded("bb", "b.jpg"));
+        let task = tokio::spawn(async move {
+            let _sent = sent;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        task.abort();
+        let _ = task.await;
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(seen.lock().unwrap()[1].0, 1);
+    }
+
     #[test]
     fn records_uploads_in_the_library_of_the_jobs_service() {
         let dir = std::env::temp_dir().join(format!("o2cloud-libraries-{}", uuid::Uuid::new_v4()));
@@ -10218,7 +10306,7 @@ mod tests {
         // The session moved to Movistar Cloud while an O2 Cloud job
         // uploaded: the library loaded is Movistar Cloud's.
         let mut current = UploadLibrary::load_from(movistar_file.clone(), Service::Movistar);
-        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], || {
+        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], Vec::new(), || {
             UploadLibrary::load_from(o2_file.clone(), Service::O2)
         })
         .unwrap();
@@ -10230,7 +10318,7 @@ mod tests {
         assert_eq!(o2.lookup_hash("aa").unwrap().copies[0].folder_path, "/Viajes");
         assert!(o2.pending_snapshot());
         // A Movistar Cloud job's go into the library loaded, Movistar's.
-        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], || {
+        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], Vec::new(), || {
             panic!("the library loaded is this service's")
         })
         .unwrap();
@@ -10264,6 +10352,7 @@ mod tests {
                         sources: Vec::new(),
                         copies: Vec::new(),
                     }],
+                    photos_ids: Vec::new(),
                 },
             )]
         };

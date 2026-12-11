@@ -1096,6 +1096,29 @@ pub fn logical_files_existing(files: &[RemoteFile]) -> ExistingFiles {
     existing
 }
 
+/// The IDs of the file `name` of `size` in a listing, the one
+/// `already_uploaded` found: its own, or those of a chunked file's manifest
+/// and parts.
+pub fn existing_ids(files: &[RemoteFile], name: &str, size: u64) -> Vec<u64> {
+    let key = name_key(name);
+    let mut ids: Vec<u64> = files
+        .iter()
+        .filter(|file| file.size == Some(size) && name_key(&file.name) == key)
+        .map(|file| file.id)
+        .collect();
+    let (logical, _) = group_logical_files(files.to_vec());
+    for file in logical
+        .into_iter()
+        .filter(|file| !file.incomplete && file.size == size && name_key(&file.name) == key)
+    {
+        ids.extend(file.normal_id.into_iter().chain(file.manifest_id));
+        ids.extend(file.parts.iter().map(|part| part.id));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 pub enum UploadOutcome {
     Uploaded,
     /// A file with the same name and size was already in the folder, from
@@ -4361,6 +4384,22 @@ mod tests {
         assert!(!already_uploaded(&existing, "cancio\u{301}n.mp3", 11));
         let logical = logical_files_existing(&[file(2, "Ca\u{301}diz.jpg", 5)]);
         assert!(already_uploaded(&logical, "C\u{e1}diz.jpg", 5));
+    }
+
+    #[test]
+    fn finds_the_ids_of_the_file_already_there() {
+        let files = [
+            file(1, "a.jpg", 10),
+            file(2, "a.jpg", 20),
+            file(3, "movie.mkv.o2part.001", 100),
+            file(4, "movie.mkv.o2part.002", 50),
+            file(5, "movie.mkv.o2manifest.json", 200),
+            file(6, "broken.mkv.o2part.001", 10),
+        ];
+        assert_eq!(existing_ids(&files, "a.jpg", 10), [1]);
+        assert!(existing_ids(&files, "a.jpg", 30).is_empty());
+        assert_eq!(existing_ids(&files, "movie.mkv", 150), [3, 4, 5]);
+        assert!(existing_ids(&files, "broken.mkv", 10).is_empty());
     }
 
     #[test]

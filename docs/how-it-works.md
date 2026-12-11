@@ -599,6 +599,12 @@ doesn't choose where the session goes; the CLI does.
   snapshots from the others. Each upload batch writes a small snapshot with just
   its own entries; after 8 of its own snapshots a device publishes a full one and
   removes the old deltas, which are moved to the O2 trash.
+- An upload is added to the library and saved as soon as it ends, before it
+  waits its turn to publish the snapshot (a sync or a reconcile can take minutes
+  to release it); a folder or Fotos upload that is interrupted records what it
+  had sent. A snapshot may also carry `photos_ids`, the IDs of files found in the
+  root already there when a Fotos upload skipped them (or sent without a hash):
+  they are still from Fotos for Cámara. 1.2.0 ignores that field.
 - The app hides that folder, but the O2 web UI shows it and its snapshot files.
   Do not delete it there unless you are willing to lose the shared hashes; the
   app recreates the folder but not the old snapshots. The `-gui` suffix keeps the
