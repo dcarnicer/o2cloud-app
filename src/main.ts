@@ -10967,6 +10967,10 @@ async function submitRename(event: SubmitEvent) {
   button.disabled = true;
   button.textContent = "Renombrando…";
   error.textContent = "";
+  // As a person's naming: the dialog may be closed meanwhile, or opened
+  // for something else (another entry, a person's name), and only its own
+  // is closed, told why or given its button back.
+  const asking = () => renaming === entry;
   try {
     const { id, folder, splitPath } = addressOf(entry);
     await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService });
@@ -10976,21 +10980,23 @@ async function submitRename(event: SubmitEvent) {
         repathPins(entry.folder.id, from, joinPath(parentPath(from ?? pinOf(entry.folder.id)!.path), name));
       }
     }
-    hideRename();
+    if (asking()) hideRename();
     renameInView(entry, name);
     toast(`«${entry.name}» ahora se llama «${name}»`, "success");
   } catch (err) {
     const message = String(err);
-    if (isSessionError(message)) {
-      hideRename();
+    if (isSessionError(message) || !asking()) {
+      if (asking()) hideRename();
       reportError(err);
     } else {
       error.textContent = message.split("\n")[0];
       error.title = message;
     }
   } finally {
-    button.disabled = false;
-    button.textContent = "Renombrar";
+    if (asking()) {
+      button.disabled = false;
+      button.textContent = "Renombrar";
+    }
   }
 }
 
