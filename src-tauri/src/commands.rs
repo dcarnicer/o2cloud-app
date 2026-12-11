@@ -6746,12 +6746,10 @@ pub async fn trash_restore(
     service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    let mut args = vec!["trash".to_string(), "restore".to_string()];
-    args.extend(trash_targets(&items)?);
-    args.push("--json".into());
+    let runs = trash_runs("restore", &["--json"], &items)?;
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        trash_run(&app, &cli_path, &args).await
+        trash_in_runs(&items, runs, |args| trash_run(&app, &cli_path, args)).await
     })
     .await;
     // They're back in their folders.
@@ -6769,25 +6767,83 @@ pub async fn trash_delete(
     service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    let mut args = vec!["trash".to_string(), "rm".to_string()];
-    args.extend(trash_targets(&items)?);
-    args.extend(["-y".to_string(), "--json".to_string()]);
+    let runs = trash_runs("rm", &["-y", "--json"], &items)?;
     let outcome = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        trash_run(&app, &cli_path, &args).await
+        trash_in_runs(&items, runs, |args| trash_run(&app, &cli_path, args)).await
     })
     .await;
     state.listings.forget_reads();
     outcome
 }
 
-/// `trash restore` or `trash rm`.
+/// The runs of `trash restore` or `trash rm` (`action`, with `options`
+/// after the items) that take `items`: at most `RM_BATCH` in each, as
+/// `rm`'s. A whole selection in one run doesn't fit a command line once it
+/// is of thousands (Windows takes 32,767 characters).
+fn trash_runs(
+    action: &str,
+    options: &[&str],
+    items: &[TrashRef],
+) -> Result<Vec<Vec<String>>, String> {
+    let runs = trash_targets(items)?
+        .chunks(RM_BATCH)
+        .map(|targets| {
+            let mut args = vec!["trash".to_string(), action.to_string()];
+            args.extend(targets.iter().cloned());
+            args.extend(options.iter().map(|option| option.to_string()));
+            args
+        })
+        .collect();
+    Ok(runs)
+}
+
+/// Run `runs` (`trash_runs` of `items`) one after another, adding up what
+/// each did: `run` runs one and reads it (`trash_run`). One that fails
+/// whole (an ended session, an item no longer in the trash) is the last.
+/// The first one's error is the command's, as when all went in one run;
+/// after others, what they did is said, with the items of this one and of
+/// those not run as not done, and why.
+async fn trash_in_runs<R, F>(
+    items: &[TrashRef],
+    runs: Vec<Vec<String>>,
+    run: R,
+) -> Result<TrashOutcome, String>
+where
+    R: Fn(Vec<String>) -> F,
+    F: std::future::Future<Output = Result<TrashOutcome, String>>,
+{
+    let mut outcome = TrashOutcome::default();
+    for (n, args) in runs.into_iter().enumerate() {
+        match run(args).await {
+            Ok(done) => {
+                outcome.done.extend(done.done);
+                outcome.failed.extend(done.failed);
+                outcome.warnings.extend(done.warnings);
+            }
+            Err(error) if n == 0 => return Err(error),
+            Err(error) => {
+                let left = items.iter().skip(n * RM_BATCH);
+                outcome.failed.extend(left.map(|item| TrashFailed {
+                    id: Some(item.id),
+                    kind: item.kind.clone(),
+                    name: String::new(),
+                    error: error.clone(),
+                }));
+                break;
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+/// One run of `trash restore` or `trash rm`.
 async fn trash_run(
     app: &AppHandle,
     cli_path: &Path,
-    args: &[String],
+    args: Vec<String>,
 ) -> Result<TrashOutcome, String> {
-    trash_outcome(cli::run_envelope(app, cli_path, args).await?)
+    trash_outcome(cli::run_envelope(app, cli_path, &args).await?)
 }
 
 /// A partial failure (exit 6): some items failed, and the items say which.
@@ -8351,6 +8407,83 @@ mod tests {
             }])
             .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn a_big_selection_of_the_trash_goes_in_several_runs() {
+        let refs: Vec<TrashRef> = (1..=450)
+            .map(|id| TrashRef {
+                id,
+                kind: if id % 2 == 0 { "folder" } else { "file" }.into(),
+            })
+            .collect();
+        // `RM_BATCH` in each, with the command and its options.
+        let runs = trash_runs("rm", &["-y", "--json"], &refs).unwrap();
+        assert_eq!(
+            runs.iter().map(Vec::len).collect::<Vec<_>>(),
+            [204, 204, 54]
+        );
+        assert_eq!(runs[0][..3], ["trash", "rm", "file:1"]);
+        assert_eq!(runs[2][51..], ["folder:450", "-y", "--json"]);
+        // A few, in one, as before.
+        assert_eq!(
+            trash_runs("restore", &["--json"], &refs[..2]).unwrap(),
+            [["trash", "restore", "file:1", "folder:2", "--json"]]
+        );
+        assert!(trash_runs("restore", &["--json"], &[]).is_err());
+
+        // A fake trash: each run does all it is given, but the run number
+        // `fails` (from 1), which fails whole.
+        let ran = std::cell::Cell::new(0);
+        let run = |fails: usize| {
+            ran.set(0);
+            let ran = &ran;
+            move |args: Vec<String>| {
+                ran.set(ran.get() + 1);
+                let failed = ran.get() == fails;
+                async move {
+                    if failed {
+                        return Err(SESSION_EXPIRED.to_string());
+                    }
+                    Ok(TrashOutcome {
+                        done: args
+                            .iter()
+                            .filter_map(|arg| arg.split_once(':'))
+                            .map(|(kind, id)| TrashDone {
+                                id: id.parse().ok(),
+                                kind: kind.into(),
+                                name: String::new(),
+                            })
+                            .collect(),
+                        warnings: vec!["aviso".into()],
+                        ..TrashOutcome::default()
+                    })
+                }
+            }
+        };
+        // What each run did adds up.
+        let all = trash_in_runs(&refs, runs.clone(), run(0)).await.unwrap();
+        assert_eq!((all.done.len(), all.failed.len()), (450, 0));
+        assert_eq!((ran.get(), all.warnings.len()), (3, 3));
+        // The second fails whole: the third isn't run, and what the first
+        // did is said with the rest as not done, each with why.
+        let partly = trash_in_runs(&refs, runs.clone(), run(2)).await.unwrap();
+        assert_eq!(ran.get(), 2);
+        assert_eq!((partly.done.len(), partly.failed.len()), (200, 250));
+        assert_eq!(
+            partly.failed[0],
+            TrashFailed {
+                id: Some(201),
+                kind: "file".into(),
+                name: String::new(),
+                error: SESSION_EXPIRED.into(),
+            }
+        );
+        assert_eq!(partly.failed[249].id, Some(450));
+        // The first: nothing was done, and its error is the command's.
+        let none = trash_in_runs(&refs, runs, run(1)).await;
+        assert_eq!(none.unwrap_err(), SESSION_EXPIRED);
+        assert_eq!(ran.get(), 1);
     }
 
     /// The trash with the real CLI and account: `O2CLOUD_LIVE_CLI=… cargo
