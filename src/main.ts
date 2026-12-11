@@ -5299,7 +5299,7 @@ async function openSlideshow(label?: { id: string; name: string }) {
   try {
     slides = await invoke<Slide[]>("label_slides", { id });
   } catch (error) {
-    toast(String(error), "error");
+    reportError(error);
     return;
   } finally {
     slideshow.opening = false;
@@ -5631,7 +5631,7 @@ async function loadTracks(source: TrackSource): Promise<Track[]> {
   try {
     allTracks = await invoke<Track[]>("music_tracks");
   } catch (error) {
-    toast(String(error), "error");
+    reportError(error);
     return [];
   }
   const found = tracksFor(source);
