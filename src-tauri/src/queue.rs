@@ -25,9 +25,9 @@ use crate::types::PartRef;
 /// How often jobs waiting for their disk are looked at again.
 const WAITING_RECHECK: Duration = Duration::from_secs(20);
 
-/// Finished jobs kept at most: the oldest that went well go first, then the
-/// oldest that failed. Those with something still to deal with (parts to
-/// clean up, a conflict to answer) stay.
+/// Jobs that went well kept at most: the oldest go first, except those with
+/// something still to deal with (a conflict to answer). One that failed is
+/// never forgotten by itself: it stays to be retried, or removed by hand.
 const MAX_FINISHED: usize = 100;
 
 /// Set as the app quits: the CLI processes it stops then end in errors,
@@ -479,30 +479,28 @@ impl QueueView {
         true
     }
 
+    /// Forget the oldest jobs that went well over `MAX_FINISHED`. Never one
+    /// that failed: «Reintentar las fallidas» is for all of them, however
+    /// many.
     fn forget_old(&mut self) {
-        for state in [JobState::Done, JobState::Failed] {
-            let mut over = self
-                .jobs
-                .iter()
-                .filter(|job| job.finished())
-                .count()
-                .saturating_sub(MAX_FINISHED);
-            self.jobs.retain(|job| {
-                // Something still to deal with: parts to clean up, a
-                // conflict to answer, a move in parts to carry on, or a
-                // session of its service to wait for.
-                let pending = !job.partials.is_empty()
-                    || !job.conflicts.is_empty()
-                    || (job.move_state.is_some() && job.state != JobState::Done)
-                    || job.waits_for.is_some();
-                if over > 0 && job.state == state && !pending {
-                    over -= 1;
-                    false
-                } else {
-                    true
-                }
-            });
-        }
+        let mut over = self
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Done)
+            .count()
+            .saturating_sub(MAX_FINISHED);
+        self.jobs.retain(|job| {
+            // Something still to deal with: parts to clean up, a conflict
+            // to answer, or a session of its service to wait for.
+            let pending =
+                !job.partials.is_empty() || !job.conflicts.is_empty() || job.waits_for.is_some();
+            if over > 0 && job.state == JobState::Done && !pending {
+                over -= 1;
+                false
+            } else {
+                true
+            }
+        });
     }
 
     /// Pause: the running jobs go back to wait at their place.
@@ -1517,9 +1515,14 @@ mod tests {
             };
             view.finish(&job.id, &outcome);
         }
-        let finished = view.jobs.iter().filter(|job| job.finished()).count();
-        assert_eq!(finished, MAX_FINISHED);
-        // The oldest that went well went first; the failures stay.
+        let done = view
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Done)
+            .count();
+        assert_eq!(done, MAX_FINISHED);
+        // The oldest that went well went first; the failures stay, and
+        // take no room from those that went well.
         let state_of = |id: &str| {
             view.jobs
                 .iter()
@@ -1528,9 +1531,46 @@ mod tests {
         };
         assert_eq!(state_of("ok0"), Some(JobState::Failed));
         assert_eq!(state_of("bad"), Some(JobState::Failed));
-        assert_eq!(state_of("ok6"), None);
-        assert_eq!(state_of("ok7"), Some(JobState::Done));
+        assert_eq!(state_of("ok4"), None);
+        assert_eq!(state_of("ok5"), Some(JobState::Done));
         assert_eq!(state_of("next"), Some(JobState::Running));
+    }
+
+    #[test]
+    fn a_failed_job_is_never_forgotten_by_itself() {
+        // Many added at once, one job each, and all fail (a full disk).
+        let mut view = QueueView::default();
+        for i in 0..4 * MAX_FINISHED {
+            view.jobs.push(upload(&format!("bad{i}"), "/a"));
+        }
+        while let Some(job) = view.start_next(Lane::Upload) {
+            view.finish(&job.id, &Outcome::default());
+        }
+        let failed = |view: &QueueView| {
+            view.jobs
+                .iter()
+                .filter(|job| job.state == JobState::Failed)
+                .map(|job| job.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(failed(&view).len(), 4 * MAX_FINISHED);
+        // Nor as others go well after them, which are kept as ever.
+        for i in 0..MAX_FINISHED + 5 {
+            view.jobs.push(upload(&format!("ok{i}"), "/a"));
+        }
+        while let Some(job) = view.start_next(Lane::Upload) {
+            let ok = Outcome {
+                ok: true,
+                ..Outcome::default()
+            };
+            view.finish(&job.id, &ok);
+        }
+        assert_eq!(view.jobs.len(), 5 * MAX_FINISHED);
+        assert_eq!(view.jobs.last().unwrap().id, format!("ok{}", MAX_FINISHED + 4));
+        // «Reintentar las fallidas» has every one of them to retry.
+        let all = failed(&view);
+        assert_eq!(all.len(), 4 * MAX_FINISHED);
+        assert_eq!(view.retry(&all), 4 * MAX_FINISHED);
     }
 
     #[test]
