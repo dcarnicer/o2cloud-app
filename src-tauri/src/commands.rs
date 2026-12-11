@@ -995,15 +995,18 @@ fn library_is_for(state: &AppState, service: Option<Service>) -> bool {
 /// session of the other service is refused, never merged into this one.
 /// Work for another service than the library's (the session changed under
 /// it, and the library follows once this ends) stops here.
+///
+/// A snapshot that couldn't be downloaded doesn't fail it: the rest is
+/// merged, the error is what it returns, and the next call syncs again.
 async fn ensure_library_synced(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     force: bool,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let service = state.work_service();
     if !force && library_is_fresh(state, service) {
-        return Ok(());
+        return Ok(None);
     }
     let _guard = state.library_sync_lock.lock().await;
     let library = state.library.read().unwrap().service();
@@ -1013,22 +1016,25 @@ async fn ensure_library_synced(
         return Err(OTHER_SERVICE_NOW.into());
     }
     if !force && library_is_fresh(state, service) {
-        return Ok(());
+        return Ok(None);
     }
     cli::for_service(library, sync_library_inner(app, state, cli_path))
         .await
         .0
 }
 
+/// The sync itself. What it returns when it went through is why a snapshot
+/// couldn't be downloaded, if one couldn't.
 async fn sync_library_inner(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let folder_id = library::ensure_folder(app, cli_path).await?;
     let remote_files = library::list_snapshots(app, cli_path, folder_id).await?;
     let known = state.library.read().unwrap().snapshots().clone();
     let mut downloaded = Vec::new();
+    let mut failed = None;
 
     for file in &remote_files {
         let size = file.size.unwrap_or(0);
@@ -1039,46 +1045,69 @@ async fn sync_library_inner(
             continue;
         }
         match library::download_snapshot(app, cli_path, file).await {
-            Ok(snapshot) => downloaded.push((
+            Ok(Some(snapshot)) => downloaded.push((
                 file.name.clone(),
                 library::SnapshotState { id: file.id, size },
                 snapshot,
             )),
-            Err(_) => {
-                // A corrupt or temporarily unavailable snapshot must not stop
-                // the rest of the library from loading.
+            // A corrupt snapshot must not stop the rest of the library
+            // from loading.
+            Ok(None) => {}
+            // An ended session stops the sync, as it does its other steps.
+            Err(error) if error == SESSION_EXPIRED => return Err(error),
+            // One that can't be had just now doesn't stop the rest either,
+            // but the sync isn't done without it.
+            Err(error) => {
+                failed.get_or_insert(error);
             }
         }
     }
 
     {
         let mut library = state.library.write().unwrap();
-        for (name, snapshot_state, snapshot) in downloaded {
-            library.merge_snapshot(snapshot);
-            library.remember_snapshot(name, snapshot_state);
-        }
-        // Snapshots removed by compaction (or from another device) must not
-        // stay in the local bookkeeping forever.
         let remote_names: HashSet<String> =
             remote_files.iter().map(|file| file.name.clone()).collect();
-        let stale: Vec<String> = library
-            .snapshots()
-            .keys()
-            .filter(|name| !remote_names.contains(*name))
-            .cloned()
-            .collect();
-        for name in stale {
-            library.forget_snapshot(&name);
-        }
-        library.set_folder_id(folder_id);
-        library.mark_synced();
+        merge_synced(&mut library, downloaded, &remote_names, folder_id, failed.is_none());
         library.save()?;
     }
 
     if state.library.read().unwrap().pending_snapshot() {
         upload_own_snapshot(app, state, cli_path, folder_id, None).await?;
     }
-    Ok(())
+    Ok(failed)
+}
+
+/// Take into `library` what a sync found: the snapshots it `downloaded`,
+/// and of those the library knew, only the ones still in the account
+/// (`remote_names`). The sync counts as done if it is `complete`; with a
+/// snapshot that couldn't be downloaded it doesn't, so the next one asks for
+/// it again rather than take the library as fresh without it.
+fn merge_synced(
+    library: &mut UploadLibrary,
+    downloaded: Vec<(String, library::SnapshotState, library::LibrarySnapshot)>,
+    remote_names: &HashSet<String>,
+    folder_id: u64,
+    complete: bool,
+) {
+    for (name, snapshot_state, snapshot) in downloaded {
+        library.merge_snapshot(snapshot);
+        library.remember_snapshot(name, snapshot_state);
+    }
+    // Snapshots removed by compaction (or from another device) must not
+    // stay in the local bookkeeping forever.
+    let stale: Vec<String> = library
+        .snapshots()
+        .keys()
+        .filter(|name| !remote_names.contains(*name))
+        .cloned()
+        .collect();
+    for name in stale {
+        library.forget_snapshot(&name);
+    }
+    library.set_folder_id(folder_id);
+    if complete {
+        library.mark_synced();
+    }
 }
 
 async fn upload_own_snapshot(
@@ -1430,7 +1459,14 @@ pub async fn library_sync(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     for_library_service(&state, async {
-        ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?;
+        // Asked for by the user (or the Photos view): told if it's not whole.
+        if let Some(error) =
+            ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?
+        {
+            return Err(format!(
+                "No se ha podido descargar parte de la biblioteca de subidas: {error}"
+            ));
+        }
         Ok(state.library.read().unwrap().stats())
     })
     .await
@@ -10107,6 +10143,48 @@ mod tests {
             .lookup_hash("bb")
             .is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sync_without_one_of_the_snapshots_is_not_done() {
+        // Never saved: nothing is written there.
+        let file = std::env::temp_dir().join(format!("o2cloud-sync-{}.json", uuid::Uuid::new_v4()));
+        let mut library = UploadLibrary::load_from(file, Service::O2);
+        let downloaded = |hash: &str| {
+            vec![(
+                format!("library-b-{hash}.json"),
+                library::SnapshotState { id: 1, size: 2 },
+                library::LibrarySnapshot {
+                    version: 1,
+                    device_id: "device-b".into(),
+                    created_at: 1,
+                    entries: vec![library::LibraryEntry {
+                        sha256: hash.into(),
+                        size: 10,
+                        sources: Vec::new(),
+                        copies: Vec::new(),
+                    }],
+                },
+            )]
+        };
+        let remote = |names: &[&str]| -> HashSet<String> {
+            names.iter().map(|name| name.to_string()).collect()
+        };
+        let both = remote(&["library-b-aa.json", "library-b-bb.json"]);
+        // One of the two couldn't be downloaded: the other is merged, and
+        // the library isn't taken as synced, so the next sync asks again.
+        merge_synced(&mut library, downloaded("aa"), &both, 9, false);
+        assert!(library.lookup_hash("aa").is_some());
+        assert_eq!(library.folder_id(), Some(9));
+        assert!(library.last_sync().is_none());
+        // It came with the next one.
+        merge_synced(&mut library, downloaded("bb"), &both, 9, true);
+        assert!(library.lookup_hash("bb").is_some());
+        assert!(library.last_sync().is_some());
+        // A snapshot no longer in the account is no longer in the books.
+        merge_synced(&mut library, Vec::new(), &remote(&["library-b-bb.json"]), 9, true);
+        let kept: Vec<&String> = library.snapshots().keys().collect();
+        assert_eq!(kept, ["library-b-bb.json"]);
     }
 
     #[test]

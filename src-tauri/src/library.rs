@@ -670,11 +670,14 @@ pub async fn list_snapshots(
         .collect())
 }
 
+/// Download the snapshot `file` and read it: none for one that came but
+/// isn't a snapshot this app reads (`read_snapshot`), which a sync passes
+/// over. An error only when it couldn't be downloaded.
 pub async fn download_snapshot(
     app: &AppHandle,
     cli_path: &Path,
     file: &RemoteFile,
-) -> Result<LibrarySnapshot, String> {
+) -> Result<Option<LibrarySnapshot>, String> {
     let directory = transfer::app_cache_dir(app)?.join("library");
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let destination = directory.join(safe_component(&file.name));
@@ -688,17 +691,16 @@ pub async fn download_snapshot(
     ];
     // Its error, if it failed (`SESSION_EXPIRED` for an ended session).
     cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args).await?;
-    let raw = std::fs::read_to_string(&destination)
-        .map_err(|error| format!("No se puede leer la biblioteca descargada: {error}"))?;
-    let snapshot: LibrarySnapshot = serde_json::from_str(&raw)
-        .map_err(|error| format!("Biblioteca con formato inválido: {error}"))?;
-    if snapshot.version != SNAPSHOT_VERSION {
-        return Err(format!(
-            "La biblioteca usa una versión no compatible ({}).",
-            snapshot.version
-        ));
-    }
-    Ok(snapshot)
+    Ok(std::fs::read_to_string(&destination)
+        .ok()
+        .and_then(|raw| read_snapshot(&raw)))
+}
+
+/// A downloaded snapshot, if it is one: not a corrupt file, nor a snapshot
+/// of a version this app doesn't know.
+fn read_snapshot(raw: &str) -> Option<LibrarySnapshot> {
+    let snapshot: LibrarySnapshot = serde_json::from_str(raw).ok()?;
+    (snapshot.version == SNAPSHOT_VERSION).then_some(snapshot)
 }
 
 /// Upload a snapshot to the library folder. Returns its remote name and ID
@@ -968,6 +970,17 @@ mod tests {
             library.lookup_fingerprint("COPY.MOV", 10, Some(123)).len(),
             1
         );
+    }
+
+    #[test]
+    fn reads_only_the_snapshots_it_knows() {
+        let raw = r#"{"version":1,"device_id":"device-a","created_at":1,"entries":[]}"#;
+        assert_eq!(read_snapshot(raw).unwrap().device_id, "device-a");
+        // Cut short, or not a snapshot at all.
+        assert!(read_snapshot(&raw[..20]).is_none());
+        assert!(read_snapshot("<html>").is_none());
+        // Of a later version of the app.
+        assert!(read_snapshot(&raw.replace(r#""version":1"#, r#""version":2"#)).is_none());
     }
 
     #[test]
