@@ -366,6 +366,8 @@ interface UploadSummary {
   skipped: number;
   /** Left out of folders because O2 never takes them (.tmp, FrontPage's _vti_cnf). */
   left_out?: number;
+  /** Symbolic links in folders (or their .zip), not followed. */
+  links?: number;
   failed: string[];
   /** Files O2 already has with the same name and another size. */
   conflicts?: UploadConflict[];
@@ -8709,6 +8711,7 @@ function jobFinished(event: JobFinished) {
       uploadTally.uploaded += summary.uploaded;
       uploadTally.skipped += summary.skipped;
       uploadTally.left_out = (uploadTally.left_out ?? 0) + (summary.left_out ?? 0);
+      uploadTally.links = (uploadTally.links ?? 0) + (summary.links ?? 0);
       uploadTally.failed.push(...summary.failed);
       uploadTally.library_warning ??= summary.library_warning;
       if (summary.conflicts?.length) {
@@ -9462,6 +9465,7 @@ function sessionEnded(status: SessionStatus) {
 function reportUploadSummary(summary: UploadSummary) {
   const conflicts = summary.conflicts?.length ?? 0;
   const leftOut = summary.left_out ?? 0;
+  const links = summary.links ?? 0;
   const skipped =
     (summary.skipped
       ? ` ${summary.skipped} ya estaba${summary.skipped === 1 ? "" : "n"} en ${serviceShort()}.`
@@ -9469,6 +9473,7 @@ function reportUploadSummary(summary: UploadSummary) {
     (leftOut
       ? ` ${leftOut} omitido${leftOut === 1 ? "" : "s"}: ${serviceShort()} no acepta temporales .tmp ni metadatos de FrontPage (_vti_cnf).`
       : "") +
+    (links ? ` ${plural(links, "enlace simbólico", "enlaces simbólicos")} sin seguir.` : "") +
     (conflicts ? ` ${conflicts} con otra versión en ${serviceShort()}: elige qué hacer.` : "");
   if (summary.failed.length) {
     toast(

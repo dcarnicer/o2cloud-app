@@ -18,9 +18,44 @@ typedef void (*O2PhotosProgressCallback)(
     unsigned long long bytes_total
 );
 
+/// One PhotoKit data request. It is registered before PhotoKit is asked to
+/// start it, so a cancellation that comes first isn't lost: `cancelled` is
+/// then acted on as soon as the request has an identifier.
+@interface O2PhotosRequest : NSObject
+@property(nonatomic) BOOL started;
+@property(nonatomic) BOOL finished;
+@property(nonatomic) BOOL cancelled;
+@property(nonatomic) PHAssetResourceDataRequestID identifier;
+@end
+
+@implementation O2PhotosRequest
+@end
+
+/// Cancel `request` now if PhotoKit has it, else when it has (see above).
+/// Returns whether there was a request still to cancel.
+static BOOL O2PhotosCancelRequest(O2PhotosRequest *request) {
+    @synchronized (request) {
+        if (request.finished) {
+            return NO;
+        }
+        request.cancelled = YES;
+        if (request.started) {
+            [[PHAssetResourceManager defaultManager] cancelDataRequest:request.identifier];
+        }
+        return YES;
+    }
+}
+
 /// Active PhotoKit data requests, keyed by the transfer ID, so the UI can
-/// cancel an iCloud download that is taking too long.
-static NSMutableDictionary<NSString *, NSNumber *> *O2PhotosActiveRequests = nil;
+/// cancel an iCloud download that is taking too long. Also the lock for it.
+static NSMutableDictionary<NSString *, O2PhotosRequest *> *O2PhotosRequests(void) {
+    static NSMutableDictionary<NSString *, O2PhotosRequest *> *requests = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        requests = [NSMutableDictionary dictionary];
+    });
+    return requests;
+}
 
 enum {
     O2PhotosStatusNotDetermined = 0,
@@ -516,6 +551,13 @@ char *o2_photos_export(
 
         __block NSError *export_error = nil;
         __block unsigned long long written = 0;
+        O2PhotosRequest *request = [[O2PhotosRequest alloc] init];
+        if (active_key.length > 0) {
+            NSMutableDictionary *requests = O2PhotosRequests();
+            @synchronized (requests) {
+                requests[active_key] = request;
+            }
+        }
         unsigned long long known_total = O2PhotosResourceSize(resource);
         dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
 
@@ -542,6 +584,9 @@ char *o2_photos_export(
                                    NSLocalizedDescriptionKey:
                                        exception.reason ?: @"No se ha podido escribir el archivo",
                                }];
+                    // A full disk or the like: nothing more is wanted, so
+                    // PhotoKit stops downloading the rest from iCloud.
+                    O2PhotosCancelRequest(request);
                 }
             }
             if (progress != NULL) {
@@ -554,20 +599,26 @@ char *o2_photos_export(
                     export_error = error;
                 }
             }
+            @synchronized (request) {
+                request.finished = YES;
+            }
             if (active_key.length > 0) {
-                @synchronized (O2PhotosActiveRequests) {
-                    [O2PhotosActiveRequests removeObjectForKey:active_key];
+                NSMutableDictionary *requests = O2PhotosRequests();
+                @synchronized (requests) {
+                    if (requests[active_key] == request) {
+                        [requests removeObjectForKey:active_key];
+                    }
                 }
             }
             dispatch_semaphore_signal(semaphore);
         }];
 
-        if (active_key.length > 0) {
-            @synchronized (O2PhotosActiveRequests) {
-                if (O2PhotosActiveRequests == nil) {
-                    O2PhotosActiveRequests = [NSMutableDictionary dictionary];
-                }
-                O2PhotosActiveRequests[active_key] = @(request_id);
+        // It may already have been cancelled (or ended) while starting.
+        @synchronized (request) {
+            request.identifier = request_id;
+            request.started = YES;
+            if (request.cancelled && !request.finished) {
+                [[PHAssetResourceManager defaultManager] cancelDataRequest:request_id];
             }
         }
 
@@ -600,16 +651,15 @@ int o2_photos_cancel_export(const char *request_key) {
         return 0;
     }
     NSString *key = [NSString stringWithUTF8String:request_key];
-    NSNumber *number = nil;
-    @synchronized (O2PhotosActiveRequests) {
-        number = O2PhotosActiveRequests[key];
+    NSMutableDictionary *requests = O2PhotosRequests();
+    O2PhotosRequest *request = nil;
+    @synchronized (requests) {
+        request = requests[key];
     }
-    if (number == nil) {
+    if (request == nil) {
         return 0;
     }
-    [[PHAssetResourceManager defaultManager]
-        cancelDataRequest:(PHAssetResourceDataRequestID)number.intValue];
-    return 1;
+    return O2PhotosCancelRequest(request) ? 1 : 0;
 }
 
 void o2_photos_free(char *value) {

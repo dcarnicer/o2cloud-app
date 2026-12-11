@@ -1096,6 +1096,29 @@ pub fn logical_files_existing(files: &[RemoteFile]) -> ExistingFiles {
     existing
 }
 
+/// The IDs of the file `name` of `size` in a listing, the one
+/// `already_uploaded` found: its own, or those of a chunked file's manifest
+/// and parts.
+pub fn existing_ids(files: &[RemoteFile], name: &str, size: u64) -> Vec<u64> {
+    let key = name_key(name);
+    let mut ids: Vec<u64> = files
+        .iter()
+        .filter(|file| file.size == Some(size) && name_key(&file.name) == key)
+        .map(|file| file.id)
+        .collect();
+    let (logical, _) = group_logical_files(files.to_vec());
+    for file in logical
+        .into_iter()
+        .filter(|file| !file.incomplete && file.size == size && name_key(&file.name) == key)
+    {
+        ids.extend(file.normal_id.into_iter().chain(file.manifest_id));
+        ids.extend(file.parts.iter().map(|part| part.id));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 pub enum UploadOutcome {
     Uploaded,
     /// A file with the same name and size was already in the folder, from
@@ -1655,11 +1678,9 @@ async fn upload_file(
     // O2 had it, with that size (the CLI looked; the app's listing was
     // older): its copy's ID.
     let already_there = uploaded.reason == Some(Reason::Same);
-    let sha256 = match (known_sha256, uploaded.sha256) {
-        (Some(hash), _) => Some(hash.to_string()),
-        // Computed by the CLI as it sent the file: no second read.
-        (None, Some(hash)) => Some(hash),
-        (None, None) => {
+    let sha256 = match sent_sha256(known_sha256, uploaded.sha256) {
+        Some(hash) => Some(hash),
+        None => {
             emit(
                 app,
                 TransferProgress {
@@ -1724,6 +1745,15 @@ async fn upload_file(
         remote_name: name,
         size,
     })
+}
+
+/// The SHA-256 the library records for a file the CLI uploaded whole: the
+/// one the CLI computed as it sent the file (no second read), which is of
+/// what went up; without it, the one `known` from the check made when the
+/// file was queued. That one first would record the hash the file had
+/// then, for whatever it has become since.
+fn sent_sha256(known: Option<&str>, sent: Option<String>) -> Option<String> {
+    sent.or_else(|| known.map(str::to_string))
 }
 
 /// Upload a file above the CLI's split threshold with the CLI's own split,
@@ -4097,6 +4127,21 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn records_the_hash_of_what_the_cli_sent() {
+        // The file changed after it was queued: the CLI's hash is of what
+        // is in O2 now, the one from the queue of what it was.
+        assert_eq!(
+            sent_sha256(Some("queued"), Some("sent".into())).as_deref(),
+            Some("sent")
+        );
+        assert_eq!(sent_sha256(None, Some("sent".into())).as_deref(), Some("sent"));
+        // The CLI said none (the file was there already): the known one.
+        assert_eq!(sent_sha256(Some("queued"), None).as_deref(), Some("queued"));
+        // Neither: the file is read once more.
+        assert_eq!(sent_sha256(None, None), None);
+    }
+
     #[tokio::test]
     async fn hashing_reports_the_bytes_read() {
         let path = std::env::temp_dir().join(format!("o2-hash-progress-{}", std::process::id()));
@@ -4390,6 +4435,22 @@ mod tests {
         assert!(!already_uploaded(&existing, "cancio\u{301}n.mp3", 11));
         let logical = logical_files_existing(&[file(2, "Ca\u{301}diz.jpg", 5)]);
         assert!(already_uploaded(&logical, "C\u{e1}diz.jpg", 5));
+    }
+
+    #[test]
+    fn finds_the_ids_of_the_file_already_there() {
+        let files = [
+            file(1, "a.jpg", 10),
+            file(2, "a.jpg", 20),
+            file(3, "movie.mkv.o2part.001", 100),
+            file(4, "movie.mkv.o2part.002", 50),
+            file(5, "movie.mkv.o2manifest.json", 200),
+            file(6, "broken.mkv.o2part.001", 10),
+        ];
+        assert_eq!(existing_ids(&files, "a.jpg", 10), [1]);
+        assert!(existing_ids(&files, "a.jpg", 30).is_empty());
+        assert_eq!(existing_ids(&files, "movie.mkv", 150), [3, 4, 5]);
+        assert!(existing_ids(&files, "broken.mkv", 10).is_empty());
     }
 
     #[test]

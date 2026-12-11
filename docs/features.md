@@ -206,11 +206,12 @@ and folders onto the window.
   and upload everything again.
 - Folder uploads leave out hidden files and what O2 always rejects (`.tmp`
   files and FrontPage's `_vti_cnf` metadata folders); the row and the final
-  notice say how many were left out. On Windows, files with the *hidden* or
-  *system* attribute (`desktop.ini`, `Thumbs.db`) are left out too. By default
-  they don't create, in O2, subfolders with nothing to upload (Settings ›
-  «No crear carpetas vacías al subir»), since O2 allows about 10,000 folders an
-  account.
+  notice say how many were left out. Symbolic links aren't followed, in a
+  folder or in its .zip, and they are counted and said the same way. On
+  Windows, files with the *hidden* or *system* attribute (`desktop.ini`,
+  `Thumbs.db`) are left out too. By default they don't create, in O2,
+  subfolders with nothing to upload (Settings › «No crear carpetas vacías al
+  subir»), since O2 allows about 10,000 folders an account.
 - **Upload conflicts:** when O2 already has the same name with another size,
   the app shows both sizes and dates and asks, per file, whether to overwrite
   (the old copy goes to O2's trash) or skip, instead of silently creating

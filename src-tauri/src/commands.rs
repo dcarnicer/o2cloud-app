@@ -1005,15 +1005,18 @@ fn library_is_for(state: &AppState, service: Option<Service>) -> bool {
 /// session of the other service is refused, never merged into this one.
 /// Work for another service than the library's (the session changed under
 /// it, and the library follows once this ends) stops here.
+///
+/// A snapshot that couldn't be downloaded doesn't fail it: the rest is
+/// merged, the error is what it returns, and the next call syncs again.
 async fn ensure_library_synced(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     force: bool,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let service = state.work_service();
     if !force && library_is_fresh(state, service) {
-        return Ok(());
+        return Ok(None);
     }
     let _guard = state.library_sync_lock.lock().await;
     let library = state.library.read().unwrap().service();
@@ -1023,22 +1026,25 @@ async fn ensure_library_synced(
         return Err(OTHER_SERVICE_NOW.into());
     }
     if !force && library_is_fresh(state, service) {
-        return Ok(());
+        return Ok(None);
     }
     cli::for_service(library, sync_library_inner(app, state, cli_path))
         .await
         .0
 }
 
+/// The sync itself. What it returns when it went through is why a snapshot
+/// couldn't be downloaded, if one couldn't.
 async fn sync_library_inner(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let folder_id = library::ensure_folder(app, cli_path).await?;
     let remote_files = library::list_snapshots(app, cli_path, folder_id).await?;
     let known = state.library.read().unwrap().snapshots().clone();
     let mut downloaded = Vec::new();
+    let mut failed = None;
 
     for file in &remote_files {
         let size = file.size.unwrap_or(0);
@@ -1049,65 +1055,101 @@ async fn sync_library_inner(
             continue;
         }
         match library::download_snapshot(app, cli_path, file).await {
-            Ok(snapshot) => downloaded.push((
+            Ok(Some(snapshot)) => downloaded.push((
                 file.name.clone(),
                 library::SnapshotState { id: file.id, size },
                 snapshot,
             )),
-            Err(_) => {
-                // A corrupt or temporarily unavailable snapshot must not stop
-                // the rest of the library from loading.
+            // A corrupt snapshot must not stop the rest of the library
+            // from loading.
+            Ok(None) => {}
+            // An ended session stops the sync, as it does its other steps.
+            Err(error) if error == SESSION_EXPIRED => return Err(error),
+            // One that can't be had just now doesn't stop the rest either,
+            // but the sync isn't done without it.
+            Err(error) => {
+                failed.get_or_insert(error);
             }
         }
     }
 
     {
         let mut library = state.library.write().unwrap();
-        for (name, snapshot_state, snapshot) in downloaded {
-            library.merge_snapshot(snapshot);
-            library.remember_snapshot(name, snapshot_state);
-        }
-        // Snapshots removed by compaction (or from another device) must not
-        // stay in the local bookkeeping forever.
         let remote_names: HashSet<String> =
             remote_files.iter().map(|file| file.name.clone()).collect();
-        let stale: Vec<String> = library
-            .snapshots()
-            .keys()
-            .filter(|name| !remote_names.contains(*name))
-            .cloned()
-            .collect();
-        for name in stale {
-            library.forget_snapshot(&name);
-        }
-        library.set_folder_id(folder_id);
-        library.mark_synced();
+        merge_synced(&mut library, downloaded, &remote_names, folder_id, failed.is_none());
         library.save()?;
     }
 
     if state.library.read().unwrap().pending_snapshot() {
-        upload_own_snapshot(app, state, cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, cli_path, folder_id, false).await?;
     }
-    Ok(())
+    Ok(failed)
 }
 
+/// Take into `library` what a sync found: the snapshots it `downloaded`,
+/// and of those the library knew, only the ones still in the account
+/// (`remote_names`). The sync counts as done if it is `complete`; with a
+/// snapshot that couldn't be downloaded it doesn't, so the next one asks for
+/// it again rather than take the library as fresh without it.
+fn merge_synced(
+    library: &mut UploadLibrary,
+    downloaded: Vec<(String, library::SnapshotState, library::LibrarySnapshot)>,
+    remote_names: &HashSet<String>,
+    folder_id: u64,
+    complete: bool,
+) {
+    for (name, snapshot_state, snapshot) in downloaded {
+        library.merge_snapshot(snapshot);
+        library.remember_snapshot(name, snapshot_state);
+    }
+    // Snapshots removed by compaction (or from another device) must not
+    // stay in the local bookkeeping forever.
+    let stale: Vec<String> = library
+        .snapshots()
+        .keys()
+        .filter(|name| !remote_names.contains(*name))
+        .cloned()
+        .collect();
+    for name in stale {
+        library.forget_snapshot(&name);
+    }
+    library.set_folder_id(folder_id);
+    if complete {
+        library.mark_synced();
+    }
+}
+
+/// Publish a snapshot of this device's part of the library: of the uploads
+/// recorded since its last one alone (a delta) when they are all there is
+/// to publish and it needn't be `whole`; else of all of it, and its older
+/// snapshots go. If a previous snapshot failed, a delta would leave the
+/// earlier entries unpublished.
 async fn upload_own_snapshot(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     folder_id: u64,
-    delta: Option<library::LibrarySnapshot>,
+    whole: bool,
 ) -> Result<(), String> {
-    let (full, device_id) = {
+    // `waiting` uploads are in either: those recorded while it goes up
+    // aren't, and stay for the next one.
+    let (full, delta, waiting, device_id) = {
         let library = state.library.read().unwrap();
-        (library.own_snapshot(), library.device_id().to_string())
+        let (delta, waiting) = library.unpublished();
+        (
+            library.own_snapshot(),
+            delta.filter(|_| !whole),
+            waiting,
+            library.device_id().to_string(),
+        )
     };
     let is_delta = delta.is_some();
     let mut snapshot = delta.unwrap_or_else(|| full.clone());
-    if snapshot.entries.is_empty() {
+    if snapshot.entries.is_empty() && snapshot.photos_ids.is_empty() {
         let mut library = state.library.write().unwrap();
         library.set_folder_id(folder_id);
-        library.mark_snapshot_done();
+        library.mark_snapshot_done(waiting, !is_delta);
         library.save()?;
         return Ok(());
     }
@@ -1159,46 +1201,71 @@ async fn upload_own_snapshot(
     for (_, old_name) in old {
         library.forget_snapshot(&old_name);
     }
-    library.mark_snapshot_done();
+    library.mark_snapshot_done(waiting, compact);
     library.save()
 }
 
-/// One recording of the library at a time, in the order they came.
-static LIBRARY_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// `record_library_uploads` after the upload has returned, into the library
-/// of `service` (the account the files went to: the job's, whatever the
-/// session is by then); a failure is told to the page as `library-warning`.
+/// Record `uploads` in the library of `service` (the account the files
+/// went to: the job's, whatever the session is by then), and publish their
+/// snapshot once the upload has returned (`publish_library_uploads`); a
+/// failure is told to the page as `library-warning`.
+///
+/// They are added and saved here, before anything is waited for: a long
+/// library task (a sync, a reconcile, indexing manifests) holds the lock
+/// for minutes, and every upload that ended meanwhile would be lost by
+/// quitting then. Only publishing the snapshot waits its turn.
 fn record_library_in_background(
     app: &AppHandle,
     cli_path: &Path,
     uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
     service: Service,
 ) {
-    if uploads.is_empty() {
+    if uploads.is_empty() && photos_ids.is_empty() {
         return;
+    }
+    let warn = |app: &AppHandle, error: String| {
+        let _ = app.emit(
+            "library-warning",
+            format!(
+                "Los archivos se han subido, pero no se ha podido actualizar la biblioteca: {error}"
+            ),
+        );
+    };
+    // The write guard keeps this apart from `use_library_of`'s swap, and
+    // `add_uploads_for` puts them in the library of the job's service
+    // whichever is current.
+    let added = {
+        let state = app.state::<AppState>();
+        let mut library = state.library.write().unwrap();
+        add_uploads_for(&mut library, service, uploads, photos_ids, || {
+            UploadLibrary::load(app, service)
+        })
+    };
+    match added {
+        Ok(true) => {}
+        // In its own library's file, for that library's next sync.
+        Ok(false) => return,
+        Err(error) => {
+            warn(app, error);
+            return;
+        }
     }
     let app = app.clone();
     let cli_path = cli_path.to_path_buf();
     tauri::async_runtime::spawn(async move {
-        let _turn = LIBRARY_RECORDING.lock().await;
         let state = app.state::<AppState>();
-        let (recorded, other_service) = cli::for_service(
+        let (published, other_service) = cli::for_service(
             service,
-            record_library_uploads(&app, &state, &cli_path, uploads, service),
+            publish_library_uploads(&app, &state, &cli_path, service),
         )
         .await;
         // The session changed service before the snapshot went up: it goes
         // with that library's next sync (`pending_snapshot`), not a warning.
-        if let Err(error) = recorded
+        if let Err(error) = published
             && !other_service
         {
-            let _ = app.emit(
-                "library-warning",
-                format!(
-                    "Los archivos se han subido, pero no se ha podido actualizar la biblioteca: {error}"
-                ),
-            );
+            warn(&app, error);
         }
     });
 }
@@ -1212,56 +1279,33 @@ fn add_uploads_for(
     current: &mut UploadLibrary,
     service: Service,
     uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
     other: impl FnOnce() -> UploadLibrary,
 ) -> Result<bool, String> {
     if current.service() == service {
         current.add_uploads(uploads);
+        current.add_photos_ids(photos_ids);
         current.save()?;
         return Ok(true);
     }
     let mut library = other();
     library.add_uploads(uploads);
+    library.add_photos_ids(photos_ids);
     library.mark_snapshot_pending();
     library.save()?;
     Ok(false)
 }
 
-async fn record_library_uploads(
+/// Publish the snapshot of the uploads `record_library_in_background` added
+/// to the library of `service`, which was the current one then.
+async fn publish_library_uploads(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
-    uploads: Vec<NewUpload>,
     service: Service,
 ) -> Result<(), String> {
-    if uploads.is_empty() {
-        return Ok(());
-    }
-    // If a previous snapshot failed, publish a full one: a delta would leave
-    // the earlier entries unpublished. Otherwise the batch is enough.
-    let delta = {
-        let library = state.library.read().unwrap();
-        if library.pending_snapshot() {
-            None
-        } else {
-            Some(library.snapshot_from_uploads(&uploads))
-        }
-    };
-    // Remembered at once, as up to 1.0.1: not after waiting for a long
-    // library task (indexing manifests holds the lock for minutes), or
-    // quitting meanwhile would lose them. The write guard keeps this apart
-    // from `use_library_of`'s swap, and `add_uploads_for` puts them in the
-    // library of the job's service whichever is current.
-    let into_current = {
-        let mut library = state.library.write().unwrap();
-        add_uploads_for(&mut library, service, uploads, || {
-            UploadLibrary::load(app, service)
-        })?
-    };
-    if !into_current {
-        return Ok(());
-    }
-    // One snapshot writer at a time: another sync must not delete the file
-    // this upload is about to remember.
+    // One snapshot writer at a time, in the order they came: another sync
+    // must not delete the file this upload is about to remember.
     let _guard = state.library_sync_lock.lock().await;
     // The library changed service while this waited for the lock: the
     // entries are saved in their own file; leave its snapshot for its next
@@ -1272,6 +1316,11 @@ async fn record_library_uploads(
         library.save()?;
         return Ok(());
     }
+    // Gone up already, with the snapshot of whoever had the lock before
+    // (another recording, or a sync): it took all that waited.
+    if !state.library.read().unwrap().pending_snapshot() {
+        return Ok(());
+    }
     let folder_id = {
         let library = state.library.read().unwrap();
         library.folder_id()
@@ -1280,7 +1329,7 @@ async fn record_library_uploads(
         Some(folder_id) => folder_id,
         None => library::ensure_folder(app, cli_path).await?,
     };
-    upload_own_snapshot(app, state, cli_path, folder_id, delta).await
+    upload_own_snapshot(app, state, cli_path, folder_id, false).await
 }
 
 struct RemoteIndex {
@@ -1440,7 +1489,14 @@ pub async fn library_sync(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     for_library_service(&state, async {
-        ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?;
+        // Asked for by the user (or the Photos view): told if it's not whole.
+        if let Some(error) =
+            ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?
+        {
+            return Err(format!(
+                "No se ha podido descargar parte de la biblioteca de subidas: {error}"
+            ));
+        }
         Ok(state.library.read().unwrap().stats())
     })
     .await
@@ -1473,7 +1529,7 @@ pub async fn library_reconcile(
             library.folder_id()
         };
         if let Some(folder_id) = folder_id {
-            upload_own_snapshot(&app, &state, &cli_path, folder_id, None).await?;
+            upload_own_snapshot(&app, &state, &cli_path, folder_id, true).await?;
         }
         Ok(state.library.read().unwrap().stats())
     })
@@ -1634,7 +1690,7 @@ async fn index_manifests(
             Some(folder_id) => folder_id,
             None => library::ensure_folder(app, &cli_path).await?,
         };
-        upload_own_snapshot(app, state, &cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, &cli_path, folder_id, true).await?;
     }
 
     Ok(state.library.read().unwrap().stats())
@@ -3070,6 +3126,9 @@ pub struct UploadSummary {
     pub skipped: u64,
     /// Left out of a folder because O2 never takes them (`o2_refuses`).
     pub left_out: u64,
+    /// Symbolic links in a folder (uploaded as it is, or as a .zip), which
+    /// aren't followed: what they point at didn't go up.
+    pub links: u64,
     pub failed: Vec<String>,
     /// Files O2 already has with the same name and another size (`local`,
     /// `name`, `size`, `modified`, and the cloud's copy in `cloud`, the
@@ -3304,6 +3363,8 @@ struct FolderScan {
     /// Files it leaves out because O2 never takes them (`o2_refuses`),
     /// there or in a folder below.
     left_out: u64,
+    /// Symbolic links it passes over: it follows none.
+    links: u64,
     /// The folders below `root` it walks into.
     folders: u64,
     /// Their paths.
@@ -3343,6 +3404,8 @@ fn scan_folder(root: &Path) -> FolderScan {
                     break;
                 }
             }
+        } else if entry.file_type().is_symlink() {
+            scan.links += 1;
         }
     }
     scan
@@ -3370,6 +3433,18 @@ fn left_out_note(left_out: u64) -> String {
     )
 }
 
+/// What a folder upload (or a folder's .zip) says of the symbolic links it
+/// didn't follow, on a line of its own as `left_out_note`.
+fn links_note(links: u64) -> String {
+    if links == 1 {
+        "No se ha seguido 1 enlace simbólico: aquello a lo que apunta no se ha subido.".into()
+    } else {
+        format!(
+            "No se han seguido {links} enlaces simbólicos: aquello a lo que apuntan no se ha subido."
+        )
+    }
+}
+
 /// A remote folder being uploaded into. `existing` is filled the first
 /// time a file goes into it; a folder this upload created starts empty.
 /// `logical` groups completed chunks under their logical file name, so a
@@ -3379,6 +3454,8 @@ struct UploadTarget {
     path: String,
     existing: Option<ExistingFiles>,
     logical: Option<ExistingFiles>,
+    /// What listed, for the IDs of what is there (`ids_of`).
+    files: Vec<RemoteFile>,
     /// Its subfolders, to go into one that is there under the same name
     /// (`name_key`) instead of making a twin.
     folders: Option<Vec<RemoteFolder>>,
@@ -3393,6 +3470,7 @@ impl UploadTarget {
             path,
             existing: None,
             logical: None,
+            files: Vec::new(),
             folders: None,
         }
     }
@@ -3404,6 +3482,7 @@ impl UploadTarget {
             path,
             existing: created.then(ExistingFiles::new),
             logical: created.then(ExistingFiles::new),
+            files: Vec::new(),
             folders: created.then(Vec::new),
         }
     }
@@ -3447,7 +3526,13 @@ impl UploadTarget {
             .unwrap_or_default();
         self.logical = Some(transfer::logical_files_existing(&files));
         self.existing = Some(transfer::existing_files(&files));
+        self.files = files;
         self.folders = Some(folders);
+    }
+
+    /// The IDs of the file there with that name and size.
+    fn ids_of(&self, name: &str, size: u64) -> Vec<u64> {
+        transfer::existing_ids(&self.files, name, size)
     }
 
     fn has_logical(&self, name: &str, size: u64) -> bool {
@@ -3569,6 +3654,57 @@ fn new_upload_from_receipt(
     })
 }
 
+/// A directory of temporary files, removed when this goes out of scope (the
+/// task that made it aborted included).
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What an upload sent that the library has to know: the files (by hash)
+/// and the IDs of those it found already in O2 to be from Photos. It is
+/// recorded when this goes out of scope, whichever way the upload ends: it
+/// returns, fails, or the task is aborted (pause, removal, quitting). Files
+/// that already went up are in O2 whether or not the upload finished, and
+/// the listings are stale either way.
+struct SentFiles {
+    uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
+    record: Option<Box<dyn FnOnce(Vec<NewUpload>, Vec<u64>) + Send>>,
+}
+
+impl SentFiles {
+    fn new(app: &AppHandle, cli_path: &Path, service: Service) -> Self {
+        let (app, cli_path) = (app.clone(), cli_path.to_path_buf());
+        Self::recording(move |uploads, photos_ids| {
+            record_library_in_background(&app, &cli_path, uploads, photos_ids, service);
+            invalidate_after_upload(&app.state::<AppState>());
+        })
+    }
+
+    fn recording(record: impl FnOnce(Vec<NewUpload>, Vec<u64>) + Send + 'static) -> Self {
+        Self {
+            uploads: Vec::new(),
+            photos_ids: Vec::new(),
+            record: Some(Box::new(record)),
+        }
+    }
+}
+
+impl Drop for SentFiles {
+    fn drop(&mut self) {
+        if let Some(record) = self.record.take() {
+            record(
+                std::mem::take(&mut self.uploads),
+                std::mem::take(&mut self.photos_ids),
+            );
+        }
+    }
+}
+
 /// Where the library has a copy of the file `sha256`, in the account the
 /// work running now is for: another service's library says nothing of it.
 fn library_copy_folder(state: &AppState, sha256: &str) -> Option<String> {
@@ -3619,11 +3755,12 @@ async fn upload_paths(
         uploaded: 0,
         skipped: 0,
         left_out: 0,
+        links: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
     };
-    let mut library_uploads = Vec::new();
+    let mut sent = SentFiles::new(app, &cli_path, job_service(state));
     let skip_known = skip_known.unwrap_or(false);
     let skip_empty = state.settings.read().unwrap().skip_empty_folders;
 
@@ -3703,7 +3840,7 @@ async fn upload_paths(
                         folder_id,
                         target.path.clone(),
                     ) {
-                        library_uploads.push(upload);
+                        sent.uploads.push(upload);
                     }
                 }
                 // The queue puts the job back and waits for a login.
@@ -3729,6 +3866,9 @@ async fn upload_paths(
         let scan = scan_folder(&path);
         let (files_in_folder, left_out) = (scan.files, scan.left_out);
         summary.left_out += left_out;
+        // The walk below passes over them; said at the end, with those.
+        let links = scan.links;
+        summary.links += links;
         // Folders with nothing to upload aren't created, if so set: they'd
         // only use up O2's limit of about 10,000.
         let empty_folders = if skip_empty {
@@ -3903,7 +4043,7 @@ async fn upload_paths(
                             parent_id,
                             parent_path,
                         ) {
-                            library_uploads.push(upload);
+                            sent.uploads.push(upload);
                         }
                     }
                     Err(err) if err == SESSION_EXPIRED => return Err(err),
@@ -3932,13 +4072,14 @@ async fn upload_paths(
             ));
         }
         let folder_failed = summary.failed.len() - failed_before;
-        let (phase, mut message) = if folder_failed == 0 && left_out > 0 {
+        let omitted = left_out + links;
+        let (phase, mut message) = if folder_failed == 0 && omitted > 0 {
             (
                 "done",
                 format!(
-                    "Carpeta completada ({folder_done} {}; {left_out} {})",
+                    "Carpeta completada ({folder_done} {}; {omitted} {})",
                     files_noun(folder_done),
-                    if left_out == 1 { "omitido" } else { "omitidos" }
+                    if omitted == 1 { "omitido" } else { "omitidos" }
                 ),
             )
         } else if folder_failed == 0 {
@@ -3972,6 +4113,9 @@ async fn upload_paths(
         if left_out > 0 {
             message = format!("{message}\n{}", left_out_note(left_out));
         }
+        if links > 0 {
+            message = format!("{message}\n{}", links_note(links));
+        }
         if empty_folders > 0 {
             message = format!(
                 "{message}\nNo se han creado {empty_folders} carpetas sin nada que subir \
@@ -3981,9 +4125,7 @@ async fn upload_paths(
         folder_progress(folder_done, phase, message);
     }
 
-    // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
-    invalidate_after_upload(state);
+    // `sent` records them, and the list shows the new files without waiting.
     Ok(summary)
 }
 
@@ -4098,11 +4240,12 @@ async fn upload_photos(
         uploaded: 0,
         skipped: 0,
         left_out: 0,
+        links: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
     };
-    let mut library_uploads = Vec::new();
+    let mut sent = SentFiles::new(app, &cli_path, job_service(state));
     let skip_known = skip_known.unwrap_or(false);
     let mut target = UploadTarget::existing_folder(folder_id, normalize_path(&folder_path));
     let cache_root = transfer::app_cache_dir(app)?.join("photos");
@@ -4128,6 +4271,11 @@ async fn upload_photos(
                 transfer::already_uploaded(existing, &name, asset.size)
             };
             if already_uploaded || target.has_logical(&name, asset.size) {
+                // It is there, so it came from Photos for Cámara whether or
+                // not the library recorded the upload that put it there.
+                if target.path == "/" {
+                    sent.photos_ids.extend(target.ids_of(&name, asset.size));
+                }
                 let _ = app.emit(
                     "transfer-progress",
                     TransferProgress {
@@ -4169,6 +4317,9 @@ async fn upload_photos(
             summary.failed.push(format!("{name}: {err}"));
             continue;
         }
+        // Gone with this item whichever way it ends: a job removed (or
+        // paused) while it uploads aborts the task before any removal below.
+        let _temp = RemoveOnDrop(temp_root.clone());
         let destination = temp_root.join(&name);
 
         if let Err(err) = photos::export(
@@ -4242,7 +4393,7 @@ async fn upload_photos(
             Ok(receipt) => {
                 partial.done();
                 summary.add(&receipt.outcome);
-                if let Some(upload) = new_upload_from_receipt(
+                match new_upload_from_receipt(
                     &receipt,
                     asset.name.clone(),
                     asset.date,
@@ -4250,7 +4401,11 @@ async fn upload_photos(
                     folder_id,
                     target.path.clone(),
                 ) {
-                    library_uploads.push(upload);
+                    Some(upload) => sent.uploads.push(upload),
+                    // No hash to record it by (or O2 had it): still from
+                    // Photos, by the ID of its copy.
+                    None if target.path == "/" => sent.photos_ids.extend(receipt.remote_id),
+                    None => {}
                 }
             }
             Err(err) if err == SESSION_EXPIRED => {
@@ -4262,9 +4417,7 @@ async fn upload_photos(
         let _ = tokio::fs::remove_dir_all(&temp_root).await;
     }
 
-    // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
-    invalidate_after_upload(state);
+    // `sent` records them, and the list shows the new files without waiting.
     Ok(summary)
 }
 
@@ -4759,6 +4912,9 @@ async fn upload_zip_job(
             ..Outcome::default()
         })
     };
+    // The links the zip leaves out, for its row to say (known when it is
+    // made, not of one kept from an earlier try).
+    let mut links = 0;
     if !zip_path.exists() {
         std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
         let row = {
@@ -4789,6 +4945,7 @@ async fn upload_zip_job(
             Ok(plan) => plan,
             Err(err) => return missing().ok_or(err),
         };
+        links = plan.links;
         // The zip is made on this disk, about as big as the folder.
         const MARGIN: u64 = 512 * 1024 * 1024;
         if let Some(free) = zipper::free_space(&work)
@@ -4872,6 +5029,7 @@ async fn upload_zip_job(
         conflict.local = dir.to_string_lossy().to_string();
         conflict.zip = true;
     }
+    summary.links = links;
     if summary.failed.is_empty() && summary.conflicts.is_empty() {
         let _ = std::fs::remove_dir_all(&work);
     }
@@ -4921,13 +5079,19 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
         } else {
             format!("{which}: elige qué hacer")
         }
-    } else if summary.left_out > 0 {
-        format!(
-            "Subido; {} {}\n{}",
-            summary.left_out,
-            if summary.left_out == 1 { "omitido" } else { "omitidos" },
-            left_out_note(summary.left_out)
-        )
+    } else if summary.left_out + summary.links > 0 {
+        let omitted = summary.left_out + summary.links;
+        let mut message = format!(
+            "Subido; {omitted} {}",
+            if omitted == 1 { "omitido" } else { "omitidos" }
+        );
+        if summary.left_out > 0 {
+            message = format!("{message}\n{}", left_out_note(summary.left_out));
+        }
+        if summary.links > 0 {
+            message = format!("{message}\n{}", links_note(summary.links));
+        }
+        message
     } else if summary.uploaded == 0 && summary.skipped > 0 {
         "Ya estaba en O2".to_string()
     } else {
@@ -9489,6 +9653,26 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn counts_the_links_a_folder_upload_passes_over() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("o2-links-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(root.join("a/1.jpg"), "x").unwrap();
+        // To a file, to a folder, to nothing; and a hidden one.
+        symlink(root.join("a/1.jpg"), root.join("2.jpg")).unwrap();
+        symlink(root.join("a"), root.join("b")).unwrap();
+        symlink(root.join("no-esta"), root.join("c")).unwrap();
+        symlink(root.join("a/1.jpg"), root.join(".d")).unwrap();
+        let scan = scan_folder(&root);
+        // None is followed (the file isn't sent twice, nor «b» walked
+        // into), and those in sight are counted.
+        assert_eq!((scan.files, scan.left_out, scan.links), (1, 0, 3), "{scan:?}");
+        assert_eq!(scan.dirs, [root.join("a")]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn counts_the_folders_an_upload_would_create() {
         let root = PathBuf::from("/Volumes/X/pueblo");
@@ -9640,6 +9824,7 @@ mod tests {
             uploaded: 3,
             skipped: 0,
             left_out,
+            links: 0,
             failed,
             conflicts: Vec::new(),
             library_warning: None,
@@ -9662,6 +9847,30 @@ mod tests {
         let failed = upload_outcome(summary(2, vec!["a: boom".into()]));
         assert!(!failed.ok);
         assert_eq!(failed.message, "a: boom");
+        // The links it didn't follow (a folder's, or its .zip's) are said
+        // too, with the rest and on a line of their own.
+        let links = upload_outcome(UploadSummary {
+            links: 2,
+            ..summary(0, Vec::new())
+        });
+        assert!(links.ok);
+        assert_eq!(
+            links.message,
+            "Subido; 2 omitidos\nNo se han seguido 2 enlaces simbólicos: aquello a lo que apuntan \
+             no se ha subido."
+        );
+        let both = upload_outcome(UploadSummary {
+            links: 1,
+            ..summary(2, Vec::new())
+        });
+        assert!(both.message.starts_with("Subido; 3 omitidos\nNo se han subido 2 archivos"), "{}", both.message);
+        assert!(
+            both.message.ends_with(
+                "\nNo se ha seguido 1 enlace simbólico: aquello a lo que apunta no se ha subido."
+            ),
+            "{}",
+            both.message
+        );
     }
 
     #[test]
@@ -10156,6 +10365,51 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_exported_original_goes_when_its_task_is_aborted() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("IMG_0001.HEIC"), b"original").unwrap();
+        let guard = RemoveOnDrop(dir.clone());
+        let task = tokio::spawn(async move {
+            let _guard = guard;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        assert!(dir.exists());
+        task.abort();
+        let _ = task.await;
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn what_an_upload_sent_is_recorded_however_it_ends() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sent_to = |seen: &Arc<std::sync::Mutex<Vec<(usize, Vec<u64>)>>>| {
+            let seen = seen.clone();
+            SentFiles::recording(move |uploads, ids| seen.lock().unwrap().push((uploads.len(), ids)))
+        };
+        // It returns (an early return, `SESSION_EXPIRED`, is the same).
+        {
+            let mut sent = sent_to(&seen);
+            sent.uploads.push(uploaded("aa", "a.jpg"));
+            sent.photos_ids.push(9);
+        }
+        assert_eq!(*seen.lock().unwrap(), [(1, vec![9])]);
+        // The task is aborted while it waits on the next file.
+        let mut sent = sent_to(&seen);
+        sent.uploads.push(uploaded("bb", "b.jpg"));
+        let task = tokio::spawn(async move {
+            let _sent = sent;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        task.abort();
+        let _ = task.await;
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(seen.lock().unwrap()[1].0, 1);
+    }
+
     #[test]
     fn records_uploads_in_the_library_of_the_jobs_service() {
         let dir = std::env::temp_dir().join(format!("o2cloud-libraries-{}", uuid::Uuid::new_v4()));
@@ -10165,7 +10419,7 @@ mod tests {
         // The session moved to Movistar Cloud while an O2 Cloud job
         // uploaded: the library loaded is Movistar Cloud's.
         let mut current = UploadLibrary::load_from(movistar_file.clone(), Service::Movistar);
-        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], || {
+        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], Vec::new(), || {
             UploadLibrary::load_from(o2_file.clone(), Service::O2)
         })
         .unwrap();
@@ -10177,7 +10431,7 @@ mod tests {
         assert_eq!(o2.lookup_hash("aa").unwrap().copies[0].folder_path, "/Viajes");
         assert!(o2.pending_snapshot());
         // A Movistar Cloud job's go into the library loaded, Movistar's.
-        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], || {
+        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], Vec::new(), || {
             panic!("the library loaded is this service's")
         })
         .unwrap();
@@ -10190,6 +10444,49 @@ mod tests {
             .lookup_hash("bb")
             .is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sync_without_one_of_the_snapshots_is_not_done() {
+        // Never saved: nothing is written there.
+        let file = std::env::temp_dir().join(format!("o2cloud-sync-{}.json", uuid::Uuid::new_v4()));
+        let mut library = UploadLibrary::load_from(file, Service::O2);
+        let downloaded = |hash: &str| {
+            vec![(
+                format!("library-b-{hash}.json"),
+                library::SnapshotState { id: 1, size: 2 },
+                library::LibrarySnapshot {
+                    version: 1,
+                    device_id: "device-b".into(),
+                    created_at: 1,
+                    entries: vec![library::LibraryEntry {
+                        sha256: hash.into(),
+                        size: 10,
+                        sources: Vec::new(),
+                        copies: Vec::new(),
+                    }],
+                    photos_ids: Vec::new(),
+                },
+            )]
+        };
+        let remote = |names: &[&str]| -> HashSet<String> {
+            names.iter().map(|name| name.to_string()).collect()
+        };
+        let both = remote(&["library-b-aa.json", "library-b-bb.json"]);
+        // One of the two couldn't be downloaded: the other is merged, and
+        // the library isn't taken as synced, so the next sync asks again.
+        merge_synced(&mut library, downloaded("aa"), &both, 9, false);
+        assert!(library.lookup_hash("aa").is_some());
+        assert_eq!(library.folder_id(), Some(9));
+        assert!(library.last_sync().is_none());
+        // It came with the next one.
+        merge_synced(&mut library, downloaded("bb"), &both, 9, true);
+        assert!(library.lookup_hash("bb").is_some());
+        assert!(library.last_sync().is_some());
+        // A snapshot no longer in the account is no longer in the books.
+        merge_synced(&mut library, Vec::new(), &remote(&["library-b-bb.json"]), 9, true);
+        let kept: Vec<&String> = library.snapshots().keys().collect();
+        assert_eq!(kept, ["library-b-bb.json"]);
     }
 
     #[test]
