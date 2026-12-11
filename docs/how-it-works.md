@@ -92,8 +92,10 @@ this repository's issues.
   refuses a session of the other service (2.3.0 refuses it with
   `auth_failed` before sending anything, and leaves the session as it is),
   and each step's session check compares the service too. Removing a job of
-  the other service's account keeps the parts it sent in parts (only a
-  session there can take them to its trash), and says so. What a job
+  the other service's account keeps the parts it sent in parts for now (only
+  a session there can take them to its trash), and says so: the queue
+  remembers them, and they go to that trash once a session of its service
+  is back. What a job
   uploads goes into its own service's library, whatever the session is by
   then; library syncs run for the library's service, under its lock.
 - **The window loads again** whenever a `status` finds the session's service

@@ -224,7 +224,11 @@ and folders onto the window.
   in parts, or clearing it once it failed, takes the parts that upload had sent
   (and its manifest) to O2's trash. Parts that were in the folder before, parts
   another job of the queue may resume from, and a file that did go up whole
-  are never touched.
+  are never touched. Parts that can't go to the trash right then (the session
+  ended, there is no network, the session is the other service's, or another
+  job may still resume from them) are kept in mind in `queue.json`, also
+  through a restart, and go once a session of their service is there and no
+  job needs them; the notice says they are still there.
 - **The folder limit, checked first:** an O2 account holds 10,000 folders
   besides the root, those in the trash included. Before a folder upload the app
   counts the folders it would create (comparing names as they're compared on

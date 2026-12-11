@@ -307,6 +307,15 @@ pub struct QueueView {
     /// says it again after a restart.
     #[serde(skip)]
     pub session: Option<Service>,
+    /// Jobs taken out of the queue whose parts are still to clean up, each
+    /// as it was removed, with the `partials` left to deal with: they
+    /// couldn't go to the trash of their account then (no session, or
+    /// another service's; the listing or the `rm` failed), another job may
+    /// carry on from them, or O2 may yet list one more. Saved, so they
+    /// aren't forgotten, until they are dealt with (`cleaned`; see
+    /// `commands::clean_up_pending`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleanups: Vec<Job>,
 }
 
 /// How a job ended.
@@ -530,10 +539,26 @@ impl QueueView {
         }
     }
 
-    /// Take the job out of the queue, whatever its state.
+    /// Take the job out of the queue, whatever its state. What it had sent
+    /// in parts is still to clean up: noted (`cleanups`) in the same change,
+    /// so nothing that happens next (no session, the app closing) can make
+    /// the queue forget it.
     pub fn remove(&mut self, id: &str) -> Option<Job> {
         let at = self.jobs.iter().position(|job| job.id == id)?;
-        Some(self.jobs.remove(at))
+        let job = self.jobs.remove(at);
+        if !job.partials.is_empty() {
+            self.cleanups.push(job.clone());
+        }
+        Some(job)
+    }
+
+    /// The parts of `partial`, which the removed job `id` had sent, are
+    /// dealt with: in the trash, or none of them left to take there.
+    pub fn cleaned(&mut self, id: &str, partial: &PartialUpload) {
+        for job in self.cleanups.iter_mut().filter(|job| job.id == id) {
+            job.partials.retain(|other| other != partial);
+        }
+        self.cleanups.retain(|job| !job.partials.is_empty());
     }
 
     /// Failed jobs `ids` go again, at the end of the queue, as if added now.
@@ -873,6 +898,24 @@ impl Queue {
 
     pub fn clear_finished(&self, app: &AppHandle) -> Vec<Job> {
         self.change(app, QueueView::clear_finished)
+    }
+
+    /// The removed jobs whose parts are still to clean up
+    /// (`QueueView::cleanups`).
+    pub fn cleanups(&self) -> Vec<Job> {
+        self.view.lock().unwrap().cleanups.clone()
+    }
+
+    /// See `QueueView::cleaned`. Nothing is saved or said if it wasn't
+    /// kept any more.
+    pub fn cleaned(&self, app: &AppHandle, id: &str, partial: &PartialUpload) {
+        let kept = self
+            .cleanups()
+            .iter()
+            .any(|job| job.id == id && job.partials.contains(partial));
+        if kept {
+            self.change(app, |view| view.cleaned(id, partial));
+        }
     }
 }
 
@@ -1612,6 +1655,80 @@ mod tests {
         let removed = view.remove("a").unwrap();
         assert_eq!(removed.partials.len(), 1);
         assert!(view.jobs.is_empty());
+    }
+
+    #[test]
+    fn a_removed_jobs_parts_are_kept_in_mind_until_cleaned_up() {
+        let partial = |name: &str| PartialUpload {
+            name: name.into(),
+            folder_id: Some(7),
+            folder_path: "/F".into(),
+            before: vec![1],
+            size: 10,
+        };
+        let mut job = upload("a", "/disk/Videos");
+        job.service = Some(Service::Movistar);
+        job.partials = vec![partial("a.bin"), partial("b.bin")];
+        let mut view = QueueView {
+            jobs: vec![job, upload("c", "/c")],
+            ..QueueView::default()
+        };
+        // One that sent nothing in parts leaves nothing behind.
+        view.remove("c");
+        assert!(view.cleanups.is_empty());
+        // Out of the queue, and noted with what it sent, and in whose account.
+        let removed = view.remove("a").unwrap();
+        assert!(view.jobs.is_empty());
+        assert_eq!(view.cleanups, [removed]);
+        // Through a restart too (there was no session to trash them with).
+        let saved = serde_json::to_vec(&saved_form(&view)).unwrap();
+        let mut back = serde_json::from_slice::<QueueView>(&saved)
+            .unwrap()
+            .restored();
+        assert_eq!(back.cleanups, view.cleanups);
+        assert_eq!(back.cleanups[0].service(), Service::Movistar);
+        // One file's parts in the trash: the other's are still to go.
+        back.cleaned("a", &partial("a.bin"));
+        assert_eq!(back.cleanups[0].partials, [partial("b.bin")]);
+        back.cleaned("zz", &partial("b.bin"));
+        assert_eq!(back.cleanups.len(), 1);
+        back.cleaned("a", &partial("b.bin"));
+        assert!(back.cleanups.is_empty());
+        // With none it is written as 1.2.0 wrote it, and 1.2.0's queue.json,
+        // which has none, reads.
+        assert!(!serde_json::to_string(&back).unwrap().contains("cleanups"));
+        let old: QueueView = serde_json::from_str(
+            r#"{"jobs":[{"id":"u1","spec":{"kind":"upload_path","path":"/disk/a.bin","folder_id":7,"folder_path":"/F","on_conflict":null,"known_sha256":null},"name":"a.bin","size":10,"state":"failed","message":"No se ha podido","partials":[{"name":"a.bin","folder_id":7,"folder_path":"/F","before":[],"size":10}],"service":"o2"}],"paused":null,"pause_reason":null}"#,
+        )
+        .unwrap();
+        assert_eq!((old.jobs.len(), old.cleanups.len()), (1, 0));
+    }
+
+    #[test]
+    fn parts_left_for_another_job_go_once_that_one_is_removed_too() {
+        let partial = PartialUpload {
+            name: "a.bin".into(),
+            folder_id: None,
+            folder_path: "/".into(),
+            before: vec![],
+            size: 10,
+        };
+        // The same file queued twice; the first sent parts and is removed:
+        // they stay, for the second may carry on from them.
+        let mut first = upload("a", "/disk/a.bin");
+        first.partials = vec![partial.clone()];
+        let mut view = QueueView {
+            jobs: vec![first, upload("b", "/disk/a.bin")],
+            ..QueueView::default()
+        };
+        view.remove("a");
+        let left = view.cleanups[0].clone();
+        assert!(view.partial_in_use(&partial, &left));
+        // The second is removed before it ran (nothing of its own to clean
+        // up): the first's parts are still noted, and nobody's to resume.
+        view.remove("b");
+        assert_eq!(view.cleanups, [left.clone()]);
+        assert!(!view.partial_in_use(&partial, &left));
     }
 
     /// A queue.json as 0.5.6 (CLI 1.9.1) wrote it, made up for the test:
