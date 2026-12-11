@@ -692,16 +692,25 @@ pub struct Queue {
     wake: tokio::sync::Notify,
     /// The saved queue couldn't be read on start, and was set aside.
     set_aside: bool,
+    /// Or couldn't even be set aside (`in_the_way`): nothing is saved over
+    /// it.
+    in_the_way: bool,
+    /// When a save that failed was last told, while they go on failing
+    /// (`tells_unsaved`).
+    unsaved: Mutex<Option<std::time::Instant>>,
 }
 
 /// The queue saved in `file`, and whether it couldn't be read: such a
-/// file is kept aside (`queue.json.bad-<time>`), not overwritten.
+/// file is kept aside (`queue.json.bad-<time>`), not overwritten. Only a
+/// file that isn't there is no queue: one the disk won't give (no
+/// permission, a read error) is one that couldn't be read, or the first
+/// save would write an empty queue over its jobs.
 fn read_saved(file: Option<&Path>) -> (QueueView, bool) {
-    let raw = file.and_then(|f| std::fs::read(f).ok());
-    let parsed = raw
-        .as_ref()
-        .map(|raw| serde_json::from_slice::<QueueView>(raw));
-    let unreadable = matches!(parsed, Some(Err(_)));
+    let raw = file.map(std::fs::read).filter(|read| {
+        !matches!(read, Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    });
+    let parsed = raw.map(|raw| serde_json::from_slice::<QueueView>(&raw.ok()?).ok());
+    let unreadable = matches!(parsed, Some(None));
     if unreadable && let Some(file) = file {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -709,8 +718,15 @@ fn read_saved(file: Option<&Path>) -> (QueueView, bool) {
             .unwrap_or_default();
         let _ = std::fs::rename(file, file.with_extension(format!("json.bad-{stamp}")));
     }
-    let view = parsed.and_then(Result::ok).unwrap_or_default().restored();
+    let view = parsed.flatten().unwrap_or_default().restored();
     (view, unreadable)
+}
+
+/// Whether `file` still has a saved queue that couldn't be read
+/// (`unreadable`, as `read_saved` said): it couldn't be set aside either,
+/// and saving over it would lose its jobs.
+fn in_the_way(file: Option<&Path>, unreadable: bool) -> bool {
+    unreadable && file.is_some_and(|file| !matches!(file.try_exists(), Ok(false)))
 }
 
 /// `view` as queue.json keeps it. A pause for a session the CLI couldn't
@@ -729,6 +745,47 @@ fn saved_form(view: &QueueView) -> std::borrow::Cow<'_, QueueView> {
     }
 }
 
+/// Save `view` in `file`. Written to a temporary file first, which takes
+/// the place of the last one only once the disk has it all (`sync_all`):
+/// neither a reader nor a power cut finds half a queue.
+fn write_saved(file: &Path, view: &QueueView) -> std::io::Result<()> {
+    use std::io::Write;
+    let json = serde_json::to_vec(&saved_form(view))?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension("json.tmp");
+    let mut written = std::fs::File::create(&tmp)?;
+    written.write_all(&json)?;
+    written.sync_all()?;
+    drop(written);
+    std::fs::rename(&tmp, file)
+}
+
+/// How often a queue that can't be saved is told again, while it lasts.
+const UNSAVED_TOLD_EVERY: Duration = Duration::from_secs(60);
+
+/// Whether a save that `failed` is told, `told` being when the last one
+/// was (None: the last save worked). Every change of the queue saves it,
+/// so one that keeps failing (a full disk) is told as it starts to, and
+/// then every `UNSAVED_TOLD_EVERY`: the first time may be before the window
+/// listens.
+fn tells_unsaved(
+    told: &mut Option<std::time::Instant>,
+    failed: bool,
+    now: std::time::Instant,
+) -> bool {
+    if !failed {
+        *told = None;
+        return false;
+    }
+    if told.is_some_and(|told| now.duration_since(told) < UNSAVED_TOLD_EVERY) {
+        return false;
+    }
+    *told = Some(now);
+    true
+}
+
 impl Queue {
     /// `<app data>/queue.json`, as it was left.
     pub fn load(app: &AppHandle) -> Self {
@@ -738,12 +795,15 @@ impl Queue {
             .ok()
             .map(|dir| dir.join("queue.json"));
         let (view, set_aside) = read_saved(file.as_deref());
+        let in_the_way = in_the_way(file.as_deref(), set_aside);
         Self {
             view: Mutex::new(view),
             file,
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
             set_aside,
+            in_the_way,
+            unsaved: Mutex::new(None),
         }
     }
 
@@ -770,7 +830,8 @@ impl Queue {
             let mut view = self.view.lock().unwrap();
             let result = f(&mut view);
             let stopped = view.settle();
-            self.save(&view);
+            let saved = self.save(&view);
+            self.tell_if_unsaved(app, saved);
             let _ = app.emit("queue-changed", &*view);
             (result, stopped)
         };
@@ -809,21 +870,40 @@ impl Queue {
         }
     }
 
-    /// Written to a temporary file first, so a reader never sees half.
-    fn save(&self, view: &QueueView) {
+    /// Save `view` in the queue's file (`write_saved`), or say why not.
+    fn save(&self, view: &QueueView) -> Result<(), String> {
         if SHUTTING_DOWN.load(Ordering::SeqCst) {
-            return;
+            return Ok(());
         }
-        let Some(file) = &self.file else { return };
-        let Ok(json) = serde_json::to_vec(&saved_form(view)) else {
-            return;
+        let Some(file) = &self.file else {
+            return Ok(());
         };
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if self.in_the_way {
+            return Err(format!(
+                "la que había guardada no se ha podido leer ni apartar, y no se escribe encima ({})",
+                file.display()
+            ));
         }
-        let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, file);
+        write_saved(file, view).map_err(|error| error.to_string())
+    }
+
+    /// A save that failed isn't kept quiet: logged, and told to the window
+    /// (which shows a `library-warning` as it comes), as often as
+    /// `tells_unsaved` says.
+    fn tell_if_unsaved(&self, app: &AppHandle, saved: Result<(), String>) {
+        let tell = tells_unsaved(
+            &mut self.unsaved.lock().unwrap(),
+            saved.is_err(),
+            std::time::Instant::now(),
+        );
+        if let (true, Err(error)) = (tell, saved) {
+            eprintln!("queue.json: {error}");
+            let _ = app.emit(
+                "library-warning",
+                format!(
+                    "No se ha podido guardar la cola: {error}. Si Cúmulo se cierra así, al volver a abrirlo no estará como la dejas."
+                ),
+            );
         }
     }
 
@@ -2019,5 +2099,106 @@ mod tests {
             "{kept:?}"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_queue_the_disk_wont_give_is_set_aside_too() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        // There, but not to be read (a folder in its place here; a file
+        // without permission, a disk that fails): that isn't "no queue",
+        // which the first save would write over. Kept aside as well.
+        std::fs::create_dir_all(&file).unwrap();
+        let (read, set_aside) = read_saved(Some(&file));
+        assert_eq!((read.jobs.len(), set_aside), (0, true));
+        assert!(!file.exists());
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            kept.len() == 1 && kept[0].starts_with("queue.json.bad-"),
+            "{kept:?}"
+        );
+        // Aside, it isn't in the way of the next save; still there, it is.
+        assert!(!in_the_way(Some(&file), set_aside));
+        std::fs::create_dir_all(&file).unwrap();
+        assert!(in_the_way(Some(&file), true));
+        // Not one that was read, nor where there is no file to save in.
+        assert!(!in_the_way(Some(&file), false));
+        assert!(!in_the_way(None, true));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_queue_that_cant_be_set_aside_stays_and_is_in_the_way() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        std::fs::create_dir_all(&file).unwrap();
+        // Its folder takes no changes: nothing in it can be moved aside.
+        let allow = |mode| {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o555);
+        // (A superuser is let through all the same: nothing to see then.)
+        if std::fs::create_dir(dir.join("probe")).is_err() {
+            let (read, set_aside) = read_saved(Some(&file));
+            assert_eq!((read.jobs.len(), set_aside), (0, true));
+            assert!(file.exists());
+            assert!(in_the_way(Some(&file), set_aside));
+        }
+        allow(0o755);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_is_whole_or_says_it_failed() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let view = QueueView {
+            jobs: vec![upload("a", "/a")],
+            ..QueueView::default()
+        };
+        // Its folder is made if it isn't there; nothing else stays in it.
+        write_saved(&file, &view).unwrap();
+        assert_eq!(read_saved(Some(&file)), (view.clone(), false));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // One that can't be written says so, and the last one stays whole.
+        let tmp = file.with_extension("json.tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let more = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b")],
+            ..QueueView::default()
+        };
+        assert!(write_saved(&file, &more).is_err());
+        assert_eq!(read_saved(Some(&file)), (view, false));
+        // Saved again once it can be.
+        std::fs::remove_dir(&tmp).unwrap();
+        write_saved(&file, &more).unwrap();
+        assert_eq!(read_saved(Some(&file)), (more, false));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_queue_that_cant_be_saved_is_told_now_and_then() {
+        let start = std::time::Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut told = None;
+        // Saves that work say nothing.
+        assert!(!tells_unsaved(&mut told, false, at(0)));
+        // The first that fails is told; not each one after it (every
+        // change of the queue saves it)...
+        assert!(tells_unsaved(&mut told, true, at(1)));
+        assert!(!tells_unsaved(&mut told, true, at(2)));
+        assert!(!tells_unsaved(&mut told, true, at(60)));
+        // ...but again while it lasts.
+        assert!(tells_unsaved(&mut told, true, at(61)));
+        assert!(!tells_unsaved(&mut told, true, at(62)));
+        // Saved, and failing anew: told at once.
+        assert!(!tells_unsaved(&mut told, false, at(63)));
+        assert!(tells_unsaved(&mut told, true, at(64)));
     }
 }
