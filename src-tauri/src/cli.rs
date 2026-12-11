@@ -258,11 +258,18 @@ fn talks_to_service(args: &[String]) -> bool {
     )
 }
 
+/// Whether a run that ended with this exit code (none: a signal) shows the
+/// service answered it. One killed, stalled or dropped (`Err` before an
+/// exit), or that failed on the network, didn't reach it.
+fn service_answered(code: Option<i32>) -> bool {
+    code.is_some_and(|code| code != NETWORK_FAILED)
+}
+
 /// When the CLI's runs last used the session: when the last one that
 /// talked to the service ended (`talks_to_service`), and how many such runs
 /// are going now. Any run counts, the front's, the queue's and the
-/// library's, `status` included; one that failed on the network
-/// (`NETWORK_FAILED`) doesn't. The app keeps a web session alive by it
+/// library's, `status` included; one that didn't reach the service
+/// (`service_answered`) doesn't. The app keeps a web session alive by it
 /// (`keep_alive`).
 ///
 /// In wall-clock time (`SystemTime`), not `Instant`: on macOS an `Instant`
@@ -282,7 +289,7 @@ impl CliActivity {
         self.running += 1;
     }
 
-    /// A run ended at `now`; `used` unless it failed on the network.
+    /// A run ended at `now`; `used` if the service answered it.
     fn ended(&mut self, now: std::time::SystemTime, used: bool) {
         self.running = self.running.saturating_sub(1);
         if used {
@@ -312,16 +319,19 @@ fn with_activity<T>(f: impl FnOnce(&mut CliActivity) -> T) -> T {
 }
 
 /// When a CLI run last used the session (see `CliActivity`).
-pub fn session_last_used() -> std::time::SystemTime {
-    with_activity(|activity| activity.last_used(std::time::SystemTime::now()))
+///
+/// `now` is the instant the caller compares it with: read apart, a run that
+/// went on between the two readings would be "used after now".
+pub fn session_last_used(now: std::time::SystemTime) -> std::time::SystemTime {
+    with_activity(|activity| activity.last_used(now))
 }
 
 /// A run of the CLI that talks to the service, noted in `CLI_ACTIVITY`
 /// while it lasts and when it ends, however it ends (a kill, the login
-/// window, an error): as having used the session unless it failed on the
-/// network.
+/// window, an error): as having used the session only if it ended with an
+/// exit that proves the service answered (`service_answered`).
 struct ServiceRun {
-    network_failed: bool,
+    answered: bool,
 }
 
 impl ServiceRun {
@@ -331,16 +341,13 @@ impl ServiceRun {
             return None;
         }
         with_activity(CliActivity::started);
-        Some(Self {
-            network_failed: false,
-        })
+        Some(Self { answered: false })
     }
 }
 
 impl Drop for ServiceRun {
     fn drop(&mut self) {
-        let used = !self.network_failed;
-        with_activity(|activity| activity.ended(std::time::SystemTime::now(), used));
+        with_activity(|activity| activity.ended(std::time::SystemTime::now(), self.answered));
     }
 }
 
@@ -739,6 +746,31 @@ pub struct CliOutput {
     pub stderr: String,
 }
 
+/// The next line of a run's output, without its end, or `None` once there
+/// is no more. Read as bytes (`raw` is the buffer, kept between lines): a
+/// line that isn't UTF-8 (a file name from a disk in another encoding) is
+/// read all the same, with `�` for what isn't. `lines()` ends at such a
+/// line: the rest was never read, the envelope after it included, and a
+/// CLI with more to say than the pipe holds waited on it.
+async fn next_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    raw: &mut Vec<u8>,
+) -> Option<String> {
+    raw.clear();
+    match reader.read_until(b'\n', raw).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            if raw.last() == Some(&b'\n') {
+                raw.pop();
+                if raw.last() == Some(&b'\r') {
+                    raw.pop();
+                }
+            }
+            Some(String::from_utf8_lossy(raw).into_owned())
+        }
+    }
+}
+
 async fn collect_stream<R: AsyncRead + Unpin>(
     reader: R,
     app: AppHandle,
@@ -747,9 +779,10 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> String {
-    let mut lines = BufReader::new(reader).lines();
+    let mut reader = BufReader::new(reader);
+    let mut raw = Vec::new();
     let mut collected = String::new();
-    while let Ok(Some(line)) = lines.next_line().await {
+    while let Some(line) = next_line(&mut reader, &mut raw).await {
         // `--json-lines` for a whole folder: every event goes to the caller,
         // and none is kept (a whole account is hundreds of thousands).
         if let Some(events) = &events {
@@ -1386,10 +1419,10 @@ async fn run_inner(
         }
         return Err(SESSION_EXPIRED.into());
     }
-    if status.code() == Some(NETWORK_FAILED)
+    if service_answered(status.code())
         && let Some(run) = service_run.as_mut()
     {
-        run.network_failed = true;
+        run.answered = true;
     }
     let stdout = drain_stream(out_task).await?;
     let stderr = drain_stream(err_task).await?;
@@ -1917,6 +1950,16 @@ mod tests {
     }
 
     #[test]
+    fn only_an_exit_that_shows_the_service_answered_is_a_use() {
+        assert!(service_answered(Some(0)));
+        // An error the service gave: it answered.
+        assert!(service_answered(Some(4)) && service_answered(Some(1)));
+        // The network failed, or a signal ended it (a kill, a stall).
+        assert!(!service_answered(Some(NETWORK_FAILED)));
+        assert!(!service_answered(None));
+    }
+
+    #[test]
     fn notes_when_a_run_last_used_the_session() {
         let start = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let later = |secs| start + Duration::from_secs(secs);
@@ -1936,6 +1979,20 @@ mod tests {
         assert_eq!(activity.last_used(later(5100)), later(5100));
         activity.ended(later(5200), false);
         assert_eq!(activity.last_used(later(6000)), later(3600));
+        // With a run going, read at the instant the caller compares with,
+        // it is never after it: no `status` is sent over a run.
+        activity.started();
+        let known = Some(crate::keep_alive::KnownSession {
+            logged_in: true,
+            renews_silently: false,
+        });
+        assert!(!crate::keep_alive::status_due(
+            later(9000),
+            activity.last_used(later(9000)),
+            known,
+            false
+        ));
+        activity.ended(later(9001), true);
 
         // What talks to the service: every command on the account, `status`
         // and `login` too; not what only looks at the CLI or local files.
@@ -2019,9 +2076,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_task_spawned_by_work_for_a_service_is_for_it_too() {
+    async fn only_a_task_spawned_for_the_works_service_is_for_it() {
         let ((seen, other), outer) = for_service(Service::Movistar, async {
             let service = run_service();
+            // Spawned as it is, a task is for no service: `spawned_for` is
+            // what makes it the work's.
+            let bare = tokio::spawn(async { run_service() });
+            assert_eq!(bare.await.unwrap(), None);
             let task = tokio::spawn(async move {
                 spawned_for(service, async {
                     // What its CLI runs say, and a refusal of the session.
@@ -2107,6 +2168,28 @@ mod tests {
             "Not found: media 7"
         );
         assert_eq!(error_detail("✗ Not logged in.\n"), "✗ Not logged in.");
+    }
+
+    #[tokio::test]
+    async fn reads_past_a_line_that_is_not_utf8() {
+        // A file name in Latin-1 among the CLI's messages: read, and the
+        // lines after it too (`\r\n` or `\n`, and a last one with no end).
+        let output: &[u8] = b"\xe2\x86\x92 Uploading a.bin\r\nError: cannot read 'a\xf1o.txt'\n\n{\"schema\":2}";
+        let mut reader = BufReader::new(output);
+        let mut raw = Vec::new();
+        let mut lines = Vec::new();
+        while let Some(line) = next_line(&mut reader, &mut raw).await {
+            lines.push(line);
+        }
+        assert_eq!(
+            lines,
+            [
+                "→ Uploading a.bin",
+                "Error: cannot read 'a\u{fffd}o.txt'",
+                "",
+                "{\"schema\":2}"
+            ]
+        );
     }
 
     #[test]
@@ -2291,14 +2374,14 @@ mod tests {
         assert!(on_the_list);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn uses_one_universal_cli_on_macos() {
-        #[cfg(target_os = "macos")]
         assert_eq!(bundled_dir(), "macos");
     }
 
     #[test]
-    fn requires_cli_2_5_0() {
+    fn requires_cli_2_6_0() {
         assert!(!version_supported("0.12.0"));
         assert!(!version_supported("not-a-version"));
         // 1.x writes schema 1, and can't read a session a 2.x moved.

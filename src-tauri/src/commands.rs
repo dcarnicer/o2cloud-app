@@ -350,8 +350,9 @@ pub fn save_settings(
 }
 
 async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionStatus, String> {
+    let changes = app.state::<AppState>().session_watch.changes();
     let exit = run_session_status(app, path).await?;
-    take_session_status(app, exit)
+    take_session_status(app, exit, changes)
 }
 
 /// Run `status --json`: what `fetch_session_status` reads
@@ -368,19 +369,29 @@ pub(crate) async fn run_session_status(
 /// active again, its service, whether to trust it (`note_session_trust`)
 /// and what keeping it alive goes by (`AppState::session_watch`). A session
 /// the CLI can't read is no longer known there, so the keychain isn't asked
-/// again to keep it alive.
+/// again to keep it alive, and one that ended is known as not logged in.
+///
+/// `changes` is what `SessionWatch::changes` said before the run: if a
+/// login or a logout began or ended since, the status is of a session that
+/// may be gone, and is returned without noting anything.
 pub(crate) fn take_session_status(
     app: &AppHandle,
     exit: cli::CliExit,
+    changes: u64,
 ) -> Result<SessionStatus, String> {
     let state = app.state::<AppState>();
+    let stale = state.session_watch.changes() != changes;
     let status = match cli::envelope_of::<AccountItem, StatusSummary>(&exit)
         .and_then(Envelope::into_result)
     {
         Ok(status) => status,
         Err(error) => {
-            if crate::cli_schema::unreadable_session(&error) {
-                state.session_watch.forget();
+            if !stale {
+                if error == SESSION_EXPIRED {
+                    state.session_watch.ended();
+                } else if crate::cli_schema::unreadable_session(&error) {
+                    state.session_watch.forget();
+                }
             }
             return Err(error);
         }
@@ -390,6 +401,9 @@ pub(crate) fn take_session_status(
         exit.output.stdout,
         cli::session_ended_since_active(),
     );
+    if stale {
+        return Ok(status);
+    }
     if status.session.as_deref() == Some("active") {
         cli::note_session_active();
     }
@@ -4517,7 +4531,12 @@ async fn download_file(
     } else {
         transfer::download_normal(app, &cli_path, id, size, &dest, &transfer_id, &name).await
     };
-    if let Err(err) = &result {
+    // Not for a session that ended or that the CLI can't read: the job goes
+    // back to wait (`stopped_job`), and its row isn't a failed one.
+    if let Err(err) = &result
+        && err != SESSION_EXPIRED
+        && !crate::cli_schema::unreadable_session(err)
+    {
         transfer::emit_failed(app, &transfer_id, "download", &name, err);
     }
     result
@@ -5761,6 +5780,10 @@ where
     let mut tasks = JoinSet::new();
     let mut running = HashMap::new();
     let mut done = RmDone::default();
+    // Each batch runs, and is read, on a task of its own: for this work's
+    // service too, so the CLI refusing a session of another one is heard
+    // where its error is read, and told to this work.
+    let service = cli::run_service();
     for batch in rm_batches(&ids) {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             done.failed.extend(batch);
@@ -5775,18 +5798,24 @@ where
         let ids = batch.clone();
         let task = tasks.spawn(async move {
             let _permit = permit;
-            let left = rm_left(&ids, rm(rm_args(&ids)).await);
+            let (left, other_service) = cli::spawned_for(service, async move {
+                rm_left(&ids, rm(rm_args(&ids)).await)
+            })
+            .await;
             if left.session_ended {
                 ended.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            left
+            (left, other_service)
         });
         running.insert(task.id(), batch);
     }
     while let Some(joined) = tasks.join_next_with_id().await {
         match joined {
-            Ok((task, left)) => {
+            Ok((task, (left, other_service))) => {
                 running.remove(&task);
+                if other_service {
+                    cli::note_other_service();
+                }
                 done.failed.extend(left.failed);
                 done.session_ended |= left.session_ended;
                 // The ended session is said once, not by each batch.
@@ -5803,6 +5832,11 @@ where
                 errors.push(error.to_string());
             }
         }
+    }
+    // Said even if every file of the run that met it went, or failed for a
+    // reason of its own: what isn't tried after it is still there.
+    if done.session_ended && !errors.iter().any(|error| error == SESSION_EXPIRED) {
+        errors.push(SESSION_EXPIRED.into());
     }
     done
 }
@@ -5862,44 +5896,46 @@ async fn delete_entries_inner(
     ensure_session(app, cli_path).await?;
 
     let mut errors = Vec::new();
-    // Each batch runs on a task of its own: for this work's service too.
-    let service = cli::run_service();
-    let other_service = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Each batch runs on a task of its own, for this work's service
+    // (`rm_files`).
     let rm = {
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let other_service = other_service.clone();
         move |args: Vec<String>| {
             let app = app.clone();
             let cli_path = cli_path.clone();
-            let other_service = other_service.clone();
-            async move {
-                let (run, other) =
-                    cli::spawned_for(service, cli::run_envelope(&app, &cli_path, &args)).await;
-                if other {
-                    other_service.store(true, std::sync::atomic::Ordering::SeqCst);
-                }
-                run
-            }
+            async move { cli::run_envelope(&app, &cli_path, &args).await }
         }
     };
     let files_done = delete_files(&files, rm, &mut errors).await;
-    if other_service.load(std::sync::atomic::Ordering::SeqCst) {
-        cli::note_other_service();
-    }
     // Without a session the folders would fail the same way.
     if !files_done.session_ended {
-        for id in folders {
-            if let Err(err) = rm_folder(app, cli_path, id).await {
-                errors.push(err);
-            }
-        }
+        delete_folders(folders, |id| rm_folder(app, cli_path, id), &mut errors).await;
     }
 
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors.join("\n"))
+    }
+}
+
+/// The folders of a delete to the trash, one by one: `rm` takes one
+/// (`rm_folder`). Errors go to `errors`. Once the session has ended the
+/// rest aren't tried: they would fail the same way.
+async fn delete_folders<R, F>(folders: Vec<u64>, rm: R, errors: &mut Vec<String>)
+where
+    R: Fn(u64) -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    for id in folders {
+        if let Err(err) = rm(id).await {
+            let ended = err == SESSION_EXPIRED;
+            errors.push(err);
+            if ended {
+                break;
+            }
+        }
     }
 }
 
@@ -6058,6 +6094,19 @@ fn entry_target(id: u64, folder: bool, split_path: Option<&str>) -> String {
     }
 }
 
+/// `rename --json -- <target> <new name>`: the options, then `--`, then
+/// what the user typed, so a name that starts with `-` is a name, not an
+/// option the CLI would refuse or take (as `people::LabelChange::args`).
+fn rename_args(target: String, new_name: &str) -> Vec<String> {
+    vec![
+        "rename".to_string(),
+        "--json".to_string(),
+        "--".to_string(),
+        target,
+        new_name.to_string(),
+    ]
+}
+
 /// Rename a file or folder (`o2cloud rename`). A file the CLI uploaded in
 /// parts goes by its path (`entry_target`), so the CLI renames every part;
 /// the app's own chunked files can't be renamed (their manifest holds the
@@ -6078,12 +6127,7 @@ pub async fn rename_entry(
     }
     let cli_path = state.cli.path_or_err()?;
     let target = entry_target(id, folder, split_path.as_deref());
-    let args = vec![
-        "rename".to_string(),
-        target,
-        new_name.clone(),
-        "--json".to_string(),
-    ];
+    let args = rename_args(target, &new_name);
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
@@ -6244,6 +6288,22 @@ fn copy_name(name: &str) -> String {
     }
 }
 
+/// `cp <file> <to> --json`, the copy named `copy_name` in the file's own
+/// folder: as `--name=<name>`, one argument, so a name that starts with `-`
+/// is its value, not another option.
+fn copy_args(file: &FileToCopy, to: &str) -> Vec<String> {
+    let mut args = vec![
+        "cp".to_string(),
+        entry_target(file.id, false, file.split_path.as_deref()),
+        to.to_string(),
+    ];
+    if file.same_folder {
+        args.push(format!("--name={}", copy_name(&file.name)));
+    }
+    args.push("--json".to_string());
+    args
+}
+
 /// Copy files into the folder `to` (its ID; `None`, the root) on O2's side,
 /// with nothing downloaded (`o2cloud cp`), a few at a time. Into their own
 /// folder the copies are named «nombre (copia)». Folders
@@ -6288,15 +6348,7 @@ async fn copy_files(
         };
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let mut args = vec![
-            "cp".to_string(),
-            entry_target(file.id, false, file.split_path.as_deref()),
-            to.clone(),
-        ];
-        if file.same_folder {
-            args.extend(["--name".to_string(), copy_name(&file.name)]);
-        }
-        args.push("--json".to_string());
+        let args = copy_args(&file, &to);
         tasks.spawn(async move {
             let _permit = permit;
             let (copied, other_service) = cli::spawned_for(
@@ -6390,6 +6442,17 @@ pub struct SearchResult {
 /// the view with the whole account.
 const SEARCH_LIMIT: usize = 2_000;
 
+/// `find --json -- <query>`: after `--`, so text that starts with `-` is
+/// looked for, not taken for an option (as `rename_args`).
+fn search_args(query: String) -> Vec<String> {
+    vec![
+        "find".to_string(),
+        "--json".to_string(),
+        "--".to_string(),
+        query,
+    ]
+}
+
 /// Files and folders in the whole account whose name has `query`
 /// (`o2cloud find`, case-insensitive). The app's hidden folder is left out,
 /// and files in parts are grouped as in a folder view.
@@ -6405,7 +6468,7 @@ pub async fn search_account(
     }
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    let args = vec!["find".to_string(), query, "--json".to_string()];
+    let args = search_args(query);
     let found = cli::run_envelope_ok(&app, &cli_path, &args).await?;
     Ok(search_result(FindOutput::from_envelope(found)))
 }
@@ -6627,7 +6690,9 @@ const LINK_GONE: &str = "Ese enlace ya no existe.";
 /// `shares` fails whole when O2's list of links to files does: a folder's
 /// link is sent all the same, as before CLI 2.5.0 (`unshared` checks it was
 /// that one); a link to files isn't, and the error is said. So is an ended
-/// session, one of another service, or one the CLI can't read.
+/// session, one of another service, or one the CLI can't read: told by
+/// their words, since `session_of_another_service()` would note one for the
+/// work running now, which would end as that once the link was removed.
 fn link_to_unshare(
     listed: Result<Vec<ListedLink>, String>,
     link_id: u64,
@@ -6642,7 +6707,7 @@ fn link_to_unshare(
         Err(error)
             if folder == Some(true)
                 && error != SESSION_EXPIRED
-                && error != session_of_another_service()
+                && error != OTHER_SERVICE_NOW
                 && !crate::cli_schema::unreadable_session(&error) =>
         {
             Ok(true)
@@ -6933,12 +6998,10 @@ pub async fn trash_restore(
     service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    let mut args = vec!["trash".to_string(), "restore".to_string()];
-    args.extend(trash_targets(&items)?);
-    args.push("--json".into());
+    let runs = trash_runs("restore", &["--json"], &items)?;
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        trash_run(&app, &cli_path, &args).await
+        trash_in_runs(&items, runs, |args| trash_run(&app, &cli_path, args)).await
     })
     .await;
     // They're back in their folders.
@@ -6956,25 +7019,83 @@ pub async fn trash_delete(
     service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    let mut args = vec!["trash".to_string(), "rm".to_string()];
-    args.extend(trash_targets(&items)?);
-    args.extend(["-y".to_string(), "--json".to_string()]);
+    let runs = trash_runs("rm", &["-y", "--json"], &items)?;
     let outcome = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        trash_run(&app, &cli_path, &args).await
+        trash_in_runs(&items, runs, |args| trash_run(&app, &cli_path, args)).await
     })
     .await;
     state.listings.forget_reads();
     outcome
 }
 
-/// `trash restore` or `trash rm`.
+/// The runs of `trash restore` or `trash rm` (`action`, with `options`
+/// after the items) that take `items`: at most `RM_BATCH` in each, as
+/// `rm`'s. A whole selection in one run doesn't fit a command line once it
+/// is of thousands (Windows takes 32,767 characters).
+fn trash_runs(
+    action: &str,
+    options: &[&str],
+    items: &[TrashRef],
+) -> Result<Vec<Vec<String>>, String> {
+    let runs = trash_targets(items)?
+        .chunks(RM_BATCH)
+        .map(|targets| {
+            let mut args = vec!["trash".to_string(), action.to_string()];
+            args.extend(targets.iter().cloned());
+            args.extend(options.iter().map(|option| option.to_string()));
+            args
+        })
+        .collect();
+    Ok(runs)
+}
+
+/// Run `runs` (`trash_runs` of `items`) one after another, adding up what
+/// each did: `run` runs one and reads it (`trash_run`). One that fails
+/// whole (an ended session, an item no longer in the trash) is the last.
+/// The first one's error is the command's, as when all went in one run;
+/// after others, what they did is said, with the items of this one and of
+/// those not run as not done, and why.
+async fn trash_in_runs<R, F>(
+    items: &[TrashRef],
+    runs: Vec<Vec<String>>,
+    run: R,
+) -> Result<TrashOutcome, String>
+where
+    R: Fn(Vec<String>) -> F,
+    F: std::future::Future<Output = Result<TrashOutcome, String>>,
+{
+    let mut outcome = TrashOutcome::default();
+    for (n, args) in runs.into_iter().enumerate() {
+        match run(args).await {
+            Ok(done) => {
+                outcome.done.extend(done.done);
+                outcome.failed.extend(done.failed);
+                outcome.warnings.extend(done.warnings);
+            }
+            Err(error) if n == 0 => return Err(error),
+            Err(error) => {
+                let left = items.iter().skip(n * RM_BATCH);
+                outcome.failed.extend(left.map(|item| TrashFailed {
+                    id: Some(item.id),
+                    kind: item.kind.clone(),
+                    name: String::new(),
+                    error: error.clone(),
+                }));
+                break;
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+/// One run of `trash restore` or `trash rm`.
 async fn trash_run(
     app: &AppHandle,
     cli_path: &Path,
-    args: &[String],
+    args: Vec<String>,
 ) -> Result<TrashOutcome, String> {
-    trash_outcome(cli::run_envelope(app, cli_path, args).await?)
+    trash_outcome(cli::run_envelope(app, cli_path, &args).await?)
 }
 
 /// A partial failure (exit 6): some items failed, and the items say which.
@@ -8542,6 +8663,83 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_big_selection_of_the_trash_goes_in_several_runs() {
+        let refs: Vec<TrashRef> = (1..=450)
+            .map(|id| TrashRef {
+                id,
+                kind: if id % 2 == 0 { "folder" } else { "file" }.into(),
+            })
+            .collect();
+        // `RM_BATCH` in each, with the command and its options.
+        let runs = trash_runs("rm", &["-y", "--json"], &refs).unwrap();
+        assert_eq!(
+            runs.iter().map(Vec::len).collect::<Vec<_>>(),
+            [204, 204, 54]
+        );
+        assert_eq!(runs[0][..3], ["trash", "rm", "file:1"]);
+        assert_eq!(runs[2][51..], ["folder:450", "-y", "--json"]);
+        // A few, in one, as before.
+        assert_eq!(
+            trash_runs("restore", &["--json"], &refs[..2]).unwrap(),
+            [["trash", "restore", "file:1", "folder:2", "--json"]]
+        );
+        assert!(trash_runs("restore", &["--json"], &[]).is_err());
+
+        // A fake trash: each run does all it is given, but the run number
+        // `fails` (from 1), which fails whole.
+        let ran = std::cell::Cell::new(0);
+        let run = |fails: usize| {
+            ran.set(0);
+            let ran = &ran;
+            move |args: Vec<String>| {
+                ran.set(ran.get() + 1);
+                let failed = ran.get() == fails;
+                async move {
+                    if failed {
+                        return Err(SESSION_EXPIRED.to_string());
+                    }
+                    Ok(TrashOutcome {
+                        done: args
+                            .iter()
+                            .filter_map(|arg| arg.split_once(':'))
+                            .map(|(kind, id)| TrashDone {
+                                id: id.parse().ok(),
+                                kind: kind.into(),
+                                name: String::new(),
+                            })
+                            .collect(),
+                        warnings: vec!["aviso".into()],
+                        ..TrashOutcome::default()
+                    })
+                }
+            }
+        };
+        // What each run did adds up.
+        let all = trash_in_runs(&refs, runs.clone(), run(0)).await.unwrap();
+        assert_eq!((all.done.len(), all.failed.len()), (450, 0));
+        assert_eq!((ran.get(), all.warnings.len()), (3, 3));
+        // The second fails whole: the third isn't run, and what the first
+        // did is said with the rest as not done, each with why.
+        let partly = trash_in_runs(&refs, runs.clone(), run(2)).await.unwrap();
+        assert_eq!(ran.get(), 2);
+        assert_eq!((partly.done.len(), partly.failed.len()), (200, 250));
+        assert_eq!(
+            partly.failed[0],
+            TrashFailed {
+                id: Some(201),
+                kind: "file".into(),
+                name: String::new(),
+                error: SESSION_EXPIRED.into(),
+            }
+        );
+        assert_eq!(partly.failed[249].id, Some(450));
+        // The first: nothing was done, and its error is the command's.
+        let none = trash_in_runs(&refs, runs, run(1)).await;
+        assert_eq!(none.unwrap_err(), SESSION_EXPIRED);
+        assert_eq!(ran.get(), 1);
+    }
+
     /// The trash with the real CLI and account: `O2CLOUD_LIVE_CLI=… cargo
     /// test live_trash -- --ignored --nocapture`. A small file goes to the
     /// trash, comes back, goes again and is deleted for good.
@@ -8760,6 +8958,16 @@ mod tests {
 
     #[test]
     fn searches_as_cli_2_2_finds() {
+        // The text after `--`: one that starts with `-` is looked for, not
+        // taken for an option of the CLI's.
+        assert_eq!(
+            search_args("2024".into()),
+            ["find", "--json", "--", "2024"]
+        );
+        assert_eq!(
+            search_args("--help".into()),
+            ["find", "--json", "--", "--help"]
+        );
         // `find 2024`: a folder and a file, wherever they are.
         let found = FindOutput::from_envelope(cli2_envelope("find.json"));
         assert_eq!(found.folders.len(), 1);
@@ -8973,8 +9181,8 @@ mod tests {
         assert_eq!(refused, Err(OTHER_SERVICE_NOW.to_string()));
     }
 
-    #[test]
-    fn sends_only_a_link_shares_lists_of_the_kind_shown() {
+    #[tokio::test]
+    async fn sends_only_a_link_shares_lists_of_the_kind_shown() {
         let listed = || Ok(listed_links(cli2_envelope("shares.json")));
         // Listed, of that kind (or of either, not known): sent, as what it is.
         assert_eq!(link_to_unshare(listed(), 401, Some(true)), Ok(true));
@@ -9003,24 +9211,33 @@ mod tests {
             failed().map(|_: Vec<ListedLink>| false)
         );
         assert!(link_to_unshare(failed(), 402, None).is_err());
-        // Nor anything while the session is in the way.
-        for session in [
-            SESSION_EXPIRED.to_string(),
-            session_of_another_service(),
-            crate::cli_schema::CliError {
-                code: "config".into(),
-                message: "the session is kept in the system's keychain, but the keychain \
-                          refused it"
-                    .into(),
-                ..Default::default()
+        // Within the window's service, as `unshare_link` asks: the folder's
+        // link is sent there too, and nothing while the session is in the
+        // way (another service's is said there as an ended one).
+        let (_, other_service) = cli::for_service(Service::O2, async {
+            assert_eq!(link_to_unshare(failed(), 401, Some(true)), Ok(true));
+            for session in [
+                SESSION_EXPIRED.to_string(),
+                OTHER_SERVICE_NOW.to_string(),
+                crate::cli_schema::CliError {
+                    code: "config".into(),
+                    message: "the session is kept in the system's keychain, but the keychain \
+                              refused it"
+                        .into(),
+                    ..Default::default()
+                }
+                .message_for_app(),
+            ] {
+                assert_eq!(
+                    link_to_unshare(Err(session.clone()), 401, Some(true)),
+                    Err(session)
+                );
             }
-            .message_for_app(),
-        ] {
-            assert_eq!(
-                link_to_unshare(Err(session.clone()), 401, Some(true)),
-                Err(session)
-            );
-        }
+        })
+        .await;
+        // None of it took the session for another service's: the work would
+        // end as that, after the link was removed.
+        assert!(!other_service);
     }
 
     #[test]
@@ -9443,6 +9660,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_ended_session_is_said_though_every_file_sent_went() {
+        // The session ends after the last file of each run (exit 4, as
+        // `rm-batch-session-expired.json` with nothing left to go): the
+        // manifest isn't tried, nor would the folders be, so it is said.
+        let files = [to_delete(&[1, 2], Some(3))];
+        let (runs, rm) = fake_rm(|ids, _| {
+            let mut run = rm_output(ids, &[], false)?;
+            run.error = Some(CliError {
+                code: "session_expired".into(),
+                message: "Session expired".into(),
+                exit_code: Some(4),
+                ..Default::default()
+            });
+            Ok(run)
+        });
+        let mut errors = Vec::new();
+        let done = delete_files(&files, rm, &mut errors).await;
+        assert!(done.session_ended && done.failed.is_empty());
+        let runs = runs.lock().unwrap().clone();
+        assert!(!runs.iter().any(|run| run.contains("file:3")), "{runs:?}");
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn a_delete_hears_the_cli_refuse_another_services_session() {
+        // The window shows Movistar Cloud's account and the session is O2
+        // Cloud's by now: the CLI refuses each run (`ls-other-service.json`).
+        let files = [to_delete(&[1, 2], Some(3))];
+        let (_, rm) = fake_rm(|_, _| {
+            // Each run, on a task of its own, is for the work's service.
+            assert_eq!(cli::run_service(), Some(Service::Movistar));
+            Ok(cli2_envelope("ls-other-service.json"))
+        });
+        let mut errors = Vec::new();
+        let (done, other_service) =
+            cli::for_service(Service::Movistar, delete_files(&files, rm, &mut errors)).await;
+        // Read where the work hears it: it ends as another service's
+        // session, not as an ended one.
+        assert!(other_service);
+        assert!(done.session_ended);
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn stops_trashing_folders_when_the_session_ends() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let rm = |id: u64| {
+            asked.borrow_mut().push(id);
+            std::future::ready(match id {
+                1 => Ok(()),
+                2 => Err("La carpeta 2 sigue donde estaba.".to_string()),
+                _ => Err(SESSION_EXPIRED.to_string()),
+            })
+        };
+        let mut errors = Vec::new();
+        delete_folders(vec![1, 2, 3, 4], rm, &mut errors).await;
+        // One that fails for its own reason doesn't stop the rest; the
+        // session ending does, said once.
+        assert_eq!(*asked.borrow(), [1, 2, 3]);
+        assert_eq!(errors, ["La carpeta 2 sigue donde estaba.", SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
     async fn a_batch_that_dies_counts_as_failed() {
         let (_, rm) = fake_rm(|ids, _| {
             assert!(!ids.contains(&3), "boom");
@@ -9596,6 +9876,20 @@ mod tests {
             "/Fotos/vacaciones.mov"
         );
         assert_eq!(entry_target(7, true, Some("/Fotos")), "folder:7");
+    }
+
+    #[test]
+    fn a_new_name_that_starts_with_a_dash_is_a_name() {
+        // After `--`, whatever it starts with: `-n` and `--help` are
+        // options of the CLI's.
+        assert_eq!(
+            rename_args("file:12".into(), "foto 2.jpg"),
+            ["rename", "--json", "--", "file:12", "foto 2.jpg"]
+        );
+        assert_eq!(
+            rename_args("folder:7".into(), "--help"),
+            ["rename", "--json", "--", "folder:7", "--help"]
+        );
     }
 
     #[test]
@@ -9801,6 +10095,23 @@ mod tests {
         assert_eq!(copy_name("backup.tar.gz"), "backup.tar (copia).gz");
         assert_eq!(copy_name("LEEME"), "LEEME (copia)");
         assert_eq!(copy_name(".bashrc"), ".bashrc (copia)");
+        // Said to `cp` in one argument with its option: a name that starts
+        // with `-` isn't taken for another option.
+        let file = |name: &str, same_folder: bool| FileToCopy {
+            id: 101,
+            split_path: None,
+            name: name.into(),
+            same_folder,
+        };
+        assert_eq!(
+            copy_args(&file("-notas.txt", true), "folder:2"),
+            ["cp", "file:101", "folder:2", "--name=-notas (copia).txt", "--json"]
+        );
+        // Into another folder, with its own name.
+        assert_eq!(
+            copy_args(&file("foto.jpg", false), "/"),
+            ["cp", "file:101", "/", "--json"]
+        );
     }
 
     #[test]
