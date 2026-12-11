@@ -3641,6 +3641,16 @@ fn new_upload_from_receipt(
     })
 }
 
+/// A directory of temporary files, removed when this goes out of scope (the
+/// task that made it aborted included).
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// What an upload sent that the library has to know: the files (by hash)
 /// and the IDs of those it found already in O2 to be from Photos. It is
 /// recorded when this goes out of scope, whichever way the upload ends: it
@@ -4294,6 +4304,9 @@ async fn upload_photos(
             summary.failed.push(format!("{name}: {err}"));
             continue;
         }
+        // Gone with this item whichever way it ends: a job removed (or
+        // paused) while it uploads aborts the task before any removal below.
+        let _temp = RemoveOnDrop(temp_root.clone());
         let destination = temp_root.join(&name);
 
         if let Err(err) = photos::export(
@@ -10267,6 +10280,23 @@ mod tests {
             remote_id: Some(70),
             remote_name: name.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn the_exported_original_goes_when_its_task_is_aborted() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("IMG_0001.HEIC"), b"original").unwrap();
+        let guard = RemoveOnDrop(dir.clone());
+        let task = tokio::spawn(async move {
+            let _guard = guard;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        assert!(dir.exists());
+        task.abort();
+        let _ = task.await;
+        assert!(!dir.exists());
     }
 
     #[tokio::test]
