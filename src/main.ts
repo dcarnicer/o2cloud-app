@@ -9242,7 +9242,9 @@ async function refresh(options: { fresh?: boolean } = {}) {
       if (crumbKey(currentCrumb()) === view) void refresh({ fresh: pending });
     }
     if (stillHere()) {
-      state.loading = false;
+      // A reload asked for meanwhile is on its way by now (just above): the
+      // view goes on loading until that one comes.
+      state.loading = listingsInFlight.has(view);
       const revealed = takeReveal(view, { fresh: options.fresh ?? false, listed });
       renderListing();
       if (revealed) revealEntry(revealed);
