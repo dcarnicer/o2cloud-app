@@ -234,7 +234,11 @@ folder is moved by a job of the queue, without asking:
   by one (each the same way if it is too big as well), then the files, a couple
   at a time. Once a fresh listing finds the original empty, it goes to the trash
   and is deleted for good from there, so that it takes no room among the
-  account's 10,000 folders (O2 counts the trashed ones).
+  account's 10,000 folders (O2 counts the trashed ones). An upload of the queue
+  into the original or into a folder in it (a folder upload that enters it by
+  name included) is waited for, and so is the minute after it stopped, for O2 to
+  list what it sent: an empty listing from before that isn't enough, and the
+  folder is listed again. After a restart the start counts as such a stop.
 - The job can stop anywhere (a pause, the app closing, the session ending,
   «Reintentar» after a failure) and carries on: each run lists both folders again
   and moves what is still in the original (a file keeps its ID, so one already

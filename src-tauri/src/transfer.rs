@@ -1081,6 +1081,11 @@ pub(crate) fn already_uploaded(existing: &ExistingFiles, name: &str, size: u64) 
         .is_some_and(|sizes| sizes.contains(&size))
 }
 
+/// Whether the folder has a file of that name, of whatever size.
+fn has_name(existing: &ExistingFiles, name: &str) -> bool {
+    existing.contains_key(&name_key(name))
+}
+
 /// Logical files already in a listing, with their full size. Unlike
 /// `existing_files`, a completed chunked file appears under its logical name
 /// (not its parts), which lets the Photos view skip it before exporting it.
@@ -1233,8 +1238,8 @@ async fn sha256_split_file(
 /// A logical file is a normal object, the app's chunk group or a CLI split.
 pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<String>) {
     let mut warnings = Vec::new();
-    let mut old_manifests: HashMap<String, RemoteFile> = HashMap::new();
-    let mut old_parts: HashMap<String, Vec<RemoteFile>> = HashMap::new();
+    let mut old_manifests: HashMap<(String, String), RemoteFile> = HashMap::new();
+    let mut old_parts: HashMap<(String, String), Vec<RemoteFile>> = HashMap::new();
     let mut cli_manifests: HashMap<(String, String), RemoteFile> = HashMap::new();
     let mut cli_candidates: HashMap<(String, String), Vec<(u64, RemoteFile)>> = HashMap::new();
     let mut normals: Vec<RemoteFile> = Vec::new();
@@ -1243,11 +1248,11 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
     for file in files {
         let folder = remote_parent(file.path.as_deref());
         if let Some(base) = file.name.strip_suffix(".o2manifest.json") {
-            old_manifests.insert(base.to_string(), file);
+            old_manifests.insert((folder, base.to_string()), file);
         } else if let Some(base) = file.name.strip_suffix(".o2split.json") {
             cli_manifests.insert((folder, base.to_string()), file);
         } else if let Some((base, _)) = split_part_name(&file.name) {
-            old_parts.entry(base).or_default().push(file);
+            old_parts.entry((folder, base)).or_default().push(file);
         } else if let Some((base, number)) = cli_part_name(&file.name) {
             cli_candidates
                 .entry((folder, base))
@@ -1359,9 +1364,9 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
     }
 
     // The app's own chunks: `name.o2part.001`, … + `name.o2manifest.json`.
-    for (base, mut chunk_files) in old_parts {
+    for ((folder, base), mut chunk_files) in old_parts {
         chunk_files.sort_by(|a, b| a.name.cmp(&b.name));
-        let manifest = old_manifests.remove(&base);
+        let manifest = old_manifests.remove(&(folder, base.clone()));
         let total: u64 = chunk_files.iter().map(|f| f.size.unwrap_or(0)).sum();
         let refs: Vec<PartRef> = chunk_files
             .iter()
@@ -1393,7 +1398,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
         });
     }
 
-    for (base, manifest) in old_manifests {
+    for ((_folder, base), manifest) in old_manifests {
         warnings.push(format!(
             "'{base}' tiene manifiesto pero no se han encontrado sus fragmentos."
         ));
@@ -1777,7 +1782,7 @@ async fn upload_cli_split(
     let total_parts = pieces.len() as u64;
     let manifest_name = format!("{name}.o2split.json");
 
-    if existing.contains_key(&manifest_name) {
+    if has_name(existing, &manifest_name) {
         let same = pieces
             .iter()
             .all(|(part_name, _, part_size)| already_uploaded(existing, part_name, *part_size));
@@ -2032,7 +2037,7 @@ async fn upload_chunked(
     let part_size_of = |index: u64| chunk_size.min(total_size - (index - 1) * chunk_size);
     let manifest_name = format!("{name}.o2manifest.json");
 
-    if existing.contains_key(&manifest_name) {
+    if has_name(existing, &manifest_name) {
         let same = (1..=total_parts)
             .all(|index| already_uploaded(existing, &part_name_of(index), part_size_of(index)));
         if !same {
@@ -4382,6 +4387,34 @@ mod tests {
     }
 
     #[test]
+    fn does_not_group_old_parts_across_folders() {
+        // A listing of the whole account: the same name in two folders.
+        let files = vec![
+            file_at(1, "movie.mkv.o2part.001", 100, "/A/movie.mkv.o2part.001"),
+            file_at(2, "movie.mkv.o2part.002", 50, "/A/movie.mkv.o2part.002"),
+            file_at(3, "movie.mkv.o2manifest.json", 200, "/A/movie.mkv.o2manifest.json"),
+            file_at(4, "movie.mkv.o2part.001", 70, "/B/movie.mkv.o2part.001"),
+            file_at(5, "movie.mkv.o2manifest.json", 200, "/B/movie.mkv.o2manifest.json"),
+        ];
+        let (logical, warnings) = group_logical_files(files);
+        assert!(warnings.is_empty());
+        // Each with its own parts and its own manifest.
+        let mut seen: Vec<(u64, Option<u64>, Vec<u64>)> = logical
+            .iter()
+            .map(|file| {
+                let parts = file.parts.iter().map(|part| part.id).collect();
+                (file.size, file.manifest_id, parts)
+            })
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            [(70, Some(5), vec![4]), (150, Some(3), vec![1, 2])]
+        );
+        assert!(logical.iter().all(|file| file.name == "movie.mkv"));
+    }
+
+    #[test]
     fn recognises_a_cli_split_as_existing_for_photos_and_library() {
         let existing = logical_files_existing(&[
             file(1, "movie.mkv.001", 100),
@@ -4451,6 +4484,17 @@ mod tests {
         assert!(existing_ids(&files, "a.jpg", 30).is_empty());
         assert_eq!(existing_ids(&files, "movie.mkv", 150), [3, 4, 5]);
         assert!(existing_ids(&files, "broken.mkv", 10).is_empty());
+    }
+
+    #[test]
+    fn a_manifest_is_found_however_its_accents_are_encoded() {
+        // The manifest of a file in parts, as O2 lists it, and the name a
+        // disk from macOS gives the same file: there already, not sent
+        // (and hashed) again.
+        let existing = existing_files(&[file(1, "canci\u{f3}n.mkv.o2split.json", 200)]);
+        assert!(has_name(&existing, "cancio\u{301}n.mkv.o2split.json"));
+        assert!(has_name(&existing, "canci\u{f3}n.mkv.o2split.json"));
+        assert!(!has_name(&existing, "cancio\u{301}n.mkv.o2manifest.json"));
     }
 
     #[test]
