@@ -47,9 +47,47 @@ struct StoredEntry {
 #[derive(Default)]
 struct Inner {
     entries: HashMap<String, StoredEntry>,
+    /// How many times the account changed, as the cache was told: whatever
+    /// makes the listings stale or gone, or changes them in place. A
+    /// listing asked for before the last time may say what was before, and
+    /// isn't kept as fresh (`ListingCache::keep`).
+    changes: u64,
+    /// `changes` as of the last time listings went or were changed in
+    /// place, and not only made stale: a listing asked for before that
+    /// isn't kept at all.
+    edited: u64,
 }
 
 impl Inner {
+    /// The account changed, and listings went or were changed in place for
+    /// it (`edited`).
+    fn note_edit(&mut self) {
+        self.changes += 1;
+        self.edited = self.changes;
+    }
+
+    /// Keep `listing`, of `service`'s account, as fetched at `fetched_at_ms`.
+    fn put(&mut self, key: String, listing: LsResponse, service: Service, fetched_at_ms: u64) {
+        self.entries.insert(
+            key,
+            StoredEntry {
+                fetched_at_ms,
+                listing,
+                service,
+            },
+        );
+    }
+
+    /// `put` for the folder `id`: by its ID and by its path
+    /// (`ListingCache::put_folder`).
+    fn put_folder(&mut self, id: u64, listing: LsResponse, service: Service, fetched_at_ms: u64) {
+        let path = normalize_path(&listing.path);
+        if !listing.path.trim().is_empty() && path != "/" {
+            self.put(format!("path:{path}"), listing.clone(), service, fetched_at_ms);
+        }
+        self.put(format!("id:{id}"), listing, service, fetched_at_ms);
+    }
+
     /// The path of the folder `id` of `service`'s account, as the listings
     /// kept say it: its own listing's, or its parent's and its name.
     fn folder_path(&self, id: u64, service: Service) -> Option<String> {
@@ -188,16 +226,14 @@ impl ListingCache {
         Some(CachedListing { listing, stale })
     }
 
-    /// Keep `listing`, of `service`'s account.
+    /// Keep `listing`, of `service`'s account, whatever the account did
+    /// meanwhile: the tests' way (what the app lists, it keeps with `keep`).
+    #[cfg(test)]
     pub fn put(&self, key: String, listing: LsResponse, service: Service) {
-        self.inner.lock().unwrap().entries.insert(
-            key,
-            StoredEntry {
-                fetched_at_ms: now_ms(),
-                listing,
-                service,
-            },
-        );
+        self.inner
+            .lock()
+            .unwrap()
+            .put(key, listing, service, now_ms());
         self.save();
     }
 
@@ -210,27 +246,56 @@ impl ListingCache {
     /// listing (`path:/`, which has the files with no folder too) is never
     /// a folder's.
     pub fn put_folder(&self, id: u64, listing: LsResponse, service: Service) {
-        let path = normalize_path(&listing.path);
-        let fetched_at_ms = now_ms();
+        self.inner
+            .lock()
+            .unwrap()
+            .put_folder(id, listing, service, now_ms());
+        self.save();
+    }
+
+    /// How many times the account has changed so far, as the cache was
+    /// told: noted when a listing is asked for, for `keep`.
+    pub fn changes(&self) -> u64 {
+        self.inner.lock().unwrap().changes
+    }
+
+    /// Keep the `listing` the CLI has just printed, of `service`'s account,
+    /// under `key` (or, listed by the folder's ID, as `put_folder` does).
+    /// It was asked for when the account had changed `started` times
+    /// (`changes`); if it has changed since, the listing may say what was
+    /// before, and isn't kept as fresh. It is kept stale, as one of those
+    /// there were, if they were only made stale (`mark_all_stale`), though
+    /// never in place of one listed since; and not at all if some went or
+    /// were changed in place (a delete, a move, a rename, a folder made, a
+    /// login), which this one would undo.
+    pub fn keep(
+        &self,
+        folder_id: Option<u64>,
+        key: String,
+        listing: LsResponse,
+        service: Service,
+        started: u64,
+    ) {
         let mut inner = self.inner.lock().unwrap();
-        if !listing.path.trim().is_empty() && path != "/" {
-            inner.entries.insert(
-                format!("path:{path}"),
-                StoredEntry {
-                    fetched_at_ms,
-                    listing: listing.clone(),
-                    service,
-                },
-            );
+        if started < inner.edited {
+            return;
         }
-        inner.entries.insert(
-            format!("id:{id}"),
-            StoredEntry {
-                fetched_at_ms,
-                listing,
-                service,
-            },
-        );
+        let ttl = TTL.as_millis() as u64;
+        let mut fetched_at_ms = now_ms();
+        if started < inner.changes {
+            // What is there and fresh was listed after the change.
+            let listed_since = inner.entries.get(&key).is_some_and(|entry| {
+                entry.service == service && fetched_at_ms.saturating_sub(entry.fetched_at_ms) < ttl
+            });
+            if listed_since {
+                return;
+            }
+            fetched_at_ms = fetched_at_ms.saturating_sub(ttl);
+        }
+        match folder_id {
+            Some(id) => inner.put_folder(id, listing, service, fetched_at_ms),
+            None => inner.put(key, listing, service, fetched_at_ms),
+        }
         drop(inner);
         self.save();
     }
@@ -247,14 +312,17 @@ impl ListingCache {
         for entry in inner.entries.values_mut() {
             entry.fetched_at_ms = entry.fetched_at_ms.min(stale_at);
         }
+        inner.changes += 1;
         drop(inner);
         self.save();
     }
 
-    /// Update a cached listing of `service`'s account in place. Returns
-    /// whether it was found.
+    /// Update a cached listing of `service`'s account in place: what the
+    /// account has more now (a folder made in it), which a listing of it on
+    /// its way may not have (`keep`). Returns whether it was found.
     pub fn update(&self, key: &str, service: Service, update: impl FnOnce(&mut LsResponse)) -> bool {
         let mut inner = self.inner.lock().unwrap();
+        inner.note_edit();
         let Some(entry) = inner
             .entries
             .get_mut(key)
@@ -287,6 +355,7 @@ impl ListingCache {
     ) {
         self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
+        inner.note_edit();
         inner.remove(file_ids, folder_ids, service);
         drop(inner);
         self.save();
@@ -307,6 +376,7 @@ impl ListingCache {
     ) {
         self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
+        inner.note_edit();
         let mut folders: Vec<RemoteFolder> = Vec::new();
         let mut files: Vec<RemoteFile> = Vec::new();
         for entry in inner.entries.values().filter(|entry| entry.service == service) {
@@ -368,6 +438,7 @@ impl ListingCache {
     /// opened.
     pub fn rename_folder(&self, id: u64, name: &str, service: Service) {
         let mut inner = self.inner.lock().unwrap();
+        inner.note_edit();
         let old_path = inner.folder_path(id, service);
         for entry in inner
             .entries
@@ -387,6 +458,7 @@ impl ListingCache {
     /// in the listings that have it.
     pub fn rename_file(&self, id: u64, name: &str, service: Service) {
         let mut inner = self.inner.lock().unwrap();
+        inner.note_edit();
         for entry in inner
             .entries
             .values_mut()
@@ -409,6 +481,7 @@ impl ListingCache {
     /// Listed again when opened.
     pub fn forget_listing_of(&self, id: u64, service: Service) {
         let mut inner = self.inner.lock().unwrap();
+        inner.note_edit();
         let path = inner.folder_path(id, service);
         inner.entries.retain(|key, entry| {
             entry.service != service
@@ -423,7 +496,10 @@ impl ListingCache {
     /// account, such as login or logout.
     pub fn clear(&self) {
         self.reads.clear();
-        self.inner.lock().unwrap().entries.clear();
+        let mut inner = self.inner.lock().unwrap();
+        inner.entries.clear();
+        inner.note_edit();
+        drop(inner);
         self.save();
     }
 
@@ -589,6 +665,97 @@ mod tests {
         let cached = cache.get("path:/", Service::O2).expect("listing should be kept");
         assert!(cached.stale);
         assert_eq!(cached.listing.path, "/");
+    }
+
+    /// The root's `ls` can take a minute: an upload that ended meanwhile
+    /// made the listings stale, and the one that came back after it (it
+    /// may not have the new file) was kept as fresh, for five minutes.
+    /// Kept stale now, as the others.
+    #[test]
+    fn a_listing_asked_for_before_the_account_changed_is_not_kept_as_fresh() {
+        let cache = ListingCache::default();
+        let keep = |started: u64, folders: Vec<RemoteFolder>| {
+            let listed = with("/", folders, vec![]);
+            cache.keep(None, "path:/".into(), listed, Service::O2, started);
+        };
+        let stale = |key: &str| cache.get(key, Service::O2).expect(key).stale;
+
+        // Nothing changed while it was listed: fresh.
+        keep(cache.changes(), vec![folder(1, "Documentos")]);
+        assert!(!stale("path:/"));
+
+        // An upload ends while it is listed again: kept (the next time the
+        // root opens it doesn't wait for another `ls`), but stale, as the
+        // one there was.
+        let started = cache.changes();
+        cache.mark_all_stale();
+        keep(started, vec![folder(1, "Documentos"), folder(2, "Fotos")]);
+        assert!(stale("path:/"));
+        assert_eq!(names(&cache, "path:/"), ["Documentos/", "Fotos/"]);
+        // Asked for after it: fresh. One asked for before it that comes
+        // back later still isn't kept in its place.
+        keep(cache.changes(), vec![folder(1, "Documentos"), folder(2, "Fotos")]);
+        assert!(!stale("path:/"));
+        keep(started, vec![folder(1, "Documentos")]);
+        assert!(!stale("path:/"));
+        assert_eq!(names(&cache, "path:/"), ["Documentos/", "Fotos/"]);
+
+        // «Fotos» is deleted while the root is listed: the listing on its
+        // way has it still, and isn't kept in place of the one without it.
+        let started = cache.changes();
+        cache.remove_entries(&HashSet::new(), &HashSet::from([2]), Service::O2);
+        keep(started, vec![folder(1, "Documentos"), folder(2, "Fotos")]);
+        assert_eq!(names(&cache, "path:/"), ["Documentos/"]);
+        assert!(!stale("path:/"));
+
+        // A folder listed by its ID, by its path too: both stale.
+        let started = cache.changes();
+        cache.mark_all_stale();
+        let listed = with("/Documentos", vec![], vec![file(10, "/Documentos/a.bin")]);
+        cache.keep(Some(1), "id:1".into(), listed, Service::O2, started);
+        assert!(stale("id:1") && stale("path:/Documentos"));
+        assert_eq!(names(&cache, "path:/Documentos"), ["a.bin"]);
+    }
+
+    /// What takes listings away or changes them in place says how the
+    /// account is now: a listing asked for before it would undo that, and
+    /// isn't kept (after a login it may be another account's).
+    #[test]
+    fn a_listing_asked_for_before_listings_went_or_changed_is_not_kept() {
+        let (none, one) = (HashSet::new(), HashSet::from([1]));
+        let changes: [(&str, &dyn Fn(&ListingCache)); 7] = [
+            ("a folder made", &|c| {
+                c.update("path:/", Service::O2, |l| l.folders.push(folder(2, "Fotos")));
+            }),
+            ("a delete", &|c| c.remove_entries(&one, &none, Service::O2)),
+            ("a move", &|c| c.move_entries(&one, &none, None, Service::O2)),
+            ("a folder renamed", &|c| c.rename_folder(1, "Otra", Service::O2)),
+            ("a file renamed", &|c| c.rename_file(1, "b.bin", Service::O2)),
+            ("a copy", &|c| c.forget_listing_of(1, Service::O2)),
+            ("a login", &|c| c.clear()),
+        ];
+        for (what, change) in changes {
+            let cache = ListingCache::default();
+            let started = cache.changes();
+            change(&cache);
+            let listed = with("/Documentos", vec![], vec![]);
+            cache.keep(Some(5), "id:5".into(), listed, Service::O2, started);
+            assert!(cache.get("id:5", Service::O2).is_none(), "{what}");
+            assert!(cache.get("path:/Documentos", Service::O2).is_none(), "{what}");
+            cache.keep(None, "path:/".into(), listing("/"), Service::O2, started);
+            assert!(cache.get("path:/", Service::O2).is_none(), "{what}");
+            // One asked for after it is.
+            cache.keep(None, "path:/".into(), listing("/"), Service::O2, cache.changes());
+            assert!(!cache.get("path:/", Service::O2).expect(what).stale, "{what}");
+        }
+
+        // Forgetting the reads alone («Recargar» in Personas) changes no
+        // listing: one on its way is kept, fresh.
+        let cache = ListingCache::default();
+        let started = cache.changes();
+        cache.forget_reads();
+        cache.keep(None, "path:/".into(), listing("/"), Service::O2, started);
+        assert!(!cache.get("path:/", Service::O2).expect("kept").stale);
     }
 
     #[test]

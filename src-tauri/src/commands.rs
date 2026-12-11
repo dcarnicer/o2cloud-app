@@ -829,8 +829,9 @@ async fn fetch_listing(
     // a new login with the app's window.
     ensure_session(app, cli_path).await?;
     let service = state.work_service();
+    let started = state.listings.changes();
     let listing = run_ls(app, cli_path, &args).await?;
-    keep_listing(&state, folder_id, key, &listing, service);
+    keep_listing(&state, folder_id, key, &listing, service, started);
     Ok(CachedListing {
         listing,
         stale: false,
@@ -840,21 +841,24 @@ async fn fetch_listing(
 /// Keep `listing` (of the folder `folder_id`, if listed by ID: by its path
 /// too, `ListingCache::put_folder`), made with a session of `service`,
 /// unless the session has changed service since: a listing on its way when
-/// the other account logged in isn't kept as this one's.
+/// the other account logged in isn't kept as this one's. Nor is it kept as
+/// fresh if the account changed while it was listed (`started`, the
+/// changes there were when it was asked for: `ListingCache::keep`): it may
+/// say what was before.
 fn keep_listing(
     state: &AppState,
     folder_id: Option<u64>,
     key: String,
     listing: &LsResponse,
     service: Option<Service>,
+    started: u64,
 ) {
     if let Some(service) = service
         && state.service() == Some(service)
     {
-        match folder_id {
-            Some(id) => state.listings.put_folder(id, listing.clone(), service),
-            None => state.listings.put(key, listing.clone(), service),
-        }
+        state
+            .listings
+            .keep(folder_id, key, listing.clone(), service, started);
     }
 }
 
@@ -950,20 +954,26 @@ async fn fetch_all_files(
     // Same as `fetch_listing`: never let `ls` open the CLI login window.
     ensure_session(app, cli_path).await?;
     let service = state.work_service();
+    let started = state.listings.changes();
     let files: Vec<RemoteFile> = run_ls(app, cli_path, &args)
         .await?
         .files
         .into_iter()
         .filter(is_account_file)
         .collect();
-    // Not if the session changed service meanwhile: it is the other's.
-    if service.is_some() && state.service() == service {
-        *state.all_files.write().unwrap() = AllFilesCache {
+    // Not if the session changed service meanwhile: it is the other's. Nor
+    // if the account changed (`ListingCache::changes`): it may list what
+    // was before. Looked at with the lock held: what changes the account
+    // counts it first and forgets these files after, so none slips in.
+    let mut kept = state.all_files.write().unwrap();
+    if service.is_some() && state.service() == service && state.listings.changes() == started {
+        *kept = AllFilesCache {
             at: Some(Instant::now()),
             files: files.clone(),
             service,
         };
     }
+    drop(kept);
     Ok(files)
 }
 
@@ -3509,13 +3519,16 @@ async fn camera_filter(
                 "--folder-only".to_string(),
                 "--json".to_string(),
             ];
+            let started = state.listings.changes();
             let listing = run_ls(app, cli_path, &args).await.ok()?;
             let ids: HashSet<u64> = listing.files.iter().map(|file| file.id).collect();
-            // Not kept if the session changed service meanwhile.
-            if state.service() == Some(service) {
-                *state.root_folder_files.write().unwrap() =
-                    Some((Instant::now(), ids.clone(), service));
+            // Not kept if the session changed service meanwhile, nor if
+            // the account changed (as `fetch_all_files`).
+            let mut kept = state.root_folder_files.write().unwrap();
+            if state.service() == Some(service) && state.listings.changes() == started {
+                *kept = Some((Instant::now(), ids.clone(), service));
             }
+            drop(kept);
             ids
         }
     };
