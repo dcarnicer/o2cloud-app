@@ -3309,22 +3309,9 @@ fn folders_to_create(
 
 /// Why an upload that needs `new` folders doesn't fit, if it doesn't: the
 /// account has `live` and the trash `trashed`.
-///
-/// `at_least`: the count is a lower bound (the folders in the trash hold
-/// others that count too, and only `du` knows of them, in part), so what fits
-/// by it may not.
-fn folder_room_problem(live: usize, trashed: usize, new: usize, at_least: bool) -> Option<String> {
+fn folder_room_problem(live: usize, trashed: usize, new: usize) -> Option<String> {
     if live + trashed + new <= MAX_FOLDERS {
-        return at_least.then(|| {
-            format!(
-                "No se puede comprobar si caben las {} nuevas: la papelera tiene carpetas con \
-                 otras dentro, que también cuentan para el máximo de {} (FOL-1035), y no se \
-                 sabe cuántas son. Vacía la papelera (Papelera, en la barra lateral) y vuelve \
-                 a intentarlo, o súbela como .zip (Subir › Carpeta como .zip…).",
-                plural_es(new, "carpeta", "carpetas"),
-                thousands(MAX_FOLDERS),
-            )
-        });
+        return None;
     }
     let trash = if trashed > 0 {
         format!(
@@ -3370,10 +3357,11 @@ fn thousands(count: usize) -> String {
 
 /// Refuse a folder upload that needs more folders than the account has
 /// room for, as `upload-dir` does since CLI 1.7.1 (the app uploads a folder
-/// its own way). The count is `du`'s, the one Inicio shows: it has the
-/// trash's folders and, as far as it knows, those inside them (which count
-/// too). If the account can't be counted the upload is refused: FOL-1035
-/// could cut it halfway.
+/// its own way). The count is `du`'s, the one Inicio shows (live folders and
+/// the trash's). Only a clear overflow refuses: the folders inside trashed
+/// ones count too and `du` may not know them (`at_least`), but a non-empty
+/// trash must not block uploads; if O2 cuts one short, FOL-1035 is handled
+/// where it happens. If the account can't be counted the upload goes ahead.
 async fn check_folder_room(
     app: &AppHandle,
     cli_path: &Path,
@@ -3382,16 +3370,13 @@ async fn check_folder_room(
     root_name: &str,
     dirs: &[&PathBuf],
 ) -> Result<(), String> {
-    const UNKNOWN: &str = "No se pudo comprobar cuántas carpetas tiene la cuenta, así que no \
-                           se sube la carpeta (O2 no deja pasar de 10.000, FOL-1035, y se \
-                           pararía a medias). Inténtalo de nuevo en un rato.";
     // Every folder of the account: `find ""` lists them all, with their
     // paths, in one call (and every file, which isn't needed here).
     let args = vec!["find".to_string(), String::new(), "--json".to_string()];
     let account = match cli::run_envelope_ok(app, cli_path, &args).await {
         Ok(found) => FindOutput::from_envelope(found),
         Err(err) if err == SESSION_EXPIRED => return Err(err),
-        Err(_) => return Err(UNKNOWN.into()),
+        Err(_) => return Ok(()),
     };
     let existing: HashSet<String> = account
         .folders
@@ -3407,10 +3392,10 @@ async fn check_folder_room(
         match cli::run_envelope_ok(app, cli_path, &args).await {
             Ok(du) => du,
             Err(err) if err == SESSION_EXPIRED => return Err(err),
-            Err(_) => return Err(UNKNOWN.into()),
+            Err(_) => return Ok(()),
         };
     let Some(limit) = du.summary.folder_limit else {
-        return Err(UNKNOWN.into());
+        return Ok(());
     };
     match folder_room_problem_of(&limit, new) {
         Some(problem) => Err(problem),
@@ -3422,7 +3407,7 @@ async fn check_folder_room(
 fn folder_room_problem_of(limit: &home::FolderLimit, new: usize) -> Option<String> {
     let used = limit.used as usize;
     let trashed = (limit.trash.unwrap_or(0) as usize).min(used);
-    folder_room_problem(used - trashed, trashed, new, limit.at_least)
+    folder_room_problem(used - trashed, trashed, new)
 }
 
 /// What a folder upload from `root` will find in it.
@@ -4065,12 +4050,13 @@ async fn upload_paths(
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
                 let saved_path = parent_target.path.clone();
-                let parent_id = parent_target.id;
                 // One there with that name (accents either way) is the one.
                 let found = match parent_target.folder_named(app, &cli_path, &name).await {
                     Ok(Some(folder)) => Ok((folder, false, saved_path)),
                     Ok(None) => {
-                        create_folder_inner(app, &cli_path, parent_id, &saved_path, &name).await
+                        // No id: this run made or found the parent a moment ago, so its path
+                        // is current and needs no fresh `ls`.
+                        create_folder_inner(app, &cli_path, None, &saved_path, &name).await
                     }
                     Err(err) => Err(err),
                 };
@@ -8766,8 +8752,8 @@ mod tests {
         let refs: Vec<&PathBuf> = dirs.iter().collect();
         println!("{} with {} (NFD) and a new one", top, pick.name);
         assert_eq!(folders_to_create(&root, top_parent, &nfd(top_name), &refs, &existing), 1);
-        assert_eq!(folder_room_problem(live, 0, 1, false), None);
-        assert!(folder_room_problem(live, 0, MAX_FOLDERS - live + 1, false).is_some());
+        assert_eq!(folder_room_problem(live, 0, 1), None);
+        assert!(folder_room_problem(live, 0, MAX_FOLDERS - live + 1).is_some());
     }
 
     #[test]
@@ -10530,23 +10516,21 @@ mod tests {
 
     #[test]
     fn says_when_a_folder_upload_does_not_fit() {
-        assert_eq!(folder_room_problem(8_280, 0, 1_720, false), None);
-        let full = folder_room_problem(9_884, 0, 117, false).unwrap();
+        assert_eq!(folder_room_problem(8_280, 0, 1_720), None);
+        let full = folder_room_problem(9_884, 0, 117).unwrap();
         assert!(
             full.starts_with("No cabe: esta subida necesita 117 carpetas nuevas en O2, pero la cuenta ya tiene 9.884 carpetas, y O2 no deja pasar de 10.000 (FOL-1035)"),
             "{full}"
         );
-        let trash = folder_room_problem(8_927, 957, 117, false).unwrap();
+        let trash = folder_room_problem(8_927, 957, 117).unwrap();
         assert!(trash.contains("8.927 carpetas y 957 carpetas en la papelera"), "{trash}");
-        assert!(folder_room_problem(9_999, 0, 1, false).is_none());
+        assert!(folder_room_problem(9_999, 0, 1).is_none());
         assert_eq!(thousands(1_000_000), "1.000.000");
         assert_eq!(thousands(999), "999");
     }
 
     #[test]
-    fn a_count_that_is_a_lower_bound_does_not_vouch_for_room() {
-        // 6,000 live and a trashed folder with 3,900 inside: `du` lists 6,001
-        // and says it is at least that, so 300 new can't be told to fit.
+    fn folder_room_follows_du_used_and_only_a_clear_overflow_refuses() {
         let limit = |used, trash, at_least| home::FolderLimit {
             used,
             max: 10_000,
@@ -10554,9 +10538,8 @@ mod tests {
             trash,
             at_least,
         };
-        let unsure = folder_room_problem_of(&limit(6_001, Some(1), true), 300).unwrap();
-        assert!(unsure.starts_with("No se puede comprobar si caben las 300 carpetas nuevas"), "{unsure}");
-        // An exact count that fits goes ahead; one that doesn't says so.
+        // A lower bound that fits goes ahead (a non-empty trash must not block).
+        assert_eq!(folder_room_problem_of(&limit(6_001, Some(1), true), 300), None);
         assert_eq!(folder_room_problem_of(&limit(6_001, Some(1), false), 300), None);
         let full = folder_room_problem_of(&limit(9_900, Some(100), true), 117).unwrap();
         assert!(full.starts_with("No cabe: esta subida necesita 117 carpetas nuevas"), "{full}");
