@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::cli;
 use crate::cli_schema::{self, Action, CliError, Event, Item};
 use crate::transfer::{self, Watchdog};
-use crate::types::{ChunkManifest, TransferProgress};
+use crate::types::{ChunkManifest, CliSplitManifest, TransferProgress};
 
 /// What a `download-dir --json-lines` run has done so far.
 #[derive(Debug, Default)]
@@ -260,15 +260,17 @@ pub async fn download_folder(
         }
     }
     // The app's manifest of a file the CLI split and has joined: only for
-    // the app, and the file it describes is there.
+    // the app, so it goes once the file it describes is there and is that
+    // file.
+    if !progress.split_manifests.is_empty() {
+        transfer::emit(
+            app,
+            row(&progress, "download", "Verificando SHA-256…".into()),
+        );
+    }
     for manifest in &progress.split_manifests {
-        if let Some(file) = manifest
-            .to_str()
-            .and_then(|p| p.strip_suffix(".o2split.json"))
-            .map(Path::new)
-            && file.is_file()
-        {
-            let _ = tokio::fs::remove_file(manifest).await;
+        if let Err(err) = drop_split_manifest(manifest).await {
+            failed.push(err);
         }
     }
 
@@ -315,6 +317,54 @@ fn failed_message(outcome: &FolderDownload) -> String {
         message.push_str(&format!("\n…y {} más", outcome.failed.len() - SHOWN));
     }
     message
+}
+
+/// Remove the app's manifest (`name.o2split.json`) of a file the CLI split,
+/// once `name`, which the CLI joined next to it, is checked against the
+/// manifest's size and whole-file SHA-256, as a download of that file alone
+/// checks it (`transfer::download_cli_split`). A file that isn't there (it
+/// failed, and is in the run's list) leaves the manifest as it was. One that
+/// isn't the manifest's keeps the manifest too, and is the error: «file:
+/// why».
+async fn drop_split_manifest(manifest_path: &Path) -> Result<(), String> {
+    let Some(file) = manifest_path
+        .to_str()
+        .and_then(|p| p.strip_suffix(".o2split.json"))
+        .map(Path::new)
+    else {
+        return Ok(());
+    };
+    let Ok(meta) = tokio::fs::metadata(file).await else {
+        return Ok(());
+    };
+    if !meta.is_file() {
+        return Ok(());
+    }
+    let checked: Result<(), String> = async {
+        let raw = tokio::fs::read(manifest_path)
+            .await
+            .map_err(|e| format!("no se puede leer su manifiesto: {e}"))?;
+        let manifest: CliSplitManifest = serde_json::from_slice(&raw)
+            .map_err(|e| format!("su manifiesto no es válido: {e}"))?;
+        if meta.len() != manifest.size {
+            return Err(format!(
+                "mide {} bytes y su manifiesto dice {}",
+                meta.len(),
+                manifest.size
+            ));
+        }
+        if !transfer::sha256_file(file)
+            .await?
+            .eq_ignore_ascii_case(manifest.sha256.trim())
+        {
+            return Err("el SHA-256 del archivo unido no coincide con el de su manifiesto".into());
+        }
+        Ok(())
+    }
+    .await;
+    checked.map_err(|err| format!("{}: {err}", file.display()))?;
+    let _ = tokio::fs::remove_file(manifest_path).await;
+    Ok(())
 }
 
 /// Join the parts a manifest (`name.o2manifest.json`) lists, next to it,
@@ -705,6 +755,62 @@ mod tests {
             join_app_parts(&manifest).await,
             Err("manifiesto no válido".into())
         );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_split_manifest_goes_once_its_file_is_checked() {
+        let dir = std::env::temp_dir().join(format!("o2-split-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let split_manifest = |name: &str, whole: &[u8]| {
+            let manifest = CliSplitManifest {
+                format: "o2cloud-cli-split".into(),
+                version: 1,
+                name: name.into(),
+                size: whole.len() as u64,
+                sha256: hex::encode(Sha256::digest(whole)),
+                part_size: None,
+                parts: Vec::new(),
+                created_at: None,
+            };
+            let path = dir.join(format!("{name}.o2split.json"));
+            std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+            path
+        };
+
+        // The file the CLI joined is the manifest's: the manifest goes.
+        let manifest = split_manifest("a.bin", b"123456");
+        std::fs::write(dir.join("a.bin"), b"123456").unwrap();
+        assert_eq!(drop_split_manifest(&manifest).await, Ok(()));
+        assert!(!manifest.exists() && dir.join("a.bin").exists());
+
+        // Of its size, with other contents: said, and both stay.
+        let manifest = split_manifest("b.bin", b"123456");
+        std::fs::write(dir.join("b.bin"), b"12345X").unwrap();
+        let err = drop_split_manifest(&manifest).await.unwrap_err();
+        assert!(err.contains("b.bin: ") && err.contains("SHA-256"), "{err}");
+        assert!(manifest.exists() && dir.join("b.bin").exists());
+
+        // Cut short.
+        let manifest = split_manifest("c.bin", b"123456");
+        std::fs::write(dir.join("c.bin"), b"123").unwrap();
+        let err = drop_split_manifest(&manifest).await.unwrap_err();
+        assert!(err.contains("mide 3 bytes"), "{err}");
+        assert!(manifest.exists());
+
+        // A manifest that says nothing to check the file against.
+        let manifest = dir.join("d.bin.o2split.json");
+        std::fs::write(&manifest, b"{").unwrap();
+        std::fs::write(dir.join("d.bin"), b"123456").unwrap();
+        let err = drop_split_manifest(&manifest).await.unwrap_err();
+        assert!(err.contains("manifiesto no es válido"), "{err}");
+        assert!(manifest.exists());
+
+        // The file didn't come down: nothing to check, nothing removed.
+        let manifest = split_manifest("e.bin", b"123456");
+        assert_eq!(drop_split_manifest(&manifest).await, Ok(()));
+        assert!(manifest.exists());
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
