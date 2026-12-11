@@ -25,6 +25,10 @@ use crate::types::PartRef;
 /// How often jobs waiting for their disk are looked at again.
 const WAITING_RECHECK: Duration = Duration::from_secs(20);
 
+/// How long a lane waits for a disk to say whether those jobs' paths are
+/// there (see `DiskLook`).
+const DISK_ANSWER: Duration = Duration::from_secs(2);
+
 /// Jobs that went well kept at most: the oldest go first, except those with
 /// something still to deal with (a conflict to answer). One that failed is
 /// never forgotten by itself: it stays to be retried, or removed by hand.
@@ -624,6 +628,18 @@ impl QueueView {
         })
     }
 
+    /// The paths the jobs waiting for their disk wait for.
+    fn waiting_paths(&self) -> Vec<PathBuf> {
+        self.jobs
+            .iter()
+            .filter(|job| job.state == JobState::Waiting && job.waits_for.is_none())
+            .filter_map(|job| match &job.spec {
+                JobSpec::UploadPath { path, .. } => Some(PathBuf::from(path)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Jobs waiting for a path that `exists` now goes back to the queue at
     /// their place. Whether any did.
     pub fn recheck_waiting(&mut self, exists: impl Fn(&Path) -> bool) -> bool {
@@ -872,8 +888,54 @@ impl Queue {
     }
 }
 
+/// A lane's look at whether the paths of the jobs waiting for their disk
+/// are there. Made with the queue free and away from the lane: a disk that
+/// doesn't answer (a network one, mounted but gone) holds whoever asks
+/// about it, and whoever holds the queue then holds the window too.
+#[derive(Default)]
+struct DiskLook {
+    /// One that hasn't answered yet: no other is made meanwhile.
+    asked: Option<tokio::task::JoinHandle<Vec<PathBuf>>>,
+}
+
+impl DiskLook {
+    /// The paths the jobs of `view` wait for that are there, as `exists`
+    /// says. A look that takes longer than `DISK_ANSWER` isn't waited for:
+    /// nothing is there for now, and a later call has its answer.
+    async fn back(
+        &mut self,
+        view: &Mutex<QueueView>,
+        exists: impl Fn(&Path) -> bool + Send + 'static,
+    ) -> Vec<PathBuf> {
+        let mut look = match self.asked.take() {
+            Some(look) if look.is_finished() => look,
+            Some(look) => {
+                self.asked = Some(look);
+                return Vec::new();
+            }
+            None => {
+                let paths = view.lock().unwrap().waiting_paths();
+                if paths.is_empty() {
+                    return paths;
+                }
+                tokio::task::spawn_blocking(move || {
+                    paths.into_iter().filter(|path| exists(path)).collect()
+                })
+            }
+        };
+        match tokio::time::timeout(DISK_ANSWER, &mut look).await {
+            Ok(there) => there.unwrap_or_default(),
+            Err(_) => {
+                self.asked = Some(look);
+                Vec::new()
+            }
+        }
+    }
+}
+
 /// Run `lane`'s jobs for as long as the app runs, one at a time, in order.
 pub async fn run_lane(app: AppHandle, lane: Lane) {
+    let mut disks = DiskLook::default();
     loop {
         let queue = &app.state::<crate::commands::AppState>().queue;
         // Listening before looking, so a job added meanwhile isn't missed.
@@ -881,14 +943,11 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         tokio::pin!(woken);
         woken.as_mut().enable();
         // Jobs waiting for their disk go back at their place once it's there.
-        if queue
-            .view
-            .lock()
-            .unwrap()
-            .clone()
-            .recheck_waiting(Path::exists)
-        {
-            queue.change(&app, |view| view.recheck_waiting(Path::exists));
+        let back = disks.back(&queue.view, Path::exists).await;
+        if !back.is_empty() {
+            queue.change(&app, |view| {
+                view.recheck_waiting(|path| back.iter().any(|there| there == path))
+            });
         }
         let ready = {
             let view = queue.view.lock().unwrap();
@@ -1222,6 +1281,45 @@ mod tests {
         assert!(!view.recheck_waiting(|_| false));
         assert!(view.recheck_waiting(|p| p == Path::new("/Volumes/Off/a")));
         assert_eq!(view.jobs[0].state, JobState::Queued);
+    }
+
+    #[tokio::test]
+    async fn a_disk_is_asked_with_the_queue_free_and_not_waited_for() {
+        let mut waiting = upload("a", "/Volumes/Off/a");
+        waiting.state = JobState::Waiting;
+        // One waiting for a session of its service waits for no disk.
+        let mut other = upload("s", "/Volumes/Off/s");
+        other.wait_for_its_service();
+        let view = std::sync::Arc::new(Mutex::new(QueueView {
+            jobs: vec![waiting, other, upload("b", "/b")],
+            ..QueueView::default()
+        }));
+        let path = PathBuf::from("/Volumes/Off/a");
+        assert_eq!(view.lock().unwrap().waiting_paths(), [path.clone()]);
+        // Asked with the queue free: the window, which needs it, isn't held
+        // for as long as the disk takes to answer.
+        let mut disks = DiskLook::default();
+        let queue = view.clone();
+        let back = disks.back(&view, move |_| queue.try_lock().is_ok()).await;
+        assert_eq!(back, [path.clone()]);
+        // A disk that doesn't answer isn't waited for, nor asked again
+        // meanwhile; what it says in the end is had then.
+        let (answer, answered) = std::sync::mpsc::channel::<()>();
+        let asked = std::time::Instant::now();
+        let back = disks.back(&view, move |_| answered.recv().is_ok()).await;
+        assert!(back.is_empty() && asked.elapsed() >= DISK_ANSWER);
+        let again = std::time::Instant::now();
+        assert!(disks.back(&view, |_| true).await.is_empty());
+        assert!(again.elapsed() < DISK_ANSWER);
+        answer.send(()).unwrap();
+        while !disks.asked.as_ref().unwrap().is_finished() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(disks.back(&view, |_| false).await, [path]);
+        // With none waiting, no disk is asked.
+        view.lock().unwrap().jobs.clear();
+        assert!(disks.back(&view, |_| true).await.is_empty());
+        assert!(disks.asked.is_none());
     }
 
     #[test]
