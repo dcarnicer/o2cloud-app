@@ -5842,6 +5842,19 @@ fn entry_target(id: u64, folder: bool, split_path: Option<&str>) -> String {
     }
 }
 
+/// `rename --json -- <target> <new name>`: the options, then `--`, then
+/// what the user typed, so a name that starts with `-` is a name, not an
+/// option the CLI would refuse or take (as `people::LabelChange::args`).
+fn rename_args(target: String, new_name: &str) -> Vec<String> {
+    vec![
+        "rename".to_string(),
+        "--json".to_string(),
+        "--".to_string(),
+        target,
+        new_name.to_string(),
+    ]
+}
+
 /// Rename a file or folder (`o2cloud rename`). A file the CLI uploaded in
 /// parts goes by its path (`entry_target`), so the CLI renames every part;
 /// the app's own chunked files can't be renamed (their manifest holds the
@@ -5862,12 +5875,7 @@ pub async fn rename_entry(
     }
     let cli_path = state.cli.path_or_err()?;
     let target = entry_target(id, folder, split_path.as_deref());
-    let args = vec![
-        "rename".to_string(),
-        target,
-        new_name.clone(),
-        "--json".to_string(),
-    ];
+    let args = rename_args(target, &new_name);
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
@@ -6028,6 +6036,22 @@ fn copy_name(name: &str) -> String {
     }
 }
 
+/// `cp <file> <to> --json`, the copy named `copy_name` in the file's own
+/// folder: as `--name=<name>`, one argument, so a name that starts with `-`
+/// is its value, not another option.
+fn copy_args(file: &FileToCopy, to: &str) -> Vec<String> {
+    let mut args = vec![
+        "cp".to_string(),
+        entry_target(file.id, false, file.split_path.as_deref()),
+        to.to_string(),
+    ];
+    if file.same_folder {
+        args.push(format!("--name={}", copy_name(&file.name)));
+    }
+    args.push("--json".to_string());
+    args
+}
+
 /// Copy files into the folder `to` (its ID; `None`, the root) on O2's side,
 /// with nothing downloaded (`o2cloud cp`), a few at a time. Into their own
 /// folder the copies are named «nombre (copia)». Folders
@@ -6072,15 +6096,7 @@ async fn copy_files(
         };
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let mut args = vec![
-            "cp".to_string(),
-            entry_target(file.id, false, file.split_path.as_deref()),
-            to.clone(),
-        ];
-        if file.same_folder {
-            args.extend(["--name".to_string(), copy_name(&file.name)]);
-        }
-        args.push("--json".to_string());
+        let args = copy_args(&file, &to);
         tasks.spawn(async move {
             let _permit = permit;
             let (copied, other_service) = cli::spawned_for(
@@ -6174,6 +6190,17 @@ pub struct SearchResult {
 /// the view with the whole account.
 const SEARCH_LIMIT: usize = 2_000;
 
+/// `find --json -- <query>`: after `--`, so text that starts with `-` is
+/// looked for, not taken for an option (as `rename_args`).
+fn search_args(query: String) -> Vec<String> {
+    vec![
+        "find".to_string(),
+        "--json".to_string(),
+        "--".to_string(),
+        query,
+    ]
+}
+
 /// Files and folders in the whole account whose name has `query`
 /// (`o2cloud find`, case-insensitive). The app's hidden folder is left out,
 /// and files in parts are grouped as in a folder view.
@@ -6189,7 +6216,7 @@ pub async fn search_account(
     }
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    let args = vec!["find".to_string(), query, "--json".to_string()];
+    let args = search_args(query);
     let found = cli::run_envelope_ok(&app, &cli_path, &args).await?;
     Ok(search_result(FindOutput::from_envelope(found)))
 }
@@ -8544,6 +8571,16 @@ mod tests {
 
     #[test]
     fn searches_as_cli_2_2_finds() {
+        // The text after `--`: one that starts with `-` is looked for, not
+        // taken for an option of the CLI's.
+        assert_eq!(
+            search_args("2024".into()),
+            ["find", "--json", "--", "2024"]
+        );
+        assert_eq!(
+            search_args("--help".into()),
+            ["find", "--json", "--", "--help"]
+        );
         // `find 2024`: a folder and a file, wherever they are.
         let found = FindOutput::from_envelope(cli2_envelope("find.json"));
         assert_eq!(found.folders.len(), 1);
@@ -9392,6 +9429,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_name_that_starts_with_a_dash_is_a_name() {
+        // After `--`, whatever it starts with: `-n` and `--help` are
+        // options of the CLI's.
+        assert_eq!(
+            rename_args("file:12".into(), "foto 2.jpg"),
+            ["rename", "--json", "--", "file:12", "foto 2.jpg"]
+        );
+        assert_eq!(
+            rename_args("folder:7".into(), "--help"),
+            ["rename", "--json", "--", "folder:7", "--help"]
+        );
+    }
+
+    #[test]
     fn reads_login_and_logout_as_cli_2_2_writes_them() {
         let login: Envelope<Item, serde_json::Value> = cli2_envelope("login.json");
         let login = login.into_result().unwrap();
@@ -9574,6 +9625,23 @@ mod tests {
         assert_eq!(copy_name("backup.tar.gz"), "backup.tar (copia).gz");
         assert_eq!(copy_name("LEEME"), "LEEME (copia)");
         assert_eq!(copy_name(".bashrc"), ".bashrc (copia)");
+        // Said to `cp` in one argument with its option: a name that starts
+        // with `-` isn't taken for another option.
+        let file = |name: &str, same_folder: bool| FileToCopy {
+            id: 101,
+            split_path: None,
+            name: name.into(),
+            same_folder,
+        };
+        assert_eq!(
+            copy_args(&file("-notas.txt", true), "folder:2"),
+            ["cp", "file:101", "folder:2", "--name=-notas (copia).txt", "--json"]
+        );
+        // Into another folder, with its own name.
+        assert_eq!(
+            copy_args(&file("foto.jpg", false), "/"),
+            ["cp", "file:101", "/", "--json"]
+        );
     }
 
     #[test]
