@@ -247,6 +247,106 @@ static NSDictionary *O2PhotosAssetDictionary(PHAsset *asset) {
     };
 }
 
+/// The secondary files of an asset, uploaded next to its primary one
+/// (the best resource, see `O2PhotosBestResource`):
+///   1 = the video of a Live Photo (`PairedVideo`; `FullSizePairedVideo`
+///       when the item was edited, to go with the edited photo),
+///   2 = the other file of a RAW+JPEG pair (`AlternatePhoto`, the RAW).
+/// Looked up by kind, not by position, so a listing and the export that
+/// follows agree whatever order PhotoKit returns the resources in.
+enum {
+    O2PhotosKindPrimary = 0,
+    O2PhotosKindPairedVideo = 1,
+    O2PhotosKindRaw = 2,
+};
+
+static PHAssetResource *O2PhotosExtraResource(PHAsset *asset, int kind) {
+    PHAssetResource *best = nil;
+    NSInteger bestRank = -1;
+    unsigned long long bestSize = 0;
+    for (PHAssetResource *resource in [PHAssetResource assetResourcesForAsset:asset]) {
+        NSInteger rank = -1;
+        if (kind == O2PhotosKindPairedVideo) {
+            if (resource.type == PHAssetResourceTypeFullSizePairedVideo) {
+                rank = 2;
+            } else if (resource.type == PHAssetResourceTypePairedVideo) {
+                rank = 1;
+            }
+        } else if (kind == O2PhotosKindRaw) {
+            if (resource.type == PHAssetResourceTypeAlternatePhoto) {
+                rank = 1;
+            }
+        }
+        if (rank < 0) {
+            continue;
+        }
+        unsigned long long size = O2PhotosResourceSize(resource);
+        if (rank > bestRank || (rank == bestRank && size > bestSize)) {
+            best = resource;
+            bestRank = rank;
+            bestSize = size;
+        }
+    }
+    return best;
+}
+
+/// The resource to export: the primary one, or a secondary `kind`.
+static PHAssetResource *O2PhotosResourceOfKind(PHAsset *asset, int kind) {
+    if (kind == O2PhotosKindPrimary) {
+        return O2PhotosBestResource(asset);
+    }
+    return O2PhotosExtraResource(asset, kind);
+}
+
+/// Like `O2PhotosOriginalName`, for the render of an edited Live Photo's
+/// video (`FullSizeRender.mov`): the unedited video's filename.
+static NSString *O2PhotosExtraOriginalName(PHAsset *asset, PHAssetResource *resource) {
+    if (resource.type != PHAssetResourceTypeFullSizePairedVideo) {
+        return nil;
+    }
+    for (PHAssetResource *candidate in [PHAssetResource assetResourcesForAsset:asset]) {
+        if (candidate.type == PHAssetResourceTypePairedVideo && candidate.originalFilename.length > 0) {
+            return candidate.originalFilename;
+        }
+    }
+    return nil;
+}
+
+/// The secondary files an asset has: `{"extras":[{"kind","name","size",
+/// "original_name"}]}`. Empty for most items.
+char *o2_photos_extras_json(const char *identifier) {
+    @autoreleasepool {
+        if (!O2PhotosHasAccess()) {
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
+        }
+        if (identifier == NULL) {
+            return O2PhotosJSONError(@"Falta el identificador del elemento de Fotos.");
+        }
+        NSString *local_identifier = [NSString stringWithUTF8String:identifier];
+        PHFetchResult<PHAsset *> *result =
+            [PHAsset fetchAssetsWithLocalIdentifiers:@[local_identifier] options:nil];
+        PHAsset *asset = result.firstObject;
+        if (asset == nil) {
+            return O2PhotosJSONError(@"Ese elemento ya no está en la biblioteca de Fotos.");
+        }
+        NSMutableArray<NSDictionary *> *extras = [NSMutableArray array];
+        for (int kind = O2PhotosKindPairedVideo; kind <= O2PhotosKindRaw; kind++) {
+            PHAssetResource *resource = O2PhotosExtraResource(asset, kind);
+            if (resource == nil || resource.originalFilename.length == 0) {
+                continue;
+            }
+            NSString *original_name = O2PhotosExtraOriginalName(asset, resource);
+            [extras addObject:@{
+                @"kind": @(kind),
+                @"name": resource.originalFilename,
+                @"size": @(O2PhotosResourceSize(resource)),
+                @"original_name": original_name ?: [NSNull null],
+            }];
+        }
+        return O2PhotosCopyString(O2PhotosJSONString(@{@"extras": extras}));
+    }
+}
+
 int o2_photos_authorization_status(void) {
     return O2PhotosMapStatus(O2PhotosCurrentStatus());
 }
@@ -490,10 +590,12 @@ char *o2_photos_asset_json(const char *identifier) {
     }
 }
 
-/// Export the original file of an asset to `destination`. Returns NULL on
+/// Export a file of an asset to `destination`: its original (`kind` 0) or one
+/// of its secondary files (see `O2PhotosKindPairedVideo`). Returns NULL on
 /// success, or a malloc'd error message. Blocking: call it from a worker.
 char *o2_photos_export(
     const char *identifier,
+    int kind,
     const char *destination,
     const char *request_key,
     void *context,
@@ -527,7 +629,7 @@ char *o2_photos_export(
             return O2PhotosCopyString(@"Ese elemento ya no está en la biblioteca de Fotos.");
         }
 
-        PHAssetResource *resource = O2PhotosBestResource(asset);
+        PHAssetResource *resource = O2PhotosResourceOfKind(asset, kind);
         if (resource == nil) {
             return O2PhotosCopyString(@"Este elemento no tiene un archivo que se pueda descargar.");
         }

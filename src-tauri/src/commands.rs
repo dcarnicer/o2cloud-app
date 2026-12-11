@@ -3993,7 +3993,11 @@ async fn upload_paths(
             .unwrap_or("carpeta")
             .to_string();
         let folder_transfer_id = transfer_id;
-        let scan = scan_folder(&path);
+        // A big tree takes a while to walk: off the async runtime's threads.
+        let scan_root = path.clone();
+        let scan = tokio::task::spawn_blocking(move || scan_folder(&scan_root))
+            .await
+            .map_err(|err| format!("No se pudo leer la carpeta: {err}"))?;
         let (files_in_folder, left_out) = (scan.files, scan.left_out);
         summary.left_out += left_out;
         // The walk below passes over them; said at the end, with those.
@@ -4350,10 +4354,290 @@ pub(crate) fn safe_component(value: &str) -> String {
     }
 }
 
+/// Whether the library says `sha256` (so `size` bytes) from a photo
+/// captured at `date` is already in the folder `folder_path` of the work's
+/// account. The identity of a Photos file is its size, SHA-256 and capture
+/// date, not its name: another photo with the same name is another file.
+fn library_has_photo_in(
+    state: &AppState,
+    sha256: &str,
+    size: u64,
+    date: Option<i64>,
+    folder_path: &str,
+) -> bool {
+    let library = state.library.read().unwrap();
+    if !state
+        .work_service()
+        .is_none_or(|service| library.service() == service)
+    {
+        return false;
+    }
+    library.lookup_hash(sha256).is_some_and(|entry| {
+        entry.size == size
+            && (date.is_none() || entry.sources.iter().any(|s| s.captured_at == date))
+            && entry
+                .copies
+                .iter()
+                .any(|copy| copy.folder_path == folder_path)
+    })
+}
+
+/// The same, before exporting the file (its hash isn't known yet): the
+/// library recorded a file with this original name, size and capture date
+/// in the folder. Only with a date: a bare name and size say too little.
+fn library_has_fingerprint_in(
+    state: &AppState,
+    name: &str,
+    size: u64,
+    date: Option<i64>,
+    folder_path: &str,
+) -> bool {
+    if date.is_none() || size == 0 {
+        return false;
+    }
+    let library = state.library.read().unwrap();
+    if !state
+        .work_service()
+        .is_none_or(|service| library.service() == service)
+    {
+        return false;
+    }
+    library
+        .lookup_fingerprint(name, size, date)
+        .iter()
+        .any(|entry| {
+            entry
+                .copies
+                .iter()
+                .any(|copy| copy.folder_path == folder_path)
+        })
+}
+
+/// One Photos upload job (see `upload_photos`): where it goes and what it
+/// has done so far.
+struct PhotosRun<'a, 'p> {
+    app: &'a AppHandle,
+    state: &'a AppState,
+    cli_path: PathBuf,
+    folder_id: Option<u64>,
+    skip_known: bool,
+    cache_root: PathBuf,
+    target: UploadTarget,
+    summary: UploadSummary,
+    sent: SentFiles,
+    partial: &'a mut PartialTracker<'p>,
+}
+
+impl PhotosRun<'_, '_> {
+    /// Upload one file of a Photos item: `file` is its primary file or one
+    /// of the secondary ones (`kind`, see `photos::PhotoExtra`), with the
+    /// name PhotoKit gives it. It goes up as `photos::dated_name` of that.
+    /// Only a lost session is an error here; the rest goes in the summary.
+    async fn upload(
+        &mut self,
+        transfer_id: &str,
+        file: &photos::PhotoAsset,
+        kind: i32,
+        name: String,
+    ) -> Result<(), String> {
+        let (app, state) = (self.app, self.state);
+        let transfer_id = transfer_id.to_string();
+
+        if file.size > 0 {
+            let already_uploaded = {
+                let existing = self.target.existing(app, &self.cli_path).await;
+                transfer::already_uploaded(existing, &name, file.size)
+            };
+            if already_uploaded
+                || self.target.has_logical(&name, file.size)
+                // Uploaded before, under the name it had then.
+                || library_has_fingerprint_in(
+                    state,
+                    &file.name,
+                    file.size,
+                    file.date,
+                    &self.target.path,
+                )
+            {
+                // It is there, so it came from Photos for Cámara whether or
+                // not the library recorded the upload that put it there.
+                if self.target.path == "/" {
+                    self.sent
+                        .photos_ids
+                        .extend(self.target.ids_of(&name, file.size));
+                }
+                let _ = app.emit(
+                    "transfer-progress",
+                    TransferProgress {
+                        id: transfer_id.clone(),
+                        kind: "upload".into(),
+                        name: name.clone(),
+                        phase: "done".into(),
+                        current: 1,
+                        total: 1,
+                        bytes_done: file.size,
+                        bytes_total: file.size,
+                        message: "Ya estaba en O2; no se vuelve a subir".into(),
+                    },
+                );
+                self.summary.skipped += 1;
+                return Ok(());
+            }
+        }
+
+        if file.size > 0 {
+            let needed = file.size.saturating_add(PHOTOS_FREE_SPACE_MARGIN);
+            if let Some(free) = free_disk_space(self.cache_root.parent().unwrap_or(&self.cache_root))
+                && free < needed
+            {
+                let message = format!(
+                    "Espacio libre insuficiente: se necesitan {} MB y quedan {} MB",
+                    needed / (1024 * 1024),
+                    free / (1024 * 1024)
+                );
+                transfer::emit_failed(app, &transfer_id, "upload", &name, &message);
+                self.summary.failed.push(format!("{name}: {message}"));
+                return Ok(());
+            }
+        }
+
+        let temp_root = self.cache_root.join(safe_component(&transfer_id));
+        if let Err(err) = tokio::fs::create_dir_all(&temp_root).await {
+            transfer::emit_failed(app, &transfer_id, "upload", &name, &err.to_string());
+            self.summary.failed.push(format!("{name}: {err}"));
+            return Ok(());
+        }
+        // Gone with this file whichever way it ends: a job removed (or
+        // paused) while it uploads aborts the task before any removal below.
+        let _temp = RemoveOnDrop(temp_root.clone());
+        let destination = temp_root.join(&name);
+
+        if let Err(err) = photos::export(
+            app.clone(),
+            transfer_id.clone(),
+            photos::PhotoAsset {
+                name: name.clone(),
+                ..file.clone()
+            },
+            kind,
+            destination.clone(),
+        )
+        .await
+        {
+            transfer::emit_failed(app, &transfer_id, "upload", &name, &err);
+            self.summary.failed.push(format!("{name}: {err}"));
+            let _ = tokio::fs::remove_dir_all(&temp_root).await;
+            return Ok(());
+        }
+
+        // Hashing is only worth it before the upload for files that read
+        // quickly; for a large video the chunked upload computes the same
+        // SHA-256 while splitting it anyway.
+        let exported_size = std::fs::metadata(&destination)
+            .map(|meta| meta.len())
+            .unwrap_or(file.size);
+        let same_size_exists = library_is_for(state, state.work_service())
+            && state.library.read().unwrap().has_size(exported_size);
+        let sha256 = if transfer::should_hash_before_upload(exported_size, same_size_exists) {
+            transfer::sha256_file(&destination).await.ok()
+        } else {
+            None
+        };
+        // The same size, SHA-256 and capture date already in this folder:
+        // the same file, whatever it was called.
+        let in_folder = sha256.as_deref().is_some_and(|hash| {
+            library_has_photo_in(state, hash, exported_size, file.date, &self.target.path)
+        });
+        let elsewhere = if self.skip_known && !in_folder {
+            sha256
+                .as_deref()
+                .and_then(|hash| library_copy_folder(state, hash))
+        } else {
+            None
+        };
+        if in_folder || elsewhere.is_some() {
+            let message = match elsewhere {
+                Some(folder) => format!("Ya estaba en O2 en {folder}; no se vuelve a subir"),
+                None => "Ya estaba en O2; no se vuelve a subir".to_string(),
+            };
+            let _ = app.emit(
+                "transfer-progress",
+                TransferProgress {
+                    id: transfer_id.clone(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: "done".into(),
+                    current: 1,
+                    total: 1,
+                    bytes_done: file.size,
+                    bytes_total: file.size,
+                    message,
+                },
+            );
+            self.summary.skipped += 1;
+            let _ = tokio::fs::remove_dir_all(&temp_root).await;
+            return Ok(());
+        }
+
+        self.partial
+            .before_upload(&name, exported_size, self.folder_id, &self.target.path)
+            .await;
+        let existing = self.target.existing(app, &self.cli_path).await;
+        match transfer::upload_one(
+            app,
+            &self.cli_path,
+            &destination,
+            self.folder_id,
+            transfer::APP_CHUNK_SIZE,
+            &transfer_id,
+            existing,
+            sha256.as_deref(),
+            // Exported to a temporary file: reported, not offered again.
+            transfer::OnConflict::Ask,
+        )
+        .await
+        {
+            Ok(receipt) => {
+                self.partial.done();
+                self.summary.add(&receipt.outcome);
+                // Recorded with the name Photos has for it, which is what a
+                // later look for the same item finds it by.
+                match new_upload_from_receipt(
+                    &receipt,
+                    file.name.clone(),
+                    file.date,
+                    "photos",
+                    self.folder_id,
+                    self.target.path.clone(),
+                ) {
+                    Some(upload) => self.sent.uploads.push(upload),
+                    // No hash to record it by (or O2 had it): still from
+                    // Photos, by the ID of its copy.
+                    None if self.target.path == "/" => {
+                        self.sent.photos_ids.extend(receipt.remote_id)
+                    }
+                    None => {}
+                }
+            }
+            Err(err) if err == SESSION_EXPIRED => {
+                let _ = tokio::fs::remove_dir_all(&temp_root).await;
+                return Err(err);
+            }
+            Err(err) => self.summary.fail(&name, None, &err),
+        }
+        let _ = tokio::fs::remove_dir_all(&temp_root).await;
+        Ok(())
+    }
+}
+
 /// Export selected Photos originals (including iCloud-only ones) to the
 /// app cache and upload them through the same queue and chunking as local
-/// files. Files already in the target folder with the same name and size
-/// are skipped before downloading them from iCloud.
+/// files. Each goes up as `photos::dated_name` (the original name plus the
+/// capture date), so two different photos with one name both go up; one
+/// that is already in the folder (same size, SHA-256 and capture date) is
+/// skipped, before downloading it from iCloud when the library knows it.
+/// An item can have more than one file: a Live Photo's video and the RAW of
+/// a RAW+JPEG pair go up too, next to the photo, with the same date.
 async fn upload_photos(
     app: &AppHandle,
     state: &AppState,
@@ -4374,19 +4658,26 @@ async fn upload_photos(
     // Use the latest shared snapshots, but never block an upload when the
     // library cannot be reached.
     let _ = ensure_library_synced(app, state, &cli_path, false).await;
-    let mut summary = UploadSummary {
-        uploaded: 0,
-        skipped: 0,
-        left_out: 0,
-        links: 0,
-        failed: Vec::new(),
-        conflicts: Vec::new(),
-        library_warning: None,
+    let mut run = PhotosRun {
+        app,
+        state,
+        cli_path: cli_path.clone(),
+        folder_id,
+        skip_known: skip_known.unwrap_or(false),
+        cache_root: transfer::app_cache_dir(app)?.join("photos"),
+        target: UploadTarget::existing_folder(folder_id, normalize_path(&folder_path)),
+        summary: UploadSummary {
+            uploaded: 0,
+            skipped: 0,
+            left_out: 0,
+            links: 0,
+            failed: Vec::new(),
+            conflicts: Vec::new(),
+            library_warning: None,
+        },
+        sent: SentFiles::new(app, &cli_path, job_service(state)),
+        partial,
     };
-    let mut sent = SentFiles::new(app, &cli_path, job_service(state));
-    let skip_known = skip_known.unwrap_or(false);
-    let mut target = UploadTarget::existing_folder(folder_id, normalize_path(&folder_path));
-    let cache_root = transfer::app_cache_dir(app)?.join("photos");
 
     for (index, asset_id) in asset_ids.into_iter().enumerate() {
         let transfer_id = transfer_ids
@@ -4397,165 +4688,39 @@ async fn upload_photos(
             Ok(asset) => asset,
             Err(err) => {
                 transfer::emit_failed(app, &transfer_id, "upload", &asset_id, &err);
-                summary.failed.push(format!("{asset_id}: {err}"));
+                run.summary.failed.push(format!("{asset_id}: {err}"));
                 continue;
             }
         };
-        let name = photos::safe_file_name(&asset.name);
-
-        if asset.size > 0 {
-            let already_uploaded = {
-                let existing = target.existing(app, &cli_path).await;
-                transfer::already_uploaded(existing, &name, asset.size)
-            };
-            if already_uploaded || target.has_logical(&name, asset.size) {
-                // It is there, so it came from Photos for Cámara whether or
-                // not the library recorded the upload that put it there.
-                if target.path == "/" {
-                    sent.photos_ids.extend(target.ids_of(&name, asset.size));
-                }
-                let _ = app.emit(
-                    "transfer-progress",
-                    TransferProgress {
-                        id: transfer_id.clone(),
-                        kind: "upload".into(),
-                        name: name.clone(),
-                        phase: "done".into(),
-                        current: 1,
-                        total: 1,
-                        bytes_done: asset.size,
-                        bytes_total: asset.size,
-                        message: "Ya estaba en O2; no se vuelve a subir".into(),
-                    },
-                );
-                summary.skipped += 1;
-                continue;
+        // The primary file first, then the Live Photo's video and the RAW.
+        let mut files = vec![(0, asset.clone())];
+        match photos::extras(&asset_id).await {
+            Ok(extras) => files.extend(extras.iter().map(|e| (e.kind, e.as_asset(&asset)))),
+            Err(err) => run
+                .summary
+                .failed
+                .push(format!("{}: no se han podido leer sus archivos asociados: {err}", asset.name)),
+        }
+        let mut used = HashSet::new();
+        for (kind, file) in files {
+            let mut name = photos::safe_file_name(&photos::dated_name(&file.name, file.date));
+            // Two files of one item with one name (a RAW named like its
+            // JPEG): the later one is told apart by what it is.
+            if !used.insert(transfer::name_key(&name)) {
+                let marker = if kind == 2 { "_raw" } else { "_video" };
+                name = match name.rsplit_once('.') {
+                    Some((stem, ext)) => format!("{stem}{marker}.{ext}"),
+                    None => format!("{name}{marker}"),
+                };
+                used.insert(transfer::name_key(&name));
             }
+            run.upload(&transfer_id, &file, kind, name).await?;
         }
-
-        if asset.size > 0 {
-            let needed = asset.size.saturating_add(PHOTOS_FREE_SPACE_MARGIN);
-            if let Some(free) = free_disk_space(cache_root.parent().unwrap_or(&cache_root))
-                && free < needed
-            {
-                let message = format!(
-                    "Espacio libre insuficiente: se necesitan {} MB y quedan {} MB",
-                    needed / (1024 * 1024),
-                    free / (1024 * 1024)
-                );
-                transfer::emit_failed(app, &transfer_id, "upload", &name, &message);
-                summary.failed.push(format!("{name}: {message}"));
-                continue;
-            }
-        }
-
-        let temp_root = cache_root.join(safe_component(&transfer_id));
-        if let Err(err) = tokio::fs::create_dir_all(&temp_root).await {
-            transfer::emit_failed(app, &transfer_id, "upload", &name, &err.to_string());
-            summary.failed.push(format!("{name}: {err}"));
-            continue;
-        }
-        // Gone with this item whichever way it ends: a job removed (or
-        // paused) while it uploads aborts the task before any removal below.
-        let _temp = RemoveOnDrop(temp_root.clone());
-        let destination = temp_root.join(&name);
-
-        if let Err(err) = photos::export(
-            app.clone(),
-            transfer_id.clone(),
-            asset.clone(),
-            destination.clone(),
-        )
-        .await
-        {
-            transfer::emit_failed(app, &transfer_id, "upload", &name, &err);
-            summary.failed.push(format!("{name}: {err}"));
-            let _ = tokio::fs::remove_dir_all(&temp_root).await;
-            continue;
-        }
-
-        // Hashing is only worth it before the upload for files that read
-        // quickly; for a large video the chunked upload computes the same
-        // SHA-256 while splitting it anyway.
-        let exported_size = std::fs::metadata(&destination)
-            .map(|meta| meta.len())
-            .unwrap_or(asset.size);
-        let same_size_exists = library_is_for(state, state.work_service())
-            && state.library.read().unwrap().has_size(exported_size);
-        let sha256 = if transfer::should_hash_before_upload(exported_size, same_size_exists) {
-            transfer::sha256_file(&destination).await.ok()
-        } else {
-            None
-        };
-        if skip_known
-            && let Some(hash) = &sha256
-            && let Some(folder) = library_copy_folder(state, hash)
-        {
-            let _ = app.emit(
-                "transfer-progress",
-                TransferProgress {
-                    id: transfer_id.clone(),
-                    kind: "upload".into(),
-                    name: name.clone(),
-                    phase: "done".into(),
-                    current: 1,
-                    total: 1,
-                    bytes_done: asset.size,
-                    bytes_total: asset.size,
-                    message: format!("Ya estaba en O2 en {folder}; no se vuelve a subir"),
-                },
-            );
-            summary.skipped += 1;
-            let _ = tokio::fs::remove_dir_all(&temp_root).await;
-            continue;
-        }
-
-        partial
-            .before_upload(&name, exported_size, folder_id, &target.path)
-            .await;
-        let existing = target.existing(app, &cli_path).await;
-        match transfer::upload_one(
-            app,
-            &cli_path,
-            &destination,
-            folder_id,
-            transfer::APP_CHUNK_SIZE,
-            &transfer_id,
-            existing,
-            sha256.as_deref(),
-            // Exported to a temporary file: reported, not offered again.
-            transfer::OnConflict::Ask,
-        )
-        .await
-        {
-            Ok(receipt) => {
-                partial.done();
-                summary.add(&receipt.outcome);
-                match new_upload_from_receipt(
-                    &receipt,
-                    asset.name.clone(),
-                    asset.date,
-                    "photos",
-                    folder_id,
-                    target.path.clone(),
-                ) {
-                    Some(upload) => sent.uploads.push(upload),
-                    // No hash to record it by (or O2 had it): still from
-                    // Photos, by the ID of its copy.
-                    None if target.path == "/" => sent.photos_ids.extend(receipt.remote_id),
-                    None => {}
-                }
-            }
-            Err(err) if err == SESSION_EXPIRED => {
-                let _ = tokio::fs::remove_dir_all(&temp_root).await;
-                return Err(err);
-            }
-            Err(err) => summary.fail(&name, None, &err),
-        }
-        let _ = tokio::fs::remove_dir_all(&temp_root).await;
     }
 
-    // `sent` records them, and the list shows the new files without waiting.
+    // `run.sent` records them when it goes out of scope, and the list shows
+    // the new files without waiting.
+    let PhotosRun { summary, .. } = run;
     Ok(summary)
 }
 
@@ -6454,11 +6619,139 @@ fn rename_args(target: String, new_name: &str) -> Vec<String> {
     ]
 }
 
+/// A file stored in parts, as the window knows it, for `rename_entry`: the
+/// parts and the manifest that holds their names must change with it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameInParts {
+    /// Its name now (the parts' base).
+    pub name: String,
+    /// The parts: `name.001`… (the CLI's) or `name.o2part.001`… (the app's).
+    pub parts: Vec<crate::types::PartRef>,
+    /// Its manifest (`name.o2split.json` / `name.o2manifest.json`), if it has
+    /// one (the app's own format always does).
+    pub manifest_id: Option<u64>,
+    /// The folder they are in (`None`: the root).
+    pub folder_id: Option<u64>,
+    /// True for the CLI's own split (renamed by path), false for the app's
+    /// `.o2part` chunks (renamed one by one).
+    pub cli_split: bool,
+}
+
+/// `rename <target> <new_name> --json`.
+async fn cli_rename(
+    app: &AppHandle,
+    cli_path: &Path,
+    target: String,
+    new_name: &str,
+) -> Result<(), String> {
+    let args = rename_args(target, new_name);
+    run_cli::<Item, serde_json::Value>(app, cli_path, &args)
+        .await
+        .map(|_| ())
+        .map_err(|err| explain_organize_error(&err))
+}
+
+/// Rename a file stored in parts so that it stays whole: a copy of its
+/// manifest for the new name goes up first (it says the parts' names), then
+/// the parts are renamed, then the old manifest goes to the trash. If a step
+/// fails, what was done is undone as far as it can be, and nothing is left
+/// half-renamed.
+async fn rename_in_parts(
+    app: &AppHandle,
+    cli_path: &Path,
+    in_parts: &RenameInParts,
+    split_path: Option<&str>,
+    new_name: &str,
+) -> Result<(), String> {
+    let old = in_parts.name.as_str();
+    let cli_split = in_parts.cli_split;
+    let renames: Vec<(u64, String, String)> = if cli_split {
+        Vec::new()
+    } else {
+        // The app's chunks: each part's name is the file's plus `.o2part.NNN`.
+        let mut renames = Vec::new();
+        for part in &in_parts.parts {
+            let renamed = transfer::renamed_part(&part.name, old, new_name)
+                .ok_or_else(|| format!("«{}» no es una parte de «{old}»", part.name))?;
+            renames.push((part.id, part.name.clone(), renamed));
+        }
+        if renames.is_empty() {
+            return Err("No se han encontrado las partes del archivo".into());
+        }
+        renames
+    };
+    if cli_split && split_path.is_none() {
+        return Err("Ábrelo desde su carpeta".into());
+    }
+
+    let suffix = if cli_split { ".o2split.json" } else { ".o2manifest.json" };
+    let new_manifest = match in_parts.manifest_id {
+        Some(manifest_id) => Some(
+            transfer::upload_renamed_manifest(
+                app,
+                cli_path,
+                manifest_id,
+                in_parts.folder_id,
+                &format!("{new_name}{suffix}"),
+                new_name,
+            )
+            .await
+            .map_err(|err| format!("No se ha podido preparar el manifiesto del nuevo nombre: {err}"))?,
+        ),
+        None => None,
+    };
+
+    let renamed: Result<(), String> = if cli_split {
+        // The CLI renames every part of a file it split, by its path.
+        let target = entry_target(0, false, split_path);
+        cli_rename(app, cli_path, target, new_name).await
+    } else {
+        let mut done = 0;
+        let mut failure = None;
+        for (id, _, renamed) in &renames {
+            if let Err(err) = cli_rename(app, cli_path, crate::target::file(*id), renamed).await {
+                failure = Some(err);
+                break;
+            }
+            done += 1;
+        }
+        match failure {
+            None => Ok(()),
+            Some(err) => {
+                // Back to the names they had, as far as it goes.
+                for (id, before, _) in renames.iter().take(done) {
+                    let _ = cli_rename(app, cli_path, crate::target::file(*id), before).await;
+                }
+                Err(err)
+            }
+        }
+    };
+    if let Err(err) = renamed {
+        if let Some(id) = new_manifest {
+            let _ = rm_file(app, cli_path, id).await;
+        }
+        return Err(err);
+    }
+
+    if let Some(manifest_id) = in_parts.manifest_id
+        && let Err(err) = rm_file(app, cli_path, manifest_id).await
+    {
+        return Err(format!(
+            "«{old}» ya se llama «{new_name}», pero su manifiesto antiguo sigue en la carpeta \
+             ({old}{suffix}): bórralo a mano.\n{err}"
+        ));
+    }
+    Ok(())
+}
+
 /// Rename a file or folder (`o2cloud rename`). A file the CLI uploaded in
 /// parts goes by its path (`entry_target`), so the CLI renames every part;
-/// the app's own chunked files can't be renamed (their manifest holds the
-/// parts' names).
+/// the app's own chunks are renamed one by one. Either way its manifest is
+/// replaced by one for the new name (`rename_in_parts`): without it the
+/// parts wouldn't be found again, to resume or to download.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn rename_entry(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -6467,6 +6760,7 @@ pub async fn rename_entry(
     split_path: Option<String>,
     new_name: String,
     service: Service,
+    in_parts: Option<RenameInParts>,
 ) -> Result<(), String> {
     let new_name = new_name.trim().to_string();
     if let Some(problem) = name_problem(&new_name) {
@@ -6474,13 +6768,17 @@ pub async fn rename_entry(
     }
     let cli_path = state.cli.path_or_err()?;
     let target = entry_target(id, folder, split_path.as_deref());
-    let args = rename_args(target, &new_name);
+    // Only a file that has a manifest to bring along is taken apart; any
+    // other goes as before.
+    let in_parts = in_parts.filter(|parts| !folder && parts.manifest_id.is_some());
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
-            .await
-            .map(|_| ())
-            .map_err(|err| explain_organize_error(&err))
+        match &in_parts {
+            Some(in_parts) => {
+                rename_in_parts(&app, &cli_path, in_parts, split_path.as_deref(), &new_name).await
+            }
+            None => cli_rename(&app, &cli_path, target, &new_name).await,
+        }
     })
     .await;
     // With its new name in the listings kept (the folders of «Mover a…»
@@ -6489,7 +6787,7 @@ pub async fn rename_entry(
     if result.is_ok() {
         if folder {
             state.listings.rename_folder(id, &new_name, service);
-        } else if split_path.is_none() {
+        } else if split_path.is_none() && in_parts.is_none() {
             state.listings.rename_file(id, &new_name, service);
         }
     }
@@ -7768,6 +8066,18 @@ pub async fn install_cli_update(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_file_in_parts_comes_from_the_window_as_it_lists_it() {
+        let in_parts: RenameInParts = serde_json::from_str(
+            r#"{"name":"a.bin","parts":[{"id":4,"name":"a.bin.o2part.001","size":2}],"manifestId":5,"folderId":null,"cliSplit":false}"#,
+        )
+        .unwrap();
+        assert_eq!(in_parts.manifest_id, Some(5));
+        assert_eq!(in_parts.folder_id, None);
+        assert!(!in_parts.cli_split);
+        assert_eq!(in_parts.parts[0].id, 4);
+    }
 
     #[test]
     fn parts_of_a_name_are_found_without_the_characters_o2_drops() {
