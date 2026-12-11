@@ -12899,10 +12899,8 @@ async function installCliUpdate() {
     `Descargando ${release.latest}…`,
   );
   try {
-    const info = await invoke<CliInfo>("install_cli_update", {
-      version: release.latest,
-      url: release.asset_url,
-    });
+    // The backend finds the release itself: it takes no version or URL.
+    const info = await invoke<CliInfo>("install_cli_update");
     state.cli = info;
     // Installed: nothing left to update until the next check finds more.
     state.pendingRelease = null;

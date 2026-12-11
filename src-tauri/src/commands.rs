@@ -7078,14 +7078,16 @@ pub async fn check_cli_update(state: State<'_, AppState>) -> Result<CliRelease, 
     cli::check_update(&info.version).await
 }
 
+/// Install the CLI release `check_cli_update` offers (Windows and Linux).
+/// The page gives neither a version nor a URL: what is downloaded and run
+/// is the backend's to find (`cli::download_and_install`).
 #[tauri::command]
 pub async fn install_cli_update(
     app: AppHandle,
     state: State<'_, AppState>,
-    version: String,
-    url: String,
 ) -> Result<CliInfo, String> {
-    let info = cli::download_and_install(&app, &version, &url).await?;
+    let info = cli::download_and_install(&app, &state.cli.version()).await?;
+    let version = &info.version;
     let new_path = PathBuf::from(&info.path);
 
     // Try the new CLI against this account before switching to it: a bad

@@ -1519,11 +1519,86 @@ fn newest_supported_release(releases: &[serde_json::Value]) -> Option<&serde_jso
         .map(|(_, release)| release)
 }
 
-pub async fn check_update(current: &str) -> Result<CliRelease, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+/// Where the CLI's releases keep their files. What Settings installs, and
+/// then runs, is only ever fetched from under it.
+const RELEASE_DOWNLOADS: &str = "https://github.com/danielperez9430/o2cloud-cli/releases/download/";
+
+/// The file of a CLI release with the SHA-256 of each of its archives, a
+/// line each as `sha256sum` writes them. The hashes the release workflow
+/// pins for the bundled CLI are its too.
+const RELEASE_CHECKSUMS: &str = "SHA256SUMS";
+
+/// The version a release's tag names (`v2.6.0`, `2.6.0`), if it is a plain
+/// `MAJOR.MINOR.PATCH`: the only tags a CLI is installed from. Digits and
+/// dots, it is safe in a URL and as a folder's name (`version_dir`).
+fn release_version(tag: &str) -> Option<String> {
+    let version = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
+    (version.pre.is_empty() && version.build.is_empty()).then(|| version.to_string())
+}
+
+/// Where the file `name` of `release` (one of GitHub's list) is, if the
+/// release has it and GitHub gives for it the URL the CLI's own releases
+/// have: `RELEASE_DOWNLOADS`, the tag, the name. A release that lists it
+/// anywhere else has none: nothing is fetched from another host, another
+/// repository or over plain HTTP, whatever the answer says.
+fn release_file_url(release: &serde_json::Value, name: &str) -> Option<String> {
+    let tag = release["tag_name"].as_str()?;
+    release_version(tag)?;
+    let url = format!("{RELEASE_DOWNLOADS}{tag}/{name}");
+    release["assets"]
+        .as_array()?
+        .iter()
+        .any(|asset| {
+            asset["name"].as_str() == Some(name)
+                && asset["browser_download_url"].as_str() == Some(url.as_str())
+        })
+        .then_some(url)
+}
+
+/// The SHA-256 that `sums` (a release's `SHA256SUMS`) gives for the file
+/// `name`, in lower case.
+fn published_sha256(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        // `<hash>  <name>`, or `<hash> *<name>` for one read as binary.
+        let (hash, file) = line.split_once([' ', '\t'])?;
+        let file = file.trim_start_matches([' ', '\t']);
+        let file = file.strip_prefix('*').unwrap_or(file);
+        (file == name && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| hash.to_ascii_lowercase())
+    })
+}
+
+/// Check `bytes`, the archive `name` of a release as it was downloaded,
+/// against the SHA-256 the release publishes for it (`sums`). Before any of
+/// it is unpacked, copied or run.
+fn check_download(bytes: &[u8], sums: &str, name: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let expected = published_sha256(sums, name).ok_or_else(|| {
+        format!(
+            "El {RELEASE_CHECKSUMS} de la versión no trae el SHA-256 de {name}; no se ha instalado."
+        )
+    })?;
+    let actual = hex::encode(Sha256::digest(bytes));
+    if actual != expected {
+        return Err(format!(
+            "El SHA-256 de la descarga ({actual}) no es el que publica la versión ({expected}); \
+             no se ha instalado."
+        ));
+    }
+    Ok(())
+}
+
+/// The folder of the CLI of `version` that Settings installs, under
+/// `cli_root` (`<app data>/cli`): `versions/<version>`. Only for a plain
+/// version (`release_version`), so what is joined is always one name.
+fn version_dir(cli_root: &Path, version: &str) -> Option<PathBuf> {
+    (release_version(version).as_deref() == Some(version))
+        .then(|| cli_root.join("versions").join(version))
+}
+
+/// Of the CLI's releases as GitHub lists them now (`RELEASES_API`), the one
+/// Settings offers (`newest_supported_release`); null if there is none.
+async fn offered_release(client: &reqwest::Client) -> Result<serde_json::Value, String> {
     let resp = client
         .get(RELEASES_API)
         .send()
@@ -1533,25 +1608,24 @@ pub async fn check_update(current: &str) -> Result<CliRelease, String> {
         return Err(format!("GitHub respondió HTTP {}", resp.status()));
     }
     let releases: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    let json = releases
+    Ok(releases
         .as_array()
         .and_then(|releases| newest_supported_release(releases))
         .cloned()
-        .unwrap_or_default();
+        .unwrap_or_default())
+}
+
+pub async fn check_update(current: &str) -> Result<CliRelease, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let json = offered_release(&client).await?;
     let tag = json["tag_name"].as_str().unwrap_or_default();
     let latest = clean_version(tag);
     let asset_name = asset_name_for_platform();
-    let asset = asset_name.and_then(|name| {
-        json["assets"]
-            .as_array()?
-            .iter()
-            .find(|a| a["name"].as_str() == Some(name))
-            .cloned()
-    });
-    let asset_url = asset
-        .as_ref()
-        .and_then(|a| a["browser_download_url"].as_str())
-        .map(|s| s.to_string());
+    // Only where `download_and_install` would fetch it from.
+    let asset_url = asset_name.and_then(|name| release_file_url(&json, name));
     let notes = json["body"].as_str().map(|s| s.to_string());
 
     let update_available = update_offered(current, &latest);
@@ -1570,11 +1644,28 @@ pub async fn check_update(current: &str) -> Result<CliRelease, String> {
     })
 }
 
-pub async fn download_and_install(
-    app: &AppHandle,
-    version: &str,
-    url: &str,
-) -> Result<CliInfo, String> {
+/// A file of a CLI release, from `url` (one of `release_file_url`'s).
+async fn fetch_release_file(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Descarga fallida: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Descarga fallida: HTTP {}", resp.status()));
+    }
+    Ok(resp.bytes().await.map_err(|e| e.to_string())?.to_vec())
+}
+
+/// Install the CLI release Settings offers over `current`, the version in
+/// use. Which one, and from where, is GitHub's answer now, read as
+/// `check_update` reads it: the page says neither, so nothing it could be
+/// made to ask for is downloaded and run. The archive is this platform's of
+/// that release, from the CLI's own releases (`release_file_url`), and is
+/// checked against the release's `SHA256SUMS` before it is unpacked. That
+/// file comes from the same release: it catches an archive damaged or
+/// swapped on the way, not a release whose files were replaced at GitHub.
+pub async fn download_and_install(app: &AppHandle, current: &str) -> Result<CliInfo, String> {
     if !MANAGED_UPDATES {
         return Err(
             "En macOS el CLI se actualiza con la app: va firmado con su certificado para \
@@ -1584,31 +1675,44 @@ pub async fn download_and_install(
     }
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .https_only(true)
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Descarga fallida: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("Descarga fallida: HTTP {}", resp.status()));
-    }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let release = offered_release(&client).await?;
+    let version = release["tag_name"]
+        .as_str()
+        .and_then(release_version)
+        .filter(|version| update_offered(current, version))
+        .ok_or("No hay ninguna versión nueva del CLI que instalar.")?;
+    let version = version.as_str();
+    let archive_name =
+        asset_name_for_platform().ok_or("No hay CLI publicado para este sistema.")?;
+    let url = release_file_url(&release, archive_name).ok_or_else(|| {
+        format!("La versión {version} no trae {archive_name} entre los archivos del CLI.")
+    })?;
+    let sums_url = release_file_url(&release, RELEASE_CHECKSUMS).ok_or_else(|| {
+        format!(
+            "La versión {version} no publica {RELEASE_CHECKSUMS}: no se instala sin poder \
+             comprobar la descarga."
+        )
+    })?;
+    let sums = fetch_release_file(&client, &sums_url).await?;
+    let bytes = fetch_release_file(&client, &url).await?;
+    check_download(&bytes, &String::from_utf8_lossy(&sums), archive_name)?;
 
     let cli_root = app
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
         .join("cli");
-    let target_dir = cli_root.join("versions").join(version);
+    let target_dir = version_dir(&cli_root, version)
+        .ok_or_else(|| format!("{version} no es una versión del CLI."))?;
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
 
     let temp_dir = cli_root.join("tmp");
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
 
-    let archive_name = url.rsplit('/').next().unwrap_or("download");
     let archive_path = temp_dir.join(archive_name);
     std::fs::write(&archive_path, &bytes).map_err(|e| e.to_string())?;
 
@@ -2282,6 +2386,114 @@ mod tests {
         // None of the supported major version (or none at all): none.
         assert!(newest_supported_release(&releases[..5]).is_none());
         assert!(newest_supported_release(&[]).is_none());
+    }
+
+    #[test]
+    fn installs_only_from_the_clis_own_releases() {
+        // A release as GitHub lists it, with what it says of each file.
+        let release = |tag: &str, url_of: &dyn Fn(&str) -> String| {
+            let asset = |name: &str| {
+                serde_json::json!({"name": name, "browser_download_url": url_of(name)})
+            };
+            serde_json::json!({
+                "tag_name": tag,
+                "assets": [
+                    asset("o2cloud-x86_64-pc-windows-msvc.zip"),
+                    asset("o2cloud-x86_64-unknown-linux-gnu.tar.gz"),
+                    asset("SHA256SUMS"),
+                ],
+            })
+        };
+        let base = "https://github.com/danielperez9430/o2cloud-cli/releases/download";
+        let linux = "o2cloud-x86_64-unknown-linux-gnu.tar.gz";
+        let own = release("v2.6.0", &|name| format!("{base}/v2.6.0/{name}"));
+        assert_eq!(
+            release_file_url(&own, linux),
+            Some(format!("{base}/v2.6.0/{linux}"))
+        );
+        assert_eq!(
+            release_file_url(&own, RELEASE_CHECKSUMS),
+            Some(format!("{base}/v2.6.0/SHA256SUMS"))
+        );
+        // Not a file of the release.
+        assert_eq!(release_file_url(&own, "o2cloud.tar.gz"), None);
+        assert_eq!(release_file_url(&serde_json::Value::Null, linux), None);
+        // Listed somewhere else: another host, another repository, plain
+        // HTTP, another release's file, a path that climbs out.
+        for url in [
+            "https://example.invalid/v2.6.0/{name}",
+            "https://github.com.example.invalid/danielperez9430/o2cloud-cli/releases/download/v2.6.0/{name}",
+            "https://github.com/otro/o2cloud-cli/releases/download/v2.6.0/{name}",
+            "http://github.com/danielperez9430/o2cloud-cli/releases/download/v2.6.0/{name}",
+            "https://github.com/danielperez9430/o2cloud-cli/releases/download/v2.5.0/{name}",
+            "https://github.com/danielperez9430/o2cloud-cli/releases/download/v2.6.0/../../../../otro/{name}",
+            "https://github.com/danielperez9430/o2cloud-cli/releases/download/v2.6.0/{name}?x=1",
+        ] {
+            let elsewhere = release("v2.6.0", &|name| url.replace("{name}", name));
+            assert_eq!(release_file_url(&elsewhere, linux), None, "{url}");
+        }
+        // A tag that isn't a plain version gives no URL, and no folder.
+        for tag in [
+            "../../../x",
+            "v2.6.0/../..",
+            "/tmp/x",
+            "C:\\x",
+            "2.6",
+            "v2.6.0-rc.1",
+            "2.6.0+build",
+            "vv2.6.0",
+            " 2.6.0",
+            "2.6.0\n",
+            "latest",
+            "",
+        ] {
+            assert_eq!(release_version(tag), None, "{tag:?}");
+            let odd = release(tag, &|name| format!("{base}/{tag}/{name}"));
+            assert_eq!(release_file_url(&odd, linux), None, "{tag:?}");
+            assert_eq!(version_dir(Path::new("/data/cli"), tag), None, "{tag:?}");
+        }
+        // The version is its folder's whole name, under `versions`.
+        assert_eq!(release_version("v2.6.0").as_deref(), Some("2.6.0"));
+        assert_eq!(release_version("2.10.3").as_deref(), Some("2.10.3"));
+        assert_eq!(
+            version_dir(Path::new("/data/cli"), "2.6.0"),
+            Some(PathBuf::from("/data/cli/versions/2.6.0"))
+        );
+        // The tag is not the folder's name: only the version it names.
+        assert_eq!(version_dir(Path::new("/data/cli"), "v2.6.0"), None);
+    }
+
+    #[test]
+    fn checks_a_cli_download_against_the_releases_checksums() {
+        use sha2::{Digest, Sha256};
+        let archive = b"the archive, as the release has it";
+        let hash = hex::encode(Sha256::digest(archive));
+        let name = "o2cloud-x86_64-unknown-linux-gnu.tar.gz";
+        // As `sha256sum` writes SHA256SUMS: a line for each archive.
+        let sums = format!(
+            "{}  o2cloud-x86_64-pc-windows-msvc.zip\n{hash}  {name}\n",
+            "0".repeat(64)
+        );
+        assert_eq!(published_sha256(&sums, name), Some(hash.clone()));
+        assert_eq!(check_download(archive, &sums, name), Ok(()));
+        // Read as binary, in capitals, with Windows line ends: the same.
+        let binary = format!("{} *{name}\r\n", hash.to_uppercase());
+        assert_eq!(check_download(archive, &binary, name), Ok(()));
+        // Other bytes under that name: refused, with both hashes said.
+        let err = check_download(b"another archive", &sums, name).unwrap_err();
+        assert!(err.contains(&hash) && err.contains("no se ha instalado"), "{err}");
+        // Nothing to check it against: refused too.
+        for sums in [
+            String::new(),
+            format!("{hash}  otro.tar.gz\n"),
+            format!("{hash}  {name}.sig\n"),
+            format!("{}  {name}\n", &hash[..63]),
+            format!("{}  {name}\n", "z".repeat(64)),
+            format!("{hash}{name}\n"),
+        ] {
+            let err = check_download(archive, &sums, name).unwrap_err();
+            assert!(err.contains("SHA256SUMS"), "{sums:?}: {err}");
+        }
     }
 
     #[test]
