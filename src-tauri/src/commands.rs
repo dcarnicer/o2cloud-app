@@ -5189,16 +5189,30 @@ pub fn queue_view(state: State<'_, AppState>) -> crate::queue::QueueView {
     state.queue.view()
 }
 
+/// Whether the jobs the page adds all have an ID as it makes them
+/// (`transfer::plain_job_id`). An ID names more than a row: what its job
+/// keeps while it runs is in a folder of that name (`transfers/<id>`),
+/// removed when it ends.
+fn check_job_ids(jobs: &[NewJob]) -> Result<(), String> {
+    if jobs.iter().all(|job| transfer::plain_job_id(&job.id)) {
+        Ok(())
+    } else {
+        Err("El identificador de una transferencia no es válido; no se ha añadido a la cola.".into())
+    }
+}
+
 /// Add jobs at the end of the queue, in this order. `service` is the one
 /// the window was loaded for, whose account its folder IDs are (else the
 /// session's): with a session of another one by now, they wait for theirs.
+/// With an ID that isn't one of the page's (`check_job_ids`), none is added.
 #[tauri::command]
 pub fn queue_add(
     app: AppHandle,
     state: State<'_, AppState>,
     jobs: Vec<NewJob>,
     service: Option<String>,
-) {
+) -> Result<(), String> {
+    check_job_ids(&jobs)?;
     let service = service
         .as_deref()
         .and_then(Service::from_id)
@@ -5208,6 +5222,7 @@ pub fn queue_add(
         .map(|job| crate::queue::Job::new(job.id, job.spec, job.name, job.size, service))
         .collect();
     state.queue.add(&app, jobs);
+    Ok(())
 }
 
 #[tauri::command]
@@ -9866,6 +9881,35 @@ mod tests {
         // A 2.2 `status`, which doesn't say whose: never trusted.
         note_session_trust(&status("status.json", false));
         assert_eq!(trusted(), [false, false]);
+    }
+
+    #[test]
+    fn only_jobs_with_an_id_of_the_pages_are_added() {
+        // As the page sends them (`addJobs`), each with its row's ID.
+        let jobs = |ids: &[&str]| -> Vec<NewJob> {
+            ids.iter()
+                .map(|id| {
+                    serde_json::from_value(serde_json::json!({
+                        "id": id,
+                        "spec": {"kind": "download_folder", "id": 7,
+                                 "name": "Documentos", "dest": "/d"},
+                        "name": "Documentos",
+                    }))
+                    .unwrap()
+                })
+                .collect()
+        };
+        let uuid = "3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b";
+        assert_eq!(
+            check_job_ids(&jobs(&[uuid, "t-1765432100000-k3j5x9abc"])),
+            Ok(())
+        );
+        assert_eq!(check_job_ids(&[]), Ok(()));
+        // One that would name another folder to keep its files in, and to
+        // remove: none of them is added.
+        for id in ["../../Documentos", "a/b", "..", ""] {
+            assert!(check_job_ids(&jobs(&[uuid, id])).is_err(), "{id:?}");
+        }
     }
 
     #[test]

@@ -2439,6 +2439,29 @@ pub(crate) fn partial_path(dest: &Path) -> PathBuf {
     dest.with_file_name(name)
 }
 
+/// Whether `id` is a job's ID as the app makes them (a UUID, or the page's
+/// `t-<time>-<random>` where it can't make one): letters, digits, `-` and
+/// `_`, so wherever it names a folder (`transfers/<id>`) it is one plain
+/// name, and never another folder's path.
+pub fn plain_job_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// Where a download keeps its manifest while it runs: `transfers/<id>` in
+/// the app's cache, removed with all in it when the download ends. The ID
+/// is its job's, which the page (or queue.json) hands in: one that isn't a
+/// plain name is refused, since it would name another folder to remove.
+fn download_temp_root(app: &AppHandle, transfer_id: &str) -> Result<PathBuf, String> {
+    if !plain_job_id(transfer_id) {
+        return Err("El identificador de la transferencia no es válido.".into());
+    }
+    Ok(app_cache_dir(app)?.join("transfers").join(transfer_id))
+}
+
 /// Put a finished download in place. The save dialog has already asked
 /// before replacing an existing file.
 pub(crate) async fn move_into_place(partial: &Path, dest: &Path) -> Result<(), String> {
@@ -2491,7 +2514,7 @@ pub async fn download_chunked(
             message: "Preparando descarga…".into(),
         },
     );
-    let temp_root = app_cache_dir(app)?.join("transfers").join(transfer_id);
+    let temp_root = download_temp_root(app, transfer_id)?;
     tokio::fs::create_dir_all(&temp_root)
         .await
         .map_err(|e| e.to_string())?;
@@ -2810,7 +2833,7 @@ pub async fn download_cli_split(
         },
     );
 
-    let temp_root = app_cache_dir(app)?.join("transfers").join(transfer_id);
+    let temp_root = download_temp_root(app, transfer_id)?;
     let partial = partial_path(dest);
     let _ = tokio::fs::remove_file(&partial).await;
     let mut verified = false;
@@ -4431,6 +4454,22 @@ mod tests {
             partial_path(Path::new("/tmp/x/movie.mkv")),
             PathBuf::from("/tmp/x/movie.mkv.o2download")
         );
+    }
+
+    #[test]
+    fn a_job_id_is_one_plain_name() {
+        // As the page and the backend make them, and as queue.json has
+        // kept them since the queue is saved.
+        assert!(plain_job_id("3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b"));
+        assert!(plain_job_id("t-1765432100000-k3j5x9abc"));
+        assert!(plain_job_id(&uuid::Uuid::new_v4().to_string()));
+        // Not what would name another folder under `transfers/`, or none.
+        for id in [
+            "", ".", "..", "../x", "a/b", "a\\b", "/tmp/x", "C:x", "a b", "a\0b", "ñ",
+        ] {
+            assert!(!plain_job_id(id), "{id:?}");
+        }
+        assert!(!plain_job_id(&"a".repeat(65)));
     }
 
     #[test]
