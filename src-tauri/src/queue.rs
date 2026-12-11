@@ -25,18 +25,30 @@ use crate::types::PartRef;
 /// How often jobs waiting for their disk are looked at again.
 const WAITING_RECHECK: Duration = Duration::from_secs(20);
 
-/// Finished jobs kept at most: the oldest that went well go first, then the
-/// oldest that failed. Those with something still to deal with (parts to
-/// clean up, a conflict to answer) stay.
+/// How long a lane waits for a disk to say whether those jobs' paths are
+/// there (see `DiskLook`).
+const DISK_ANSWER: Duration = Duration::from_secs(2);
+
+/// Jobs that went well kept at most: the oldest go first, except those with
+/// something still to deal with (a conflict to answer). One that failed is
+/// never forgotten by itself: it stays to be retried, or removed by hand.
 const MAX_FINISHED: usize = 100;
 
 /// Set as the app quits: the CLI processes it stops then end in errors,
-/// which mustn't be saved as the jobs' outcome; the queue is left on disk
-/// as it was, so they run again on the next launch.
+/// which mustn't be saved as the jobs' outcome. No lane takes such an end
+/// from then on (`ends_for_the_queue`), so those jobs stay on disk as they
+/// were, and run again on the next launch. What does happen until the app
+/// is gone is still saved: a job that ended well, the parts one sent.
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn shut_down() {
     SHUTTING_DOWN.store(true, Ordering::SeqCst);
+}
+
+/// Whether the end of a job is the queue's to note: not when the app is
+/// quitting and it didn't end well (the CLI it stopped failed it).
+fn ends_for_the_queue(outcome: &Outcome) -> bool {
+    outcome.ok || !SHUTTING_DOWN.load(Ordering::SeqCst)
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -488,30 +500,28 @@ impl QueueView {
         true
     }
 
+    /// Forget the oldest jobs that went well over `MAX_FINISHED`. Never one
+    /// that failed: «Reintentar las fallidas» is for all of them, however
+    /// many.
     fn forget_old(&mut self) {
-        for state in [JobState::Done, JobState::Failed] {
-            let mut over = self
-                .jobs
-                .iter()
-                .filter(|job| job.finished())
-                .count()
-                .saturating_sub(MAX_FINISHED);
-            self.jobs.retain(|job| {
-                // Something still to deal with: parts to clean up, a
-                // conflict to answer, a move in parts to carry on, or a
-                // session of its service to wait for.
-                let pending = !job.partials.is_empty()
-                    || !job.conflicts.is_empty()
-                    || (job.move_state.is_some() && job.state != JobState::Done)
-                    || job.waits_for.is_some();
-                if over > 0 && job.state == state && !pending {
-                    over -= 1;
-                    false
-                } else {
-                    true
-                }
-            });
-        }
+        let mut over = self
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Done)
+            .count()
+            .saturating_sub(MAX_FINISHED);
+        self.jobs.retain(|job| {
+            // Something still to deal with: parts to clean up, a conflict
+            // to answer, or a session of its service to wait for.
+            let pending =
+                !job.partials.is_empty() || !job.conflicts.is_empty() || job.waits_for.is_some();
+            if over > 0 && job.state == JobState::Done && !pending {
+                over -= 1;
+                false
+            } else {
+                true
+            }
+        });
     }
 
     /// Pause: the running jobs go back to wait at their place.
@@ -653,6 +663,18 @@ impl QueueView {
         })
     }
 
+    /// The paths the jobs waiting for their disk wait for.
+    fn waiting_paths(&self) -> Vec<PathBuf> {
+        self.jobs
+            .iter()
+            .filter(|job| job.state == JobState::Waiting && job.waits_for.is_none())
+            .filter_map(|job| match &job.spec {
+                JobSpec::UploadPath { path, .. } => Some(PathBuf::from(path)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Jobs waiting for a path that `exists` now goes back to the queue at
     /// their place. Whether any did.
     pub fn recheck_waiting(&mut self, exists: impl Fn(&Path) -> bool) -> bool {
@@ -705,16 +727,25 @@ pub struct Queue {
     wake: tokio::sync::Notify,
     /// The saved queue couldn't be read on start, and was set aside.
     set_aside: bool,
+    /// Or couldn't even be set aside (`in_the_way`): nothing is saved over
+    /// it.
+    in_the_way: bool,
+    /// When a save that failed was last told, while they go on failing
+    /// (`tells_unsaved`).
+    unsaved: Mutex<Option<std::time::Instant>>,
 }
 
 /// The queue saved in `file`, and whether it couldn't be read: such a
-/// file is kept aside (`queue.json.bad-<time>`), not overwritten.
+/// file is kept aside (`queue.json.bad-<time>`), not overwritten. Only a
+/// file that isn't there is no queue: one the disk won't give (no
+/// permission, a read error) is one that couldn't be read, or the first
+/// save would write an empty queue over its jobs.
 fn read_saved(file: Option<&Path>) -> (QueueView, bool) {
-    let raw = file.and_then(|f| std::fs::read(f).ok());
-    let parsed = raw
-        .as_ref()
-        .map(|raw| serde_json::from_slice::<QueueView>(raw));
-    let unreadable = matches!(parsed, Some(Err(_)));
+    let raw = file.map(std::fs::read).filter(|read| {
+        !matches!(read, Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    });
+    let parsed = raw.map(|raw| serde_json::from_slice::<QueueView>(&raw.ok()?).ok());
+    let unreadable = matches!(parsed, Some(None));
     if unreadable && let Some(file) = file {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -722,8 +753,15 @@ fn read_saved(file: Option<&Path>) -> (QueueView, bool) {
             .unwrap_or_default();
         let _ = std::fs::rename(file, file.with_extension(format!("json.bad-{stamp}")));
     }
-    let view = parsed.and_then(Result::ok).unwrap_or_default().restored();
+    let view = parsed.flatten().unwrap_or_default().restored();
     (view, unreadable)
+}
+
+/// Whether `file` still has a saved queue that couldn't be read
+/// (`unreadable`, as `read_saved` said): it couldn't be set aside either,
+/// and saving over it would lose its jobs.
+fn in_the_way(file: Option<&Path>, unreadable: bool) -> bool {
+    unreadable && file.is_some_and(|file| !matches!(file.try_exists(), Ok(false)))
 }
 
 /// `view` as queue.json keeps it. A pause for a session the CLI couldn't
@@ -742,6 +780,47 @@ fn saved_form(view: &QueueView) -> std::borrow::Cow<'_, QueueView> {
     }
 }
 
+/// Save `view` in `file`. Written to a temporary file first, which takes
+/// the place of the last one only once the disk has it all (`sync_all`):
+/// neither a reader nor a power cut finds half a queue.
+fn write_saved(file: &Path, view: &QueueView) -> std::io::Result<()> {
+    use std::io::Write;
+    let json = serde_json::to_vec(&saved_form(view))?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension("json.tmp");
+    let mut written = std::fs::File::create(&tmp)?;
+    written.write_all(&json)?;
+    written.sync_all()?;
+    drop(written);
+    std::fs::rename(&tmp, file)
+}
+
+/// How often a queue that can't be saved is told again, while it lasts.
+const UNSAVED_TOLD_EVERY: Duration = Duration::from_secs(60);
+
+/// Whether a save that `failed` is told, `told` being when the last one
+/// was (None: the last save worked). Every change of the queue saves it,
+/// so one that keeps failing (a full disk) is told as it starts to, and
+/// then every `UNSAVED_TOLD_EVERY`: the first time may be before the window
+/// listens.
+fn tells_unsaved(
+    told: &mut Option<std::time::Instant>,
+    failed: bool,
+    now: std::time::Instant,
+) -> bool {
+    if !failed {
+        *told = None;
+        return false;
+    }
+    if told.is_some_and(|told| now.duration_since(told) < UNSAVED_TOLD_EVERY) {
+        return false;
+    }
+    *told = Some(now);
+    true
+}
+
 impl Queue {
     /// `<app data>/queue.json`, as it was left.
     pub fn load(app: &AppHandle) -> Self {
@@ -751,12 +830,15 @@ impl Queue {
             .ok()
             .map(|dir| dir.join("queue.json"));
         let (view, set_aside) = read_saved(file.as_deref());
+        let in_the_way = in_the_way(file.as_deref(), set_aside);
         Self {
             view: Mutex::new(view),
             file,
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
             set_aside,
+            in_the_way,
+            unsaved: Mutex::new(None),
         }
     }
 
@@ -783,7 +865,8 @@ impl Queue {
             let mut view = self.view.lock().unwrap();
             let result = f(&mut view);
             let stopped = view.settle();
-            self.save(&view);
+            let saved = self.save(&view);
+            self.tell_if_unsaved(app, saved);
             let _ = app.emit("queue-changed", &*view);
             (result, stopped)
         };
@@ -822,21 +905,37 @@ impl Queue {
         }
     }
 
-    /// Written to a temporary file first, so a reader never sees half.
-    fn save(&self, view: &QueueView) {
-        if SHUTTING_DOWN.load(Ordering::SeqCst) {
-            return;
-        }
-        let Some(file) = &self.file else { return };
-        let Ok(json) = serde_json::to_vec(&saved_form(view)) else {
-            return;
+    /// Save `view` in the queue's file (`write_saved`), or say why not.
+    fn save(&self, view: &QueueView) -> Result<(), String> {
+        let Some(file) = &self.file else {
+            return Ok(());
         };
-        if let Some(dir) = file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        if self.in_the_way {
+            return Err(format!(
+                "la que había guardada no se ha podido leer ni apartar, y no se escribe encima ({})",
+                file.display()
+            ));
         }
-        let tmp = file.with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, file);
+        write_saved(file, view).map_err(|error| error.to_string())
+    }
+
+    /// A save that failed isn't kept quiet: logged, and told to the window
+    /// (which shows a `library-warning` as it comes), as often as
+    /// `tells_unsaved` says.
+    fn tell_if_unsaved(&self, app: &AppHandle, saved: Result<(), String>) {
+        let tell = tells_unsaved(
+            &mut self.unsaved.lock().unwrap(),
+            saved.is_err(),
+            std::time::Instant::now(),
+        );
+        if let (true, Err(error)) = (tell, saved) {
+            eprintln!("queue.json: {error}");
+            let _ = app.emit(
+                "library-warning",
+                format!(
+                    "No se ha podido guardar la cola: {error}. Si Cúmulo se cierra así, al volver a abrirlo no estará como la dejas."
+                ),
+            );
         }
     }
 
@@ -919,8 +1018,54 @@ impl Queue {
     }
 }
 
+/// A lane's look at whether the paths of the jobs waiting for their disk
+/// are there. Made with the queue free and away from the lane: a disk that
+/// doesn't answer (a network one, mounted but gone) holds whoever asks
+/// about it, and whoever holds the queue then holds the window too.
+#[derive(Default)]
+struct DiskLook {
+    /// One that hasn't answered yet: no other is made meanwhile.
+    asked: Option<tokio::task::JoinHandle<Vec<PathBuf>>>,
+}
+
+impl DiskLook {
+    /// The paths the jobs of `view` wait for that are there, as `exists`
+    /// says. A look that takes longer than `DISK_ANSWER` isn't waited for:
+    /// nothing is there for now, and a later call has its answer.
+    async fn back(
+        &mut self,
+        view: &Mutex<QueueView>,
+        exists: impl Fn(&Path) -> bool + Send + 'static,
+    ) -> Vec<PathBuf> {
+        let mut look = match self.asked.take() {
+            Some(look) if look.is_finished() => look,
+            Some(look) => {
+                self.asked = Some(look);
+                return Vec::new();
+            }
+            None => {
+                let paths = view.lock().unwrap().waiting_paths();
+                if paths.is_empty() {
+                    return paths;
+                }
+                tokio::task::spawn_blocking(move || {
+                    paths.into_iter().filter(|path| exists(path)).collect()
+                })
+            }
+        };
+        match tokio::time::timeout(DISK_ANSWER, &mut look).await {
+            Ok(there) => there.unwrap_or_default(),
+            Err(_) => {
+                self.asked = Some(look);
+                Vec::new()
+            }
+        }
+    }
+}
+
 /// Run `lane`'s jobs for as long as the app runs, one at a time, in order.
 pub async fn run_lane(app: AppHandle, lane: Lane) {
+    let mut disks = DiskLook::default();
     loop {
         let queue = &app.state::<crate::commands::AppState>().queue;
         // Listening before looking, so a job added meanwhile isn't missed.
@@ -928,18 +1073,16 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         tokio::pin!(woken);
         woken.as_mut().enable();
         // Jobs waiting for their disk go back at their place once it's there.
-        if queue
-            .view
-            .lock()
-            .unwrap()
-            .clone()
-            .recheck_waiting(Path::exists)
-        {
-            queue.change(&app, |view| view.recheck_waiting(Path::exists));
+        let back = disks.back(&queue.view, Path::exists).await;
+        if !back.is_empty() {
+            queue.change(&app, |view| {
+                view.recheck_waiting(|path| back.iter().any(|there| there == path))
+            });
         }
         let ready = {
             let view = queue.view.lock().unwrap();
             view.paused.is_none()
+                && !SHUTTING_DOWN.load(Ordering::SeqCst)
                 && view
                     .jobs
                     .iter()
@@ -999,6 +1142,9 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         queue.running.lock().unwrap().remove(&lane);
         match result {
             Ok(outcome) => {
+                if !ends_for_the_queue(&outcome) {
+                    continue;
+                }
                 if !queue.change(&app, |view| view.finish(&job.id, &outcome)) {
                     continue;
                 }
@@ -1024,6 +1170,9 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                     message: "Error interno al transferir".into(),
                     ..Outcome::default()
                 };
+                if !ends_for_the_queue(&outcome) {
+                    continue;
+                }
                 queue.change(&app, |view| view.finish(&job.id, &outcome));
             }
         }
@@ -1269,6 +1418,45 @@ mod tests {
         assert!(!view.recheck_waiting(|_| false));
         assert!(view.recheck_waiting(|p| p == Path::new("/Volumes/Off/a")));
         assert_eq!(view.jobs[0].state, JobState::Queued);
+    }
+
+    #[tokio::test]
+    async fn a_disk_is_asked_with_the_queue_free_and_not_waited_for() {
+        let mut waiting = upload("a", "/Volumes/Off/a");
+        waiting.state = JobState::Waiting;
+        // One waiting for a session of its service waits for no disk.
+        let mut other = upload("s", "/Volumes/Off/s");
+        other.wait_for_its_service();
+        let view = std::sync::Arc::new(Mutex::new(QueueView {
+            jobs: vec![waiting, other, upload("b", "/b")],
+            ..QueueView::default()
+        }));
+        let path = PathBuf::from("/Volumes/Off/a");
+        assert_eq!(view.lock().unwrap().waiting_paths(), [path.clone()]);
+        // Asked with the queue free: the window, which needs it, isn't held
+        // for as long as the disk takes to answer.
+        let mut disks = DiskLook::default();
+        let queue = view.clone();
+        let back = disks.back(&view, move |_| queue.try_lock().is_ok()).await;
+        assert_eq!(back, [path.clone()]);
+        // A disk that doesn't answer isn't waited for, nor asked again
+        // meanwhile; what it says in the end is had then.
+        let (answer, answered) = std::sync::mpsc::channel::<()>();
+        let asked = std::time::Instant::now();
+        let back = disks.back(&view, move |_| answered.recv().is_ok()).await;
+        assert!(back.is_empty() && asked.elapsed() >= DISK_ANSWER);
+        let again = std::time::Instant::now();
+        assert!(disks.back(&view, |_| true).await.is_empty());
+        assert!(again.elapsed() < DISK_ANSWER);
+        answer.send(()).unwrap();
+        while !disks.asked.as_ref().unwrap().is_finished() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(disks.back(&view, |_| false).await, [path]);
+        // With none waiting, no disk is asked.
+        view.lock().unwrap().jobs.clear();
+        assert!(disks.back(&view, |_| true).await.is_empty());
+        assert!(disks.asked.is_none());
     }
 
     #[test]
@@ -1562,9 +1750,14 @@ mod tests {
             };
             view.finish(&job.id, &outcome);
         }
-        let finished = view.jobs.iter().filter(|job| job.finished()).count();
-        assert_eq!(finished, MAX_FINISHED);
-        // The oldest that went well went first; the failures stay.
+        let done = view
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Done)
+            .count();
+        assert_eq!(done, MAX_FINISHED);
+        // The oldest that went well went first; the failures stay, and
+        // take no room from those that went well.
         let state_of = |id: &str| {
             view.jobs
                 .iter()
@@ -1573,9 +1766,46 @@ mod tests {
         };
         assert_eq!(state_of("ok0"), Some(JobState::Failed));
         assert_eq!(state_of("bad"), Some(JobState::Failed));
-        assert_eq!(state_of("ok6"), None);
-        assert_eq!(state_of("ok7"), Some(JobState::Done));
+        assert_eq!(state_of("ok4"), None);
+        assert_eq!(state_of("ok5"), Some(JobState::Done));
         assert_eq!(state_of("next"), Some(JobState::Running));
+    }
+
+    #[test]
+    fn a_failed_job_is_never_forgotten_by_itself() {
+        // Many added at once, one job each, and all fail (a full disk).
+        let mut view = QueueView::default();
+        for i in 0..4 * MAX_FINISHED {
+            view.jobs.push(upload(&format!("bad{i}"), "/a"));
+        }
+        while let Some(job) = view.start_next(Lane::Upload) {
+            view.finish(&job.id, &Outcome::default());
+        }
+        let failed = |view: &QueueView| {
+            view.jobs
+                .iter()
+                .filter(|job| job.state == JobState::Failed)
+                .map(|job| job.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(failed(&view).len(), 4 * MAX_FINISHED);
+        // Nor as others go well after them, which are kept as ever.
+        for i in 0..MAX_FINISHED + 5 {
+            view.jobs.push(upload(&format!("ok{i}"), "/a"));
+        }
+        while let Some(job) = view.start_next(Lane::Upload) {
+            let ok = Outcome {
+                ok: true,
+                ..Outcome::default()
+            };
+            view.finish(&job.id, &ok);
+        }
+        assert_eq!(view.jobs.len(), 5 * MAX_FINISHED);
+        assert_eq!(view.jobs.last().unwrap().id, format!("ok{}", MAX_FINISHED + 4));
+        // «Reintentar las fallidas» has every one of them to retry.
+        let all = failed(&view);
+        assert_eq!(all.len(), 4 * MAX_FINISHED);
+        assert_eq!(view.retry(&all), 4 * MAX_FINISHED);
     }
 
     #[test]
@@ -2003,5 +2233,151 @@ mod tests {
             "{kept:?}"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_happens_as_the_app_quits_is_still_saved() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let queue = Queue {
+            view: Mutex::new(QueueView::default()),
+            file: Some(file.clone()),
+            running: Mutex::new(HashMap::new()),
+            wake: tokio::sync::Notify::new(),
+            set_aside: false,
+            in_the_way: false,
+            unsaved: Mutex::new(None),
+        };
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), download("d")],
+            ..QueueView::default()
+        };
+        view.start_next(Lane::Upload);
+        view.start_next(Lane::Download);
+        // The app quits with both running, and the download ends well
+        // before it is gone: that is saved. The upload it stopped ends in
+        // an error no lane takes (`run_lane`): it stays as it was.
+        shut_down();
+        let ok = Outcome {
+            ok: true,
+            ..Outcome::default()
+        };
+        assert!(ends_for_the_queue(&ok));
+        assert!(!ends_for_the_queue(&Outcome::default()));
+        assert!(view.finish("d", &ok));
+        let saved = queue.save(&view);
+        SHUTTING_DOWN.store(false, Ordering::SeqCst);
+        assert_eq!(saved, Ok(()));
+        // On the next launch the upload runs again, and the download doesn't.
+        let (read, _) = read_saved(Some(&file));
+        assert_eq!(
+            states(&read),
+            [
+                ("a".into(), JobState::Queued),
+                ("d".into(), JobState::Done)
+            ]
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_saved_queue_the_disk_wont_give_is_set_aside_too() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        // There, but not to be read (a folder in its place here; a file
+        // without permission, a disk that fails): that isn't "no queue",
+        // which the first save would write over. Kept aside as well.
+        std::fs::create_dir_all(&file).unwrap();
+        let (read, set_aside) = read_saved(Some(&file));
+        assert_eq!((read.jobs.len(), set_aside), (0, true));
+        assert!(!file.exists());
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            kept.len() == 1 && kept[0].starts_with("queue.json.bad-"),
+            "{kept:?}"
+        );
+        // Aside, it isn't in the way of the next save; still there, it is.
+        assert!(!in_the_way(Some(&file), set_aside));
+        std::fs::create_dir_all(&file).unwrap();
+        assert!(in_the_way(Some(&file), true));
+        // Not one that was read, nor where there is no file to save in.
+        assert!(!in_the_way(Some(&file), false));
+        assert!(!in_the_way(None, true));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_queue_that_cant_be_set_aside_stays_and_is_in_the_way() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        std::fs::create_dir_all(&file).unwrap();
+        // Its folder takes no changes: nothing in it can be moved aside.
+        let allow = |mode| {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o555);
+        // (A superuser is let through all the same: nothing to see then.)
+        if std::fs::create_dir(dir.join("probe")).is_err() {
+            let (read, set_aside) = read_saved(Some(&file));
+            assert_eq!((read.jobs.len(), set_aside), (0, true));
+            assert!(file.exists());
+            assert!(in_the_way(Some(&file), set_aside));
+        }
+        allow(0o755);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_is_whole_or_says_it_failed() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let view = QueueView {
+            jobs: vec![upload("a", "/a")],
+            ..QueueView::default()
+        };
+        // Its folder is made if it isn't there; nothing else stays in it.
+        write_saved(&file, &view).unwrap();
+        assert_eq!(read_saved(Some(&file)), (view.clone(), false));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // One that can't be written says so, and the last one stays whole.
+        let tmp = file.with_extension("json.tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let more = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b")],
+            ..QueueView::default()
+        };
+        assert!(write_saved(&file, &more).is_err());
+        assert_eq!(read_saved(Some(&file)), (view, false));
+        // Saved again once it can be.
+        std::fs::remove_dir(&tmp).unwrap();
+        write_saved(&file, &more).unwrap();
+        assert_eq!(read_saved(Some(&file)), (more, false));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_queue_that_cant_be_saved_is_told_now_and_then() {
+        let start = std::time::Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut told = None;
+        // Saves that work say nothing.
+        assert!(!tells_unsaved(&mut told, false, at(0)));
+        // The first that fails is told; not each one after it (every
+        // change of the queue saves it)...
+        assert!(tells_unsaved(&mut told, true, at(1)));
+        assert!(!tells_unsaved(&mut told, true, at(2)));
+        assert!(!tells_unsaved(&mut told, true, at(60)));
+        // ...but again while it lasts.
+        assert!(tells_unsaved(&mut told, true, at(61)));
+        assert!(!tells_unsaved(&mut told, true, at(62)));
+        // Saved, and failing anew: told at once.
+        assert!(!tells_unsaved(&mut told, false, at(63)));
+        assert!(tells_unsaved(&mut told, true, at(64)));
     }
 }
