@@ -15,11 +15,13 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { afterFailure } from "./player";
+import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { transferVerb } from "./activity";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import { forgetMoved, forgetRemoved, forgetRestored, rememberRemoved, removedNow, type Removals } from "./removals";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -7200,6 +7202,15 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
         busy: askingConflicts.has(job.id),
         run: () => {
           if (askingConflicts.has(job.id)) return;
+          // Its account is the other service's (askPendingConflicts).
+          if (jobService(job) !== currentService) {
+            toast(
+              `«${name}» es de ${serviceName(jobService(job))}, y la sesión es de ${serviceName()}: podrás elegir con una sesión de ${serviceName(jobService(job))}.`,
+              "info",
+              8000,
+            );
+            return;
+          }
           answerConflicts([job]);
           // Answered, the row moves to «Terminadas»: when the dialog gives
           // the focus back to «Elegir…», it is no longer there.
@@ -7675,7 +7686,7 @@ function renderActivityTotals(view: ActivityView) {
 
 /** The ⋯ menu: what is done to many at once. */
 function activityMenu(view: ActivityView): MenuEntry[] {
-  const retryable = [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length).length;
+  const retryable = retryableJobs().length;
   const failed = failedItems(view).length;
   return [
     {
@@ -8442,8 +8453,14 @@ function retryJobs(rowIds: string[]) {
   if (ids.length) void invoke("queue_retry", { ids }).catch(reportError);
 }
 
+/** What «Reintentar las fallidas» retries, and counts: not an upload that
+ * asks what to do with another version (its answer uploads it again). */
+function retryableJobs(): QueueJob[] {
+  return [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length);
+}
+
 function retryAllFailed() {
-  retryJobs([...queueJobs.values()].filter((job) => job.state === "failed").map((job) => job.id));
+  retryJobs(retryableJobs().map((job) => job.id));
 }
 
 /** Take a job out of the queue, stopping it if it runs. An upload in parts
@@ -8635,6 +8652,10 @@ function askPendingConflicts() {
   const groups = new Map<string, QueueJob[]>();
   for (const job of queueJobs.values()) {
     if (!job.conflicts?.length || askingConflicts.has(job.id) || !isUploadSpec(job.spec)) continue;
+    // Another service's account: asked with a session there. What is
+    // uploaded again goes to the account on screen (addJobs), and its
+    // folder's ID is of the other one.
+    if (jobService(job) !== currentService) continue;
     const key = `${job.spec.folder_id ?? ""}|${job.spec.folder_path}`;
     if (busy.has(key)) continue;
     groups.set(key, [...(groups.get(key) ?? []), job]);
@@ -8652,6 +8673,10 @@ function answerConflicts(jobs: QueueJob[]) {
     try {
       const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
       const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      // The session turned out to be the other service's meanwhile (the
+      // first status, after a login there from outside): they are asked
+      // again with a session of theirs.
+      if (jobs.some((job) => jobService(job) !== currentService)) return;
       // A folder that went as a .zip goes again as one.
       const zips = new Set(conflicts.filter((conflict) => conflict.zip).map((conflict) => conflict.local));
       if (overwrite.length) {
@@ -8917,16 +8942,15 @@ let listingView = "";
 
 /** How long a local change is trusted while O2's listing catches up. */
 const MUTATION_GRACE_MS = 60_000;
-/** A delete can wait for several whole-account CLI listings. */
-const REMOVAL_GRACE_MS = 5 * 60_000;
 
 /** Folders created here but not yet present in O2's listing, by view. */
 const pendingFolderAdds = new Map<
   string,
   Map<number, { folder: RemoteFolder; until: number }>
 >();
-/** Entries deleted here but possibly still present in O2's listing, by view. */
-const pendingRemovals = new Map<string, { keys: Set<string>; until: number }>();
+/** Entries deleted here but possibly still present in O2's listing, by
+ * view, each for its own grace time (removals.ts). */
+const pendingRemovals: Removals = new Map();
 
 function rememberFolderAdd(view: string, folder: RemoteFolder) {
   let folders = pendingFolderAdds.get(view);
@@ -8941,21 +8965,12 @@ function rememberFolderAdd(view: string, folder: RemoteFolder) {
 }
 
 function rememberRemovals(view: string, keys: Set<string>) {
-  let pending = pendingRemovals.get(view);
-  if (!pending) {
-    pending = { keys: new Set(), until: 0 };
-    pendingRemovals.set(view, pending);
-  }
-  for (const key of keys) pending.keys.add(key);
-  pending.until = Date.now() + REMOVAL_GRACE_MS;
+  rememberRemoved(pendingRemovals, view, keys, Date.now());
 }
 
 /** Undo an optimistic removal when O2 rejects the delete. */
 function forgetRemovals(view: string, keys: Set<string>) {
-  const pending = pendingRemovals.get(view);
-  if (!pending) return;
-  for (const key of keys) pending.keys.delete(key);
-  if (pending.keys.size === 0) pendingRemovals.delete(view);
+  forgetRemoved(pendingRemovals, view, keys);
 }
 
 /**
@@ -8982,18 +8997,14 @@ function applyPendingMutations(view: string, listing: LogicalListing): LogicalLi
     if (adds.size === 0) pendingFolderAdds.delete(view);
   }
 
-  const removals = pendingRemovals.get(view);
-  if (removals) {
-    if (removals.until <= now) {
-      pendingRemovals.delete(view);
-    } else {
-      listing.folders = listing.folders.filter(
-        (folder) => !removals.keys.has(`folder:${folder.id}`),
-      );
-      listing.files = listing.files.filter(
-        (file) => !removals.keys.has(fileKey(file)),
-      );
-    }
+  const removed = removedNow(pendingRemovals, view, now);
+  if (removed.size) {
+    listing.folders = listing.folders.filter(
+      (folder) => !removed.has(`folder:${folder.id}`),
+    );
+    listing.files = listing.files.filter(
+      (file) => !removed.has(fileKey(file)),
+    );
   }
 
   return listing;
@@ -9181,8 +9192,10 @@ async function refresh(options: { fresh?: boolean } = {}) {
   }
   ++refreshSeq;
   // A listing is only shown in the view it is for (fast clicks between
-  // views leave several on their way).
-  const stillHere = () => crumbKey(currentCrumb()) === view;
+  // views leave several on their way). `here` is that view's key: the one
+  // it was asked for by, until the listing brings its folder another path.
+  let here = view;
+  const stillHere = () => crumbKey(currentCrumb()) === here;
 
   // A folder created in this session is empty. Show it at once instead of
   // paying for another `ls` just to confirm what we already know. The marker
@@ -9255,6 +9268,10 @@ async function refresh(options: { fresh?: boolean } = {}) {
     }
     if (listing.path && listing.path !== crumb.path && listing.path !== "/") {
       crumb.path = listing.path;
+      // Renamed or moved since it was opened (here before, or elsewhere and
+      // it is pinned). A view's key has its path: the one on show is the
+      // same view by its new key, and this listing is its own.
+      if (currentCrumb() === crumb) listingView = here = crumbKey(crumb);
     }
     if (state.stack.length === 1) state.rootFolders = listing.folders;
     reconcilePins(crumb, listing);
@@ -9275,7 +9292,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
       renderPlaces();
     }
     reportError(error, 9000);
-    if (listingView === view && state.listing) {
+    if (listingView === here && state.listing) {
       // A failed refresh must not throw away the rows already on screen.
       state.listing = {
         ...state.listing,
@@ -9296,7 +9313,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
         virtual_folders: [],
         stale: false,
       };
-      listingView = view;
+      listingView = here;
     }
     renderWarnings();
   } finally {
@@ -9304,10 +9321,12 @@ async function refresh(options: { fresh?: boolean } = {}) {
     const pending = pendingListings.get(view);
     if (pending !== undefined) {
       pendingListings.delete(view);
-      if (crumbKey(currentCrumb()) === view) void refresh({ fresh: pending });
+      if (stillHere()) void refresh({ fresh: pending });
     }
     if (stillHere()) {
-      state.loading = false;
+      // A reload asked for meanwhile is on its way by now (just above): the
+      // view goes on loading until that one comes.
+      state.loading = listingsInFlight.has(here);
       const revealed = takeReveal(view, { fresh: options.fresh ?? false, listed });
       renderListing();
       if (revealed) revealEntry(revealed);
@@ -9701,10 +9720,13 @@ async function prepareUploadPaths(paths: string[]) {
     showLoginModal();
     return;
   }
+  // Where they go: the folder on show now, as they are dropped or chosen.
+  // The checks that follow read every file without holding the window, and
+  // the user may be somewhere else by the time they end.
+  const crumb = currentCrumb();
   const repaired = await offerLocalRepairs(paths);
   if (!repaired) return;
   paths = repaired;
-  const crumb = currentCrumb();
   // The check hashes files before the upload queue starts, which can take a
   // while on a slow disk. Show it as an operation with live progress instead
   // of a toast that disappears.
@@ -10551,10 +10573,14 @@ function matchPhotoAssets(assets: PhotoAsset[]) {
 
 async function loadMorePhotos() {
   if (state.photos.loading || !state.photos.truncated) return;
+  // A filter changed meanwhile asks for another list (loadPhotos): this
+  // page is then of the one before, and what is loading is the new one.
+  const seq = photosSeq;
   state.photos.loading = true;
   renderPhotos();
   try {
     const list = await invoke<PhotoList>("photos_list", photoListArgs(state.photos.assets.length));
+    if (seq !== photosSeq) return;
     state.photos.assets.push(...list.assets);
     state.photos.total = list.total;
     state.photos.truncated = list.truncated;
@@ -10563,6 +10589,7 @@ async function loadMorePhotos() {
     renderPhotos();
     matchPhotoAssets(list.assets);
   } catch (error) {
+    if (seq !== photosSeq) return;
     state.photos.loading = false;
     renderPhotos();
     reportError(error);
@@ -11025,6 +11052,10 @@ async function submitRename(event: SubmitEvent) {
   button.disabled = true;
   button.textContent = "Renombrando…";
   error.textContent = "";
+  // As a person's naming: the dialog may be closed meanwhile, or opened
+  // for something else (another entry, a person's name), and only its own
+  // is closed, told why or given its button back.
+  const asking = () => renaming === entry;
   try {
     const { id, folder, splitPath } = addressOf(entry);
     await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService });
@@ -11034,21 +11065,23 @@ async function submitRename(event: SubmitEvent) {
         repathPins(entry.folder.id, from, joinPath(parentPath(from ?? pinOf(entry.folder.id)!.path), name));
       }
     }
-    hideRename();
+    if (asking()) hideRename();
     renameInView(entry, name);
     toast(`«${entry.name}» ahora se llama «${name}»`, "success");
   } catch (err) {
     const message = String(err);
-    if (isSessionError(message)) {
-      hideRename();
+    if (isSessionError(message) || !asking()) {
+      if (asking()) hideRename();
       reportError(err);
     } else {
       error.textContent = message.split("\n")[0];
       error.title = message;
     }
   } finally {
-    button.disabled = false;
-    button.textContent = "Renombrar";
+    if (asking()) {
+      button.disabled = false;
+      button.textContent = "Renombrar";
+    }
   }
 }
 
@@ -11279,6 +11312,9 @@ async function submitMove() {
       to: target.id,
       service: currentService,
     });
+    // Where they are now shows them: moved out of a folder by mistake and
+    // back, that folder was still hiding them, as gone from it.
+    forgetMoved(pendingRemovals, keys, view);
     // A folder O2 won't move whole goes in parts, as a job of the queue:
     // its row in Actividad says how it goes, and its pins move once it's over.
     const inParts = new Set((moved?.in_parts ?? []).map((part) => part.id));
@@ -11610,8 +11646,10 @@ async function restoreTrash(entries: TrashEntry[]) {
       service: currentService,
     });
     const message = reportTrashOutcome(outcome, "restaurado", "restaurados");
-    // They're back in their folders: list those afresh.
+    // They're back in their folders: list those afresh, and show them there
+    // (sent to the trash from here a moment ago, they were still hidden).
     freshNextListing = true;
+    forgetRestored(pendingRemovals, outcome.done);
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
   });
 }
@@ -12447,14 +12485,20 @@ async function setPersonCover(file: FileEntry) {
 // ---------- Settings ----------
 
 function populateSettings() {
-  ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
-  ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
-  ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  // What is chosen and typed, only as Ajustes opens (showSettings fills it
+  // before showing it): its library and CLI buttons come back here when
+  // they end, for the new figures, and what was changed meanwhile and not
+  // yet saved stays as the user left it.
+  if ($("#settings-modal").classList.contains("hidden")) {
+    ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
+    ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
+    ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+    ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
+    ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
+    ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
+    ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
+  }
   renderMusicPreview();
-  ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
-  ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
-  ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
-  ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
   const appDetails = $("#settings-app-info");
   appDetails.replaceChildren();
@@ -12926,7 +12970,9 @@ async function notifyAppUpdate() {
  */
 async function installAppUpdate() {
   const update = pendingAppUpdate;
-  if (!update) return;
+  // One at a time: pressed again while this one pauses the queue or
+  // downloads, it would pause and install a second time.
+  if (!update || updatingApp) return;
   const result = $("#app-update-result");
   if (operationsRunning()) {
     result.textContent =
@@ -12937,6 +12983,11 @@ async function installAppUpdate() {
   // Windows the installer ends the app without a word to the CLI).
   const paused = queuePaused === null;
   updatingApp = true;
+  // Said at once: pausing the queue takes over a second, with nothing to
+  // see and the button still there to press.
+  const button = $("#settings-install-app-update") as HTMLButtonElement;
+  button.disabled = true;
+  result.textContent = `Descargando ${update.version}…`;
   const resumeQueue = () => {
     updatingApp = false;
     if (!paused) return;
@@ -12951,17 +13002,15 @@ async function installAppUpdate() {
       updatingApp = false;
       localStorage.removeItem(RESUME_AFTER_UPDATE);
       result.textContent = `No se pudo pausar la cola: ${String(error)}`;
+      button.disabled = false;
       return;
     }
     // Let the stopped CLI exit.
     await new Promise((resolve) => window.setTimeout(resolve, 1000));
   }
-  const button = $("#settings-install-app-update") as HTMLButtonElement;
-  button.disabled = true;
   dismissAppUpdateNotice?.();
   let total = 0;
   let received = 0;
-  result.textContent = `Descargando ${update.version}…`;
   try {
     await update.downloadAndInstall((event) => {
       if (event.event === "Started") {
@@ -13477,17 +13526,22 @@ function onKeyDown(event: KeyboardEvent) {
     moveSelection(steps[key], event.shiftKey);
   } else if (!mod && key === " ") {
     // Space: a preview, as Quick Look; with the list focused, never a scroll.
+    // On a button or another control the focus is on, it is the control's,
+    // as Intro (above). A row's checkbox and buttons are their row's: they
+    // aren't Tab stops.
     const row = target?.closest<HTMLTableRowElement>("#file-list tr.row, .photo-grid__cell");
+    const control = target?.closest("button, a[href], [role=button], select, input");
+    const on: ListSpaceTarget =
+      control && !row ? "control" : row || target?.id === "table-wrap" || target?.id === "content" ? "list" : "other";
     const focused = focusedEntry(target);
     const files =
       focused?.kind === "file" && !state.selected.has(focused.key)
         ? [focused]
         : selectedEntries().filter((e): e is FileEntry => e.kind === "file");
-    if (row || target?.id === "table-wrap" || target?.id === "content") event.preventDefault();
-    if (files.length === 1 && previewable(files[0].file)) {
-      event.preventDefault();
-      openViewer(files[0].file);
-    }
+    const action = listSpace(on, files.length === 1 && previewable(files[0].file));
+    if (action === "own") return;
+    event.preventDefault();
+    if (action === "preview") openViewer(files[0].file);
   }
 }
 
