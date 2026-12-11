@@ -217,6 +217,17 @@ pub struct Job {
 }
 
 impl Job {
+    /// A sync with `--delete` is approved as it is added: note when.
+    fn stamp_approval(&mut self) {
+        if let JobSpec::UploadPath {
+            sync: Some(sync), ..
+        } = &mut self.spec
+            && sync.delete
+        {
+            sync.approved_at = Some(crate::sync_dir::now_secs());
+        }
+    }
+
     /// A new job, queued, of `service`'s account.
     pub fn new(
         id: String,
@@ -1077,7 +1088,11 @@ impl Queue {
         }
     }
 
-    pub fn add(&self, app: &AppHandle, jobs: Vec<Job>) {
+    pub fn add(&self, app: &AppHandle, mut jobs: Vec<Job>) {
+        // The user approved a sync's deletions as it was added.
+        for job in &mut jobs {
+            job.stamp_approval();
+        }
         self.change(app, |view| view.jobs.extend(jobs));
     }
 
