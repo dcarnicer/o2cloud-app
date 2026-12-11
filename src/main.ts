@@ -7855,9 +7855,8 @@ async function clearFinishedTransfers() {
   renderQueue();
   if (!jobs.length) return;
   try {
-    // With nothing failed, the backend's own «clear finished» is the same, in one go.
-    if (![...queueJobs.values()].some((job) => job.state === "failed")) await invoke<Cleanup>("queue_clear_finished");
-    else await Promise.all(jobs.map((job) => invoke<Cleanup>("queue_remove", { id: job.id })));
+    // The backend takes only what went well: one that failed just now stays.
+    await invoke<Cleanup>("queue_clear_finished");
   } catch (error) {
     reportError(error);
   }

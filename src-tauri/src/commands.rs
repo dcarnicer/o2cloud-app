@@ -5216,8 +5216,8 @@ pub fn queue_retry(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>)
     state.queue.retry(&app, &ids)
 }
 
-/// Take the finished jobs out of the queue. A failed upload that had sent
-/// part of a file in parts takes those parts to O2's trash.
+/// Take the jobs that went well out of the queue. The failed ones stay
+/// (`QueueView::clear_finished`): each is removed by `queue_remove`.
 #[tauri::command]
 pub async fn queue_clear_finished(
     app: AppHandle,

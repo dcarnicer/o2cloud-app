@@ -563,12 +563,14 @@ impl QueueView {
         }
     }
 
-    /// Take the finished jobs out, except those with a conflict still to
-    /// answer; returns them.
+    /// Take the jobs that went well out, except those with a conflict still
+    /// to answer; returns them. A failed one stays, whatever the window
+    /// knew when it asked (one may fail as «Limpiar» is clicked): it is
+    /// retried or removed by itself, which asks first when it sent parts.
     pub fn clear_finished(&mut self) -> Vec<Job> {
         let (finished, rest) = std::mem::take(&mut self.jobs)
             .into_iter()
-            .partition(|job| job.finished() && job.conflicts.is_empty());
+            .partition(|job| job.state == JobState::Done && job.conflicts.is_empty());
         self.jobs = rest;
         finished
     }
@@ -1603,9 +1605,12 @@ mod tests {
         view.start_next(Lane::Upload);
         view.finish("a", &Outcome::default());
         assert_eq!(view.jobs[0].partials.len(), 1);
-        let cleared = view.clear_finished();
-        assert_eq!(cleared.len(), 1);
-        assert_eq!(cleared[0].partials.len(), 1);
+        // «Limpiar terminadas» leaves it, though the window that asked may
+        // not have known it failed: its parts go only with a removal.
+        assert!(view.clear_finished().is_empty());
+        assert_eq!(view.jobs.len(), 1);
+        let removed = view.remove("a").unwrap();
+        assert_eq!(removed.partials.len(), 1);
         assert!(view.jobs.is_empty());
     }
 
