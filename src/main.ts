@@ -1389,11 +1389,24 @@ function manageDialogFocus() {
  * Ajustes › Sesión and in the space used's tooltip. */
 function renderSession() {
   document.body.dataset.session = state.session?.logged_in ? "in" : "out";
+  // The space used and Papelera's count were the session's: they go with
+  // it, and a login asks for them again.
+  if (!state.session?.logged_in) {
+    $("#quota").classList.add("hidden");
+    if (trashCount !== null) {
+      trashCount = null;
+      renderPlaces();
+    }
+  }
   // The content's empty state and the footer say it.
   renderListing();
   renderQueue();
   // And Ajustes, if open: the session may change behind it (keep_alive.rs).
-  if (!$("#settings-modal").classList.contains("hidden")) renderSettingsSession();
+  // Its switch for Personas is off without one.
+  if (!$("#settings-modal").classList.contains("hidden")) {
+    renderSettingsSession();
+    renderFaces();
+  }
 }
 
 function storageLabel(storage: StorageSpace): string {
@@ -11761,6 +11774,7 @@ async function startLogin() {
     hideLoginModal();
     toast("Sesión iniciada", "success");
     await refresh({ fresh: true });
+    void refreshTrashCount();
   } catch (error) {
     setLoginStatus(String(error), "error");
   } finally {
