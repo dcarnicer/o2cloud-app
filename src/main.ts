@@ -5583,9 +5583,12 @@ function currentTrackSource(): TrackSource {
 
 /** Play a whole source from its first song (a folder of Música's ▶). */
 async function playSource(source: TrackSource) {
+  // What plays now stays as it is until this is known to have a song.
+  let found = tracksFor(source);
+  if (!found.length) found = await loadTracks(source);
+  if (!found.length) return;
   trackSource = source;
-  tracks = tracksFor(source);
-  if (!tracks.length && !(await loadTracks())) return;
+  tracks = found;
   playTrack(0);
 }
 let trackIndex = -1;
@@ -5617,40 +5620,48 @@ function formatTime(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-async function loadTracks(): Promise<boolean> {
+/** Ask for every song again (their links, fresh) and give `source`'s: none
+ * if they couldn't be fetched or it has none, as it says. What the player
+ * goes through is the caller's to change. */
+async function loadTracks(source: TrackSource): Promise<Track[]> {
   try {
     allTracks = await invoke<Track[]>("music_tracks");
   } catch (error) {
     toast(String(error), "error");
-    return false;
+    return [];
   }
-  tracks = tracksFor(trackSource);
-  if (!tracks.length) {
+  const found = tracksFor(source);
+  if (!found.length) {
     toast(
-      trackSource.kind === "ids"
+      source.kind === "ids"
         ? `${serviceShort()} no trata estas canciones como música (por ejemplo .flac u .ogg), así que no se pueden escuchar aquí. Descárgalas para oírlas.`
         : "No hay música que reproducir.",
       "info",
       8000,
     );
   }
-  return tracks.length > 0;
+  return found;
 }
 
 /** Play `file` (a row of Música), or the selection, or from the first. */
 async function playFile(file?: LogicalFile) {
   // It plays through what's on screen: one folder's songs, or all of them.
-  trackSource = currentTrackSource();
-  tracks = tracksFor(trackSource);
+  // What plays now stays as it is until the song is known to be one of
+  // them: a file that can't be played here leaves it alone.
+  const source = currentTrackSource();
+  let found = tracksFor(source);
   const id = file?.normal_id ?? null;
   // A song uploaded since the list was fetched: fetch it again.
-  const known = id === null ? tracks.length > 0 : tracks.some((t) => t.id === id);
-  if (!known && !(await loadTracks())) return;
+  const known = id === null ? found.length > 0 : found.some((t) => t.id === id);
+  if (!known) {
+    found = await loadTracks(source);
+    if (!found.length) return;
+  }
   if (id === null && file) {
     toast("Este archivo no se puede reproducir aquí.", "info");
     return;
   }
-  const index = id === null ? 0 : tracks.findIndex((t) => t.id === id);
+  const index = id === null ? 0 : found.findIndex((t) => t.id === id);
   if (index < 0) {
     toast(
       inMusic()
@@ -5661,6 +5672,8 @@ async function playFile(file?: LogicalFile) {
     );
     return;
   }
+  trackSource = source;
+  tracks = found;
   playTrack(index);
 }
 
@@ -5764,9 +5777,12 @@ function bindPlayer() {
     // Its link may have expired: ask for them again, once per song.
     if (failed && retriedTrackId !== failed.id) {
       retriedTrackId = failed.id;
-      if (await loadTracks()) {
-        // Another song was chosen meanwhile: leave it.
-        if (audio.getAttribute("src") !== failed.url) return;
+      const source = trackSource;
+      const fresh = await loadTracks(source);
+      // Another song was chosen meanwhile: leave it.
+      if (trackSource !== source || audio.getAttribute("src") !== failed.url) return;
+      if (fresh.length) {
+        tracks = fresh;
         const again = tracks.findIndex((t) => t.id === failed.id);
         if (again >= 0) return playTrack(again);
       }
