@@ -6263,7 +6263,8 @@ function selectionMenu(): MenuEntry[] {
   if (entries.length === 1) {
     const entry = entries[0];
     const why = cantAddress(entry);
-    items.push({ label: "Renombrar…", icon: "pencil", disabled: !!why, run: () => openRename(entry) });
+    const whyRename = cantRename(entry);
+    items.push({ label: "Renombrar…", icon: "pencil", disabled: !!whyRename, run: () => openRename(entry) });
     items.push({ label: "Compartir enlace…", icon: "link", disabled: !!why, run: () => void shareEntry(entry) });
     const pin = entry.kind === "folder" ? folderPin(entry) : null;
     if (pin) {
@@ -10935,6 +10936,41 @@ function cantAddress(entry: FolderEntry | FileEntry): string | null {
   return null;
 }
 
+/** Why an entry can't be renamed, if it can't: as `cantAddress`, except that a
+ * file in parts of the app's own format can be, from its folder: the backend
+ * renames its parts and its manifest together. */
+function cantRename(entry: FolderEntry | FileEntry): string | null {
+  if (entry.kind === "file") {
+    const file = entry.file;
+    if (file.chunked && !file.cli_split && !file.incomplete) {
+      return file.manifest_id != null && partsFolder(file) !== undefined ? null : "Ábrelo desde su carpeta";
+    }
+  }
+  return cantAddress(entry);
+}
+
+/** The ID of the folder the file's parts are in (`null`: the root); none
+ * (`undefined`) where it isn't known: a search or a grouping of folders. */
+function partsFolder(file: LogicalFile): number | null | undefined {
+  if (file.folder_path != null) return undefined;
+  const crumb = currentCrumb();
+  return crumb.virtual ? undefined : crumb.id;
+}
+
+/** What `rename_entry` takes of a file in parts, so that its parts and its
+ * manifest are renamed with it. */
+function inPartsOf(file: LogicalFile) {
+  const folderId = partsFolder(file);
+  if (!file.chunked || file.manifest_id == null || folderId === undefined) return null;
+  return {
+    name: file.name,
+    parts: file.parts,
+    manifestId: file.manifest_id,
+    folderId,
+    cliSplit: file.cli_split,
+  };
+}
+
 /** What the CLI takes for an entry: its ID, a folder's or a file's
  * (`folder`: the backend names it `folder:<id>` or `file:<id>`, as O2's
  * files and folders number apart), or a file in parts by its path (the CLI
@@ -10958,7 +10994,7 @@ function fileIds(file: LogicalFile) {
 let renaming: FolderEntry | FileEntry | null = null;
 
 function openRename(entry: FolderEntry | FileEntry) {
-  if (cantAddress(entry)) return;
+  if (cantRename(entry)) return;
   renaming = entry;
   namingPerson = null;
   $("#rename-title").textContent = entry.kind === "folder" ? "Renombrar carpeta" : "Renombrar archivo";
@@ -11015,7 +11051,8 @@ async function submitRename(event: SubmitEvent) {
   const asking = () => renaming === entry;
   try {
     const { id, folder, splitPath } = addressOf(entry);
-    await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService });
+    const inParts = entry.kind === "file" ? inPartsOf(entry.file) : null;
+    await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService, inParts });
     if (entry.kind === "folder") {
       const from = folderPin(entry)?.path ?? null;
       if (from || pinOf(entry.folder.id)) {

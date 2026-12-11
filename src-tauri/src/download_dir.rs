@@ -391,8 +391,11 @@ pub async fn join_app_parts(manifest_path: &Path) -> Result<bool, String> {
     // else, nor remove as a part another file of the folder, the file
     // itself or the manifest.
     let own_part =
-        |name: &str| transfer::split_part_name(name).is_some_and(|(of, _)| of == base);
-    if manifest.name != base
+        |name: &str| {
+            transfer::split_part_name(name)
+                .is_some_and(|(of, _)| transfer::name_key(&of) == transfer::name_key(base))
+        };
+    if transfer::name_key(&manifest.name) != transfer::name_key(base)
         || manifest.parts.is_empty()
         || !manifest.parts.iter().all(|p| own_part(&p.name))
     {

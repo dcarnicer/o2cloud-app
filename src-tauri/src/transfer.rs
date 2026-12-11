@@ -1060,9 +1060,14 @@ pub type ExistingFiles = HashMap<String, Vec<u64>>;
 /// decomposed (NFD: «a» and the accent) where the same folder uploaded
 /// from elsewhere has them composed (NFC): compared as they are, a folder
 /// went up again as a twin (a real case: 2,377 files in 105 folders).
+/// O2 also drops the characters outside the BMP (emojis) from a name, so a
+/// local `IMG😀.jpg` is listed as `IMG.jpg`: they are left out of the key
+/// too, or such a file never matched its own copy (re-uploaded, and a
+/// resumed split started over). The name is only a hint: the size, and the
+/// SHA-256 where one is known, are what say two files are the same.
 pub fn name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    name.nfc().collect()
+    name.nfc().filter(|c| (*c as u32) <= 0xFFFF).collect()
 }
 
 pub fn existing_files(files: &[RemoteFile]) -> ExistingFiles {
@@ -1512,6 +1517,81 @@ fn cli_split_layout_with(
         })
         .collect();
     Ok((part, pieces))
+}
+
+/// The name of a part of `old` once the file is called `new`:
+/// `old.o2part.003` → `new.o2part.003`. None if it isn't a part of `old`.
+pub fn renamed_part(part: &str, old: &str, new: &str) -> Option<String> {
+    let rest = part.strip_prefix(old)?;
+    // `old` + a separator: `movie.mkv.001`, not `movie.mkv2`'s part.
+    rest.starts_with('.').then(|| format!("{new}{rest}"))
+}
+
+/// A manifest's JSON (the app's `.o2manifest.json` or `.o2split.json`) for
+/// the file renamed to `new`: its `name` and the base of its parts' names
+/// change, everything else (sizes, hashes) stays as it was.
+pub fn renamed_manifest(raw: &[u8], new: &str) -> Result<Vec<u8>, String> {
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(raw).map_err(|e| format!("Manifiesto inválido: {e}"))?;
+    let old = manifest
+        .get("name")
+        .and_then(|name| name.as_str())
+        .ok_or("El manifiesto no dice cómo se llama el archivo")?
+        .to_string();
+    if let Some(parts) = manifest.get_mut("parts").and_then(|parts| parts.as_array_mut()) {
+        for part in parts {
+            let name = part
+                .get("name")
+                .and_then(|name| name.as_str())
+                .and_then(|name| renamed_part(name, &old, new))
+                .ok_or("El manifiesto tiene partes que no son de este archivo")?;
+            part["name"] = name.into();
+        }
+    }
+    manifest["name"] = new.into();
+    serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())
+}
+
+/// Upload, as `manifest_name` into `folder_id` (`None`: the root), a copy of
+/// the manifest `manifest_id` for the file renamed to `new`: the parts of a
+/// file in parts are found by the names in its manifest, so renaming the file
+/// without it would leave the file undownloadable. Returns its new ID. The
+/// old one stays until the parts have been renamed.
+pub async fn upload_renamed_manifest(
+    app: &AppHandle,
+    cli_path: &Path,
+    manifest_id: u64,
+    folder_id: Option<u64>,
+    manifest_name: &str,
+    new: &str,
+) -> Result<u64, String> {
+    let temp_root = app_cache_dir(app)?
+        .join("transfers")
+        .join(uuid::Uuid::new_v4().to_string());
+    tokio::fs::create_dir_all(&temp_root)
+        .await
+        .map_err(|e| e.to_string())?;
+    let result = async {
+        let old_path = temp_root.join("manifest.json");
+        cli_download(
+            app,
+            cli_path,
+            &crate::target::file(manifest_id),
+            &old_path,
+            |_, _| {},
+        )
+        .await?;
+        let raw = tokio::fs::read(&old_path).await.map_err(|e| e.to_string())?;
+        let renamed = renamed_manifest(&raw, new)?;
+        let new_path = temp_root.join(manifest_name);
+        tokio::fs::write(&new_path, renamed)
+            .await
+            .map_err(|e| e.to_string())?;
+        cli_upload(app, cli_path, &new_path, folder_id, |_, _| {}).await
+    }
+    .await;
+    let _ = tokio::fs::remove_dir_all(&temp_root).await;
+    result
 }
 
 /// Upload one local file into `folder_id`, chunked if it is larger than
@@ -2911,7 +2991,7 @@ pub async fn download_cli_split(
                     manifest.format
                 ));
             }
-            if manifest.name != name {
+            if name_key(&manifest.name) != name_key(name) {
                 return Err(format!(
                     "El manifiesto es de '{}', no de '{name}'",
                     manifest.name
@@ -4495,6 +4575,63 @@ mod tests {
         assert!(has_name(&existing, "cancio\u{301}n.mkv.o2split.json"));
         assert!(has_name(&existing, "canci\u{f3}n.mkv.o2split.json"));
         assert!(!has_name(&existing, "cancio\u{301}n.mkv.o2manifest.json"));
+    }
+
+    #[test]
+    fn parts_follow_their_file_when_it_is_renamed() {
+        assert_eq!(
+            renamed_part("old.mkv.o2part.003", "old.mkv", "new.mkv").as_deref(),
+            Some("new.mkv.o2part.003")
+        );
+        assert_eq!(renamed_part("old.mkv.001", "old.mkv", "new").as_deref(), Some("new.001"));
+        // Another file's part, or one that only starts the same.
+        assert_eq!(renamed_part("other.mkv.001", "old.mkv", "new.mkv"), None);
+        assert_eq!(renamed_part("old.mkv2.001", "old.mkv", "new.mkv"), None);
+    }
+
+    #[test]
+    fn a_renamed_manifest_keeps_everything_but_the_names() {
+        let raw = br#"{"format":"o2cloud-cli-split","version":1,"name":"old.mkv","size":30,"sha256":"aa","part_size":20,"parts":[{"name":"old.mkv.001","size":20,"sha256":"bb"},{"name":"old.mkv.002","size":10,"sha256":"cc"}],"created_at":null}"#;
+        let renamed = renamed_manifest(raw, "new.mkv").unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&renamed).unwrap();
+        assert_eq!(manifest["name"], "new.mkv");
+        assert_eq!(manifest["parts"][0]["name"], "new.mkv.001");
+        assert_eq!(manifest["parts"][1]["name"], "new.mkv.002");
+        assert_eq!(manifest["size"], 30);
+        assert_eq!(manifest["sha256"], "aa");
+        assert_eq!(manifest["parts"][1]["sha256"], "cc");
+        assert_eq!(manifest["part_size"], 20);
+        // The app's own format too, and the result still reads as one.
+        let raw = br#"{"format":"o2cloud-chunked","version":1,"name":"a.bin","size":3,"sha256":"aa","chunk_size":2,"parts":[{"name":"a.bin.o2part.001","size":2},{"name":"a.bin.o2part.002","size":1}]}"#;
+        let renamed = renamed_manifest(raw, "b.bin").unwrap();
+        let manifest: crate::types::ChunkManifest = serde_json::from_slice(&renamed).unwrap();
+        assert_eq!(manifest.name, "b.bin");
+        assert_eq!(manifest.parts[1].name, "b.bin.o2part.002");
+        // A part that isn't the file's, or no name: nothing is made up.
+        let odd = br#"{"name":"a.bin","parts":[{"name":"x.001","size":1}]}"#;
+        assert!(renamed_manifest(odd, "b.bin").is_err());
+        assert!(renamed_manifest(br#"{"parts":[]}"#, "b.bin").is_err());
+        assert!(renamed_manifest(b"no", "b.bin").is_err());
+    }
+
+    #[test]
+    fn names_match_without_the_characters_o2_drops() {
+        // O2 lists `IMG_0001😀.jpg` as `IMG_0001.jpg`; the local name must
+        // still find its copy, whole or in parts.
+        let local = "IMG_0001\u{1F600}.jpg";
+        assert_eq!(name_key(local), "IMG_0001.jpg");
+        let existing = existing_files(&[
+            file(1, "IMG_0001.jpg", 10),
+            file(2, "IMG_0001.jpg.o2split.json", 5),
+            file(3, "IMG_0001.jpg.001", 7),
+        ]);
+        assert!(already_uploaded(&existing, local, 10));
+        // The size still has to agree.
+        assert!(!already_uploaded(&existing, local, 11));
+        assert!(existing.contains_key(&name_key(&format!("{local}.o2split.json"))));
+        assert!(already_uploaded(&existing, &format!("{local}.001"), 7));
+        // Non-BMP letters that are not emoji go too; BMP ones stay.
+        assert_eq!(name_key("a\u{1D400}b\u{2764}.png"), "ab\u{2764}.png");
     }
 
     #[test]
