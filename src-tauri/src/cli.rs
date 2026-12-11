@@ -739,6 +739,31 @@ pub struct CliOutput {
     pub stderr: String,
 }
 
+/// The next line of a run's output, without its end, or `None` once there
+/// is no more. Read as bytes (`raw` is the buffer, kept between lines): a
+/// line that isn't UTF-8 (a file name from a disk in another encoding) is
+/// read all the same, with `�` for what isn't. `lines()` ends at such a
+/// line: the rest was never read, the envelope after it included, and a
+/// CLI with more to say than the pipe holds waited on it.
+async fn next_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    raw: &mut Vec<u8>,
+) -> Option<String> {
+    raw.clear();
+    match reader.read_until(b'\n', raw).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            if raw.last() == Some(&b'\n') {
+                raw.pop();
+                if raw.last() == Some(&b'\r') {
+                    raw.pop();
+                }
+            }
+            Some(String::from_utf8_lossy(raw).into_owned())
+        }
+    }
+}
+
 async fn collect_stream<R: AsyncRead + Unpin>(
     reader: R,
     app: AppHandle,
@@ -747,9 +772,10 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> String {
-    let mut lines = BufReader::new(reader).lines();
+    let mut reader = BufReader::new(reader);
+    let mut raw = Vec::new();
     let mut collected = String::new();
-    while let Ok(Some(line)) = lines.next_line().await {
+    while let Some(line) = next_line(&mut reader, &mut raw).await {
         // `--json-lines` for a whole folder: every event goes to the caller,
         // and none is kept (a whole account is hundreds of thousands).
         if let Some(events) = &events {
@@ -2007,6 +2033,28 @@ mod tests {
             "Not found: media 7"
         );
         assert_eq!(error_detail("✗ Not logged in.\n"), "✗ Not logged in.");
+    }
+
+    #[tokio::test]
+    async fn reads_past_a_line_that_is_not_utf8() {
+        // A file name in Latin-1 among the CLI's messages: read, and the
+        // lines after it too (`\r\n` or `\n`, and a last one with no end).
+        let output: &[u8] = b"\xe2\x86\x92 Uploading a.bin\r\nError: cannot read 'a\xf1o.txt'\n\n{\"schema\":2}";
+        let mut reader = BufReader::new(output);
+        let mut raw = Vec::new();
+        let mut lines = Vec::new();
+        while let Some(line) = next_line(&mut reader, &mut raw).await {
+            lines.push(line);
+        }
+        assert_eq!(
+            lines,
+            [
+                "→ Uploading a.bin",
+                "Error: cannot read 'a\u{fffd}o.txt'",
+                "",
+                "{\"schema\":2}"
+            ]
+        );
     }
 
     #[test]
