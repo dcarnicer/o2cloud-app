@@ -9116,8 +9116,10 @@ async function refresh(options: { fresh?: boolean } = {}) {
   }
   ++refreshSeq;
   // A listing is only shown in the view it is for (fast clicks between
-  // views leave several on their way).
-  const stillHere = () => crumbKey(currentCrumb()) === view;
+  // views leave several on their way). `here` is that view's key: the one
+  // it was asked for by, until the listing brings its folder another path.
+  let here = view;
+  const stillHere = () => crumbKey(currentCrumb()) === here;
 
   // A folder created in this session is empty. Show it at once instead of
   // paying for another `ls` just to confirm what we already know. The marker
@@ -9190,6 +9192,10 @@ async function refresh(options: { fresh?: boolean } = {}) {
     }
     if (listing.path && listing.path !== crumb.path && listing.path !== "/") {
       crumb.path = listing.path;
+      // Renamed or moved since it was opened (here before, or elsewhere and
+      // it is pinned). A view's key has its path: the one on show is the
+      // same view by its new key, and this listing is its own.
+      if (currentCrumb() === crumb) listingView = here = crumbKey(crumb);
     }
     if (state.stack.length === 1) state.rootFolders = listing.folders;
     reconcilePins(crumb, listing);
@@ -9210,7 +9216,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
       renderPlaces();
     }
     reportError(error, 9000);
-    if (listingView === view && state.listing) {
+    if (listingView === here && state.listing) {
       // A failed refresh must not throw away the rows already on screen.
       state.listing = {
         ...state.listing,
@@ -9231,7 +9237,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
         virtual_folders: [],
         stale: false,
       };
-      listingView = view;
+      listingView = here;
     }
     renderWarnings();
   } finally {
@@ -9239,12 +9245,12 @@ async function refresh(options: { fresh?: boolean } = {}) {
     const pending = pendingListings.get(view);
     if (pending !== undefined) {
       pendingListings.delete(view);
-      if (crumbKey(currentCrumb()) === view) void refresh({ fresh: pending });
+      if (stillHere()) void refresh({ fresh: pending });
     }
     if (stillHere()) {
       // A reload asked for meanwhile is on its way by now (just above): the
       // view goes on loading until that one comes.
-      state.loading = listingsInFlight.has(view);
+      state.loading = listingsInFlight.has(here);
       const revealed = takeReveal(view, { fresh: options.fresh ?? false, listed });
       renderListing();
       if (revealed) revealEntry(revealed);
