@@ -330,14 +330,18 @@ fn load_settings(app: &AppHandle) -> AppSettings {
         .unwrap_or_default()
 }
 
+/// Spaces are not trimmed: a folder's name may begin or end with one, and
+/// trimming the path would name another folder.
 pub(crate) fn normalize_path(path: &str) -> String {
-    let trimmed = path.trim();
-    if trimmed.is_empty() || trimmed == "/" {
+    if path.is_empty() || path == "/" {
         "/".into()
-    } else if trimmed.starts_with('/') {
-        trimmed.trim_end_matches('/').to_string()
+    } else if path.starts_with('/') {
+        match path.trim_end_matches('/') {
+            "" => "/".into(),
+            trimmed => trimmed.to_string(),
+        }
     } else {
-        format!("/{}", trimmed.trim_end_matches('/'))
+        format!("/{}", path.trim_end_matches('/'))
     }
 }
 
@@ -3048,15 +3052,45 @@ pub async fn list_dir(
     })
 }
 
-/// Create `name` in `parent_path`, or find it if it already exists. The
-/// flag says whether it was created (so it is known to be empty).
+/// The path the folder has now, or why it can't be told: a folder renamed
+/// or moved since a path was saved has another one, and one that was deleted
+/// or trashed has none.
+fn live_parent_path(listed: Result<String, String>) -> Result<String, String> {
+    match listed {
+        Ok(path) if !path.is_empty() => Ok(normalize_path(&path)),
+        Ok(_) => Err("No se pudo comprobar dónde está ahora la carpeta de destino.".into()),
+        Err(err) if err == SESSION_EXPIRED => Err(err),
+        Err(err) => Err(format!(
+            "La carpeta de destino ya no está en O2 (borrada, en la papelera o no se puede \
+             leer); no se crea nada dentro para no recrear su ruta anterior.\n{err}"
+        )),
+    }
+}
+
+/// Create `name` in the folder `parent_id` (at `saved_path` when it was
+/// saved, which may be stale), or find it if it already exists. The flag
+/// says whether it was created (so it is known to be empty); the path is the
+/// parent's as it is now.
+///
+/// `mkdir -p` makes any missing ancestor, so with a parent ID its current
+/// path is asked for first: a renamed parent gets the folder under its new
+/// path, and a deleted one fails instead of coming back as an empty tree.
+/// Without an ID (the account's root) the path is all there is.
 async fn create_folder_inner(
     app: &AppHandle,
     cli_path: &Path,
-    parent_path: &str,
+    parent_id: Option<u64>,
+    saved_path: &str,
     name: &str,
-) -> Result<(RemoteFolder, bool), String> {
-    let parent_path = normalize_path(parent_path);
+) -> Result<(RemoteFolder, bool, String), String> {
+    let parent_path = match parent_id {
+        Some(id) => live_parent_path(
+            fetch_listing(app, cli_path, Some(id), None, true)
+                .await
+                .map(|cached| cached.listing.path),
+        )?,
+        None => normalize_path(saved_path),
+    };
     let target = join_path(&parent_path, name);
     // `-p` reports an existing folder (with its id) instead of failing.
     let args = vec![
@@ -3075,7 +3109,7 @@ async fn create_folder_inner(
         files: 0,
         size: 0,
     };
-    Ok((folder, created.created))
+    Ok((folder, created.created, parent_path))
 }
 
 /// Run a `--json` command and read its envelope; a failed run is its error
@@ -3147,12 +3181,11 @@ pub async fn create_folder(
     service: Service,
 ) -> Result<CreatedFolder, String> {
     let cli_path = state.cli.path_or_err()?;
-    let (folder, created) = for_window_service(&state, service, async {
+    let (folder, created, parent_path) = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        create_folder_inner(&app, &cli_path, &parent_path, &name).await
+        create_folder_inner(&app, &cli_path, parent_id, &parent_path, &name).await
     })
     .await?;
-    let parent_path = normalize_path(&parent_path);
     // Música's folders, and what the other reads say, as they are now.
     state.listings.forget_reads();
 
@@ -3377,7 +3410,11 @@ fn thousands(count: usize) -> String {
 
 /// Refuse a folder upload that needs more folders than the account has
 /// room for, as `upload-dir` does since CLI 1.7.1 (the app uploads a folder
-/// its own way). If the account can't be listed, the upload goes ahead.
+/// its own way). The count is `du`'s, the one Inicio shows (live folders and
+/// the trash's). Only a clear overflow refuses: the folders inside trashed
+/// ones count too and `du` may not know them (`at_least`), but a non-empty
+/// trash must not block uploads; if O2 cuts one short, FOL-1035 is handled
+/// where it happens. If the account can't be counted the upload goes ahead.
 async fn check_folder_room(
     app: &AppHandle,
     cli_path: &Path,
@@ -3403,27 +3440,27 @@ async fn check_folder_room(
     if new == 0 {
         return Ok(());
     }
-    let live = account.folders.iter().filter(|f| f.path != "/").count();
-    // The trash only if it can make the difference.
-    let trashed = if live + new > MAX_FOLDERS {
-        0
-    } else {
-        let args = vec!["trash".to_string(), "--json".to_string()];
-        cli::run_envelope_ok::<Item, serde_json::Value>(app, cli_path, &args)
-            .await
-            .map(|listing| {
-                listing
-                    .items
-                    .iter()
-                    .filter(|item| item.kind == Some(Kind::Folder))
-                    .count()
-            })
-            .unwrap_or(0)
+    let args: Vec<String> = ["du", "-d", "0", "--json"].map(String::from).into();
+    let du: Envelope<serde_json::Value, home::DuSummary> =
+        match cli::run_envelope_ok(app, cli_path, &args).await {
+            Ok(du) => du,
+            Err(err) if err == SESSION_EXPIRED => return Err(err),
+            Err(_) => return Ok(()),
+        };
+    let Some(limit) = du.summary.folder_limit else {
+        return Ok(());
     };
-    match folder_room_problem(live, trashed, new) {
+    match folder_room_problem_of(&limit, new) {
         Some(problem) => Err(problem),
         None => Ok(()),
     }
+}
+
+/// `folder_room_problem` for the count `du` gives.
+fn folder_room_problem_of(limit: &home::FolderLimit, new: usize) -> Option<String> {
+    let used = limit.used as usize;
+    let trashed = (limit.trash.unwrap_or(0) as usize).min(used);
+    folder_room_problem(used - trashed, trashed, new)
 }
 
 /// What a folder upload from `root` will find in it.
@@ -3560,21 +3597,30 @@ impl UploadTarget {
 
     /// The subfolder named `name` (however its accents are encoded), if
     /// there is one.
+    ///
+    /// An error if its subfolders can't be listed: a folder that may be
+    /// there isn't made again (a twin), and the listing is asked for again.
     async fn folder_named(
         &mut self,
         app: &AppHandle,
         cli_path: &Path,
         name: &str,
-    ) -> Option<RemoteFolder> {
+    ) -> Result<Option<RemoteFolder>, String> {
         if self.folders.is_none() {
             self.load(app, cli_path).await;
         }
+        let Some(folders) = self.folders.as_ref() else {
+            return Err(format!(
+                "No se pudo leer «{}» para saber si «{name}» ya está dentro, y no se crea \
+                 para no duplicarla.",
+                self.path
+            ));
+        };
         let key = transfer::name_key(name);
-        self.folders
-            .as_ref()?
+        Ok(folders
             .iter()
             .find(|folder| transfer::name_key(&folder.name) == key)
-            .cloned()
+            .cloned())
     }
 
     async fn existing(&mut self, app: &AppHandle, cli_path: &Path) -> &ExistingFiles {
@@ -3591,14 +3637,17 @@ impl UploadTarget {
         if listing.as_ref().is_ok_and(|listing| listing.stale) {
             listing = fetch_listing(app, cli_path, self.id, Some(&self.path), true).await;
         }
-        // Without a listing nothing is skipped; the upload still goes.
-        let (files, folders) = listing
-            .map(|listing| (listing.listing.files, listing.listing.folders))
-            .unwrap_or_default();
+        // Without a listing no file is skipped (O2 keeps one copy), so the
+        // upload still goes; but its subfolders stay unknown (None), not
+        // none: an empty guess would make a twin of any that is there.
+        let (files, folders) = match listing {
+            Ok(listing) => (listing.listing.files, Some(listing.listing.folders)),
+            Err(_) => (Vec::new(), None),
+        };
         self.logical = Some(transfer::logical_files_existing(&files));
         self.existing = Some(transfer::existing_files(&files));
         self.files = files;
-        self.folders = Some(folders);
+        self.folders = folders;
     }
 
     /// The IDs of the file there with that name and size.
@@ -3999,10 +4048,13 @@ async fn upload_paths(
         }
         let failed_before = summary.failed.len();
         let found = match target.folder_named(app, &cli_path, &root_name).await {
-            Some(folder) => Ok((folder, false)),
-            None => create_folder_inner(app, &cli_path, &target.path, &root_name).await,
+            Ok(Some(folder)) => Ok((folder, false, target.path.clone())),
+            Ok(None) => {
+                create_folder_inner(app, &cli_path, target.id, &target.path, &root_name).await
+            }
+            Err(err) => Err(err),
         };
-        let (root_folder, created) = match found {
+        let (root_folder, created, root_parent_path) = match found {
             Ok(found) => found,
             Err(err) => {
                 folder_progress(0, "error", err.clone());
@@ -4016,7 +4068,7 @@ async fn upload_paths(
             path.clone(),
             UploadTarget::made(
                 root_folder.id,
-                join_path(&target.path, &root_folder.name),
+                join_path(&root_parent_path, &root_folder.name),
                 created,
             ),
         );
@@ -4060,14 +4112,19 @@ async fn upload_paths(
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
-                let parent_path = parent_target.path.clone();
+                let saved_path = parent_target.path.clone();
                 // One there with that name (accents either way) is the one.
                 let found = match parent_target.folder_named(app, &cli_path, &name).await {
-                    Some(folder) => Ok((folder, false)),
-                    None => create_folder_inner(app, &cli_path, &parent_path, &name).await,
+                    Ok(Some(folder)) => Ok((folder, false, saved_path)),
+                    Ok(None) => {
+                        // No id: this run made or found the parent a moment ago, so its path
+                        // is current and needs no fresh `ls`.
+                        create_folder_inner(app, &cli_path, None, &saved_path, &name).await
+                    }
+                    Err(err) => Err(err),
                 };
                 match found {
-                    Ok((folder, created)) => {
+                    Ok((folder, created, parent_path)) => {
                         remote.insert(
                             local,
                             UploadTarget::made(
@@ -10556,6 +10613,52 @@ mod tests {
         assert!(folder_room_problem(9_999, 0, 1).is_none());
         assert_eq!(thousands(1_000_000), "1.000.000");
         assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn folder_room_follows_du_used_and_only_a_clear_overflow_refuses() {
+        let limit = |used, trash, at_least| home::FolderLimit {
+            used,
+            max: 10_000,
+            account: None,
+            trash,
+            at_least,
+        };
+        // A lower bound that fits goes ahead (a non-empty trash must not block).
+        assert_eq!(folder_room_problem_of(&limit(6_001, Some(1), true), 300), None);
+        assert_eq!(folder_room_problem_of(&limit(6_001, Some(1), false), 300), None);
+        let full = folder_room_problem_of(&limit(9_900, Some(100), true), 117).unwrap();
+        assert!(full.starts_with("No cabe: esta subida necesita 117 carpetas nuevas"), "{full}");
+        assert!(full.contains("9.800 carpetas y 100 carpetas en la papelera"), "{full}");
+        // No trash figure: all of it is the account's.
+        assert_eq!(folder_room_problem_of(&limit(100, None, false), 1), None);
+    }
+
+    #[test]
+    fn a_folder_is_made_under_its_parent_as_it_is_now() {
+        // Renamed or moved: the path it has now, not the saved one.
+        assert_eq!(live_parent_path(Ok("/A/Y/".into())), Ok("/A/Y".into()));
+        assert_eq!(live_parent_path(Ok("/".into())), Ok("/".into()));
+        // No path to go by, or a folder that isn't there (trashed, deleted):
+        // nothing is made, so no ancestor comes back.
+        assert!(live_parent_path(Ok(String::new())).is_err());
+        let gone = live_parent_path(Err("Folder not found".into())).unwrap_err();
+        assert!(gone.contains("ya no está en O2") && gone.ends_with("Folder not found"), "{gone}");
+        // The queue still waits for a login.
+        assert_eq!(live_parent_path(Err(SESSION_EXPIRED.into())), Err(SESSION_EXPIRED.into()));
+    }
+
+    #[test]
+    fn a_path_keeps_the_spaces_of_its_names() {
+        assert_eq!(normalize_path(""), "/");
+        assert_eq!(normalize_path("/"), "/");
+        assert_eq!(normalize_path("//"), "/");
+        assert_eq!(normalize_path("A/X"), "/A/X");
+        assert_eq!(normalize_path("/A/X/"), "/A/X");
+        // A folder named «X » is not «X».
+        assert_eq!(normalize_path("/A/X /"), "/A/X ");
+        assert_eq!(normalize_path(" A/X"), "/ A/X");
+        assert_eq!(join_path(&normalize_path("/A/X "), "Vídeos"), "/A/X /Vídeos");
     }
 
     #[test]
