@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -291,6 +291,15 @@ impl Paused {
     }
 }
 
+/// An upload that stopped running, whatever its end (done, failed, paused,
+/// removed), and when: O2 may take a while to list what it had sent
+/// (`move_parts::AFTER_UPLOADS`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndedUpload {
+    at: Instant,
+    spec: JobSpec,
+}
+
 /// What is saved, and what the frontend gets.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct QueueView {
@@ -307,6 +316,16 @@ pub struct QueueView {
     /// says it again after a restart.
     #[serde(skip)]
     pub session: Option<Service>,
+    /// The uploads that stopped running a moment ago (`change` keeps them):
+    /// a folder moved in parts isn't taken for empty on a listing that may
+    /// not have what they sent yet (`upload_ended_into`). Not saved.
+    #[serde(skip)]
+    pub(crate) ended: Vec<EndedUpload>,
+    /// When the app started and read this queue. What its uploads did
+    /// before isn't known (`ended` isn't saved), so the start counts as the
+    /// end of one, into any folder.
+    #[serde(skip)]
+    pub(crate) started: Option<Instant>,
 }
 
 /// How a job ended.
@@ -597,24 +616,52 @@ impl QueueView {
     /// waits for it before it is emptied and removed. One waiting for its
     /// disk doesn't count (it may never come back).
     pub fn uploads_pending_into(&self, id: u64, path: &str) -> bool {
-        let inside = format!("{}/", path.trim_end_matches('/'));
-        let under = |folder_path: &str| folder_path == path || folder_path.starts_with(&inside);
         self.jobs.iter().any(|job| {
             matches!(job.state, JobState::Queued | JobState::Running)
-                && match &job.spec {
-                    JobSpec::UploadPath {
-                        folder_id,
-                        folder_path,
-                        ..
-                    }
-                    | JobSpec::UploadPhoto {
-                        folder_id,
-                        folder_path,
-                        ..
-                    } => *folder_id == Some(id) || under(folder_path),
-                    _ => false,
-                }
+                && upload_goes_into(&job.spec, id, path)
         })
+    }
+
+    /// How long before `now` an upload into the folder `id` (at `path`), or
+    /// into a folder in it, last stopped running, as far as is known
+    /// (`ended`, `started`): O2 may not list yet what it sent, and a folder
+    /// moved in parts isn't removed on a listing from before it does.
+    pub fn upload_ended_into(&self, id: u64, path: &str, now: Instant) -> Option<Duration> {
+        self.ended
+            .iter()
+            .filter(|ended| upload_goes_into(&ended.spec, id, path))
+            .map(|ended| ended.at)
+            .chain(self.started)
+            .map(|at| now.duration_since(at))
+            .min()
+    }
+
+    /// A change of the queue, as `Queue::change` makes it at `now`: every
+    /// job then follows the session's service (`settle`, whose stopped jobs
+    /// it returns), and the uploads that ran before it and don't after it
+    /// (done, failed, paused, removed) are kept in `ended` for as long as
+    /// O2 may take to list what they sent.
+    fn change<T>(&mut self, now: Instant, f: impl FnOnce(&mut Self) -> T) -> (T, Vec<String>) {
+        let running: Vec<(String, JobSpec)> = self
+            .jobs
+            .iter()
+            .filter(|job| job.lane() == Lane::Upload && job.state == JobState::Running)
+            .map(|job| (job.id.clone(), job.spec.clone()))
+            .collect();
+        let result = f(self);
+        let stopped = self.settle();
+        self.ended
+            .retain(|ended| now.duration_since(ended.at) < crate::move_parts::AFTER_UPLOADS);
+        for (id, spec) in running {
+            let runs = self
+                .jobs
+                .iter()
+                .any(|job| job.id == id && job.state == JobState::Running);
+            if !runs {
+                self.ended.push(EndedUpload { at: now, spec });
+            }
+        }
+        (result, stopped)
     }
 
     /// The move in parts of the folder `id` still to run, or running, if
@@ -658,6 +705,34 @@ fn folder_upload_reaches(path: &str, folder_path: &str, target: &str) -> bool {
         name.to_string_lossy()
     );
     target == top || target.starts_with(&format!("{top}/"))
+}
+
+/// Whether the upload `spec` may put files in the folder `id` (at `path`)
+/// or in a folder in it: it goes there, or it is a folder upload that gets
+/// there by its name (`folder_upload_reaches`), however the names' accents
+/// are encoded (`transfer::name_key`: such an upload goes into the folder
+/// of that name that is there, it doesn't make a twin).
+fn upload_goes_into(spec: &JobSpec, id: u64, path: &str) -> bool {
+    use crate::transfer::name_key;
+    let (JobSpec::UploadPath {
+        folder_id,
+        folder_path,
+        ..
+    }
+    | JobSpec::UploadPhoto {
+        folder_id,
+        folder_path,
+        ..
+    }) = spec
+    else {
+        return false;
+    };
+    let inside = format!("{}/", path.trim_end_matches('/'));
+    *folder_id == Some(id)
+        || folder_path == path
+        || folder_path.starts_with(&inside)
+        || matches!(spec, JobSpec::UploadPath { path: local, .. }
+            if folder_upload_reaches(&name_key(local), &name_key(folder_path), &name_key(path)))
 }
 
 fn waiting_message(spec: &JobSpec) -> String {
@@ -725,7 +800,10 @@ impl Queue {
             .map(|dir| dir.join("queue.json"));
         let (view, set_aside) = read_saved(file.as_deref());
         Self {
-            view: Mutex::new(view),
+            view: Mutex::new(QueueView {
+                started: Some(Instant::now()),
+                ..view
+            }),
             file,
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
@@ -754,8 +832,7 @@ impl Queue {
     fn change<T>(&self, app: &AppHandle, f: impl FnOnce(&mut QueueView) -> T) -> T {
         let (result, stopped) = {
             let mut view = self.view.lock().unwrap();
-            let result = f(&mut view);
-            let stopped = view.settle();
+            let (result, stopped) = view.change(Instant::now(), f);
             self.save(&view);
             let _ = app.emit("queue-changed", &*view);
             (result, stopped)
@@ -1803,6 +1880,20 @@ mod tests {
             into("b", Some(10), "/Fotos/Viaje", JobState::Failed),
             into("c", Some(10), "/Fotos/Viaje", JobState::Waiting),
         ]));
+        // A folder upload into another folder that gets into it by its
+        // name (however a disk from macOS encodes it), or through it.
+        let named = |local: &str, folder_path: &str, moved: &str| {
+            let mut job = into("a", Some(2), folder_path, JobState::Queued);
+            if let JobSpec::UploadPath { path, .. } = &mut job.spec {
+                *path = local.into();
+            }
+            QueueView { jobs: vec![job], ..QueueView::default() }.uploads_pending_into(10, moved)
+        };
+        assert!(named("/disk/Viaje", "/Fotos", "/Fotos/Viaje"));
+        assert!(named("/disk/Fotos", "/", "/Fotos/Viaje"));
+        assert!(named("/disk/Montan\u{303}a", "/Fotos", "/Fotos/Monta\u{f1}a"));
+        assert!(!named("/disk/Viaje 2", "/Fotos", "/Fotos/Viaje"));
+        assert!(!named("/disk/Viaje", "/Otra", "/Fotos/Viaje"));
         // A folder isn't moved in parts twice at once.
         let mut view = QueueView {
             jobs: vec![move_job("m")],
@@ -1813,6 +1904,92 @@ mod tests {
         assert!(view.pending_move_of(11).is_none());
         view.jobs[0].state = JobState::Done;
         assert!(view.pending_move_of(10).is_none());
+    }
+
+    #[test]
+    fn a_move_in_parts_knows_the_uploads_that_just_stopped() {
+        let into = |id: &str, local: &str, folder_id: Option<u64>, folder_path: &str| {
+            let mut job = upload(id, local);
+            if let JobSpec::UploadPath {
+                folder_id: f,
+                folder_path: p,
+                ..
+            } = &mut job.spec
+            {
+                *f = folder_id;
+                *p = folder_path.into();
+            }
+            job
+        };
+        let mut view = QueueView {
+            jobs: vec![
+                into("a", "/disk/a.jpg", Some(10), "/Fotos/Viaje"),
+                into("b", "/disk/Viaje", Some(2), "/Fotos"),
+                into("c", "/disk/c.jpg", Some(30), "/Otra"),
+                into("d", "/disk/d.jpg", Some(11), "/Fotos/Viaje/2019"),
+            ],
+            ..QueueView::default()
+        };
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        let ago = |view: &QueueView, secs: u64| {
+            view.upload_ended_into(10, "/Fotos/Viaje", at(secs))
+                .map(|ago| ago.as_secs())
+        };
+        // One into the folder runs: not stopped yet (it is pending).
+        view.change(at(0), |view| view.start_next(Lane::Upload));
+        assert_eq!(ago(&view, 5), None);
+        // Done: no longer pending, and O2 may not list its file yet.
+        let done = Outcome {
+            ok: true,
+            ..Outcome::default()
+        };
+        view.change(at(10), |view| view.finish("a", &done));
+        assert_eq!(ago(&view, 12), Some(2));
+        // Also once its job is out of the queue.
+        view.change(at(13), |view| view.remove("a"));
+        assert_eq!(ago(&view, 15), Some(5));
+        assert_eq!(view.upload_ended_into(30, "/Otra", at(15)), None);
+        // A folder upload that gets into it by its name, removed as it ran.
+        view.change(at(20), |view| view.start_next(Lane::Upload));
+        view.change(at(30), |view| view.remove("b"));
+        assert_eq!(ago(&view, 31), Some(1));
+        // One that failed elsewhere isn't this folder's.
+        view.change(at(31), |view| view.start_next(Lane::Upload));
+        view.change(at(40), |view| view.finish("c", &Outcome::default()));
+        assert_eq!(ago(&view, 41), Some(11));
+        assert_eq!(
+            view.upload_ended_into(30, "/Otra", at(41)),
+            Some(Duration::from_secs(1))
+        );
+        // One into a folder in it, paused: it stopped, and is pending.
+        view.change(at(50), |view| view.start_next(Lane::Upload));
+        view.change(at(55), |view| view.pause());
+        assert_eq!(ago(&view, 56), Some(1));
+        assert!(view.uploads_pending_into(10, "/Fotos/Viaje"));
+        // Kept for as long as O2 may take to list what they sent (the
+        // older ones go at the next change), and never saved: queue.json
+        // is as it was.
+        view.change(at(95), |_| ());
+        assert_eq!(view.ended.len(), 2);
+        let saved = serde_json::to_string(&view).unwrap();
+        assert!(!saved.contains("ended") && !saved.contains("started"));
+        let back: QueueView = serde_json::from_str(&saved).unwrap();
+        assert!(back.ended.is_empty() && back.started.is_none());
+        view.change(at(55) + crate::move_parts::AFTER_UPLOADS, |_| ());
+        assert!(view.ended.is_empty());
+        assert_eq!(ago(&view, 120), None);
+        // After a restart what the uploads did before isn't known: the
+        // app's start counts as the end of one, into any folder.
+        let restarted = QueueView {
+            started: Some(at(200)),
+            ..back
+        };
+        assert_eq!(ago(&restarted, 230), Some(30));
+        assert_eq!(
+            restarted.upload_ended_into(30, "/Otra", at(230)),
+            Some(Duration::from_secs(30))
+        );
     }
 
     #[test]
