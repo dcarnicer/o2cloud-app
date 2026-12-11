@@ -200,8 +200,16 @@ pub struct Job {
     /// service).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<Service>,
+    /// The phone of the account it was added with: two accounts can be of
+    /// one service, and its folder IDs are only its own account's, so it
+    /// only runs with a session of that phone. None: not pinned yet (a job
+    /// from before this field, or added before any `status` said the
+    /// phone): it takes the phone of the first session of its service that
+    /// `settle` sees, so a single-account user never waits for a phone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
     /// Waiting (`JobState::Waiting`) for a session of this service, its
-    /// own: the session is another's. It goes back to its place in the
+    /// own (and of its phone): the session is another's. It goes back to its place in the
     /// queue once a session of its service is back (`QueueView::settle`);
     /// it never fails for it, nor is forgotten.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -228,6 +236,7 @@ impl Job {
             conflicts: Vec::new(),
             move_state: None,
             service,
+            phone: None,
             waits_for: None,
         }
     }
@@ -246,12 +255,17 @@ impl Job {
         matches!(self.state, JobState::Done | JobState::Failed)
     }
 
-    /// Wait for a session of its own service.
-    fn wait_for_its_service(&mut self) {
+    /// Wait for a session of its own service; `same_service` when the
+    /// session is of that service but of another phone.
+    fn wait_for_its_service(&mut self, same_service: bool) {
         let service = self.service();
         self.state = JobState::Waiting;
         self.waits_for = Some(service);
-        self.message = service_wait_message(service);
+        self.message = if same_service {
+            account_wait_message(service)
+        } else {
+            service_wait_message(service)
+        };
     }
 
     /// Whether it waits for a session of its service (not for its disk).
@@ -266,6 +280,25 @@ pub fn service_wait_message(service: Service) -> String {
         "Espera a una sesión de {}: seguirá sola al iniciarla.",
         service.name()
     )
+}
+
+/// What a job waiting for its own account says when the session is of the
+/// same service but of another phone.
+pub fn account_wait_message(service: Service) -> String {
+    format!(
+        "Espera a su cuenta de {}: la sesión es de otro teléfono. Seguirá sola al iniciar la suya.",
+        service.name()
+    )
+}
+
+/// Whether a job's phone and the session's can be the same account: an
+/// unknown one (None, from an old file or a CLI that says none) never
+/// contradicts; only two known, different phones do.
+pub fn phones_fit(job: Option<&str>, session: Option<&str>) -> bool {
+    match (job, session) {
+        (Some(job), Some(session)) => job == session,
+        _ => true,
+    }
 }
 
 /// Whether `message` is what 1.1.0 left on a job it failed because the
@@ -329,6 +362,10 @@ pub struct QueueView {
     /// says it again after a restart.
     #[serde(skip)]
     pub session: Option<Service>,
+    /// The phone of that session, as the same `status` said (None: not
+    /// said). Only jobs of this phone run (`settle`); not saved either.
+    #[serde(skip)]
+    pub session_phone: Option<String>,
     /// Jobs taken out of the queue whose parts are still to clean up, each
     /// as it was removed, with the `partials` left to deal with: they
     /// couldn't go to the trash of their account then (no session, or
@@ -384,7 +421,7 @@ impl QueueView {
             // 1.1.0 failed a job whose service wasn't the session's: it
             // waits for its service now, as it would have.
             if job.state == JobState::Failed && failed_for_another_service(&job.message) {
-                job.wait_for_its_service();
+                job.wait_for_its_service(false);
             }
         }
         // A session pause is decided again by the next job.
@@ -396,8 +433,15 @@ impl QueueView {
     }
 
     /// A `status` said the session is `service`'s (see `settle`).
+    #[cfg(test)]
     pub fn set_session(&mut self, service: Service) {
+        self.set_account(service, None);
+    }
+
+    /// A `status` said the session is `service`'s, of `phone`.
+    pub fn set_account(&mut self, service: Service, phone: Option<String>) {
         self.session = Some(service);
+        self.session_phone = phone;
     }
 
     /// With the session's service known, each job follows it: one of
@@ -411,15 +455,22 @@ impl QueueView {
         let Some(session) = self.session else {
             return Vec::new();
         };
+        let phone = self.session_phone.as_deref();
         let mut stopped = Vec::new();
         for job in &mut self.jobs {
-            let own = job.service() == session;
+            let same_service = job.service() == session;
+            let own = same_service && phones_fit(job.phone.as_deref(), phone);
+            // Not pinned to a phone yet: it is the one of the session its
+            // service first has (see `Job::phone`).
+            if own && job.phone.is_none() && !matches!(job.state, JobState::Done | JobState::Failed) {
+                job.phone = phone.map(str::to_string);
+            }
             match job.state {
                 JobState::Queued | JobState::Running if !own => {
                     if job.state == JobState::Running {
                         stopped.push(job.id.clone());
                     }
-                    job.wait_for_its_service();
+                    job.wait_for_its_service(same_service);
                 }
                 _ if own && job.waits_for_service() => {
                     job.state = JobState::Queued;
@@ -466,6 +517,7 @@ impl QueueView {
                 self.pause_reason = Some(outcome.message.clone());
             }
         }
+        let (session, session_phone) = (self.session, self.session_phone.clone());
         let Some(job) = self.job_mut(id) else {
             return false;
         };
@@ -486,9 +538,12 @@ impl QueueView {
             // Its service's session is gone (or the app had a stale idea of
             // it): it waits, as it is, for a `status` that says its service.
             let service = job.service();
-            job.wait_for_its_service();
+            let other_phone = session == Some(service)
+                && !phones_fit(job.phone.as_deref(), session_phone.as_deref());
+            job.wait_for_its_service(other_phone);
             if self.session == Some(service) {
                 self.session = None;
+                self.session_phone = None;
             }
         } else if outcome.session_expired {
             job.state = JobState::Queued;
@@ -964,22 +1019,27 @@ impl Queue {
         self.view.lock().unwrap().session
     }
 
+    /// The phone of that session, as the queue last heard it.
+    pub fn session_phone(&self) -> Option<String> {
+        self.view.lock().unwrap().session_phone.clone()
+    }
+
     /// A `status` said the session is `service`'s: the jobs of another
     /// service wait for theirs (one running is stopped, its parts kept), and
     /// those waiting for this one go back to their place. Nothing is saved
     /// or said when nothing changes.
-    pub fn set_session(&self, app: &AppHandle, service: Service) {
+    pub fn set_session(&self, app: &AppHandle, service: Service, phone: Option<String>) {
         let changes = {
             let view = self.view.lock().unwrap();
             let mut after = view.clone();
-            after.set_session(service);
+            after.set_account(service, phone.clone());
             after.settle();
             after.jobs != view.jobs
         };
         if changes {
-            self.change(app, |view| view.set_session(service));
+            self.change(app, |view| view.set_account(service, phone));
         } else {
-            self.view.lock().unwrap().set_session(service);
+            self.view.lock().unwrap().set_account(service, phone);
         }
     }
 
@@ -1281,6 +1341,7 @@ mod tests {
             conflicts: Vec::new(),
             move_state: None,
             service: None,
+            phone: None,
             waits_for: None,
         }
     }
@@ -1504,7 +1565,7 @@ mod tests {
         waiting.state = JobState::Waiting;
         // One waiting for a session of its service waits for no disk.
         let mut other = upload("s", "/Volumes/Off/s");
-        other.wait_for_its_service();
+        other.wait_for_its_service(false);
         let view = std::sync::Arc::new(Mutex::new(QueueView {
             jobs: vec![waiting, other, upload("b", "/b")],
             ..QueueView::default()
@@ -1725,6 +1786,139 @@ mod tests {
         assert_eq!(view.start_next(Lane::Upload).unwrap().id, "big");
         assert_eq!(view.start_next(Lane::Download).unwrap().id, "d");
         assert_eq!(view.jobs[0].partials.len(), 1);
+    }
+
+    fn ok() -> Outcome {
+        Outcome {
+            ok: true,
+            ..Outcome::default()
+        }
+    }
+
+    #[test]
+    fn a_job_of_one_phone_waits_for_its_own_account_of_the_same_service() {
+        let mut job = upload("a", "/a");
+        job.phone = Some("600000001".into());
+        let mut view = QueueView {
+            jobs: vec![job],
+            ..QueueView::default()
+        };
+        // The session is the other phone's, of the same service: it waits,
+        // not failed, and nothing runs.
+        changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000002".into()))
+        });
+        assert!(view.jobs[0].waits_for_service());
+        assert_eq!(view.jobs[0].waits_for, Some(Service::O2));
+        assert_eq!(view.jobs[0].message, account_wait_message(Service::O2));
+        assert_ne!(view.jobs[0].message, service_wait_message(Service::O2));
+        assert_eq!(view.jobs[0].phone.as_deref(), Some("600000001"));
+        assert_eq!(view.start_next(Lane::Upload), None);
+        // Its own phone is back: it runs.
+        changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000001".into()))
+        });
+        assert_eq!(view.jobs[0].waits_for, None);
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
+    }
+
+    #[test]
+    fn a_running_job_is_stopped_when_the_session_is_another_phones() {
+        let mut job = upload("a", "/a");
+        job.phone = Some("600000001".into());
+        let mut view = QueueView {
+            jobs: vec![job],
+            ..QueueView::default()
+        };
+        changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000001".into()))
+        });
+        view.start_next(Lane::Upload);
+        let stopped = changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000002".into()))
+        });
+        assert_eq!(stopped, vec!["a".to_string()]);
+        assert!(view.jobs[0].waits_for_service());
+    }
+
+    #[test]
+    fn a_run_refused_for_the_phone_it_ran_with_says_the_account_waits() {
+        let mut job = upload("a", "/a");
+        job.phone = Some("600000001".into());
+        let mut view = QueueView {
+            jobs: vec![job],
+            ..QueueView::default()
+        };
+        changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000001".into()))
+        });
+        view.start_next(Lane::Upload);
+        // Its run found a session it can't use, the queue's own idea of it
+        // being the other phone's.
+        view.set_account(Service::O2, Some("600000002".into()));
+        assert!(view.finish(
+            "a",
+            &Outcome {
+                other_service: true,
+                ..Outcome::default()
+            }
+        ));
+        assert_eq!(view.jobs[0].message, account_wait_message(Service::O2));
+        assert_eq!((view.session, view.session_phone.clone()), (None, None));
+    }
+
+    #[test]
+    fn a_job_with_no_phone_runs_under_any_phone_of_its_service_and_keeps_it() {
+        // From an old queue.json: no phone saved.
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b")],
+            ..QueueView::default()
+        };
+        assert_eq!(view.jobs[0].phone, None);
+        changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000002".into()))
+        });
+        assert!(view.jobs.iter().all(|job| job.waits_for.is_none()));
+        // It took the first phone seen, and keeps it from then on.
+        assert_eq!(view.jobs[0].phone.as_deref(), Some("600000002"));
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
+        view.finish("a", &ok());
+        changed(&mut view, |view| {
+            view.set_account(Service::O2, Some("600000001".into()))
+        });
+        assert!(view.jobs[1].waits_for_service());
+        // A session that says no phone contradicts nothing.
+        changed(&mut view, |view| view.set_account(Service::O2, None));
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "b");
+    }
+
+    #[test]
+    fn the_phone_of_a_job_is_saved_only_when_there_is_one() {
+        let mut job = upload("a", "/a");
+        job.phone = Some("600000001".into());
+        let view = QueueView {
+            jobs: vec![job, upload("b", "/b")],
+            ..QueueView::default()
+        };
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(json["jobs"][0]["phone"], "600000001");
+        assert!(json["jobs"][1].get("phone").is_none());
+        assert!(json.get("session_phone").is_none());
+        // A queue.json from before it reads, with no phone.
+        let old: QueueView = serde_json::from_str(QUEUE_0_5_6).unwrap();
+        assert!(old.jobs.iter().all(|job| job.phone.is_none()));
+        let again: QueueView = serde_json::from_value(json).unwrap();
+        assert_eq!(again.jobs[0].phone.as_deref(), Some("600000001"));
+        assert_eq!(again.jobs[1].phone, None);
+    }
+
+    #[test]
+    fn phones_contradict_only_when_both_are_known_and_differ() {
+        assert!(phones_fit(Some("600000001"), Some("600000001")));
+        assert!(!phones_fit(Some("600000001"), Some("600000002")));
+        assert!(phones_fit(None, Some("600000001")));
+        assert!(phones_fit(Some("600000001"), None));
+        assert!(phones_fit(None, None));
     }
 
     #[test]

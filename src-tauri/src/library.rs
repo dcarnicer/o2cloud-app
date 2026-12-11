@@ -162,6 +162,10 @@ struct StoredLibrary {
     photos_own: Vec<u64>,
     #[serde(default)]
     photos_shared: Vec<u64>,
+    /// The phone of the account it is (see `UploadLibrary::phone`); a file
+    /// from before it says none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phone: Option<String>,
 }
 
 /// IDs of files in O2 known to come from Photos, independent of the entries
@@ -202,6 +206,13 @@ pub struct UploadLibrary {
     photos: PhotosIds,
     /// The service whose account this library is (its file says it too).
     service: Service,
+    /// The phone of the account, when known: two accounts can be of one
+    /// service, and each has its own file (`library_file_of`), so one's
+    /// hashes, copies and snapshot folder are never used nor published in
+    /// the other. None: a library from before this field, which takes the
+    /// phone of the first session of its service (`adopt_phone`) so a
+    /// single-account user keeps their library.
+    phone: Option<String>,
 }
 
 /// Where the library of `service`'s account is kept: O2 Cloud's in
@@ -216,20 +227,78 @@ pub fn library_file(service: Service) -> String {
     }
 }
 
+/// Where the library of `service`'s account of `phone` is kept when
+/// `library_file(service)` is another phone's: beside it, by phone.
+pub fn library_file_of(service: Service, phone: &str) -> String {
+    let digits: String = phone.chars().filter(char::is_ascii_alphanumeric).collect();
+    match service {
+        Service::O2 => format!("library-o2-{digits}.json"),
+        other => format!("library-{}-{digits}.json", other.id()),
+    }
+}
+
 impl UploadLibrary {
-    /// The library of `service`'s account.
+    /// The library of `service`'s account (whichever phone its file says).
     pub fn load(app: &AppHandle, service: Service) -> Self {
-        let name = library_file(service);
-        let path = app
-            .path()
-            .app_config_dir()
-            .map(|dir| dir.join(&name))
-            .unwrap_or_else(|_| std::env::temp_dir().join(format!("o2cloud-{name}")));
-        Self::load_from(path, service)
+        Self::load_for(app, service, None)
+    }
+
+    /// The library of `service`'s account of `phone` (None: not known): the
+    /// service's own file when it is that phone's, or nobody's yet (then it
+    /// becomes `phone`'s); another phone's file is left alone, and this
+    /// phone's has its own.
+    pub fn load_for(app: &AppHandle, service: Service, phone: Option<&str>) -> Self {
+        let dir = app.path().app_config_dir().ok();
+        let place = |name: String| {
+            dir.as_ref()
+                .map(|dir| dir.join(&name))
+                .unwrap_or_else(|| std::env::temp_dir().join(format!("o2cloud-{name}")))
+        };
+        let base = Self::load_from(place(library_file(service)), service);
+        match phone {
+            Some(phone) if !base.is_for(service, Some(phone)) => Self::load_from_for(
+                place(library_file_of(service, phone)),
+                service,
+                Some(phone.to_string()),
+            ),
+            _ => {
+                let mut base = base;
+                base.adopt_phone(phone);
+                base
+            }
+        }
+    }
+
+    /// Whether this library can be `service`'s account's of `phone`: the
+    /// service the same, and the phones not two known, different ones.
+    pub fn is_for(&self, service: Service, phone: Option<&str>) -> bool {
+        self.service == service && crate::queue::phones_fit(self.phone.as_deref(), phone)
+    }
+
+    /// The phone of the account, when known.
+    #[cfg(test)]
+    pub fn phone(&self) -> Option<&str> {
+        self.phone.as_deref()
+    }
+
+    /// A library of no phone yet is the account of the session's: it keeps
+    /// it from now on. Saved when that changes anything.
+    pub fn adopt_phone(&mut self, phone: Option<&str>) {
+        if self.phone.is_none()
+            && let Some(phone) = phone
+        {
+            self.phone = Some(phone.to_string());
+            let _ = self.save();
+        }
     }
 
     /// The library of `service`'s account kept at `path`.
     pub fn load_from(path: PathBuf, service: Service) -> Self {
+        Self::load_from_for(path, service, None)
+    }
+
+    /// `load_from`, for the account of `phone` when its file says none.
+    pub fn load_from_for(path: PathBuf, service: Service, phone: Option<String>) -> Self {
         let stored: StoredLibrary = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -261,6 +330,7 @@ impl UploadLibrary {
                 shared: stored.photos_shared.into_iter().collect(),
             },
             service,
+            phone: stored.phone.or(phone),
         };
         library.rebuild_indexes();
         library
@@ -689,6 +759,7 @@ impl UploadLibrary {
             pending_snapshot: self.pending_snapshot,
             photos_own: self.photos.own.iter().copied().collect(),
             photos_shared: self.photos.shared.iter().copied().collect(),
+            phone: self.phone.clone(),
         };
         let raw = serde_json::to_vec_pretty(&stored).map_err(|error| error.to_string())?;
         if let Some(parent) = self.path.parent() {
@@ -922,6 +993,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_each_phones_library_apart_within_a_service() {
+        assert_eq!(library_file_of(Service::O2, "+34 600000002"), "library-o2-34600000002.json");
+        assert_eq!(
+            library_file_of(Service::Movistar, "600000002"),
+            "library-movistar-600000002.json"
+        );
+    }
+
+    #[test]
+    fn a_library_is_for_the_phone_it_took_and_any_when_it_has_none() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-phone-lib-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("library.json");
+        // A library from before the phone: it reads, with none.
+        std::fs::write(&path, r#"{"version":1,"device_id":"d","entries":[]}"#).unwrap();
+        let mut library = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert_eq!(library.phone(), None);
+        assert!(library.is_for(Service::O2, Some("600000001")));
+        assert!(library.is_for(Service::O2, None));
+        assert!(!library.is_for(Service::Movistar, None));
+        // It takes the first phone it sees, and keeps it in its file.
+        library.adopt_phone(Some("600000001"));
+        assert_eq!(library.phone(), Some("600000001"));
+        library.adopt_phone(Some("600000002"));
+        assert_eq!(library.phone(), Some("600000001"));
+        assert!(library.is_for(Service::O2, Some("600000001")));
+        assert!(!library.is_for(Service::O2, Some("600000002")));
+        assert!(library.is_for(Service::O2, None));
+        let again = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert_eq!(again.phone(), Some("600000001"));
+        // One of no phone, loaded for one, is that phone's.
+        let other = dir.join("library-o2-600000002.json");
+        let fresh = UploadLibrary::load_from_for(other, Service::O2, Some("600000002".into()));
+        assert_eq!(fresh.phone(), Some("600000002"));
+        assert!(!fresh.is_for(Service::O2, Some("600000001")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn keeps_each_services_library_apart() {
         // O2 Cloud's where it always was; Movistar Cloud's beside it.
         assert_eq!(library_file(Service::O2), "library.json");
@@ -999,6 +1109,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         let mut from_file = entry("c", "DSC_1.JPG", None, "/", 3);
         from_file.sources[0].source = "file".into();
@@ -1090,6 +1201,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library
             .entries
@@ -1121,6 +1233,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         let first = entry("abc", "IMG_1.MOV", Some(123), "/A", 1);
         let mut second = entry("abc", "IMG_1.MOV", Some(123), "/B", 2);
@@ -1170,6 +1283,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library.merge_snapshot(LibrarySnapshot {
             version: SNAPSHOT_VERSION,
@@ -1212,6 +1326,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
 
         let snapshot = library.snapshot_from_uploads(&[NewUpload {
@@ -1271,6 +1386,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         // Two uploads end before the first's snapshot is made: they are in
         // the library at once, and one delta carries both.
@@ -1339,6 +1455,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library.merge_snapshot(LibrarySnapshot {
             version: SNAPSHOT_VERSION,
@@ -1367,6 +1484,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         let mut recent = entry("recent", "recent.mov", None, "/A", 1);
         recent.copies[0].recorded_at = now_ms();
@@ -1403,6 +1521,7 @@ mod tests {
             unpublished: Unpublished::default(),
             photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library.add_uploads(vec![NewUpload {
             sha256: "abc".into(),
