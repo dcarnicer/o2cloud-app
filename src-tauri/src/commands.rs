@@ -6411,7 +6411,9 @@ const LINK_GONE: &str = "Ese enlace ya no existe.";
 /// `shares` fails whole when O2's list of links to files does: a folder's
 /// link is sent all the same, as before CLI 2.5.0 (`unshared` checks it was
 /// that one); a link to files isn't, and the error is said. So is an ended
-/// session, one of another service, or one the CLI can't read.
+/// session, one of another service, or one the CLI can't read: told by
+/// their words, since `session_of_another_service()` would note one for the
+/// work running now, which would end as that once the link was removed.
 fn link_to_unshare(
     listed: Result<Vec<ListedLink>, String>,
     link_id: u64,
@@ -6426,7 +6428,7 @@ fn link_to_unshare(
         Err(error)
             if folder == Some(true)
                 && error != SESSION_EXPIRED
-                && error != session_of_another_service()
+                && error != OTHER_SERVICE_NOW
                 && !crate::cli_schema::unreadable_session(&error) =>
         {
             Ok(true)
@@ -8755,8 +8757,8 @@ mod tests {
         assert_eq!(refused, Err(OTHER_SERVICE_NOW.to_string()));
     }
 
-    #[test]
-    fn sends_only_a_link_shares_lists_of_the_kind_shown() {
+    #[tokio::test]
+    async fn sends_only_a_link_shares_lists_of_the_kind_shown() {
         let listed = || Ok(listed_links(cli2_envelope("shares.json")));
         // Listed, of that kind (or of either, not known): sent, as what it is.
         assert_eq!(link_to_unshare(listed(), 401, Some(true)), Ok(true));
@@ -8785,24 +8787,33 @@ mod tests {
             failed().map(|_: Vec<ListedLink>| false)
         );
         assert!(link_to_unshare(failed(), 402, None).is_err());
-        // Nor anything while the session is in the way.
-        for session in [
-            SESSION_EXPIRED.to_string(),
-            session_of_another_service(),
-            crate::cli_schema::CliError {
-                code: "config".into(),
-                message: "the session is kept in the system's keychain, but the keychain \
-                          refused it"
-                    .into(),
-                ..Default::default()
+        // Within the window's service, as `unshare_link` asks: the folder's
+        // link is sent there too, and nothing while the session is in the
+        // way (another service's is said there as an ended one).
+        let (_, other_service) = cli::for_service(Service::O2, async {
+            assert_eq!(link_to_unshare(failed(), 401, Some(true)), Ok(true));
+            for session in [
+                SESSION_EXPIRED.to_string(),
+                OTHER_SERVICE_NOW.to_string(),
+                crate::cli_schema::CliError {
+                    code: "config".into(),
+                    message: "the session is kept in the system's keychain, but the keychain \
+                              refused it"
+                        .into(),
+                    ..Default::default()
+                }
+                .message_for_app(),
+            ] {
+                assert_eq!(
+                    link_to_unshare(Err(session.clone()), 401, Some(true)),
+                    Err(session)
+                );
             }
-            .message_for_app(),
-        ] {
-            assert_eq!(
-                link_to_unshare(Err(session.clone()), 401, Some(true)),
-                Err(session)
-            );
-        }
+        })
+        .await;
+        // None of it took the session for another service's: the work would
+        // end as that, after the link was removed.
+        assert!(!other_service);
     }
 
     #[test]
