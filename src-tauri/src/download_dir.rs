@@ -336,13 +336,15 @@ pub async fn join_app_parts(manifest_path: &Path) -> Result<bool, String> {
         .map_err(|e| format!("no se puede leer el manifiesto: {e}"))?;
     let manifest: ChunkManifest =
         serde_json::from_slice(&raw).map_err(|e| format!("manifiesto no válido: {e}"))?;
-    // Only plain names next to the manifest: a manifest from the cloud
-    // mustn't make the app read or write anywhere else.
-    let plain =
-        |name: &str| !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']);
+    // Only the file's own parts, next to the manifest (`name.o2part.NNN`):
+    // a manifest from the cloud mustn't make the app read or write anywhere
+    // else, nor remove as a part another file of the folder, the file
+    // itself or the manifest.
+    let own_part =
+        |name: &str| transfer::split_part_name(name).is_some_and(|(of, _)| of == base);
     if manifest.name != base
         || manifest.parts.is_empty()
-        || !manifest.parts.iter().all(|p| plain(&p.name))
+        || !manifest.parts.iter().all(|p| own_part(&p.name))
     {
         return Err("manifiesto no válido".into());
     }
@@ -703,6 +705,42 @@ mod tests {
             join_app_parts(&manifest).await,
             Err("manifiesto no válido".into())
         );
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_manifest_names_only_its_files_own_parts() {
+        let dir = std::env::temp_dir().join(format!("o2-join-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // The file is there whole, so what the manifest lists would go as
+        // its leftover parts: another file of the folder, another file's
+        // part, the file itself, the manifest. All refused, and still there.
+        for listed in [
+            "notas.txt",
+            "otro.bin.o2part.001",
+            "a.bin",
+            "a.bin.o2manifest.json",
+            "a.bin.o2part.x",
+        ] {
+            let manifest = manifest_for(&dir, "a.bin", &[b"1234"]);
+            std::fs::write(dir.join("a.bin"), b"1234").unwrap();
+            std::fs::write(dir.join("notas.txt"), b"mine").unwrap();
+            std::fs::write(dir.join("otro.bin.o2part.001"), b"1234").unwrap();
+            std::fs::write(dir.join("a.bin.o2part.x"), b"1234").unwrap();
+            let mut m: ChunkManifest =
+                serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+            m.parts[0].name = listed.into();
+            std::fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+            assert_eq!(
+                join_app_parts(&manifest).await,
+                Err("manifiesto no válido".into()),
+                "{listed}"
+            );
+            assert!(dir.join(listed).exists(), "{listed}");
+            assert!(dir.join("a.bin").exists() && manifest.exists(), "{listed}");
+        }
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
