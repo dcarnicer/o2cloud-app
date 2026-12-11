@@ -1915,9 +1915,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_task_spawned_by_work_for_a_service_is_for_it_too() {
+    async fn only_a_task_spawned_for_the_works_service_is_for_it() {
         let ((seen, other), outer) = for_service(Service::Movistar, async {
             let service = run_service();
+            // Spawned as it is, a task is for no service: `spawned_for` is
+            // what makes it the work's.
+            let bare = tokio::spawn(async { run_service() });
+            assert_eq!(bare.await.unwrap(), None);
             let task = tokio::spawn(async move {
                 spawned_for(service, async {
                     // What its CLI runs say, and a refusal of the session.
@@ -2187,14 +2191,14 @@ mod tests {
         assert!(on_the_list);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn uses_one_universal_cli_on_macos() {
-        #[cfg(target_os = "macos")]
         assert_eq!(bundled_dir(), "macos");
     }
 
     #[test]
-    fn requires_cli_2_5_0() {
+    fn requires_cli_2_6_0() {
         assert!(!version_supported("0.12.0"));
         assert!(!version_supported("not-a-version"));
         // 1.x writes schema 1, and can't read a session a 2.x moved.
