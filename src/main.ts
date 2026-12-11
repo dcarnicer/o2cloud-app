@@ -17,6 +17,7 @@ import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { afterFailure } from "./player";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
+import { transferVerb } from "./activity";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
@@ -7073,13 +7074,16 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
   }
   const bytes = item.bytes_total > 0;
   const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${plural(item.total, "archivo", "archivos")}`;
+  // Counted in files, a transfer says which it is; the duplicate check
+  // counts them too, and says what it is looking at (its message).
+  const verb = transferVerb(item.kind);
   let meta: string;
   if (sending(item) && bytes) {
     meta = [up ? "Subiendo" : "Descargando", amount, rate > 0 && left > 0 ? `${formatSize(rate)}/s` : ""]
       .filter(Boolean)
       .join(" · ");
-  } else if (!bytes && item.total > 0 && item.phase !== "scan") {
-    meta = `${up ? "Subiendo" : "Descargando"} · ${amount}`;
+  } else if (verb && !bytes && item.total > 0 && item.phase !== "scan") {
+    meta = `${verb} · ${amount}`;
   } else if (item.phase === "starting") {
     meta = "Empezando…";
   } else {
