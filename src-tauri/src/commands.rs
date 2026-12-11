@@ -5083,8 +5083,6 @@ async fn upload_zip_job(
             ..Outcome::default()
         })
     };
-    // The links the zip leaves out, for its row to say.
-    let mut links = 0;
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let row = {
         let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
@@ -5123,7 +5121,8 @@ async fn upload_zip_job(
         Ok(planned) => planned,
         Err(err) => return missing().ok_or(err),
     };
-    links = plan.links;
+    // The links the zip leaves out, for its row to say.
+    let links = plan.links;
     if !reuse {
         // One of the folder as it was: its room is for the new one.
         let _ = std::fs::remove_file(&zip_path);

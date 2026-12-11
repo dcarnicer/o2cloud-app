@@ -241,6 +241,7 @@ impl Job {
         self.service.unwrap_or_default()
     }
 
+    #[cfg(test)]
     fn finished(&self) -> bool {
         matches!(self.state, JobState::Done | JobState::Failed)
     }
