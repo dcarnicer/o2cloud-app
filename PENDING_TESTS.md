@@ -2088,6 +2088,14 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
       si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.», y
       con Movistar Cloud elegido, lo mismo con «Movistar».
 
+**Publicación**
+
+- [x] Publicada el 11 dic: el `latest.json` público da la 1.2.0; borrador verificado
+      (13 archivos con sus sumas, CLI 2.6.0 universal firmado con el certificado de la
+      app como el anterior, `.deb` `cumulo` que reemplaza a `o2-cloud`).
+- [ ] Con la release: actualizar desde la app (en el Mac del dueño, desde la 1.0.1): la
+      sesión sigue, y anotar si macOS pide la contraseña del llavero por el CLI nuevo.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

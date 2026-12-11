@@ -1,6 +1,6 @@
 # Roadmap
 
-## Próxima: Cúmulo 1.2.0 (en preparación)
+## Ahora: Cúmulo 1.2.0, publicada (11 dic 2026)
 
 Lo nuevo viene casi todo de la
 [PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4) de Daniel Pérez
@@ -55,7 +55,7 @@ diseño de Cúmulo, con su crédito en cada commit
   tocar la app y seguía listando. No puede con el Mac dormido o la app cerrada.
   El diálogo de entrar ya no dice que la sesión dura 24 horas.
 
-## Ahora: Cúmulo 1.1.0, publicada (9 dic 2026)
+## Cúmulo 1.1.0, publicada (9 dic 2026)
 
 - **CLI 2.3.0**, exigido e incluido (el mínimo es siempre el último CLI).
 - **Movistar Cloud, en pruebas (experimental):** el diálogo de inicio de sesión
