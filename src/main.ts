@@ -1937,7 +1937,7 @@ function announce(text: string) {
   window.setTimeout(() => (region.textContent = text), 50);
 }
 
-/** How many items Papelera has, for the sidebar. */
+/** How many items Papelera has, for the sidebar and Inicio's card. */
 let trashCountSeq = 0;
 async function refreshTrashCount() {
   if (!state.session?.logged_in) return;
@@ -1947,6 +1947,7 @@ async function refreshTrashCount() {
     if (seq !== trashCountSeq) return;
     trashCount = listing.items.length;
     renderPlaces();
+    if (currentCrumb().virtual === HOME.virtual) renderHomeCards();
   } catch {
     // The sidebar shows no count.
   }
