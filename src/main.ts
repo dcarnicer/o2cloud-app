@@ -7111,6 +7111,15 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
         busy: askingConflicts.has(job.id),
         run: () => {
           if (askingConflicts.has(job.id)) return;
+          // Its account is the other service's (askPendingConflicts).
+          if (jobService(job) !== currentService) {
+            toast(
+              `«${name}» es de ${serviceName(jobService(job))}, y la sesión es de ${serviceName()}: podrás elegir con una sesión de ${serviceName(jobService(job))}.`,
+              "info",
+              8000,
+            );
+            return;
+          }
           answerConflicts([job]);
           // Answered, the row moves to «Terminadas»: when the dialog gives
           // the focus back to «Elegir…», it is no longer there.
@@ -8552,6 +8561,10 @@ function askPendingConflicts() {
   const groups = new Map<string, QueueJob[]>();
   for (const job of queueJobs.values()) {
     if (!job.conflicts?.length || askingConflicts.has(job.id) || !isUploadSpec(job.spec)) continue;
+    // Another service's account: asked with a session there. What is
+    // uploaded again goes to the account on screen (addJobs), and its
+    // folder's ID is of the other one.
+    if (jobService(job) !== currentService) continue;
     const key = `${job.spec.folder_id ?? ""}|${job.spec.folder_path}`;
     if (busy.has(key)) continue;
     groups.set(key, [...(groups.get(key) ?? []), job]);
@@ -8569,6 +8582,10 @@ function answerConflicts(jobs: QueueJob[]) {
     try {
       const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
       const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      // The session turned out to be the other service's meanwhile (the
+      // first status, after a login there from outside): they are asked
+      // again with a session of theirs.
+      if (jobs.some((job) => jobService(job) !== currentService)) return;
       // A folder that went as a .zip goes again as one.
       const zips = new Set(conflicts.filter((conflict) => conflict.zip).map((conflict) => conflict.local));
       if (overwrite.length) {
