@@ -670,6 +670,28 @@ fn parse_version(raw: &str) -> Option<String> {
 /// or `system`).
 type FoundCli = (PathBuf, String, String);
 
+/// The CLIs of `candidates` that exist and answer `--version`.
+fn probe(candidates: Vec<(PathBuf, String)>) -> Vec<FoundCli> {
+    candidates
+        .into_iter()
+        .filter(|(path, _)| path.is_file())
+        .filter_map(|(path, source)| version_of(&path).map(|version| (path, version, source)))
+        .collect()
+}
+
+/// Where a CLI the user installed may be.
+fn system_candidates() -> Vec<(PathBuf, String)> {
+    let mut candidates = Vec::new();
+    if let Ok(path) = which::which("o2cloud") {
+        candidates.push((path, "system".into()));
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push((home.join(".local/bin").join(exe_name()), "system".into()));
+        candidates.push((home.join(".cargo/bin").join(exe_name()), "system".into()));
+    }
+    candidates
+}
+
 fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
 
@@ -690,19 +712,14 @@ fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
         candidates.push((bundled, "bundled".into()));
     }
 
-    if let Ok(path) = which::which("o2cloud") {
-        candidates.push((path, "system".into()));
+    // What the app controls (or the user chose with `O2CLOUD_CLI`) is run
+    // first. A CLI found on the system (PATH, ~/.local/bin, ~/.cargo/bin) is
+    // run only if none of those works: the app doesn't execute whatever
+    // `o2cloud` lies around at every start, and starts faster.
+    let mut found = probe(candidates);
+    if !found.iter().any(|c| version_supported(&c.1)) {
+        found.extend(probe(system_candidates()));
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push((home.join(".local/bin").join(exe_name()), "system".into()));
-        candidates.push((home.join(".cargo/bin").join(exe_name()), "system".into()));
-    }
-
-    let found: Vec<FoundCli> = candidates
-        .into_iter()
-        .filter(|(path, _)| path.is_file())
-        .filter_map(|(path, source)| version_of(&path).map(|version| (path, version, source)))
-        .collect();
 
     choose_cli(&found).ok_or_else(|| "No se ha encontrado el CLI de O2 Cloud. Instálalo con `cargo install o2cloud-cli` o descarga un binario desde GitHub.".into())
 }
@@ -1124,6 +1141,64 @@ fn signal(pid: u32, signal: libc::c_int) {
     }
 }
 
+/// Windows: every CLI process goes into one job that kills its members
+/// when it closes. The job's only handle is this process's, so the CLIs
+/// die with the app even if it is killed or crashes (`stop_children` only
+/// runs on a normal quit); the queue starts their jobs again on the next
+/// launch. macOS and Linux have no such tie, so there only a normal quit
+/// stops them.
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::RawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+
+    /// The job's handle (an integer so the cell is `Sync`); never closed,
+    /// so it closes when the app's process ends. 0: it couldn't be made.
+    static JOB: OnceLock<usize> = OnceLock::new();
+
+    fn create() -> usize {
+        // SAFETY: plain Win32 calls; `info` is zeroed, as the API expects,
+        // and outlives the call that reads it.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return 0;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if set == 0 {
+                return 0;
+            }
+            job as usize
+        }
+    }
+
+    /// Put the process into the job. Best effort: without it the CLI still
+    /// stops on a normal quit.
+    pub fn assign(process: RawHandle) {
+        let job = *JOB.get_or_init(create);
+        if job != 0 {
+            // SAFETY: both handles are valid; the process one is the
+            // child's, held by its `tokio::process::Child`.
+            unsafe {
+                AssignProcessToJobObject(job as HANDLE, process as HANDLE);
+            }
+        }
+    }
+}
+
 /// A CLI process while its run lasts, noted in `CHILDREN`. A run dropped
 /// before its process ended (its queue job was paused or removed) asks it
 /// to stop as a user's cancel does: SIGTERM, so a 2.x CLI ends its output
@@ -1146,6 +1221,10 @@ impl Running {
         let child = cmd
             .spawn()
             .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?;
+        #[cfg(windows)]
+        if let Some(handle) = child.raw_handle() {
+            job::assign(handle);
+        }
         let pid = child.id();
         children.extend(pid);
         Ok(Self {
@@ -2190,6 +2269,25 @@ mod tests {
                 "{\"schema\":2}"
             ]
         );
+    }
+
+    /// Only the candidates given are run: a missing file isn't, and one that
+    /// answers `--version` is found with the source it came with.
+    #[cfg(unix)]
+    #[test]
+    fn probes_only_the_candidates_it_is_given() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake-cli");
+        std::fs::write(&fake, "#!/bin/sh\necho 'o2cloud 9.9.9'\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let found = probe(vec![
+            (dir.join("missing"), "bundled".into()),
+            (fake.clone(), "managed".into()),
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, vec![(fake, "9.9.9".to_string(), "managed".to_string())]);
     }
 
     #[test]
