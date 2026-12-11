@@ -1442,6 +1442,11 @@ async function refreshQuota() {
       .join(" · ");
   } catch {
     box.classList.add("hidden");
+    // Inicio's cards say so, unless they have what it said before.
+    if (!homeState.quota) {
+      homeState.quota = null;
+      if (currentCrumb().virtual === HOME.virtual) renderHome();
+    }
   }
 }
 
@@ -4697,8 +4702,9 @@ function renderCards() {
 // its place.
 
 const homeState = {
-  /** The space, as `get_quota` said it last (Espacio and Papelera). */
-  quota: null as StorageSpace | null,
+  /** The space, as `get_quota` said it last (Espacio and Papelera):
+   * undefined until it does; null if it couldn't. */
+  quota: undefined as StorageSpace | null | undefined,
   /** What `du` said of the folders: undefined until it does; null if it
    * couldn't (`foldersError`). */
   folders: undefined as FolderLimit | null | undefined,
@@ -4771,8 +4777,14 @@ function renderHomeCards() {
   const percent = quota && limited ? (quota.used / quota.quota) * 100 : null;
   setHomeCard(
     "space",
-    quota ? formatSize(quota.used) : null,
-    quota ? (limited ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado` : "Sin límite de espacio") : "",
+    quota === undefined ? null : quota ? formatSize(quota.used) : "—",
+    !quota
+      ? quota === null
+        ? "No se ha podido leer."
+        : ""
+      : limited
+        ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado`
+        : "Sin límite de espacio",
     percent,
   );
 
@@ -4803,10 +4815,22 @@ function renderHomeCards() {
 
   const items = trashCount;
   const trashed = quota?.softdeleted ?? 0;
+  // The space couldn't be read: Papelera says what its count does or,
+  // without that either, that it couldn't.
+  const unread = quota === null && items == null;
+  const known = quota !== undefined && !unread;
   setHomeCard(
     "trash",
-    quota ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : null,
-    quota ? (trashed && items ? plural(items, "elemento", "elementos") : trashed || items ? "" : "Nada que vaciar") : "",
+    known ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : unread ? "—" : null,
+    known
+      ? trashed && items
+        ? plural(items, "elemento", "elementos")
+        : trashed || items
+          ? ""
+          : "Nada que vaciar"
+      : unread
+        ? "No se ha podido leer."
+        : "",
   );
 }
 
