@@ -4699,7 +4699,8 @@ impl Drop for ZipRun {
 /// «Subir como .zip»: the app zips the folder (`zipper`) into its cache,
 /// keeps the zip until it's in O2, and uploads it as any file: a big one
 /// goes in parts and resumes after O2's 504s. The zip comes out the same
-/// if made again, so a cut upload carries on even then.
+/// if made again, so a cut upload carries on even then. The zip kept is
+/// sent again only while the folder is as it was when it was made.
 #[allow(clippy::too_many_arguments)]
 async fn upload_zip_job(
     app: &AppHandle,
@@ -4722,36 +4723,47 @@ async fn upload_zip_job(
             ..Outcome::default()
         })
     };
-    if !zip_path.exists() {
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        let row = {
-            let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
-            move |done: u64, total: u64, message: String| {
-                transfer::emit(
-                    &app,
-                    TransferProgress {
-                        id: id.clone(),
-                        kind: "upload".into(),
-                        name: name.clone(),
-                        phase: "upload".into(),
-                        current: 0,
-                        total: 1,
-                        bytes_done: done,
-                        bytes_total: total,
-                        message,
-                    },
-                )
-            }
-        };
-        row(0, 0, "Preparando el .zip…".into());
-        let source = dir.to_path_buf();
-        let plan = match tokio::task::spawn_blocking(move || zipper::plan(&source))
-            .await
-            .map_err(|e| e.to_string())?
-        {
-            Ok(plan) => plan,
-            Err(err) => return missing().ok_or(err),
-        };
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let row = {
+        let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
+        move |done: u64, total: u64, message: String| {
+            transfer::emit(
+                &app,
+                TransferProgress {
+                    id: id.clone(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: "upload".into(),
+                    current: 0,
+                    total: 1,
+                    bytes_done: done,
+                    bytes_total: total,
+                    message,
+                },
+            )
+        }
+    };
+    row(0, 0, "Preparando el .zip…".into());
+    // The folder is read every time. A zip kept from an earlier try (the
+    // job failed and is retried, or asks to overwrite) is sent as it is only
+    // while it is still the folder's (`zipper::made_from`): the folder may
+    // have changed since, days ago by now.
+    let (source, kept) = (dir.to_path_buf(), zip_path.clone());
+    let planned = tokio::task::spawn_blocking(move || {
+        zipper::plan(&source).map(|plan| {
+            let reuse = zipper::made_from(&plan, &kept);
+            (plan, reuse)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let (plan, reuse) = match planned {
+        Ok(planned) => planned,
+        Err(err) => return missing().ok_or(err),
+    };
+    if !reuse {
+        // One of the folder as it was: its room is for the new one.
+        let _ = std::fs::remove_file(&zip_path);
         // The zip is made on this disk, about as big as the folder.
         const MARGIN: u64 = 512 * 1024 * 1024;
         if let Some(free) = zipper::free_space(&work)
