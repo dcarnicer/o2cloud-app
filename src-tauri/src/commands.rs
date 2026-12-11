@@ -4327,7 +4327,12 @@ async fn download_file(
     } else {
         transfer::download_normal(app, &cli_path, id, size, &dest, &transfer_id, &name).await
     };
-    if let Err(err) = &result {
+    // Not for a session that ended or that the CLI can't read: the job goes
+    // back to wait (`stopped_job`), and its row isn't a failed one.
+    if let Err(err) = &result
+        && err != SESSION_EXPIRED
+        && !crate::cli_schema::unreadable_session(err)
+    {
         transfer::emit_failed(app, &transfer_id, "download", &name, err);
     }
     result
