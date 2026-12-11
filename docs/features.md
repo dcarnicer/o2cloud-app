@@ -254,8 +254,9 @@ and folders onto the window.
   the parts O2 has. The zip comes out the same if made again (entries in order
   with their files' dates, and the zip dated as the newest file), so the CLI
   takes it for the same file and resumes even then. It's deleted once
-  uploaded, or when its job is removed; a light request every 5 minutes keeps
-  the O2 session alive while it's made.
+  uploaded, or when its job is removed (unless another job of the queue zips
+  the same folder); a light request every 5 minutes keeps the O2 session alive
+  while it's made.
 - **«Sincronizar carpeta…»** puts a local folder into the folder shown, as the
   CLI's `upload-dir --update` does it: new files go up, changed ones (another
   size, or newer on the disk) replace O2's copy, which goes to the trash, and

@@ -4851,16 +4851,43 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-/// The zip a job made, gone with the job (removed, or cleared after
-/// failing): nothing will upload it.
+/// The zip a job made, gone with the job (removed, or cleared): nothing
+/// will upload it. Unless another job zips that folder too
+/// (`local_work_shared`): the zip is the folder's, one for them all.
 fn forget_zip(app: &AppHandle, job: &crate::queue::Job) {
     if let crate::queue::JobSpec::UploadPath {
         path, zip: true, ..
     } = &job.spec
+        && !local_work_shared(&app.state::<AppState>().queue.view().jobs, job)
         && let Ok(work) = zip_work_dir(app, Path::new(path))
     {
         let _ = std::fs::remove_dir_all(work);
     }
+}
+
+/// Whether another job of `jobs`, not done, has on this disk what `gone`
+/// (taken out of the queue) had there: the zip of the same local folder
+/// (`zip_work_dir`), or what a download to the same file has received
+/// (`transfer::partial_path`). It stays then: that job may be making,
+/// sending or receiving it right now, or will carry on from it.
+fn local_work_shared(jobs: &[crate::queue::Job], gone: &crate::queue::Job) -> bool {
+    use crate::queue::{JobSpec, JobState};
+    jobs.iter()
+        .filter(|job| job.id != gone.id && job.state != JobState::Done)
+        .any(|job| match (&job.spec, &gone.spec) {
+            (
+                JobSpec::UploadPath {
+                    path, zip: true, ..
+                },
+                JobSpec::UploadPath {
+                    path: gone,
+                    zip: true,
+                    ..
+                },
+            ) => path == gone,
+            (JobSpec::Download { args }, JobSpec::Download { args: gone }) => args.dest == gone.dest,
+            _ => false,
+        })
 }
 
 fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
@@ -5252,14 +5279,20 @@ pub async fn queue_remove(
     let Some(job) = state.queue.remove(&app, &id) else {
         return Ok(cleanup);
     };
-    // What a stopped download had received goes too.
-    if let crate::queue::JobSpec::Download { args } = &job.spec {
+    // What a stopped download had received goes too. One that ended well
+    // left nothing: what is there by now is another download's, to the same
+    // file, as is what such a download still in the queue shares with it.
+    if let crate::queue::JobSpec::Download { args } = &job.spec
+        && job.state != crate::queue::JobState::Done
+    {
         let partial = transfer::partial_path(Path::new(&args.dest));
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
-        // And the CLI's mark of a download to resume, next to it.
-        let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
-        let _ = tokio::fs::remove_file(partial).await;
+        if !local_work_shared(&state.queue.view().jobs, &job) {
+            // And the CLI's mark of a download to resume, next to it.
+            let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
+            let _ = tokio::fs::remove_file(partial).await;
+        }
     }
     forget_zip(&app, &job);
     clean_up_partial(&app, &job, &mut cleanup).await;
@@ -10129,6 +10162,71 @@ mod tests {
             serde_json::to_value(Cleanup::default()).unwrap(),
             serde_json::json!({"trashed": 0, "kept": 0})
         );
+    }
+
+    #[test]
+    fn a_removed_job_leaves_what_another_job_has_on_the_disk() {
+        use crate::queue::{Job, JobSpec, JobState};
+        let job = |id: &str, spec: &str, state: JobState| {
+            let spec: JobSpec = serde_json::from_str(spec).unwrap();
+            let mut job = Job::new(id.into(), spec, id.into(), 0, None);
+            job.state = state;
+            job
+        };
+        let zip = |id: &str, path: &str, to: u64, state: JobState| {
+            job(
+                id,
+                &format!(
+                    r#"{{"kind":"upload_path","path":"{path}","folder_id":{to},"folder_path":"/F","zip":true}}"#
+                ),
+                state,
+            )
+        };
+        // A folder's zip is one, wherever it goes: removing (or clearing)
+        // one of its jobs leaves it while another is making or sending it,
+        // or may be retried.
+        let gone = zip("a", "/disk/Documentos", 1, JobState::Done);
+        for state in [JobState::Running, JobState::Queued, JobState::Waiting, JobState::Failed] {
+            let other = zip("b", "/disk/Documentos", 2, state);
+            assert!(local_work_shared(&[other], &gone), "{state:?}");
+        }
+        // Not for one that is done, for another folder's, for a plain
+        // upload of that folder, nor for itself.
+        assert!(!local_work_shared(
+            &[
+                zip("b", "/disk/Documentos", 2, JobState::Done),
+                zip("c", "/disk/Fotos", 1, JobState::Queued),
+                job(
+                    "d",
+                    r#"{"kind":"upload_path","path":"/disk/Documentos","folder_id":1,"folder_path":"/F"}"#,
+                    JobState::Queued,
+                ),
+                gone.clone(),
+            ],
+            &gone
+        ));
+        // A download to the same file: what it has received is its own.
+        let download = |id: &str, dest: &str, state: JobState| {
+            job(
+                id,
+                &format!(
+                    r#"{{"kind":"download","args":{{"id":1,"name":"a.bin","dest":"{dest}","chunked":false}}}}"#
+                ),
+                state,
+            )
+        };
+        let gone = download("a", "/disk/a.bin", JobState::Failed);
+        assert!(local_work_shared(
+            &[download("b", "/disk/a.bin", JobState::Running)],
+            &gone
+        ));
+        assert!(!local_work_shared(
+            &[
+                download("b", "/disk/a.bin", JobState::Done),
+                download("c", "/disk/b.bin", JobState::Running),
+            ],
+            &gone
+        ));
     }
 
     #[test]
