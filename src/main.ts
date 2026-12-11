@@ -14,6 +14,7 @@ import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { afterFailure } from "./player";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { shareKey, trashKey } from "./row-keys";
@@ -5595,6 +5596,9 @@ let trackIndex = -1;
 /** The song whose link was asked for again (once per song, until it
  * plays), in case it had expired. */
 let retriedTrackId: number | null = null;
+/** How many songs have failed one after another, none playing in between
+ * (`afterFailure`). */
+let failedInARow = 0;
 
 function inMusic(): boolean {
   // All the songs, or one of Música's folders or albums.
@@ -5756,6 +5760,7 @@ function bindPlayer() {
   audio.addEventListener("play", updatePlayButton);
   audio.addEventListener("playing", () => {
     retriedTrackId = null;
+    failedInARow = 0;
   });
   audio.addEventListener("pause", updatePlayButton);
   audio.addEventListener("ended", () => playTrack(trackIndex + 1));
@@ -5781,15 +5786,30 @@ function bindPlayer() {
       const fresh = await loadTracks(source);
       // Another song was chosen meanwhile: leave it.
       if (trackSource !== source || audio.getAttribute("src") !== failed.url) return;
-      if (fresh.length) {
-        tracks = fresh;
-        const again = tracks.findIndex((t) => t.id === failed.id);
-        if (again >= 0) return playTrack(again);
+      if (!fresh.length) {
+        // No links to be had (no network, the session ended), as it has
+        // just said: the next song would fail the same. It stops here, and
+        // asks again the next time.
+        retriedTrackId = null;
+        return;
       }
+      tracks = fresh;
+      const again = tracks.findIndex((t) => t.id === failed.id);
+      if (again >= 0) return playTrack(again);
     }
-    toast(`No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`, "error");
-    // On with the next one, unless it is the only one.
-    if (tracks.length > 1) playTrack(trackIndex + 1);
+    failedInARow += 1;
+    const after = afterFailure(failedInARow, tracks.length);
+    toast(
+      after === "none"
+        ? "No se pudo reproducir ninguna canción."
+        : `No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`,
+      "error",
+    );
+    // On with the next one, until they have all failed in turn (or it is
+    // the only one): it stops there, and the next try asks for the links
+    // again.
+    if (after === "next") playTrack(trackIndex + 1);
+    else retriedTrackId = null;
   });
   seek.addEventListener("input", () => {
     seeking = true;
