@@ -1210,8 +1210,8 @@ async fn sha256_split_file(
 /// A logical file is a normal object, the app's chunk group or a CLI split.
 pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<String>) {
     let mut warnings = Vec::new();
-    let mut old_manifests: HashMap<String, RemoteFile> = HashMap::new();
-    let mut old_parts: HashMap<String, Vec<RemoteFile>> = HashMap::new();
+    let mut old_manifests: HashMap<(String, String), RemoteFile> = HashMap::new();
+    let mut old_parts: HashMap<(String, String), Vec<RemoteFile>> = HashMap::new();
     let mut cli_manifests: HashMap<(String, String), RemoteFile> = HashMap::new();
     let mut cli_candidates: HashMap<(String, String), Vec<(u64, RemoteFile)>> = HashMap::new();
     let mut normals: Vec<RemoteFile> = Vec::new();
@@ -1220,11 +1220,11 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
     for file in files {
         let folder = remote_parent(file.path.as_deref());
         if let Some(base) = file.name.strip_suffix(".o2manifest.json") {
-            old_manifests.insert(base.to_string(), file);
+            old_manifests.insert((folder, base.to_string()), file);
         } else if let Some(base) = file.name.strip_suffix(".o2split.json") {
             cli_manifests.insert((folder, base.to_string()), file);
         } else if let Some((base, _)) = split_part_name(&file.name) {
-            old_parts.entry(base).or_default().push(file);
+            old_parts.entry((folder, base)).or_default().push(file);
         } else if let Some((base, number)) = cli_part_name(&file.name) {
             cli_candidates
                 .entry((folder, base))
@@ -1336,9 +1336,9 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
     }
 
     // The app's own chunks: `name.o2part.001`, … + `name.o2manifest.json`.
-    for (base, mut chunk_files) in old_parts {
+    for ((folder, base), mut chunk_files) in old_parts {
         chunk_files.sort_by(|a, b| a.name.cmp(&b.name));
-        let manifest = old_manifests.remove(&base);
+        let manifest = old_manifests.remove(&(folder, base.clone()));
         let total: u64 = chunk_files.iter().map(|f| f.size.unwrap_or(0)).sum();
         let refs: Vec<PartRef> = chunk_files
             .iter()
@@ -1370,7 +1370,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
         });
     }
 
-    for (base, manifest) in old_manifests {
+    for ((_folder, base), manifest) in old_manifests {
         warnings.push(format!(
             "'{base}' tiene manifiesto pero no se han encontrado sus fragmentos."
         ));
@@ -4283,6 +4283,34 @@ mod tests {
         assert!(warnings.is_empty());
         assert_eq!(logical.len(), 2);
         assert!(logical.iter().all(|file| !file.cli_split));
+    }
+
+    #[test]
+    fn does_not_group_old_parts_across_folders() {
+        // A listing of the whole account: the same name in two folders.
+        let files = vec![
+            file_at(1, "movie.mkv.o2part.001", 100, "/A/movie.mkv.o2part.001"),
+            file_at(2, "movie.mkv.o2part.002", 50, "/A/movie.mkv.o2part.002"),
+            file_at(3, "movie.mkv.o2manifest.json", 200, "/A/movie.mkv.o2manifest.json"),
+            file_at(4, "movie.mkv.o2part.001", 70, "/B/movie.mkv.o2part.001"),
+            file_at(5, "movie.mkv.o2manifest.json", 200, "/B/movie.mkv.o2manifest.json"),
+        ];
+        let (logical, warnings) = group_logical_files(files);
+        assert!(warnings.is_empty());
+        // Each with its own parts and its own manifest.
+        let mut seen: Vec<(u64, Option<u64>, Vec<u64>)> = logical
+            .iter()
+            .map(|file| {
+                let parts = file.parts.iter().map(|part| part.id).collect();
+                (file.size, file.manifest_id, parts)
+            })
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            [(70, Some(5), vec![4]), (150, Some(3), vec![1, 2])]
+        );
+        assert!(logical.iter().all(|file| file.name == "movie.mkv"));
     }
 
     #[test]
