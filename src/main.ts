@@ -19,6 +19,7 @@ import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import { forgetMoved, forgetRemoved, forgetRestored, rememberRemoved, removedNow, type Removals } from "./removals";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -8852,16 +8853,15 @@ let listingView = "";
 
 /** How long a local change is trusted while O2's listing catches up. */
 const MUTATION_GRACE_MS = 60_000;
-/** A delete can wait for several whole-account CLI listings. */
-const REMOVAL_GRACE_MS = 5 * 60_000;
 
 /** Folders created here but not yet present in O2's listing, by view. */
 const pendingFolderAdds = new Map<
   string,
   Map<number, { folder: RemoteFolder; until: number }>
 >();
-/** Entries deleted here but possibly still present in O2's listing, by view. */
-const pendingRemovals = new Map<string, { keys: Set<string>; until: number }>();
+/** Entries deleted here but possibly still present in O2's listing, by
+ * view, each for its own grace time (removals.ts). */
+const pendingRemovals: Removals = new Map();
 
 function rememberFolderAdd(view: string, folder: RemoteFolder) {
   let folders = pendingFolderAdds.get(view);
@@ -8876,21 +8876,12 @@ function rememberFolderAdd(view: string, folder: RemoteFolder) {
 }
 
 function rememberRemovals(view: string, keys: Set<string>) {
-  let pending = pendingRemovals.get(view);
-  if (!pending) {
-    pending = { keys: new Set(), until: 0 };
-    pendingRemovals.set(view, pending);
-  }
-  for (const key of keys) pending.keys.add(key);
-  pending.until = Date.now() + REMOVAL_GRACE_MS;
+  rememberRemoved(pendingRemovals, view, keys, Date.now());
 }
 
 /** Undo an optimistic removal when O2 rejects the delete. */
 function forgetRemovals(view: string, keys: Set<string>) {
-  const pending = pendingRemovals.get(view);
-  if (!pending) return;
-  for (const key of keys) pending.keys.delete(key);
-  if (pending.keys.size === 0) pendingRemovals.delete(view);
+  forgetRemoved(pendingRemovals, view, keys);
 }
 
 /**
@@ -8917,18 +8908,14 @@ function applyPendingMutations(view: string, listing: LogicalListing): LogicalLi
     if (adds.size === 0) pendingFolderAdds.delete(view);
   }
 
-  const removals = pendingRemovals.get(view);
-  if (removals) {
-    if (removals.until <= now) {
-      pendingRemovals.delete(view);
-    } else {
-      listing.folders = listing.folders.filter(
-        (folder) => !removals.keys.has(`folder:${folder.id}`),
-      );
-      listing.files = listing.files.filter(
-        (file) => !removals.keys.has(fileKey(file)),
-      );
-    }
+  const removed = removedNow(pendingRemovals, view, now);
+  if (removed.size) {
+    listing.folders = listing.folders.filter(
+      (folder) => !removed.has(`folder:${folder.id}`),
+    );
+    listing.files = listing.files.filter(
+      (file) => !removed.has(fileKey(file)),
+    );
   }
 
   return listing;
@@ -11236,6 +11223,9 @@ async function submitMove() {
       to: target.id,
       service: currentService,
     });
+    // Where they are now shows them: moved out of a folder by mistake and
+    // back, that folder was still hiding them, as gone from it.
+    forgetMoved(pendingRemovals, keys, view);
     // A folder O2 won't move whole goes in parts, as a job of the queue:
     // its row in Actividad says how it goes, and its pins move once it's over.
     const inParts = new Set((moved?.in_parts ?? []).map((part) => part.id));
@@ -11567,8 +11557,10 @@ async function restoreTrash(entries: TrashEntry[]) {
       service: currentService,
     });
     const message = reportTrashOutcome(outcome, "restaurado", "restaurados");
-    // They're back in their folders: list those afresh.
+    // They're back in their folders: list those afresh, and show them there
+    // (sent to the trash from here a moment ago, they were still hidden).
     freshNextListing = true;
+    forgetRestored(pendingRemovals, outcome.done);
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
   });
 }
