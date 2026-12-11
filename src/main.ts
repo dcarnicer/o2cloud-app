@@ -2217,6 +2217,9 @@ function activeSort(): { key: SortKey; dir: 1 | -1 } {
 
 function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
   const kind = tableKind();
+  // An album keeps its songs' order (by track number): its headers sort
+  // nothing, and the folders' order isn't theirs to change.
+  if (kind === "album") return;
   if (kind === "music") {
     viewSorts.music = sort;
     saveSort(MUSIC_SORT_STORAGE, sort);
