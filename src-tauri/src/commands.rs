@@ -5550,6 +5550,10 @@ where
     let mut tasks = JoinSet::new();
     let mut running = HashMap::new();
     let mut done = RmDone::default();
+    // Each batch runs, and is read, on a task of its own: for this work's
+    // service too, so the CLI refusing a session of another one is heard
+    // where its error is read, and told to this work.
+    let service = cli::run_service();
     for batch in rm_batches(&ids) {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             done.failed.extend(batch);
@@ -5564,18 +5568,24 @@ where
         let ids = batch.clone();
         let task = tasks.spawn(async move {
             let _permit = permit;
-            let left = rm_left(&ids, rm(rm_args(&ids)).await);
+            let (left, other_service) = cli::spawned_for(service, async move {
+                rm_left(&ids, rm(rm_args(&ids)).await)
+            })
+            .await;
             if left.session_ended {
                 ended.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            left
+            (left, other_service)
         });
         running.insert(task.id(), batch);
     }
     while let Some(joined) = tasks.join_next_with_id().await {
         match joined {
-            Ok((task, left)) => {
+            Ok((task, (left, other_service))) => {
                 running.remove(&task);
+                if other_service {
+                    cli::note_other_service();
+                }
                 done.failed.extend(left.failed);
                 done.session_ended |= left.session_ended;
                 // The ended session is said once, not by each batch.
@@ -5592,6 +5602,11 @@ where
                 errors.push(error.to_string());
             }
         }
+    }
+    // Said even if every file of the run that met it went, or failed for a
+    // reason of its own: what isn't tried after it is still there.
+    if done.session_ended && !errors.iter().any(|error| error == SESSION_EXPIRED) {
+        errors.push(SESSION_EXPIRED.into());
     }
     done
 }
@@ -5651,44 +5666,46 @@ async fn delete_entries_inner(
     ensure_session(app, cli_path).await?;
 
     let mut errors = Vec::new();
-    // Each batch runs on a task of its own: for this work's service too.
-    let service = cli::run_service();
-    let other_service = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Each batch runs on a task of its own, for this work's service
+    // (`rm_files`).
     let rm = {
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let other_service = other_service.clone();
         move |args: Vec<String>| {
             let app = app.clone();
             let cli_path = cli_path.clone();
-            let other_service = other_service.clone();
-            async move {
-                let (run, other) =
-                    cli::spawned_for(service, cli::run_envelope(&app, &cli_path, &args)).await;
-                if other {
-                    other_service.store(true, std::sync::atomic::Ordering::SeqCst);
-                }
-                run
-            }
+            async move { cli::run_envelope(&app, &cli_path, &args).await }
         }
     };
     let files_done = delete_files(&files, rm, &mut errors).await;
-    if other_service.load(std::sync::atomic::Ordering::SeqCst) {
-        cli::note_other_service();
-    }
     // Without a session the folders would fail the same way.
     if !files_done.session_ended {
-        for id in folders {
-            if let Err(err) = rm_folder(app, cli_path, id).await {
-                errors.push(err);
-            }
-        }
+        delete_folders(folders, |id| rm_folder(app, cli_path, id), &mut errors).await;
     }
 
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors.join("\n"))
+    }
+}
+
+/// The folders of a delete to the trash, one by one: `rm` takes one
+/// (`rm_folder`). Errors go to `errors`. Once the session has ended the
+/// rest aren't tried: they would fail the same way.
+async fn delete_folders<R, F>(folders: Vec<u64>, rm: R, errors: &mut Vec<String>)
+where
+    R: Fn(u64) -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    for id in folders {
+        if let Err(err) = rm(id).await {
+            let ended = err == SESSION_EXPIRED;
+            errors.push(err);
+            if ended {
+                break;
+            }
+        }
     }
 }
 
@@ -9408,6 +9425,69 @@ mod tests {
         assert_eq!(done.failed.len(), 700);
         // Said once.
         assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_is_said_though_every_file_sent_went() {
+        // The session ends after the last file of each run (exit 4, as
+        // `rm-batch-session-expired.json` with nothing left to go): the
+        // manifest isn't tried, nor would the folders be, so it is said.
+        let files = [to_delete(&[1, 2], Some(3))];
+        let (runs, rm) = fake_rm(|ids, _| {
+            let mut run = rm_output(ids, &[], false)?;
+            run.error = Some(CliError {
+                code: "session_expired".into(),
+                message: "Session expired".into(),
+                exit_code: Some(4),
+                ..Default::default()
+            });
+            Ok(run)
+        });
+        let mut errors = Vec::new();
+        let done = delete_files(&files, rm, &mut errors).await;
+        assert!(done.session_ended && done.failed.is_empty());
+        let runs = runs.lock().unwrap().clone();
+        assert!(!runs.iter().any(|run| run.contains("file:3")), "{runs:?}");
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn a_delete_hears_the_cli_refuse_another_services_session() {
+        // The window shows Movistar Cloud's account and the session is O2
+        // Cloud's by now: the CLI refuses each run (`ls-other-service.json`).
+        let files = [to_delete(&[1, 2], Some(3))];
+        let (_, rm) = fake_rm(|_, _| {
+            // Each run, on a task of its own, is for the work's service.
+            assert_eq!(cli::run_service(), Some(Service::Movistar));
+            Ok(cli2_envelope("ls-other-service.json"))
+        });
+        let mut errors = Vec::new();
+        let (done, other_service) =
+            cli::for_service(Service::Movistar, delete_files(&files, rm, &mut errors)).await;
+        // Read where the work hears it: it ends as another service's
+        // session, not as an ended one.
+        assert!(other_service);
+        assert!(done.session_ended);
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn stops_trashing_folders_when_the_session_ends() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let rm = |id: u64| {
+            asked.borrow_mut().push(id);
+            std::future::ready(match id {
+                1 => Ok(()),
+                2 => Err("La carpeta 2 sigue donde estaba.".to_string()),
+                _ => Err(SESSION_EXPIRED.to_string()),
+            })
+        };
+        let mut errors = Vec::new();
+        delete_folders(vec![1, 2, 3, 4], rm, &mut errors).await;
+        // One that fails for its own reason doesn't stop the rest; the
+        // session ending does, said once.
+        assert_eq!(*asked.borrow(), [1, 2, 3]);
+        assert_eq!(errors, ["La carpeta 2 sigue donde estaba.", SESSION_EXPIRED]);
     }
 
     #[tokio::test]
