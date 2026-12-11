@@ -9612,10 +9612,13 @@ async function prepareUploadPaths(paths: string[]) {
     showLoginModal();
     return;
   }
+  // Where they go: the folder on show now, as they are dropped or chosen.
+  // The checks that follow read every file without holding the window, and
+  // the user may be somewhere else by the time they end.
+  const crumb = currentCrumb();
   const repaired = await offerLocalRepairs(paths);
   if (!repaired) return;
   paths = repaired;
-  const crumb = currentCrumb();
   // The check hashes files before the upload queue starts, which can take a
   // while on a slow disk. Show it as an operation with live progress instead
   // of a toast that disappears.
