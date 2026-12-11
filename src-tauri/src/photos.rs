@@ -562,7 +562,7 @@ fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{safe_file_name, upload_name, PhotoAsset, PhotoExtra};
+    use super::{dated_name, safe_file_name, upload_name, PhotoAsset, PhotoExtra};
     #[cfg(target_os = "macos")]
     use super::{PhotoList, parse_payload};
 
