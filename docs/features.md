@@ -225,7 +225,11 @@ and folders onto the window.
   in parts, or clearing it once it failed, takes the parts that upload had sent
   (and its manifest) to O2's trash. Parts that were in the folder before, parts
   another job of the queue may resume from, and a file that did go up whole
-  are never touched.
+  are never touched. Parts that can't go to the trash right then (the session
+  ended, there is no network, the session is the other service's, or another
+  job may still resume from them) are kept in mind in `queue.json`, also
+  through a restart, and go once a session of their service is there and no
+  job needs them; the notice says they are still there.
 - **The folder limit, checked first:** an O2 account holds 10,000 folders
   besides the root, those in the trash included. Before a folder upload the app
   counts the folders it would create (comparing names as they're compared on
@@ -254,9 +258,12 @@ and folders onto the window.
   on 2026-12-01; O2 lists the part minutes later) are retried, resuming from
   the parts O2 has. The zip comes out the same if made again (entries in order
   with their files' dates, and the zip dated as the newest file), so the CLI
-  takes it for the same file and resumes even then. It's deleted once
-  uploaded, or when its job is removed; a light request every 5 minutes keeps
-  the O2 session alive while it's made.
+  takes it for the same file and resumes even then. A zip kept from an earlier
+  try (a failed job retried) is sent only if the folder hasn't changed since
+  (its files' names, sizes and dates); otherwise it's made again. It's deleted once
+  uploaded, or when its job is removed (unless another job of the queue zips
+  the same folder); a light request every 5 minutes keeps the O2 session alive
+  while it's made.
 - **«Sincronizar carpeta…»** puts a local folder into the folder shown, as the
   CLI's `upload-dir --update` does it: new files go up, changed ones (another
   size, or newer on the disk) replace O2's copy, which goes to the trash, and

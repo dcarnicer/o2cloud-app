@@ -20,6 +20,7 @@ import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { transferVerb } from "./activity";
+import { cleanupNotices, type Cleanup } from "./cleanup";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
 import { forgetMoved, forgetRemoved, forgetRestored, rememberRemoved, removedNow, type Removals } from "./removals";
@@ -7939,9 +7940,8 @@ async function clearFinishedTransfers() {
   renderQueue();
   if (!jobs.length) return;
   try {
-    // With nothing failed, the backend's own «clear finished» is the same, in one go.
-    if (![...queueJobs.values()].some((job) => job.state === "failed")) await invoke<Cleanup>("queue_clear_finished");
-    else await Promise.all(jobs.map((job) => invoke<Cleanup>("queue_remove", { id: job.id })));
+    // The backend takes only what went well: one that failed just now stays.
+    await invoke<Cleanup>("queue_clear_finished");
   } catch (error) {
     reportError(error);
   }
@@ -7983,6 +7983,7 @@ async function clearFailedTransfers() {
     if (result.status === "fulfilled") {
       cleanup.trashed += result.value.trashed;
       cleanup.kept += result.value.kept;
+      cleanup.pending = (cleanup.pending ?? 0) + (result.value.pending ?? 0);
       cleanup.kept_in ??= result.value.kept_in;
       if (result.value.left?.length) cleanup.left = [...(cleanup.left ?? []), ...result.value.left];
     }
@@ -8506,42 +8507,11 @@ async function removeJob(id: string) {
   }
 }
 
-/** What taking uploads out of the queue did with the parts they had sent. */
-interface Cleanup {
-  trashed: number;
-  /** Uploads whose parts stay: another job of the queue carries on from
-   * them, or they are in another service's account than the session's. */
-  kept: number;
-  /** That service, when so: only a session there can take them to its trash. */
-  kept_in?: ServiceId;
-  /** Why some parts stay although they could go: a folder has their ID,
-   * and the CLI would take (or took) the folder instead. */
-  left?: string[];
-}
-
+/** Say what taking uploads out of the queue did with the parts they had
+ * sent (`cleanupNotices`). */
 function reportCleanup(cleanup: Cleanup, name?: string) {
-  const of = name ? ` de «${name}»` : "";
-  if (cleanup.kept_in && !cleanup.trashed) {
-    // Its own service's name: not rewritten for the session's.
-    toast(
-      `Las partes ya subidas${of} se quedan en ${serviceName(cleanup.kept_in)}: solo con una sesión de ${serviceName(cleanup.kept_in)} se pueden llevar a su papelera.`,
-      "info",
-      10000,
-    );
-  } else if (cleanup.kept && !cleanup.trashed) {
-    toast(
-      `Las partes ya subidas${of} se quedan en ${serviceShort()}: otra subida de la cola sigue desde ellas.`,
-      "info",
-      8000,
-    );
-  } else if (cleanup.trashed) {
-    toast(
-      `${cleanup.trashed} parte${cleanup.trashed === 1 ? "" : "s"}${of} en la papelera de ${serviceShort()}.`,
-      "success",
-    );
-  } else if (name && !cleanup.left?.length) {
-    toast(`No quedaban partes${of} que llevar a la papelera.`, "info");
-  }
+  const where = { here: serviceShort(), keptIn: cleanup.kept_in && serviceName(cleanup.kept_in) };
+  for (const notice of cleanupNotices(cleanup, where, name)) toast(notice.message, notice.type, notice.timeout);
   if (cleanup.left?.length) reportError(cleanup.left.join("\n"));
 }
 

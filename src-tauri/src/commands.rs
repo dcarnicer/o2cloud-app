@@ -412,6 +412,10 @@ pub(crate) fn take_session_status(
     }
     note_session_trust(&status);
     state.session_watch.note(&status);
+    // What removed jobs left in this account can go to its trash now.
+    if status.logged_in {
+        retry_cleanups(app);
+    }
     Ok(status)
 }
 
@@ -4750,6 +4754,28 @@ struct PartsTrashed {
     /// Why some stay although they could go: the CLI took something else of
     /// their ID (`taken_instead`).
     left: Vec<String>,
+    /// Some may still be where they were, for another go to take: their
+    /// folder couldn't be listed, or an `rm` didn't take them all (no
+    /// session, no network, the service failing).
+    pending: bool,
+}
+
+impl PartsTrashed {
+    /// Nothing could be tried: all of them are still to go.
+    fn pending() -> Self {
+        Self {
+            pending: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Whether `error`, a folder's listing by its ID that failed
+/// (`transfer::current_folder_files`), is the CLI saying there is no such
+/// folder (`not_found`, in its words: `ls-folder-id-gone.json`): trashed
+/// or deleted since, with what it had.
+fn folder_gone(error: &str) -> bool {
+    error.starts_with("Not found: there is no folder with the ID ")
 }
 
 /// Move to O2's trash what `partial`'s upload sent: its parts, each by its
@@ -4759,8 +4785,11 @@ async fn trash_partial(
     cli_path: &Path,
     partial: &crate::queue::PartialUpload,
 ) -> PartsTrashed {
-    let Ok(files) = transfer::current_folder_files(app, cli_path, partial.folder_id).await else {
-        return PartsTrashed::default();
+    let files = match transfer::current_folder_files(app, cli_path, partial.folder_id).await {
+        Ok(files) => files,
+        // Its parts went with the folder: none left to take.
+        Err(error) if folder_gone(&error) => return PartsTrashed::default(),
+        Err(_) => return PartsTrashed::pending(),
     };
     let parts = parts_to_trash(&files, partial);
     trash_parts(&parts, |args| async move {
@@ -4781,8 +4810,12 @@ where
     for batch in parts.chunks(RM_BATCH) {
         let left = rm_left(batch, rm(rm_args(batch)).await);
         done.trashed += batch.len() - left.failed.len();
+        // Another go is no use for those something else was taken for.
+        done.pending |= left.failed.len() > left.taken_instead.len();
         done.left.extend(left.taken_instead);
         if left.session_ended {
+            // Nor were the batches after this one.
+            done.pending = true;
             break;
         }
     }
@@ -4790,6 +4823,8 @@ where
 }
 
 /// What taking jobs out of the queue did with the parts they had sent.
+/// Those that stay for now (`kept`, `pending`) aren't forgotten: the queue
+/// keeps them (`QueueView::cleanups`) for another go (`retry_cleanups`).
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Cleanup {
     /// Parts taken to O2's trash.
@@ -4803,6 +4838,9 @@ pub struct Cleanup {
     /// take them to its trash.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_in: Option<Service>,
+    /// Uploads whose parts couldn't go to the trash now (`PartsTrashed`'s
+    /// `pending`: no session, no network, the service failing).
+    pending: usize,
     /// Why some parts stay although they could go: the CLI took something
     /// else of their ID (`trash_parts`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -4815,6 +4853,15 @@ impl Cleanup {
         self.kept += count;
         self.kept_in = Some(service);
     }
+
+    /// Count what a go at one upload's parts did. Whether they are dealt
+    /// with: nothing of them is left for another go.
+    fn add(&mut self, done: PartsTrashed) -> bool {
+        self.trashed += done.trashed;
+        self.left.extend(done.left);
+        self.pending += usize::from(done.pending);
+        !done.pending
+    }
 }
 
 /// Whether what a job of `job`'s service sent can go to the trash with the
@@ -4825,21 +4872,83 @@ fn parts_reachable(job: Service, session: Option<Service>) -> bool {
     session.is_none_or(|session| session == job)
 }
 
-/// Clean up what a job taken out of the queue had sent in parts: to the
-/// trash of its account, unless another job may resume from it. With a
-/// session of another service, they stay where they are (and so does the
-/// trashing again a little later): that's another account.
+/// One go at what jobs taken out of the queue had sent in parts (`jobs`,
+/// each with the `partials` still to deal with): to the trash of its
+/// account (`trash`, which says too whether the session turned out to be
+/// another service's), unless another job may resume from it (`in_use`).
+/// With a session of another service, they stay where they are: that's
+/// another account. What it did is counted in `cleanup`. Returns the files
+/// dealt with, each by its job's ID: nothing of them is left for another go.
+async fn clean_up<T, F>(
+    jobs: &[crate::queue::Job],
+    session: Option<Service>,
+    in_use: impl Fn(&crate::queue::PartialUpload, &crate::queue::Job) -> bool,
+    trash: T,
+    cleanup: &mut Cleanup,
+) -> Vec<(String, crate::queue::PartialUpload)>
+where
+    T: Fn(Service, crate::queue::PartialUpload) -> F,
+    F: std::future::Future<Output = (PartsTrashed, bool)>,
+{
+    let mut dealt_with = Vec::new();
+    for job in jobs {
+        let service = job.service();
+        for partial in &job.partials {
+            if !parts_reachable(service, session) {
+                cleanup.kept_in(service, 1);
+            } else if in_use(partial, job) {
+                cleanup.kept += 1;
+            } else {
+                let (done, other_service) = trash(service, partial.clone()).await;
+                if other_service {
+                    cleanup.kept_in(service, 1);
+                } else if cleanup.add(done) {
+                    dealt_with.push((job.id.clone(), partial.clone()));
+                }
+            }
+        }
+    }
+    dealt_with
+}
+
+/// One clean-up at a time: two would list and trash the same parts.
+static CLEANING_UP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// `clean_up` for the removed jobs `jobs`, with the session and the queue
+/// as they are now; what it dealt with is no longer kept by the queue
+/// (`QueueView::cleaned`), and the rest stays there for another go.
+async fn clean_up_after(app: &AppHandle, jobs: &[crate::queue::Job], cleanup: &mut Cleanup) {
+    let _one = CLEANING_UP.lock().await;
+    let state = app.state::<AppState>();
+    let cli_path = state.cli.path_or_err().ok();
+    let dealt_with = clean_up(
+        jobs,
+        state.service(),
+        |partial, job| state.queue.view().partial_in_use(partial, job),
+        |service, partial| {
+            let cli_path = cli_path.clone();
+            async move {
+                match cli_path {
+                    Some(cli_path) => {
+                        cli::for_service(service, trash_partial(app, &cli_path, &partial)).await
+                    }
+                    None => (PartsTrashed::pending(), false),
+                }
+            }
+        },
+        cleanup,
+    )
+    .await;
+    for (id, partial) in dealt_with {
+        state.queue.cleaned(app, &id, &partial);
+    }
+}
+
+/// Clean up what a job just taken out of the queue had sent in parts
+/// (`clean_up_after`). The queue noted it as it removed the job
+/// (`QueueView::remove`), so what can't go to the trash now isn't forgotten.
 async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mut Cleanup) {
     if job.partials.is_empty() {
-        return;
-    }
-    let state = app.state::<AppState>();
-    let Ok(cli_path) = state.cli.path_or_err() else {
-        return;
-    };
-    let service = job.service();
-    if !parts_reachable(service, state.service()) {
-        cleanup.kept_in(service, job.partials.len());
         return;
     }
     if job.state == crate::queue::JobState::Running {
@@ -4848,32 +4957,74 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
     }
-    for partial in job.partials.clone() {
-        if state.queue.view().partial_in_use(&partial, job) {
-            cleanup.kept += 1;
-            continue;
+    clean_up_after(app, std::slice::from_ref(job), cleanup).await;
+    // O2 may list a part that arrived just before the stop a little later.
+    let (app, job) = (app.clone(), job.clone());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        clean_up_after(&app, &[job], &mut Cleanup::default()).await;
+    });
+}
+
+/// How long after a go at the clean-ups still pending that the service
+/// failed (`Cleanup`'s `pending`) a `status` starts the next: one comes
+/// within the minute while anything runs, and would find the same.
+const CLEANUPS_RETRY_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// `retry_cleanups`' goes: one at a time, and not too soon after one that
+/// the service failed.
+#[derive(Debug, Default)]
+struct CleanupsRetry {
+    running: bool,
+    not_before: Option<Instant>,
+}
+
+impl CleanupsRetry {
+    /// Whether a go may start at `now`; it runs then, until `end`.
+    fn start(&mut self, now: Instant) -> bool {
+        if self.running || self.not_before.is_some_and(|at| now < at) {
+            return false;
         }
-        let (done, other_service) =
-            cli::for_service(service, trash_partial(app, &cli_path, &partial)).await;
-        if other_service {
-            cleanup.kept_in(service, 1);
-            continue;
-        }
-        cleanup.trashed += done.trashed;
-        cleanup.left.extend(done.left);
-        // O2 may list a part that arrived just before the stop a little later.
-        let app = app.clone();
-        let job = job.clone();
-        let cli_path = cli_path.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(90)).await;
-            let state = app.state::<AppState>();
-            let in_use = state.queue.view().partial_in_use(&partial, &job);
-            if !in_use && parts_reachable(service, state.service()) {
-                cli::for_service(service, trash_partial(&app, &cli_path, &partial)).await;
-            }
-        });
+        self.running = true;
+        true
     }
+
+    /// The go ended at `now`; `failed`: something couldn't go to the trash.
+    fn end(&mut self, now: Instant, failed: bool) {
+        self.running = false;
+        self.not_before = failed.then(|| now + CLEANUPS_RETRY_EVERY);
+    }
+}
+
+static CLEANUPS_RETRY: std::sync::Mutex<CleanupsRetry> = std::sync::Mutex::new(CleanupsRetry {
+    running: false,
+    not_before: None,
+});
+
+/// A `status` found a session to use: what removed jobs left in its
+/// service's account and couldn't go to the trash then
+/// (`QueueView::cleanups`: there was no session, or another service's, or
+/// the service failed) is gone through again, away from the caller. So is
+/// what stayed for another job to carry on from, once that one is gone too.
+fn retry_cleanups(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let session = state.service();
+    let jobs: Vec<crate::queue::Job> = state
+        .queue
+        .cleanups()
+        .into_iter()
+        .filter(|job| parts_reachable(job.service(), session))
+        .collect();
+    if jobs.is_empty() || !CLEANUPS_RETRY.lock().unwrap().start(Instant::now()) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut cleanup = Cleanup::default();
+        clean_up_after(&app, &jobs, &mut cleanup).await;
+        let failed = cleanup.pending > 0;
+        CLEANUPS_RETRY.lock().unwrap().end(Instant::now(), failed);
+    });
 }
 
 /// Where the zip of `dir` is made and kept until it's uploaded: one folder
@@ -4908,7 +5059,8 @@ impl Drop for ZipRun {
 /// «Subir como .zip»: the app zips the folder (`zipper`) into its cache,
 /// keeps the zip until it's in O2, and uploads it as any file: a big one
 /// goes in parts and resumes after O2's 504s. The zip comes out the same
-/// if made again, so a cut upload carries on even then.
+/// if made again, so a cut upload carries on even then. The zip kept is
+/// sent again only while the folder is as it was when it was made.
 #[allow(clippy::too_many_arguments)]
 async fn upload_zip_job(
     app: &AppHandle,
@@ -4931,40 +5083,50 @@ async fn upload_zip_job(
             ..Outcome::default()
         })
     };
-    // The links the zip leaves out, for its row to say (known when it is
-    // made, not of one kept from an earlier try).
+    // The links the zip leaves out, for its row to say.
     let mut links = 0;
-    if !zip_path.exists() {
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        let row = {
-            let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
-            move |done: u64, total: u64, message: String| {
-                transfer::emit(
-                    &app,
-                    TransferProgress {
-                        id: id.clone(),
-                        kind: "upload".into(),
-                        name: name.clone(),
-                        phase: "upload".into(),
-                        current: 0,
-                        total: 1,
-                        bytes_done: done,
-                        bytes_total: total,
-                        message,
-                    },
-                )
-            }
-        };
-        row(0, 0, "Preparando el .zip…".into());
-        let source = dir.to_path_buf();
-        let plan = match tokio::task::spawn_blocking(move || zipper::plan(&source))
-            .await
-            .map_err(|e| e.to_string())?
-        {
-            Ok(plan) => plan,
-            Err(err) => return missing().ok_or(err),
-        };
-        links = plan.links;
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let row = {
+        let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
+        move |done: u64, total: u64, message: String| {
+            transfer::emit(
+                &app,
+                TransferProgress {
+                    id: id.clone(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: "upload".into(),
+                    current: 0,
+                    total: 1,
+                    bytes_done: done,
+                    bytes_total: total,
+                    message,
+                },
+            )
+        }
+    };
+    row(0, 0, "Preparando el .zip…".into());
+    // The folder is read every time. A zip kept from an earlier try (the
+    // job failed and is retried, or asks to overwrite) is sent as it is only
+    // while it is still the folder's (`zipper::made_from`): the folder may
+    // have changed since, days ago by now.
+    let (source, kept) = (dir.to_path_buf(), zip_path.clone());
+    let planned = tokio::task::spawn_blocking(move || {
+        zipper::plan(&source).map(|plan| {
+            let reuse = zipper::made_from(&plan, &kept);
+            (plan, reuse)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let (plan, reuse) = match planned {
+        Ok(planned) => planned,
+        Err(err) => return missing().ok_or(err),
+    };
+    links = plan.links;
+    if !reuse {
+        // One of the folder as it was: its room is for the new one.
+        let _ = std::fs::remove_file(&zip_path);
         // The zip is made on this disk, about as big as the folder.
         const MARGIN: u64 = 512 * 1024 * 1024;
         if let Some(free) = zipper::free_space(&work)
@@ -5065,16 +5227,51 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-/// The zip a job made, gone with the job (removed, or cleared after
-/// failing): nothing will upload it.
+/// The zip a job made, gone with the job (removed, or cleared): nothing
+/// will upload it. Unless another job zips that folder too
+/// (`local_work_shared`): the zip is the folder's, one for them all.
 fn forget_zip(app: &AppHandle, job: &crate::queue::Job) {
     if let crate::queue::JobSpec::UploadPath {
         path, zip: true, ..
     } = &job.spec
+        && !local_work_shared(&app.state::<AppState>().queue.view().jobs, job)
         && let Ok(work) = zip_work_dir(app, Path::new(path))
     {
         let _ = std::fs::remove_dir_all(work);
     }
+}
+
+/// Whether another job of `jobs`, not done, has on this disk what `gone`
+/// (taken out of the queue) had there: the zip of the same local folder
+/// (`zip_work_dir`), or what a download to the same file has received
+/// (`transfer::partial_path`). It stays then: that job may be making,
+/// sending or receiving it right now, or will carry on from it.
+fn local_work_shared(jobs: &[crate::queue::Job], gone: &crate::queue::Job) -> bool {
+    use crate::queue::{JobSpec, JobState};
+    jobs.iter()
+        .filter(|job| job.id != gone.id && job.state != JobState::Done)
+        .any(|job| match (&job.spec, &gone.spec) {
+            (
+                JobSpec::UploadPath {
+                    path, zip: true, ..
+                },
+                JobSpec::UploadPath {
+                    path: gone,
+                    zip: true,
+                    ..
+                },
+            ) => path == gone,
+            (JobSpec::Download { args }, JobSpec::Download { args: gone }) => args.dest == gone.dest,
+            _ => false,
+        })
+}
+
+/// Whether an upload that ended as `summary` waits for its disk: something
+/// of it failed, and its path isn't `there` now (the disk went away
+/// halfway). One that all went up is done, whatever became of its file
+/// since: waiting, it would say it can't find it, and go again once back.
+fn waits_for_disk(summary: &UploadSummary, there: bool) -> bool {
+    !there && !summary.failed.is_empty()
 }
 
 fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
@@ -5249,7 +5446,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 )
                 .await?;
                 // The disk went away meanwhile: wait for it.
-                if !Path::new(path).exists() {
+                if waits_for_disk(&summary, Path::new(path).exists()) {
                     return Ok(Outcome {
                         missing: true,
                         ..Outcome::default()
@@ -5451,8 +5648,8 @@ pub fn queue_retry(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>)
     state.queue.retry(&app, &ids)
 }
 
-/// Take the finished jobs out of the queue. A failed upload that had sent
-/// part of a file in parts takes those parts to O2's trash.
+/// Take the jobs that went well out of the queue. The failed ones stay
+/// (`QueueView::clear_finished`): each is removed by `queue_remove`.
 #[tauri::command]
 pub async fn queue_clear_finished(
     app: AppHandle,
@@ -5473,7 +5670,8 @@ pub fn queue_conflicts_answered(app: AppHandle, state: State<'_, AppState>, id: 
 }
 
 /// Take a job out of the queue; one running is stopped. If it had sent
-/// part of a file in parts, those parts go to O2's trash.
+/// part of a file in parts, those parts go to O2's trash: now, or as soon
+/// as they can (`Cleanup`).
 #[tauri::command]
 pub async fn queue_remove(
     app: AppHandle,
@@ -5487,14 +5685,20 @@ pub async fn queue_remove(
     let Some(job) = state.queue.remove(&app, &id) else {
         return Ok(cleanup);
     };
-    // What a stopped download had received goes too.
-    if let crate::queue::JobSpec::Download { args } = &job.spec {
+    // What a stopped download had received goes too. One that ended well
+    // left nothing: what is there by now is another download's, to the same
+    // file, as is what such a download still in the queue shares with it.
+    if let crate::queue::JobSpec::Download { args } = &job.spec
+        && job.state != crate::queue::JobState::Done
+    {
         let partial = transfer::partial_path(Path::new(&args.dest));
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
-        // And the CLI's mark of a download to resume, next to it.
-        let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
-        let _ = tokio::fs::remove_file(partial).await;
+        if !local_work_shared(&state.queue.view().jobs, &job) {
+            // And the CLI's mark of a download to resume, next to it.
+            let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
+            let _ = tokio::fs::remove_file(partial).await;
+        }
     }
     forget_zip(&app, &job);
     clean_up_partial(&app, &job, &mut cleanup).await;
@@ -9821,6 +10025,146 @@ mod tests {
             "{:?}",
             done.left
         );
+        // Said, and not for another go: it would be taken again.
+        assert!(!done.pending);
+    }
+
+    #[tokio::test]
+    async fn parts_an_rm_didnt_take_are_for_another_go() {
+        // The session ends with the first of three batches: the others
+        // aren't tried, and every part is still where it was.
+        let ids: Vec<u64> = (1..=450).collect();
+        let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[], true));
+        let done = trash_parts(&ids, rm).await;
+        assert_eq!(runs.lock().unwrap().len(), 1);
+        assert_eq!((done.trashed, done.pending), (0, true));
+        // One the service didn't take, the other gone.
+        let (_, rm) = fake_rm(|ids, _| rm_output(ids, &[11], false));
+        let done = trash_parts(&[10, 11], rm).await;
+        assert_eq!((done.trashed, done.pending), (1, true));
+        // All gone, or none to take: nothing left of them.
+        let (_, rm) = fake_rm(|ids, _| rm_output(ids, &[], false));
+        assert!(!trash_parts(&[10, 11], rm.clone()).await.pending);
+        assert_eq!(trash_parts(&[], rm).await, PartsTrashed::default());
+        // A folder that couldn't be listed is for another go too; one that
+        // is no more took its parts with it.
+        let listing = |name: &str| {
+            cli2_envelope::<Item, serde_json::Value>(name)
+                .into_result()
+                .map(|_| ())
+                .unwrap_err()
+        };
+        assert!(folder_gone(&listing("ls-folder-id-gone.json")));
+        assert!(!folder_gone(&listing("error-not-found.json")));
+        assert!(!folder_gone(SESSION_EXPIRED));
+        assert!(PartsTrashed::pending().pending);
+    }
+
+    /// A removed job of `service`'s account that had sent `names` in parts.
+    fn removed_job(id: &str, service: Service, names: &[&str]) -> crate::queue::Job {
+        let spec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/disk/Videos","folder_id":7,"folder_path":"/F"}"#,
+        )
+        .unwrap();
+        let mut job = crate::queue::Job::new(id.into(), spec, id.into(), 0, Some(service));
+        job.partials = names
+            .iter()
+            .map(|name| crate::queue::PartialUpload {
+                name: name.to_string(),
+                folder_id: Some(7),
+                folder_path: "/F/Videos".into(),
+                before: vec![],
+                size: 10,
+            })
+            .collect();
+        job
+    }
+
+    #[tokio::test]
+    async fn parts_that_cant_go_to_the_trash_yet_are_kept_for_another_go() {
+        let jobs = [
+            removed_job("o2", Service::O2, &["a.bin", "b.bin", "c.bin"]),
+            removed_job("movistar", Service::Movistar, &["d.bin"]),
+        ];
+        let trashed = |trashed: usize| PartsTrashed {
+            trashed,
+            ..PartsTrashed::default()
+        };
+        // No session (O2 Cloud's has ended): nothing can be listed.
+        let mut cleanup = Cleanup::default();
+        let dealt_with = clean_up(
+            &jobs,
+            Some(Service::O2),
+            |_, _| false,
+            |_, _| std::future::ready((PartsTrashed::pending(), false)),
+            &mut cleanup,
+        )
+        .await;
+        // None is dealt with, so the queue keeps them all; and the window
+        // is told they are still there, not that there were none.
+        assert!(dealt_with.is_empty());
+        assert_eq!(
+            serde_json::to_value(&cleanup).unwrap(),
+            serde_json::json!({"trashed": 0, "kept": 1, "kept_in": "movistar", "pending": 3})
+        );
+        // A session again. Another job of the queue may carry on from
+        // b.bin; the service fails for c.bin; a.bin's parts go.
+        let mut cleanup = Cleanup::default();
+        let dealt_with = clean_up(
+            &jobs,
+            Some(Service::O2),
+            |partial, job| job.id == "o2" && partial.name == "b.bin",
+            |service, partial| {
+                assert_eq!(service, Service::O2, "never another account's");
+                assert_ne!(partial.name, "b.bin", "left for the other job");
+                std::future::ready(match partial.name.as_str() {
+                    "a.bin" => (trashed(2), false),
+                    _ => (PartsTrashed::pending(), false),
+                })
+            },
+            &mut cleanup,
+        )
+        .await;
+        assert_eq!(dealt_with.len(), 1);
+        assert_eq!((dealt_with[0].0.as_str(), dealt_with[0].1.name.as_str()), ("o2", "a.bin"));
+        assert_eq!(
+            (cleanup.trashed, cleanup.kept, cleanup.pending, cleanup.kept_in),
+            (2, 2, 1, Some(Service::Movistar))
+        );
+        // The session not known yet: tried for each service, and the CLI
+        // refuses the one it isn't for. An upload with nothing left to
+        // trash (it went up whole after all) is dealt with as well.
+        let mut cleanup = Cleanup::default();
+        let dealt_with = clean_up(
+            &jobs,
+            None,
+            |_, _| false,
+            |service, _| std::future::ready((trashed(0), service == Service::Movistar)),
+            &mut cleanup,
+        )
+        .await;
+        assert_eq!(dealt_with.len(), 3);
+        assert!(dealt_with.iter().all(|(id, _)| id == "o2"));
+        assert_eq!(
+            (cleanup.trashed, cleanup.kept, cleanup.pending, cleanup.kept_in),
+            (0, 1, 0, Some(Service::Movistar))
+        );
+    }
+
+    #[test]
+    fn a_status_retries_the_pending_clean_ups_one_go_at_a_time() {
+        let mut retry = CleanupsRetry::default();
+        let now = Instant::now();
+        assert!(retry.start(now));
+        // The next `status` comes while it runs.
+        assert!(!retry.start(now));
+        // All went: the next one goes through what there is by then.
+        retry.end(now, false);
+        assert!(retry.start(now));
+        // The service failed: not at every `status` until it works.
+        retry.end(now, true);
+        assert!(!retry.start(now + Duration::from_secs(60)));
+        assert!(retry.start(now + CLEANUPS_RETRY_EVERY));
     }
 
     #[test]
@@ -10182,6 +10526,11 @@ mod tests {
             "{}",
             both.message
         );
+        // All of it up: done, though its file has gone from the disk since.
+        // Only one that failed with its disk away waits for it.
+        assert!(!waits_for_disk(&summary(0, Vec::new()), false));
+        assert!(waits_for_disk(&summary(0, vec!["a: boom".into()]), false));
+        assert!(!waits_for_disk(&summary(0, vec!["a: boom".into()]), true));
     }
 
     #[test]
@@ -10814,12 +11163,77 @@ mod tests {
         cleanup.kept_in(Service::O2, 2);
         assert_eq!(
             serde_json::to_value(&cleanup).unwrap(),
-            serde_json::json!({"trashed": 0, "kept": 2, "kept_in": "o2"})
+            serde_json::json!({"trashed": 0, "kept": 2, "kept_in": "o2", "pending": 0})
         );
         assert_eq!(
             serde_json::to_value(Cleanup::default()).unwrap(),
-            serde_json::json!({"trashed": 0, "kept": 0})
+            serde_json::json!({"trashed": 0, "kept": 0, "pending": 0})
         );
+    }
+
+    #[test]
+    fn a_removed_job_leaves_what_another_job_has_on_the_disk() {
+        use crate::queue::{Job, JobSpec, JobState};
+        let job = |id: &str, spec: &str, state: JobState| {
+            let spec: JobSpec = serde_json::from_str(spec).unwrap();
+            let mut job = Job::new(id.into(), spec, id.into(), 0, None);
+            job.state = state;
+            job
+        };
+        let zip = |id: &str, path: &str, to: u64, state: JobState| {
+            job(
+                id,
+                &format!(
+                    r#"{{"kind":"upload_path","path":"{path}","folder_id":{to},"folder_path":"/F","zip":true}}"#
+                ),
+                state,
+            )
+        };
+        // A folder's zip is one, wherever it goes: removing (or clearing)
+        // one of its jobs leaves it while another is making or sending it,
+        // or may be retried.
+        let gone = zip("a", "/disk/Documentos", 1, JobState::Done);
+        for state in [JobState::Running, JobState::Queued, JobState::Waiting, JobState::Failed] {
+            let other = zip("b", "/disk/Documentos", 2, state);
+            assert!(local_work_shared(&[other], &gone), "{state:?}");
+        }
+        // Not for one that is done, for another folder's, for a plain
+        // upload of that folder, nor for itself.
+        assert!(!local_work_shared(
+            &[
+                zip("b", "/disk/Documentos", 2, JobState::Done),
+                zip("c", "/disk/Fotos", 1, JobState::Queued),
+                job(
+                    "d",
+                    r#"{"kind":"upload_path","path":"/disk/Documentos","folder_id":1,"folder_path":"/F"}"#,
+                    JobState::Queued,
+                ),
+                gone.clone(),
+            ],
+            &gone
+        ));
+        // A download to the same file: what it has received is its own.
+        let download = |id: &str, dest: &str, state: JobState| {
+            job(
+                id,
+                &format!(
+                    r#"{{"kind":"download","args":{{"id":1,"name":"a.bin","dest":"{dest}","chunked":false}}}}"#
+                ),
+                state,
+            )
+        };
+        let gone = download("a", "/disk/a.bin", JobState::Failed);
+        assert!(local_work_shared(
+            &[download("b", "/disk/a.bin", JobState::Running)],
+            &gone
+        ));
+        assert!(!local_work_shared(
+            &[
+                download("b", "/disk/a.bin", JobState::Done),
+                download("c", "/disk/b.bin", JobState::Running),
+            ],
+            &gone
+        ));
     }
 
     #[test]
