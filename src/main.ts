@@ -12388,14 +12388,20 @@ async function setPersonCover(file: FileEntry) {
 // ---------- Settings ----------
 
 function populateSettings() {
-  ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
-  ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
-  ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  // What is chosen and typed, only as Ajustes opens (showSettings fills it
+  // before showing it): its library and CLI buttons come back here when
+  // they end, for the new figures, and what was changed meanwhile and not
+  // yet saved stays as the user left it.
+  if ($("#settings-modal").classList.contains("hidden")) {
+    ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
+    ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
+    ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+    ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
+    ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
+    ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
+    ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
+  }
   renderMusicPreview();
-  ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
-  ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
-  ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
-  ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
   const appDetails = $("#settings-app-info");
   appDetails.replaceChildren();
