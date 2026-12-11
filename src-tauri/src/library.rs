@@ -155,6 +155,19 @@ struct StoredLibrary {
     pending_snapshot: bool,
 }
 
+/// What of a library no snapshot of its device has yet (`pending_snapshot`
+/// says there is some). Not saved: a library read with a snapshot pending
+/// needs a whole one.
+#[derive(Debug, Default)]
+struct Unpublished {
+    /// What `add_uploads` added since the last snapshot was made, in order:
+    /// a snapshot of these alone (a delta) is enough, unless `all`.
+    uploads: Vec<NewUpload>,
+    /// More than those: a snapshot failed to go up, or the app closed
+    /// before one did. The next has to be this device's whole one.
+    all: bool,
+}
+
 pub struct UploadLibrary {
     path: PathBuf,
     device_id: String,
@@ -165,6 +178,7 @@ pub struct UploadLibrary {
     folder_id: Option<u64>,
     last_sync: Option<i64>,
     pending_snapshot: bool,
+    unpublished: Unpublished,
     /// The service whose account this library is (its file says it too).
     service: Service,
 }
@@ -217,6 +231,10 @@ impl UploadLibrary {
             folder_id: stored.folder_id,
             last_sync: stored.last_sync,
             pending_snapshot: stored.pending_snapshot,
+            unpublished: Unpublished {
+                uploads: Vec::new(),
+                all: stored.pending_snapshot,
+            },
             service,
         };
         library.rebuild_indexes();
@@ -252,12 +270,34 @@ impl UploadLibrary {
         self.pending_snapshot
     }
 
+    /// A snapshot failed to go up, or is left for a later sync to publish:
+    /// the next one is this device's whole.
     pub fn mark_snapshot_pending(&mut self) {
         self.pending_snapshot = true;
+        self.unpublished.all = true;
     }
 
-    pub fn mark_snapshot_done(&mut self) {
-        self.pending_snapshot = false;
+    /// The uploads added since this device's last snapshot as a snapshot of
+    /// their own (a delta), if they are all there is to publish; and how
+    /// many they are, for `mark_snapshot_done` once a snapshot made now
+    /// (that one, or the whole `own_snapshot`) has gone up.
+    pub fn unpublished(&self) -> (Option<LibrarySnapshot>, usize) {
+        let waiting = &self.unpublished;
+        let delta = (!waiting.all).then(|| self.snapshot_from_uploads(&waiting.uploads));
+        (delta, waiting.uploads.len())
+    }
+
+    /// A snapshot went up with the first `uploads` of those that waited
+    /// when it was made (`unpublished`); `whole`, with everything else of
+    /// this device too. What `add_uploads` added while it went up still
+    /// waits for the next one.
+    pub fn mark_snapshot_done(&mut self, uploads: usize, whole: bool) {
+        let waiting = &mut self.unpublished;
+        waiting.uploads.drain(..uploads.min(waiting.uploads.len()));
+        if whole {
+            waiting.all = false;
+        }
+        self.pending_snapshot = waiting.all || !waiting.uploads.is_empty();
     }
 
     /// Drop every hash and snapshot reference. The device ID is kept so this
@@ -269,6 +309,7 @@ impl UploadLibrary {
         self.folder_id = None;
         self.last_sync = None;
         self.pending_snapshot = false;
+        self.unpublished = Unpublished::default();
     }
 
     pub fn snapshots(&self) -> &HashMap<String, SnapshotState> {
@@ -359,7 +400,9 @@ impl UploadLibrary {
     }
 
     /// Add the files a batch just uploaded and rebuild the lookup indexes.
+    /// They wait for this device's next snapshot (`unpublished`).
     pub fn add_uploads(&mut self, uploads: Vec<NewUpload>) {
+        self.unpublished.uploads.extend(uploads.iter().cloned());
         for upload in uploads {
             let entry = self
                 .entries
@@ -888,6 +931,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         let mut from_file = entry("c", "DSC_1.JPG", None, "/", 3);
@@ -919,6 +963,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         library
@@ -948,6 +993,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         let first = entry("abc", "IMG_1.MOV", Some(123), "/A", 1);
@@ -994,6 +1040,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         library.merge_snapshot(LibrarySnapshot {
@@ -1033,6 +1080,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
 
@@ -1058,6 +1106,94 @@ mod tests {
         assert_eq!(entry.sources[0].source, "photos");
     }
 
+    fn upload(hash: &str, id: u64) -> NewUpload {
+        NewUpload {
+            sha256: hash.into(),
+            size: 10,
+            name: format!("{hash}.jpg"),
+            captured_at: None,
+            source: "file".into(),
+            folder_id: Some(7),
+            folder_path: "/A".into(),
+            remote_id: Some(id),
+            remote_name: format!("{hash}.jpg"),
+        }
+    }
+
+    /// The hashes in a snapshot, in order.
+    fn hashes(snapshot: &LibrarySnapshot) -> Vec<&str> {
+        let mut hashes: Vec<&str> = snapshot.entries.iter().map(|e| e.sha256.as_str()).collect();
+        hashes.sort_unstable();
+        hashes
+    }
+
+    #[test]
+    fn uploads_recorded_while_a_snapshot_goes_up_wait_for_the_next() {
+        let mut library = UploadLibrary {
+            path: PathBuf::from("/tmp/o2cloud-library-test.json"),
+            device_id: "device-b".into(),
+            entries: HashMap::new(),
+            fingerprints: HashMap::new(),
+            snapshots: HashMap::new(),
+            folder_id: None,
+            last_sync: None,
+            pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            service: Service::O2,
+        };
+        // Two uploads end before the first's snapshot is made: they are in
+        // the library at once, and one delta carries both.
+        library.add_uploads(vec![upload("aa", 1)]);
+        library.add_uploads(vec![upload("bb", 2)]);
+        assert!(library.lookup_hash("aa").is_some() && library.lookup_hash("bb").is_some());
+        assert!(library.pending_snapshot());
+        let (delta, waiting) = library.unpublished();
+        assert_eq!(hashes(&delta.unwrap()), ["aa", "bb"]);
+        // A third ends while that snapshot goes up: still pending once it
+        // has, for a delta with just the third.
+        library.add_uploads(vec![upload("cc", 3)]);
+        library.mark_snapshot_done(waiting, false);
+        assert!(library.pending_snapshot());
+        let (delta, waiting) = library.unpublished();
+        assert_eq!(hashes(&delta.unwrap()), ["cc"]);
+        library.mark_snapshot_done(waiting, false);
+        assert!(!library.pending_snapshot());
+        // Whoever comes to publish next finds nothing left to.
+        assert!(library.unpublished().0.unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn a_whole_snapshot_follows_one_that_did_not_go_up() {
+        let path = std::env::temp_dir().join(format!(
+            "o2cloud-library-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut library = UploadLibrary::load_from(path.clone(), Service::O2);
+        library.add_uploads(vec![upload("aa", 1)]);
+        // Its snapshot failed to go up; then another upload ends. A delta
+        // of that one alone would leave the first unpublished.
+        library.mark_snapshot_pending();
+        library.add_uploads(vec![upload("bb", 2)]);
+        let (delta, waiting) = library.unpublished();
+        assert!(delta.is_none());
+        assert_eq!(hashes(&library.own_snapshot()), ["aa", "bb"]);
+        // A delta that went up doesn't settle it; the whole one does.
+        library.mark_snapshot_done(0, false);
+        assert!(library.pending_snapshot());
+        library.mark_snapshot_done(waiting, true);
+        assert!(!library.pending_snapshot());
+        assert!(library.unpublished().0.is_some());
+        // The app closed with a snapshot pending: read again, all of it is
+        // to publish, not only what is recorded from then on.
+        library.add_uploads(vec![upload("cc", 3)]);
+        library.save().unwrap();
+        let mut reopened = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert!(reopened.pending_snapshot());
+        reopened.add_uploads(vec![upload("dd", 4)]);
+        assert!(reopened.unpublished().0.is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn pruning_removes_copies_that_are_no_longer_in_o2() {
         let mut library = UploadLibrary {
@@ -1069,6 +1205,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         library.merge_snapshot(LibrarySnapshot {
@@ -1094,6 +1231,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         let mut recent = entry("recent", "recent.mov", None, "/A", 1);
@@ -1127,6 +1265,7 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
             service: Service::O2,
         };
         library.add_uploads(vec![NewUpload {

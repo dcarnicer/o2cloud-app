@@ -1072,7 +1072,7 @@ async fn sync_library_inner(
     }
 
     if state.library.read().unwrap().pending_snapshot() {
-        upload_own_snapshot(app, state, cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, cli_path, folder_id, false).await?;
     }
     Ok(failed)
 }
@@ -1110,23 +1110,36 @@ fn merge_synced(
     }
 }
 
+/// Publish a snapshot of this device's part of the library: of the uploads
+/// recorded since its last one alone (a delta) when they are all there is
+/// to publish and it needn't be `whole`; else of all of it, and its older
+/// snapshots go. If a previous snapshot failed, a delta would leave the
+/// earlier entries unpublished.
 async fn upload_own_snapshot(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     folder_id: u64,
-    delta: Option<library::LibrarySnapshot>,
+    whole: bool,
 ) -> Result<(), String> {
-    let (full, device_id) = {
+    // `waiting` uploads are in either: those recorded while it goes up
+    // aren't, and stay for the next one.
+    let (full, delta, waiting, device_id) = {
         let library = state.library.read().unwrap();
-        (library.own_snapshot(), library.device_id().to_string())
+        let (delta, waiting) = library.unpublished();
+        (
+            library.own_snapshot(),
+            delta.filter(|_| !whole),
+            waiting,
+            library.device_id().to_string(),
+        )
     };
     let is_delta = delta.is_some();
     let mut snapshot = delta.unwrap_or_else(|| full.clone());
     if snapshot.entries.is_empty() {
         let mut library = state.library.write().unwrap();
         library.set_folder_id(folder_id);
-        library.mark_snapshot_done();
+        library.mark_snapshot_done(waiting, !is_delta);
         library.save()?;
         return Ok(());
     }
@@ -1178,16 +1191,19 @@ async fn upload_own_snapshot(
     for (_, old_name) in old {
         library.forget_snapshot(&old_name);
     }
-    library.mark_snapshot_done();
+    library.mark_snapshot_done(waiting, compact);
     library.save()
 }
 
-/// One recording of the library at a time, in the order they came.
-static LIBRARY_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// `record_library_uploads` after the upload has returned, into the library
-/// of `service` (the account the files went to: the job's, whatever the
-/// session is by then); a failure is told to the page as `library-warning`.
+/// Record `uploads` in the library of `service` (the account the files
+/// went to: the job's, whatever the session is by then), and publish their
+/// snapshot once the upload has returned (`publish_library_uploads`); a
+/// failure is told to the page as `library-warning`.
+///
+/// They are added and saved here, before anything is waited for: a long
+/// library task (a sync, a reconcile, indexing manifests) holds the lock
+/// for minutes, and every upload that ended meanwhile would be lost by
+/// quitting then. Only publishing the snapshot waits its turn.
 fn record_library_in_background(
     app: &AppHandle,
     cli_path: &Path,
@@ -1197,27 +1213,48 @@ fn record_library_in_background(
     if uploads.is_empty() {
         return;
     }
+    let warn = |app: &AppHandle, error: String| {
+        let _ = app.emit(
+            "library-warning",
+            format!(
+                "Los archivos se han subido, pero no se ha podido actualizar la biblioteca: {error}"
+            ),
+        );
+    };
+    // The write guard keeps this apart from `use_library_of`'s swap, and
+    // `add_uploads_for` puts them in the library of the job's service
+    // whichever is current.
+    let added = {
+        let state = app.state::<AppState>();
+        let mut library = state.library.write().unwrap();
+        add_uploads_for(&mut library, service, uploads, || {
+            UploadLibrary::load(app, service)
+        })
+    };
+    match added {
+        Ok(true) => {}
+        // In its own library's file, for that library's next sync.
+        Ok(false) => return,
+        Err(error) => {
+            warn(app, error);
+            return;
+        }
+    }
     let app = app.clone();
     let cli_path = cli_path.to_path_buf();
     tauri::async_runtime::spawn(async move {
-        let _turn = LIBRARY_RECORDING.lock().await;
         let state = app.state::<AppState>();
-        let (recorded, other_service) = cli::for_service(
+        let (published, other_service) = cli::for_service(
             service,
-            record_library_uploads(&app, &state, &cli_path, uploads, service),
+            publish_library_uploads(&app, &state, &cli_path, service),
         )
         .await;
         // The session changed service before the snapshot went up: it goes
         // with that library's next sync (`pending_snapshot`), not a warning.
-        if let Err(error) = recorded
+        if let Err(error) = published
             && !other_service
         {
-            let _ = app.emit(
-                "library-warning",
-                format!(
-                    "Los archivos se han subido, pero no se ha podido actualizar la biblioteca: {error}"
-                ),
-            );
+            warn(&app, error);
         }
     });
 }
@@ -1245,42 +1282,16 @@ fn add_uploads_for(
     Ok(false)
 }
 
-async fn record_library_uploads(
+/// Publish the snapshot of the uploads `record_library_in_background` added
+/// to the library of `service`, which was the current one then.
+async fn publish_library_uploads(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
-    uploads: Vec<NewUpload>,
     service: Service,
 ) -> Result<(), String> {
-    if uploads.is_empty() {
-        return Ok(());
-    }
-    // If a previous snapshot failed, publish a full one: a delta would leave
-    // the earlier entries unpublished. Otherwise the batch is enough.
-    let delta = {
-        let library = state.library.read().unwrap();
-        if library.pending_snapshot() {
-            None
-        } else {
-            Some(library.snapshot_from_uploads(&uploads))
-        }
-    };
-    // Remembered at once, as up to 1.0.1: not after waiting for a long
-    // library task (indexing manifests holds the lock for minutes), or
-    // quitting meanwhile would lose them. The write guard keeps this apart
-    // from `use_library_of`'s swap, and `add_uploads_for` puts them in the
-    // library of the job's service whichever is current.
-    let into_current = {
-        let mut library = state.library.write().unwrap();
-        add_uploads_for(&mut library, service, uploads, || {
-            UploadLibrary::load(app, service)
-        })?
-    };
-    if !into_current {
-        return Ok(());
-    }
-    // One snapshot writer at a time: another sync must not delete the file
-    // this upload is about to remember.
+    // One snapshot writer at a time, in the order they came: another sync
+    // must not delete the file this upload is about to remember.
     let _guard = state.library_sync_lock.lock().await;
     // The library changed service while this waited for the lock: the
     // entries are saved in their own file; leave its snapshot for its next
@@ -1291,6 +1302,11 @@ async fn record_library_uploads(
         library.save()?;
         return Ok(());
     }
+    // Gone up already, with the snapshot of whoever had the lock before
+    // (another recording, or a sync): it took all that waited.
+    if !state.library.read().unwrap().pending_snapshot() {
+        return Ok(());
+    }
     let folder_id = {
         let library = state.library.read().unwrap();
         library.folder_id()
@@ -1299,7 +1315,7 @@ async fn record_library_uploads(
         Some(folder_id) => folder_id,
         None => library::ensure_folder(app, cli_path).await?,
     };
-    upload_own_snapshot(app, state, cli_path, folder_id, delta).await
+    upload_own_snapshot(app, state, cli_path, folder_id, false).await
 }
 
 struct RemoteIndex {
@@ -1499,7 +1515,7 @@ pub async fn library_reconcile(
             library.folder_id()
         };
         if let Some(folder_id) = folder_id {
-            upload_own_snapshot(&app, &state, &cli_path, folder_id, None).await?;
+            upload_own_snapshot(&app, &state, &cli_path, folder_id, true).await?;
         }
         Ok(state.library.read().unwrap().stats())
     })
@@ -1660,7 +1676,7 @@ async fn index_manifests(
             Some(folder_id) => folder_id,
             None => library::ensure_folder(app, &cli_path).await?,
         };
-        upload_own_snapshot(app, state, &cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, &cli_path, folder_id, true).await?;
     }
 
     Ok(state.library.read().unwrap().stats())
