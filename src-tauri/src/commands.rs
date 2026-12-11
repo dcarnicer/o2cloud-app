@@ -4288,9 +4288,15 @@ async fn download_file(
         dest.set_file_name(safe_name);
     }
     let transfer_id = transfer_id.to_string();
-    // The save dialog asks before replacing; downloads into a chosen folder
-    // never replace anything.
-    let result = if !overwrite.unwrap_or(false) && dest.exists() {
+    // The save dialog asks before replacing, and the name there is the
+    // user's; downloads into a chosen folder go under the remote name, which
+    // mustn't take them out of it, and never replace anything.
+    let into_folder = !overwrite.unwrap_or(false);
+    let result = if into_folder && !transfer::download_keeps_to_folder(&dest, &name) {
+        Err(format!(
+            "El nombre «{name}» llevaría la descarga fuera de la carpeta elegida; no se ha descargado."
+        ))
+    } else if into_folder && dest.exists() {
         Err(format!("{} ya existe en esa carpeta", dest.display()))
     } else if cli_split.unwrap_or(false) {
         let target = transfer::split_target(folder_id, folder_path.as_deref(), &name);

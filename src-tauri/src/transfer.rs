@@ -2323,6 +2323,20 @@ pub fn download_file_name(name: &str) -> String {
     }
 }
 
+/// Whether `dest`, the page's path for a download of `name` into a chosen
+/// folder, still ends in that whole name, made safe (`download_file_name`).
+/// The page joins the name to the folder, and a name with a path separator
+/// (or `..`) joined as it is names a file somewhere else, of which only the
+/// name's last part is left at the end. A plain name can't have left the
+/// folder, so what the page made of it stands (it replaces what Windows
+/// rejects too, before the join).
+pub fn download_keeps_to_folder(dest: &Path, name: &str) -> bool {
+    let plain = !matches!(name, "" | "." | "..") && !name.contains(std::path::is_separator);
+    plain
+        || dest.file_name().and_then(|last| last.to_str())
+            == Some(download_file_name(name).as_str())
+}
+
 #[cfg(windows)]
 fn windows_safe_file_name(name: &str) -> String {
     /// Leave room for `.o2download` and for the folder part of the path.
@@ -4411,6 +4425,25 @@ mod tests {
         assert_eq!(download_file_name("a/b.txt"), "a_b.txt");
         assert_eq!(download_file_name(".."), "_");
         assert_eq!(download_file_name(""), "_");
+    }
+
+    #[test]
+    fn a_download_into_a_folder_carries_its_whole_name() {
+        let keeps = |dest: &str, name: &str| download_keeps_to_folder(Path::new(dest), name);
+        // A plain name, as the page joined it (or made it safe for Windows).
+        assert!(keeps("/d/Descargas/foto.jpg", "foto.jpg"));
+        assert!(keeps("/d/Descargas/a_b.txt", "a:b.txt"));
+        // One with a separator, made safe before the join.
+        assert!(keeps("/d/Descargas/.._.._escape.txt", "../../escape.txt"));
+        assert!(keeps("/d/Descargas/a_b.txt", "a/b.txt"));
+        assert!(keeps("/d/Descargas/_", ".."));
+        // Joined as it was (1.2.0's page on macOS and Linux): the path has
+        // left the folder, with only the name's last part at its end.
+        assert!(!keeps("/d/escape.txt", "../../escape.txt"));
+        assert!(!keeps("/d/Descargas/a/b.txt", "a/b.txt"));
+        assert!(!keeps("/d", ".."));
+        assert!(!keeps("/d/Descargas", ""));
+        assert!(!keeps("/etc/passwd", "/etc/passwd"));
     }
 
     #[cfg(windows)]
