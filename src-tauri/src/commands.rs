@@ -66,6 +66,11 @@ pub struct AppState {
     /// one has: the app has just started, or nobody has logged in). The
     /// upload library is this service's (see `note_service`).
     service: RwLock<Option<Service>>,
+    /// The phone of that session, as the last `status` said (the last one
+    /// said, when a later one says none: a logged-out session still is that
+    /// account's). Two accounts can be of one service: the queue and the
+    /// library go by (service, phone), see `note_service`.
+    phone: RwLock<Option<String>>,
     /// The session the last `status` found, and the logins and logouts
     /// under way: what keeping a web session alive goes by (`keep_alive`).
     pub session_watch: crate::keep_alive::SessionWatch,
@@ -90,6 +95,7 @@ impl AppState {
             all_files: RwLock::new(AllFilesCache::default()),
             root_folder_files: RwLock::new(None),
             service: RwLock::new(None),
+            phone: RwLock::new(None),
             session_watch: crate::keep_alive::SessionWatch::default(),
         }
     }
@@ -97,6 +103,11 @@ impl AppState {
     /// The service of the session, as the last `status` said.
     pub fn service(&self) -> Option<Service> {
         *self.service.read().unwrap()
+    }
+
+    /// The phone of the session, as the last `status` said.
+    pub fn phone(&self) -> Option<String> {
+        self.phone.read().unwrap().clone()
     }
 
     /// The service the work running now is for: a queued job's or a
@@ -155,17 +166,31 @@ const OTHER_SERVICE_NOW: &str =
 /// Movistar Cloud session), nothing listed from the other account stays,
 /// the upload library becomes this service's (`use_library_of`), and the
 /// window is told to load again.
-fn note_service(app: &AppHandle, service: Service) {
+///
+/// An account is a service and a phone: two phones can have an account each
+/// on one service. A `status` of another phone of the same service is
+/// treated as a change of service is: the queue's jobs of the other phone
+/// wait, the library follows (its own file) and the window loads again.
+/// A `status` that says no phone changes nothing about it.
+fn note_service(app: &AppHandle, service: Service, phone: Option<String>) {
     service::set_current(service);
     let state = app.state::<AppState>();
     // The app's idea of the service first, then the queue's: a lane that
     // starts a job of the new service as the queue learns it must find the
     // app agreeing (`run_job` checks it), or it would set it aside.
     let before = state.service.write().unwrap().replace(service);
-    if state.queue.session() != Some(service) {
-        state.queue.set_session(app, service);
+    let before_phone = state.phone();
+    let phone = phone.or_else(|| before_phone.clone().filter(|_| before == Some(service)));
+    *state.phone.write().unwrap() = phone.clone();
+    if state.queue.session() != Some(service) || state.queue.session_phone() != phone {
+        state.queue.set_session(app, service, phone.clone());
     }
-    if before == Some(service) {
+    let other_phone = before == Some(service)
+        && !crate::queue::phones_fit(before_phone.as_deref(), phone.as_deref());
+    if before == Some(service) && !other_phone {
+        // The same account (or its phone just became known): the library
+        // takes the phone if it has none yet.
+        use_library_of(app, service, phone);
         return;
     }
     // What was trusted was of the other service's session (the `status`
@@ -177,7 +202,7 @@ fn note_service(app: &AppHandle, service: Service) {
     if before.is_some() {
         state.listings.clear();
     }
-    use_library_of(app, service);
+    use_library_of(app, service, phone);
     if before.is_some() {
         let _ = app.emit(SERVICE_CHANGED, service);
     }
@@ -187,22 +212,33 @@ fn note_service(app: &AppHandle, service: Service) {
 /// the middle of a sync or a recording, which end with the library of the
 /// service they began with. Now if no sync runs; else once it ends, if the
 /// session is still that service's.
-fn use_library_of(app: &AppHandle, service: Service) {
+fn use_library_of(app: &AppHandle, service: Service, phone: Option<String>) {
     let state = app.state::<AppState>();
-    if state.library.read().unwrap().service() == service {
-        return;
+    {
+        let mut library = state.library.write().unwrap();
+        if library.is_for(service, phone.as_deref()) {
+            library.adopt_phone(phone.as_deref());
+            return;
+        }
     }
     if let Ok(_guard) = state.library_sync_lock.try_lock() {
-        *state.library.write().unwrap() = UploadLibrary::load(app, service);
+        *state.library.write().unwrap() = UploadLibrary::load_for(app, service, phone.as_deref());
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let _guard = state.library_sync_lock.lock().await;
-        if state.service() == Some(service) && state.library.read().unwrap().service() != service
+        if state.service() == Some(service)
+            && state.phone() == phone
+            && !state
+                .library
+                .read()
+                .unwrap()
+                .is_for(service, phone.as_deref())
         {
-            *state.library.write().unwrap() = UploadLibrary::load(&app, service);
+            *state.library.write().unwrap() =
+                UploadLibrary::load_for(&app, service, phone.as_deref());
         }
     });
 }
@@ -227,7 +263,13 @@ async fn for_library_service<T>(
     work: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
     let service = state.library.read().unwrap().service();
-    if state.service().is_some_and(|session| session != service) {
+    let session_is_other = state.service().is_some_and(|session| session != service)
+        || !state
+            .library
+            .read()
+            .unwrap()
+            .is_for(service, state.phone().as_deref());
+    if session_is_other {
         return Err(session_of_another_service());
     }
     let (result, other_service) = cli::for_service(service, work).await;
@@ -408,7 +450,7 @@ pub(crate) fn take_session_status(
         cli::note_session_active();
     }
     if let Some(service) = status.service {
-        note_service(app, service);
+        note_service(app, service, status.phone.clone());
     }
     note_session_trust(&status);
     state.session_watch.note(&status);
@@ -1004,7 +1046,7 @@ fn is_account_file(file: &RemoteFile) -> bool {
 /// Whether the library was synced lately, and is `service`'s (if said).
 fn library_is_fresh(state: &AppState, service: Option<Service>) -> bool {
     let library = state.library.read().unwrap();
-    service.is_none_or(|service| library.service() == service)
+    service.is_none_or(|service| library.is_for(service, state.phone().as_deref()))
         && !library.pending_snapshot()
         && library
             .last_sync()
@@ -1014,7 +1056,13 @@ fn library_is_fresh(state: &AppState, service: Option<Service>) -> bool {
 /// Whether the upload library is `service`'s (the account the work running
 /// now is for): what it says of a file is only that account's.
 fn library_is_for(state: &AppState, service: Option<Service>) -> bool {
-    service.is_none_or(|service| state.library.read().unwrap().service() == service)
+    service.is_none_or(|service| {
+        state
+            .library
+            .read()
+            .unwrap()
+            .is_for(service, state.phone().as_deref())
+    })
 }
 
 /// Sync the upload library with its snapshots in the account, for the work
@@ -1238,6 +1286,7 @@ fn record_library_in_background(
     uploads: Vec<NewUpload>,
     photos_ids: Vec<u64>,
     service: Service,
+    phone: Option<String>,
 ) {
     if uploads.is_empty() && photos_ids.is_empty() {
         return;
@@ -1256,8 +1305,8 @@ fn record_library_in_background(
     let added = {
         let state = app.state::<AppState>();
         let mut library = state.library.write().unwrap();
-        add_uploads_for(&mut library, service, uploads, photos_ids, || {
-            UploadLibrary::load(app, service)
+        add_uploads_for(&mut library, service, phone.as_deref(), uploads, photos_ids, || {
+            UploadLibrary::load_for(app, service, phone.as_deref())
         })
     };
     match added {
@@ -1275,7 +1324,7 @@ fn record_library_in_background(
         let state = app.state::<AppState>();
         let (published, other_service) = cli::for_service(
             service,
-            publish_library_uploads(&app, &state, &cli_path, service),
+            publish_library_uploads(&app, &state, &cli_path, service, phone.as_deref()),
         )
         .await;
         // The session changed service before the snapshot went up: it goes
@@ -1296,11 +1345,12 @@ fn record_library_in_background(
 fn add_uploads_for(
     current: &mut UploadLibrary,
     service: Service,
+    phone: Option<&str>,
     uploads: Vec<NewUpload>,
     photos_ids: Vec<u64>,
     other: impl FnOnce() -> UploadLibrary,
 ) -> Result<bool, String> {
-    if current.service() == service {
+    if current.is_for(service, phone) {
         current.add_uploads(uploads);
         current.add_photos_ids(photos_ids);
         current.save()?;
@@ -1321,6 +1371,7 @@ async fn publish_library_uploads(
     state: &AppState,
     cli_path: &Path,
     service: Service,
+    phone: Option<&str>,
 ) -> Result<(), String> {
     // One snapshot writer at a time, in the order they came: another sync
     // must not delete the file this upload is about to remember.
@@ -1328,8 +1379,8 @@ async fn publish_library_uploads(
     // The library changed service while this waited for the lock: the
     // entries are saved in their own file; leave its snapshot for its next
     // sync rather than publish it into this account.
-    if state.library.read().unwrap().service() != service {
-        let mut library = UploadLibrary::load(app, service);
+    if !state.library.read().unwrap().is_for(service, phone) {
+        let mut library = UploadLibrary::load_for(app, service, phone);
         library.mark_snapshot_pending();
         library.save()?;
         return Ok(());
@@ -1467,7 +1518,9 @@ fn copies_from_index(index: &RemoteIndex, name: &str, size: u64) -> Vec<library:
 /// be that service's.
 fn prune_library(state: &AppState, index: &RemoteIndex) -> Result<(), String> {
     let mut library = state.library.write().unwrap();
-    if cli::run_service() != Some(library.service()) {
+    if cli::run_service() != Some(library.service())
+        || !library.is_for(library.service(), state.phone().as_deref())
+    {
         return Err(session_of_another_service());
     }
     if library.prune_missing(&index.ids, &index.paths) {
@@ -3697,8 +3750,18 @@ struct SentFiles {
 impl SentFiles {
     fn new(app: &AppHandle, cli_path: &Path, service: Service) -> Self {
         let (app, cli_path) = (app.clone(), cli_path.to_path_buf());
+        // The account the job runs in: a job only starts with its phone's
+        // session (`run_job`).
+        let phone = app.state::<AppState>().phone();
         Self::recording(move |uploads, photos_ids| {
-            record_library_in_background(&app, &cli_path, uploads, photos_ids, service);
+            record_library_in_background(
+                &app,
+                &cli_path,
+                uploads,
+                photos_ids,
+                service,
+                phone.clone(),
+            );
             invalidate_after_upload(&app.state::<AppState>());
         })
     }
@@ -3729,7 +3792,7 @@ fn library_copy_folder(state: &AppState, sha256: &str) -> Option<String> {
     let library = state.library.read().unwrap();
     if !state
         .work_service()
-        .is_none_or(|service| library.service() == service)
+        .is_none_or(|service| library.is_for(service, state.phone().as_deref()))
     {
         return None;
     }
@@ -4868,8 +4931,18 @@ impl Cleanup {
 /// session the app knows of: not with another service's (its IDs are of the
 /// job's account). An unknown session is tried, the CLI refusing another
 /// service's (`cli::for_service`).
-fn parts_reachable(job: Service, session: Option<Service>) -> bool {
+///
+/// Two accounts of one service are told apart by phone: a job whose phone
+/// and the session's are two known, different ones is another account's too
+/// (an unknown phone never contradicts).
+fn parts_reachable(
+    job: Service,
+    job_phone: Option<&str>,
+    session: Option<Service>,
+    session_phone: Option<&str>,
+) -> bool {
     session.is_none_or(|session| session == job)
+        && crate::queue::phones_fit(job_phone, session_phone)
 }
 
 /// One go at what jobs taken out of the queue had sent in parts (`jobs`,
@@ -4882,6 +4955,7 @@ fn parts_reachable(job: Service, session: Option<Service>) -> bool {
 async fn clean_up<T, F>(
     jobs: &[crate::queue::Job],
     session: Option<Service>,
+    session_phone: Option<&str>,
     in_use: impl Fn(&crate::queue::PartialUpload, &crate::queue::Job) -> bool,
     trash: T,
     cleanup: &mut Cleanup,
@@ -4894,7 +4968,7 @@ where
     for job in jobs {
         let service = job.service();
         for partial in &job.partials {
-            if !parts_reachable(service, session) {
+            if !parts_reachable(service, job.phone.as_deref(), session, session_phone) {
                 cleanup.kept_in(service, 1);
             } else if in_use(partial, job) {
                 cleanup.kept += 1;
@@ -4921,9 +4995,11 @@ async fn clean_up_after(app: &AppHandle, jobs: &[crate::queue::Job], cleanup: &m
     let _one = CLEANING_UP.lock().await;
     let state = app.state::<AppState>();
     let cli_path = state.cli.path_or_err().ok();
+    let session_phone = state.phone();
     let dealt_with = clean_up(
         jobs,
         state.service(),
+        session_phone.as_deref(),
         |partial, job| state.queue.view().partial_in_use(partial, job),
         |service, partial| {
             let cli_path = cli_path.clone();
@@ -5009,11 +5085,14 @@ static CLEANUPS_RETRY: std::sync::Mutex<CleanupsRetry> = std::sync::Mutex::new(C
 fn retry_cleanups(app: &AppHandle) {
     let state = app.state::<AppState>();
     let session = state.service();
+    let session_phone = state.phone();
     let jobs: Vec<crate::queue::Job> = state
         .queue
         .cleanups()
         .into_iter()
-        .filter(|job| parts_reachable(job.service(), session))
+        .filter(|job| {
+            parts_reachable(job.service(), job.phone.as_deref(), session, session_phone.as_deref())
+        })
         .collect();
     if jobs.is_empty() || !CLEANUPS_RETRY.lock().unwrap().start(Instant::now()) {
         return;
@@ -5346,6 +5425,10 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
         ..Outcome::default()
     };
     if state.service().is_some_and(|session| session != service) {
+        return waits();
+    }
+    // The same service, another phone: not this job's account either.
+    if !crate::queue::phones_fit(job.phone.as_deref(), state.phone().as_deref()) {
         return waits();
     }
     let (outcome, other_service) = cli::for_service(service, run_job_steps(app, job)).await;
@@ -10094,6 +10177,7 @@ mod tests {
         let dealt_with = clean_up(
             &jobs,
             Some(Service::O2),
+            None,
             |_, _| false,
             |_, _| std::future::ready((PartsTrashed::pending(), false)),
             &mut cleanup,
@@ -10112,6 +10196,7 @@ mod tests {
         let dealt_with = clean_up(
             &jobs,
             Some(Service::O2),
+            None,
             |partial, job| job.id == "o2" && partial.name == "b.bin",
             |service, partial| {
                 assert_eq!(service, Service::O2, "never another account's");
@@ -10136,6 +10221,7 @@ mod tests {
         let mut cleanup = Cleanup::default();
         let dealt_with = clean_up(
             &jobs,
+            None,
             None,
             |_, _| false,
             |service, _| std::future::ready((trashed(0), service == Service::Movistar)),
@@ -11078,7 +11164,7 @@ mod tests {
         // The session moved to Movistar Cloud while an O2 Cloud job
         // uploaded: the library loaded is Movistar Cloud's.
         let mut current = UploadLibrary::load_from(movistar_file.clone(), Service::Movistar);
-        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], Vec::new(), || {
+        let into_current = add_uploads_for(&mut current, Service::O2, None, vec![uploaded("aa", "a.jpg")], Vec::new(), || {
             UploadLibrary::load_from(o2_file.clone(), Service::O2)
         })
         .unwrap();
@@ -11090,7 +11176,7 @@ mod tests {
         assert_eq!(o2.lookup_hash("aa").unwrap().copies[0].folder_path, "/Viajes");
         assert!(o2.pending_snapshot());
         // A Movistar Cloud job's go into the library loaded, Movistar's.
-        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], Vec::new(), || {
+        let into_current = add_uploads_for(&mut current, Service::Movistar, None, vec![uploaded("bb", "b.jpg")], Vec::new(), || {
             panic!("the library loaded is this service's")
         })
         .unwrap();
@@ -11152,11 +11238,17 @@ mod tests {
     fn parts_of_another_services_upload_stay_in_its_account() {
         // A job from before 1.1 is O2 Cloud's: with a Movistar Cloud session
         // its parts can't go to the trash (their IDs are O2 Cloud's).
-        assert!(!parts_reachable(Service::O2, Some(Service::Movistar)));
-        assert!(!parts_reachable(Service::Movistar, Some(Service::O2)));
-        assert!(parts_reachable(Service::O2, Some(Service::O2)));
+        assert!(!parts_reachable(Service::O2, None, Some(Service::Movistar), None));
+        assert!(!parts_reachable(Service::Movistar, None, Some(Service::O2), None));
+        assert!(parts_reachable(Service::O2, None, Some(Service::O2), None));
         // Not known yet: tried, for its service (the CLI refuses another's).
-        assert!(parts_reachable(Service::Movistar, None));
+        assert!(parts_reachable(Service::Movistar, None, None, None));
+        // The same service, another phone: that is another account too.
+        let (a, b) = (Some("600000001"), Some("600000002"));
+        assert!(!parts_reachable(Service::O2, a, Some(Service::O2), b));
+        assert!(parts_reachable(Service::O2, a, Some(Service::O2), a));
+        assert!(parts_reachable(Service::O2, None, Some(Service::O2), b));
+        assert!(parts_reachable(Service::O2, a, Some(Service::O2), None));
         // Said to the front with the account that keeps them.
         let mut cleanup = Cleanup::default();
         cleanup.kept_in(Service::O2, 2);
