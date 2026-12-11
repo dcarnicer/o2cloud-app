@@ -5820,13 +5820,20 @@ function bindPlayer() {
     seeking = false;
   });
   if ("mediaSession" in navigator) {
-    // Media keys act only while there is a song, and not over the slideshow.
+    // Media keys act only while there is a song, and not over the slideshow
+    // or a video: previous and next would start one too (after the player
+    // was closed, from the songs it had).
+    const keysAct = () => !!audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown();
     navigator.mediaSession.setActionHandler("play", () => {
-      if (audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown()) void audio.play().catch(() => {});
+      if (keysAct()) void audio.play().catch(() => {});
     });
     navigator.mediaSession.setActionHandler("pause", () => audio.pause());
-    navigator.mediaSession.setActionHandler("previoustrack", () => playTrack(trackIndex - 1));
-    navigator.mediaSession.setActionHandler("nexttrack", () => playTrack(trackIndex + 1));
+    navigator.mediaSession.setActionHandler("previoustrack", () => {
+      if (keysAct()) playTrack(trackIndex - 1);
+    });
+    navigator.mediaSession.setActionHandler("nexttrack", () => {
+      if (keysAct()) playTrack(trackIndex + 1);
+    });
   }
 }
 
