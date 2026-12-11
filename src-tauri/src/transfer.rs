@@ -2337,6 +2337,20 @@ pub fn download_keeps_to_folder(dest: &Path, name: &str) -> bool {
             == Some(download_file_name(name).as_str())
 }
 
+/// Whether `dest`, which a download into a chosen folder (one that never
+/// replaces anything) found there, is that download already made: a file of
+/// the size asked for. One put in place by a run that ended before the queue
+/// recorded it (the app closing, a pause) is, and running again must not
+/// fail it for its own file; so is the same file downloaded there before.
+/// Either way nothing is fetched and nothing replaced. With no size to
+/// compare (`None`, or 0 for unknown) it is taken for another file.
+pub fn already_downloaded(dest: &Path, size: Option<u64>) -> bool {
+    let Some(size) = size.filter(|size| *size > 0) else {
+        return false;
+    };
+    std::fs::metadata(dest).is_ok_and(|there| there.is_file() && there.len() == size)
+}
+
 #[cfg(windows)]
 fn windows_safe_file_name(name: &str) -> String {
     /// Leave room for `.o2download` and for the folder part of the path.
@@ -4444,6 +4458,28 @@ mod tests {
         assert!(!keeps("/d", ".."));
         assert!(!keeps("/d/Descargas", ""));
         assert!(!keeps("/etc/passwd", "/etc/passwd"));
+    }
+
+    #[test]
+    fn a_download_already_in_its_folder_is_not_another_file() {
+        let dir = std::env::temp_dir().join(format!("o2-there-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("carpeta")).unwrap();
+        let dest = dir.join("a.bin");
+        // Nothing there yet.
+        assert!(!already_downloaded(&dest, Some(6)));
+        // Put in place by a run that wasn't recorded: the file, whole.
+        std::fs::write(&dest, b"123456").unwrap();
+        assert!(already_downloaded(&dest, Some(6)));
+        // Another file of that name, or no size to tell: «ya existe».
+        assert!(!already_downloaded(&dest, Some(7)));
+        assert!(!already_downloaded(&dest, Some(0)));
+        assert!(!already_downloaded(&dest, None));
+        // A folder of that name is never it.
+        let folder = dir.join("carpeta");
+        let size = std::fs::metadata(&folder).unwrap().len();
+        assert!(!already_downloaded(&folder, Some(size)));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(windows)]

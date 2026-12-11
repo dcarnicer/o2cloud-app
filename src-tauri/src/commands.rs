@@ -4296,6 +4296,24 @@ async fn download_file(
         Err(format!(
             "El nombre «{name}» llevaría la descarga fuera de la carpeta elegida; no se ha descargado."
         ))
+    } else if into_folder && transfer::already_downloaded(&dest, size) {
+        // Put in place by a run the queue didn't get to record (the app
+        // closing, a pause), or there from before: nothing to fetch.
+        transfer::emit(
+            app,
+            TransferProgress {
+                id: transfer_id.clone(),
+                kind: "download".into(),
+                name: name.clone(),
+                phase: "done".into(),
+                current: 1,
+                total: 1,
+                bytes_done: size.unwrap_or(0),
+                bytes_total: size.unwrap_or(0),
+                message: "Ya estaba descargado".into(),
+            },
+        );
+        Ok(())
     } else if into_folder && dest.exists() {
         Err(format!("{} ya existe en esa carpeta", dest.display()))
     } else if cli_split.unwrap_or(false) {
