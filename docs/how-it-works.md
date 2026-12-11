@@ -344,7 +344,14 @@ pinned version: [`RELEASING.md`](../RELEASING.md#changing-the-bundled-cli).
   password for each version ([Session and keychain](#session-and-keychain)).
 - **Windows and Linux:** Settings shows the current CLI's version and origin,
   checks GitHub's releases, downloads a new binary, tries it against the account
-  and keeps the current CLI if the new one can't list files. It only offers
+  and keeps the current CLI if the new one can't list files. What it downloads
+  is the backend's to decide, never the window's: this platform's archive of
+  the release it found, only from `o2cloud-cli`'s own release downloads, and
+  checked against the SHA-256 in that release's `SHA256SUMS` before it is
+  unpacked or run (a release without one isn't installed). That check catches
+  a damaged or swapped download, not a release replaced at GitHub: the build
+  attestation, which the bundled CLI is checked against when pinned, isn't
+  verified here. It only offers
   updates within the supported major version (2.x), looking for the newest 2.x
   release rather than GitHub's «Latest» (a later 1.x fix could become that). On
   startup the app asks GitHub for the latest CLI; if it's newer, a notification

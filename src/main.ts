@@ -12,6 +12,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
+import { safeDownloadName } from "./download-name";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { afterFailure } from "./player";
@@ -48,25 +49,6 @@ const SHORTCUT = {
   menu: IS_MAC ? "⇧F10" : "Mayús+F10",
   zoom: IS_MAC ? "⌘+ ⌘− ⌘0" : "Ctrl++ Ctrl+− Ctrl+0",
 };
-
-/** O2 allows characters and device names that Windows cannot save. */
-function safeDownloadName(name: string): string {
-  if (!IS_WINDOWS) return name;
-  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-  let safe = name
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
-    .replace(/[. ]+$/g, "");
-  if (!safe || safe === "." || safe === "..") safe = "_";
-  if (reserved.test(safe)) safe = `_${safe}`;
-  if (safe.length > 180) {
-    const dot = safe.lastIndexOf(".");
-    const extension = dot > 0 && safe.length - dot <= 32 ? safe.slice(dot) : "";
-    safe = safe.slice(0, 180 - extension.length) + extension;
-    safe = safe.replace(/[. ]+$/g, "");
-    if (!safe) safe = "_";
-  }
-  return safe;
-}
 
 interface RemoteFolder {
   id: number;
@@ -10805,7 +10787,7 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
   if (files.length === 1 && !into) {
     const dest = await save({
       title: "Guardar archivo",
-      defaultPath: safeDownloadName(files[0].name),
+      defaultPath: safeDownloadName(files[0].name, IS_WINDOWS),
     });
     if (!dest) return;
     jobs = [{ file: files[0], dest, overwrite: true }];
@@ -10820,7 +10802,7 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
     jobs = await Promise.all(
       files.map(async (file) => ({
         file,
-        dest: await join(dir, safeDownloadName(file.name)),
+        dest: await join(dir, safeDownloadName(file.name, IS_WINDOWS)),
         overwrite: false,
       })),
     );
@@ -13056,10 +13038,8 @@ async function installCliUpdate() {
     `Descargando ${release.latest}…`,
   );
   try {
-    const info = await invoke<CliInfo>("install_cli_update", {
-      version: release.latest,
-      url: release.asset_url,
-    });
+    // The backend finds the release itself: it takes no version or URL.
+    const info = await invoke<CliInfo>("install_cli_update");
     state.cli = info;
     // Installed: nothing left to update until the next check finds more.
     state.pendingRelease = null;

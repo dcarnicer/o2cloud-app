@@ -2323,6 +2323,34 @@ pub fn download_file_name(name: &str) -> String {
     }
 }
 
+/// Whether `dest`, the page's path for a download of `name` into a chosen
+/// folder, still ends in that whole name, made safe (`download_file_name`).
+/// The page joins the name to the folder, and a name with a path separator
+/// (or `..`) joined as it is names a file somewhere else, of which only the
+/// name's last part is left at the end. A plain name can't have left the
+/// folder, so what the page made of it stands (it replaces what Windows
+/// rejects too, before the join).
+pub fn download_keeps_to_folder(dest: &Path, name: &str) -> bool {
+    let plain = !matches!(name, "" | "." | "..") && !name.contains(std::path::is_separator);
+    plain
+        || dest.file_name().and_then(|last| last.to_str())
+            == Some(download_file_name(name).as_str())
+}
+
+/// Whether `dest`, which a download into a chosen folder (one that never
+/// replaces anything) found there, is that download already made: a file of
+/// the size asked for. One put in place by a run that ended before the queue
+/// recorded it (the app closing, a pause) is, and running again must not
+/// fail it for its own file; so is the same file downloaded there before.
+/// Either way nothing is fetched and nothing replaced. With no size to
+/// compare (`None`, or 0 for unknown) it is taken for another file.
+pub fn already_downloaded(dest: &Path, size: Option<u64>) -> bool {
+    let Some(size) = size.filter(|size| *size > 0) else {
+        return false;
+    };
+    std::fs::metadata(dest).is_ok_and(|there| there.is_file() && there.len() == size)
+}
+
 #[cfg(windows)]
 fn windows_safe_file_name(name: &str) -> String {
     /// Leave room for `.o2download` and for the folder part of the path.
@@ -2411,6 +2439,29 @@ pub(crate) fn partial_path(dest: &Path) -> PathBuf {
     dest.with_file_name(name)
 }
 
+/// Whether `id` is a job's ID as the app makes them (a UUID, or the page's
+/// `t-<time>-<random>` where it can't make one): letters, digits, `-` and
+/// `_`, so wherever it names a folder (`transfers/<id>`) it is one plain
+/// name, and never another folder's path.
+pub fn plain_job_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// Where a download keeps its manifest while it runs: `transfers/<id>` in
+/// the app's cache, removed with all in it when the download ends. The ID
+/// is its job's, which the page (or queue.json) hands in: one that isn't a
+/// plain name is refused, since it would name another folder to remove.
+fn download_temp_root(app: &AppHandle, transfer_id: &str) -> Result<PathBuf, String> {
+    if !plain_job_id(transfer_id) {
+        return Err("El identificador de la transferencia no es válido.".into());
+    }
+    Ok(app_cache_dir(app)?.join("transfers").join(transfer_id))
+}
+
 /// Put a finished download in place. The save dialog has already asked
 /// before replacing an existing file.
 pub(crate) async fn move_into_place(partial: &Path, dest: &Path) -> Result<(), String> {
@@ -2463,7 +2514,7 @@ pub async fn download_chunked(
             message: "Preparando descarga…".into(),
         },
     );
-    let temp_root = app_cache_dir(app)?.join("transfers").join(transfer_id);
+    let temp_root = download_temp_root(app, transfer_id)?;
     tokio::fs::create_dir_all(&temp_root)
         .await
         .map_err(|e| e.to_string())?;
@@ -2782,7 +2833,7 @@ pub async fn download_cli_split(
         },
     );
 
-    let temp_root = app_cache_dir(app)?.join("transfers").join(transfer_id);
+    let temp_root = download_temp_root(app, transfer_id)?;
     let partial = partial_path(dest);
     let _ = tokio::fs::remove_file(&partial).await;
     let mut verified = false;
@@ -4406,11 +4457,68 @@ mod tests {
     }
 
     #[test]
+    fn a_job_id_is_one_plain_name() {
+        // As the page and the backend make them, and as queue.json has
+        // kept them since the queue is saved.
+        assert!(plain_job_id("3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b"));
+        assert!(plain_job_id("t-1765432100000-k3j5x9abc"));
+        assert!(plain_job_id(&uuid::Uuid::new_v4().to_string()));
+        // Not what would name another folder under `transfers/`, or none.
+        for id in [
+            "", ".", "..", "../x", "a/b", "a\\b", "/tmp/x", "C:x", "a b", "a\0b", "ñ",
+        ] {
+            assert!(!plain_job_id(id), "{id:?}");
+        }
+        assert!(!plain_job_id(&"a".repeat(65)));
+    }
+
+    #[test]
     fn download_names_never_escape_the_destination_folder() {
         assert_eq!(download_file_name("../escape.txt"), ".._escape.txt");
         assert_eq!(download_file_name("a/b.txt"), "a_b.txt");
         assert_eq!(download_file_name(".."), "_");
         assert_eq!(download_file_name(""), "_");
+    }
+
+    #[test]
+    fn a_download_into_a_folder_carries_its_whole_name() {
+        let keeps = |dest: &str, name: &str| download_keeps_to_folder(Path::new(dest), name);
+        // A plain name, as the page joined it (or made it safe for Windows).
+        assert!(keeps("/d/Descargas/foto.jpg", "foto.jpg"));
+        assert!(keeps("/d/Descargas/a_b.txt", "a:b.txt"));
+        // One with a separator, made safe before the join.
+        assert!(keeps("/d/Descargas/.._.._escape.txt", "../../escape.txt"));
+        assert!(keeps("/d/Descargas/a_b.txt", "a/b.txt"));
+        assert!(keeps("/d/Descargas/_", ".."));
+        // Joined as it was (1.2.0's page on macOS and Linux): the path has
+        // left the folder, with only the name's last part at its end.
+        assert!(!keeps("/d/escape.txt", "../../escape.txt"));
+        assert!(!keeps("/d/Descargas/a/b.txt", "a/b.txt"));
+        assert!(!keeps("/d", ".."));
+        assert!(!keeps("/d/Descargas", ""));
+        assert!(!keeps("/etc/passwd", "/etc/passwd"));
+    }
+
+    #[test]
+    fn a_download_already_in_its_folder_is_not_another_file() {
+        let dir = std::env::temp_dir().join(format!("o2-there-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("carpeta")).unwrap();
+        let dest = dir.join("a.bin");
+        // Nothing there yet.
+        assert!(!already_downloaded(&dest, Some(6)));
+        // Put in place by a run that wasn't recorded: the file, whole.
+        std::fs::write(&dest, b"123456").unwrap();
+        assert!(already_downloaded(&dest, Some(6)));
+        // Another file of that name, or no size to tell: «ya existe».
+        assert!(!already_downloaded(&dest, Some(7)));
+        assert!(!already_downloaded(&dest, Some(0)));
+        assert!(!already_downloaded(&dest, None));
+        // A folder of that name is never it.
+        let folder = dir.join("carpeta");
+        let size = std::fs::metadata(&folder).unwrap().len();
+        assert!(!already_downloaded(&folder, Some(size)));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(windows)]

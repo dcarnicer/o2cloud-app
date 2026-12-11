@@ -4301,9 +4301,33 @@ async fn download_file(
         dest.set_file_name(safe_name);
     }
     let transfer_id = transfer_id.to_string();
-    // The save dialog asks before replacing; downloads into a chosen folder
-    // never replace anything.
-    let result = if !overwrite.unwrap_or(false) && dest.exists() {
+    // The save dialog asks before replacing, and the name there is the
+    // user's; downloads into a chosen folder go under the remote name, which
+    // mustn't take them out of it, and never replace anything.
+    let into_folder = !overwrite.unwrap_or(false);
+    let result = if into_folder && !transfer::download_keeps_to_folder(&dest, &name) {
+        Err(format!(
+            "El nombre «{name}» llevaría la descarga fuera de la carpeta elegida; no se ha descargado."
+        ))
+    } else if into_folder && transfer::already_downloaded(&dest, size) {
+        // Put in place by a run the queue didn't get to record (the app
+        // closing, a pause), or there from before: nothing to fetch.
+        transfer::emit(
+            app,
+            TransferProgress {
+                id: transfer_id.clone(),
+                kind: "download".into(),
+                name: name.clone(),
+                phase: "done".into(),
+                current: 1,
+                total: 1,
+                bytes_done: size.unwrap_or(0),
+                bytes_total: size.unwrap_or(0),
+                message: "Ya estaba descargado".into(),
+            },
+        );
+        Ok(())
+    } else if into_folder && dest.exists() {
         Err(format!("{} ya existe en esa carpeta", dest.display()))
     } else if cli_split.unwrap_or(false) {
         let target = transfer::split_target(folder_id, folder_path.as_deref(), &name);
@@ -5178,16 +5202,30 @@ pub fn queue_view(state: State<'_, AppState>) -> crate::queue::QueueView {
     state.queue.view()
 }
 
+/// Whether the jobs the page adds all have an ID as it makes them
+/// (`transfer::plain_job_id`). An ID names more than a row: what its job
+/// keeps while it runs is in a folder of that name (`transfers/<id>`),
+/// removed when it ends.
+fn check_job_ids(jobs: &[NewJob]) -> Result<(), String> {
+    if jobs.iter().all(|job| transfer::plain_job_id(&job.id)) {
+        Ok(())
+    } else {
+        Err("El identificador de una transferencia no es válido; no se ha añadido a la cola.".into())
+    }
+}
+
 /// Add jobs at the end of the queue, in this order. `service` is the one
 /// the window was loaded for, whose account its folder IDs are (else the
 /// session's): with a session of another one by now, they wait for theirs.
+/// With an ID that isn't one of the page's (`check_job_ids`), none is added.
 #[tauri::command]
 pub fn queue_add(
     app: AppHandle,
     state: State<'_, AppState>,
     jobs: Vec<NewJob>,
     service: Option<String>,
-) {
+) -> Result<(), String> {
+    check_job_ids(&jobs)?;
     let service = service
         .as_deref()
         .and_then(Service::from_id)
@@ -5197,6 +5235,7 @@ pub fn queue_add(
         .map(|job| crate::queue::Job::new(job.id, job.spec, job.name, job.size, service))
         .collect();
     state.queue.add(&app, jobs);
+    Ok(())
 }
 
 #[tauri::command]
@@ -7052,14 +7091,16 @@ pub async fn check_cli_update(state: State<'_, AppState>) -> Result<CliRelease, 
     cli::check_update(&info.version).await
 }
 
+/// Install the CLI release `check_cli_update` offers (Windows and Linux).
+/// The page gives neither a version nor a URL: what is downloaded and run
+/// is the backend's to find (`cli::download_and_install`).
 #[tauri::command]
 pub async fn install_cli_update(
     app: AppHandle,
     state: State<'_, AppState>,
-    version: String,
-    url: String,
 ) -> Result<CliInfo, String> {
-    let info = cli::download_and_install(&app, &version, &url).await?;
+    let info = cli::download_and_install(&app, &state.cli.version()).await?;
+    let version = &info.version;
     let new_path = PathBuf::from(&info.path);
 
     // Try the new CLI against this account before switching to it: a bad
@@ -9855,6 +9896,35 @@ mod tests {
         // A 2.2 `status`, which doesn't say whose: never trusted.
         note_session_trust(&status("status.json", false));
         assert_eq!(trusted(), [false, false]);
+    }
+
+    #[test]
+    fn only_jobs_with_an_id_of_the_pages_are_added() {
+        // As the page sends them (`addJobs`), each with its row's ID.
+        let jobs = |ids: &[&str]| -> Vec<NewJob> {
+            ids.iter()
+                .map(|id| {
+                    serde_json::from_value(serde_json::json!({
+                        "id": id,
+                        "spec": {"kind": "download_folder", "id": 7,
+                                 "name": "Documentos", "dest": "/d"},
+                        "name": "Documentos",
+                    }))
+                    .unwrap()
+                })
+                .collect()
+        };
+        let uuid = "3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b";
+        assert_eq!(
+            check_job_ids(&jobs(&[uuid, "t-1765432100000-k3j5x9abc"])),
+            Ok(())
+        );
+        assert_eq!(check_job_ids(&[]), Ok(()));
+        // One that would name another folder to keep its files in, and to
+        // remove: none of them is added.
+        for id in ["../../Documentos", "a/b", "..", ""] {
+            assert!(check_job_ids(&jobs(&[uuid, id])).is_err(), "{id:?}");
+        }
     }
 
     #[test]
