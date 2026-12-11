@@ -4746,11 +4746,15 @@ fn only_o2_links(thumbnails: Vec<FileThumbnail>) -> Vec<FileThumbnail> {
 
 /// Whether `file` belongs to `name` stored in parts: one of the CLI's
 /// (`name.001`…) or the app's (`name.o2part.001`…), or their manifest.
+/// Names are compared as O2 keeps them (`transfer::name_key`): a local
+/// name with an emoji is listed without it.
 fn part_of(file: &str, name: &str) -> bool {
-    file == format!("{name}.o2split.json")
-        || file == format!("{name}.o2manifest.json")
-        || transfer::cli_part_name(file).is_some_and(|(base, _)| base == name)
-        || transfer::split_part_name(file).is_some_and(|(base, _)| base == name)
+    let key = transfer::name_key(name);
+    let file = transfer::name_key(file);
+    file == format!("{key}.o2split.json")
+        || file == format!("{key}.o2manifest.json")
+        || transfer::cli_part_name(&file).is_some_and(|(base, _)| base == key)
+        || transfer::split_part_name(&file).is_some_and(|(base, _)| base == key)
 }
 
 /// Notes, for the queue, the file of a job that goes up in parts and the
@@ -7764,6 +7768,17 @@ pub async fn install_cli_update(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn parts_of_a_name_are_found_without_the_characters_o2_drops() {
+        // O2 lists the parts of `IMG_0001😀.mov` as `IMG_0001.mov.001`.
+        let local = "IMG_0001\u{1F600}.mov";
+        assert!(part_of("IMG_0001.mov.o2split.json", local));
+        assert!(part_of("IMG_0001.mov.o2manifest.json", local));
+        assert!(part_of("IMG_0001.mov.001", local));
+        assert!(part_of("IMG_0001.mov.o2part.002", local));
+        assert!(!part_of("IMG_0002.mov.001", local));
+    }
 
     /// The items of a CLI 2.2.0 fixture.
     fn cli2_items<I: serde::de::DeserializeOwned>(name: &str) -> Vec<I> {

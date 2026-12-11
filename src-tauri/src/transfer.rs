@@ -1060,9 +1060,14 @@ pub type ExistingFiles = HashMap<String, Vec<u64>>;
 /// decomposed (NFD: «a» and the accent) where the same folder uploaded
 /// from elsewhere has them composed (NFC): compared as they are, a folder
 /// went up again as a twin (a real case: 2,377 files in 105 folders).
+/// O2 also drops the characters outside the BMP (emojis) from a name, so a
+/// local `IMG😀.jpg` is listed as `IMG.jpg`: they are left out of the key
+/// too, or such a file never matched its own copy (re-uploaded, and a
+/// resumed split started over). The name is only a hint: the size, and the
+/// SHA-256 where one is known, are what say two files are the same.
 pub fn name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    name.nfc().collect()
+    name.nfc().filter(|c| (*c as u32) <= 0xFFFF).collect()
 }
 
 pub fn existing_files(files: &[RemoteFile]) -> ExistingFiles {
@@ -2911,7 +2916,7 @@ pub async fn download_cli_split(
                     manifest.format
                 ));
             }
-            if manifest.name != name {
+            if name_key(&manifest.name) != name_key(name) {
                 return Err(format!(
                     "El manifiesto es de '{}', no de '{name}'",
                     manifest.name
@@ -4495,6 +4500,26 @@ mod tests {
         assert!(has_name(&existing, "cancio\u{301}n.mkv.o2split.json"));
         assert!(has_name(&existing, "canci\u{f3}n.mkv.o2split.json"));
         assert!(!has_name(&existing, "cancio\u{301}n.mkv.o2manifest.json"));
+    }
+
+    #[test]
+    fn names_match_without_the_characters_o2_drops() {
+        // O2 lists `IMG_0001😀.jpg` as `IMG_0001.jpg`; the local name must
+        // still find its copy, whole or in parts.
+        let local = "IMG_0001\u{1F600}.jpg";
+        assert_eq!(name_key(local), "IMG_0001.jpg");
+        let existing = existing_files(&[
+            file(1, "IMG_0001.jpg", 10),
+            file(2, "IMG_0001.jpg.o2split.json", 5),
+            file(3, "IMG_0001.jpg.001", 7),
+        ]);
+        assert!(already_uploaded(&existing, local, 10));
+        // The size still has to agree.
+        assert!(!already_uploaded(&existing, local, 11));
+        assert!(existing.contains_key(&name_key(&format!("{local}.o2split.json"))));
+        assert!(already_uploaded(&existing, &format!("{local}.001"), 7));
+        // Non-BMP letters that are not emoji go too; BMP ones stay.
+        assert_eq!(name_key("a\u{1D400}b\u{2764}.png"), "ab\u{2764}.png");
     }
 
     #[test]
