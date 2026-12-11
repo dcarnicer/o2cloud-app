@@ -1655,11 +1655,9 @@ async fn upload_file(
     // O2 had it, with that size (the CLI looked; the app's listing was
     // older): its copy's ID.
     let already_there = uploaded.reason == Some(Reason::Same);
-    let sha256 = match (known_sha256, uploaded.sha256) {
-        (Some(hash), _) => Some(hash.to_string()),
-        // Computed by the CLI as it sent the file: no second read.
-        (None, Some(hash)) => Some(hash),
-        (None, None) => {
+    let sha256 = match sent_sha256(known_sha256, uploaded.sha256) {
+        Some(hash) => Some(hash),
+        None => {
             emit(
                 app,
                 TransferProgress {
@@ -1724,6 +1722,15 @@ async fn upload_file(
         remote_name: name,
         size,
     })
+}
+
+/// The SHA-256 the library records for a file the CLI uploaded whole: the
+/// one the CLI computed as it sent the file (no second read), which is of
+/// what went up; without it, the one `known` from the check made when the
+/// file was queued. That one first would record the hash the file had
+/// then, for whatever it has become since.
+fn sent_sha256(known: Option<&str>, sent: Option<String>) -> Option<String> {
+    sent.or_else(|| known.map(str::to_string))
 }
 
 /// Upload a file above the CLI's split threshold with the CLI's own split,
@@ -4044,6 +4051,21 @@ mod tests {
             PREFLIGHT_HASH_MAX_BYTES + 1,
             true
         ));
+    }
+
+    #[test]
+    fn records_the_hash_of_what_the_cli_sent() {
+        // The file changed after it was queued: the CLI's hash is of what
+        // is in O2 now, the one from the queue of what it was.
+        assert_eq!(
+            sent_sha256(Some("queued"), Some("sent".into())).as_deref(),
+            Some("sent")
+        );
+        assert_eq!(sent_sha256(None, Some("sent".into())).as_deref(), Some("sent"));
+        // The CLI said none (the file was there already): the known one.
+        assert_eq!(sent_sha256(Some("queued"), None).as_deref(), Some("queued"));
+        // Neither: the file is read once more.
+        assert_eq!(sent_sha256(None, None), None);
     }
 
     #[tokio::test]
