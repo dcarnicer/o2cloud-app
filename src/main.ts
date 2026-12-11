@@ -7586,7 +7586,7 @@ function renderActivityTotals(view: ActivityView) {
 
 /** The ⋯ menu: what is done to many at once. */
 function activityMenu(view: ActivityView): MenuEntry[] {
-  const retryable = [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length).length;
+  const retryable = retryableJobs().length;
   const failed = failedItems(view).length;
   return [
     {
@@ -8353,8 +8353,14 @@ function retryJobs(rowIds: string[]) {
   if (ids.length) void invoke("queue_retry", { ids }).catch(reportError);
 }
 
+/** What «Reintentar las fallidas» retries, and counts: not an upload that
+ * asks what to do with another version (its answer uploads it again). */
+function retryableJobs(): QueueJob[] {
+  return [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length);
+}
+
 function retryAllFailed() {
-  retryJobs([...queueJobs.values()].filter((job) => job.state === "failed").map((job) => job.id));
+  retryJobs(retryableJobs().map((job) => job.id));
 }
 
 /** Take a job out of the queue, stopping it if it runs. An upload in parts
