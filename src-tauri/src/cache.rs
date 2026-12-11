@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,12 @@ const MAX_DISK_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Keep the disk cache small: the root listing alone can be several MB.
 const MAX_DISK_ENTRIES: usize = 8;
 const MAX_DISK_BYTES: usize = 32 * 1024 * 1024;
+/// How long after the listings change they are saved. A batch of uploads
+/// changes them twice for each file, and the root's listing alone can be
+/// several MB: all that changed meanwhile is one write, away from the async
+/// workers. What changed in the last few seconds is lost if the app closes
+/// before: it is only a cache.
+const SAVE_DELAY: Duration = Duration::from_secs(5);
 /// How long an account-wide read (`labels`, `media <kind>`) is answered
 /// from what it printed: going back to Personas, or into a Música album,
 /// doesn't ask the service again.
@@ -56,6 +62,23 @@ struct Inner {
     /// place, and not only made stale: a listing asked for before that
     /// isn't kept at all.
     edited: u64,
+    /// When the listings were last made stale (`mark_all_stale`): saved
+    /// beside them (`stale_path`), so that doing it doesn't write them all
+    /// again.
+    stale_at_ms: u64,
+    unsaved: Unsaved,
+    /// A save is on its way for what isn't on disk yet, and what else
+    /// changes until it writes (`ListingCache::save_in`).
+    save_due: bool,
+}
+
+/// What of the cache isn't on disk yet.
+#[derive(Default)]
+struct Unsaved {
+    /// The listings (`listings.json`).
+    listings: bool,
+    /// When they were made stale (`stale_path`).
+    stale: bool,
 }
 
 impl Inner {
@@ -167,9 +190,10 @@ fn within(path: &str, folder: &str) -> bool {
 /// (`mark_all_stale`, `remove_entries`, `clear`: something in the account
 /// changed) forgets the reads too.
 pub struct ListingCache {
-    inner: Mutex<Inner>,
+    /// Shared with the thread that saves them (`save_in`), as `save_lock`.
+    inner: Arc<Mutex<Inner>>,
     path: Option<PathBuf>,
-    save_lock: Mutex<()>,
+    save_lock: Arc<Mutex<()>>,
     reads: ReadCache,
 }
 
@@ -185,10 +209,17 @@ impl ListingCache {
             .as_ref()
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|raw| serde_json::from_str::<HashMap<String, StoredEntry>>(&raw).ok());
+        // None beside the listings 1.2.0 saved, which wrote them all again
+        // to make them stale: those are as they say.
+        let stale_at_ms = path
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(stale_path(path)).ok())
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+            .unwrap_or(0);
         let cache = Self {
-            inner: Mutex::new(Inner::default()),
+            inner: Arc::new(Mutex::new(Inner::default())),
             path,
-            save_lock: Mutex::new(()),
+            save_lock: Arc::new(Mutex::new(())),
             reads: ReadCache::default(),
         };
         let Some(stored) = stored else {
@@ -197,8 +228,14 @@ impl ListingCache {
         let now = now_ms();
         {
             let mut inner = cache.inner.lock().unwrap();
-            for (key, entry) in stored {
+            for (key, mut entry) in stored {
                 if now.saturating_sub(entry.fetched_at_ms) < MAX_DISK_AGE.as_millis() as u64 {
+                    // Made stale after it was listed, whenever it was saved
+                    // (within the same millisecond, taken to be so).
+                    if entry.fetched_at_ms <= stale_at_ms {
+                        let stale_at = now.saturating_sub(TTL.as_millis() as u64);
+                        entry.fetched_at_ms = entry.fetched_at_ms.min(stale_at);
+                    }
                     inner.entries.insert(key, entry);
                 }
             }
@@ -305,16 +342,21 @@ impl ListingCache {
     /// many places, but deleting the cache would make the next root open wait
     /// for the whole-account `ls` again. A listing older than that keeps its
     /// age: marking it stale doesn't make it last longer (`MAX_DISK_AGE`).
+    /// On disk the listings stay as they are: only when they were made
+    /// stale is saved, beside them (`stale_path`).
     pub fn mark_all_stale(&self) {
         self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
-        let stale_at = now_ms().saturating_sub(TTL.as_millis() as u64);
+        let now = now_ms();
+        let stale_at = now.saturating_sub(TTL.as_millis() as u64);
         for entry in inner.entries.values_mut() {
             entry.fetched_at_ms = entry.fetched_at_ms.min(stale_at);
         }
         inner.changes += 1;
+        inner.stale_at_ms = now;
+        inner.unsaved.stale = true;
         drop(inner);
-        self.save();
+        self.save_in(SAVE_DELAY);
     }
 
     /// Update a cached listing of `service`'s account in place: what the
@@ -493,14 +535,17 @@ impl ListingCache {
     }
 
     /// Forget every listing. Called after anything that can affect the
-    /// account, such as login or logout.
+    /// account, such as login or logout. On disk at once, not a while
+    /// later as the other changes: another account may log in next, and
+    /// «Vaciar caché» measures what is left right after.
     pub fn clear(&self) {
         self.reads.clear();
         let mut inner = self.inner.lock().unwrap();
         inner.entries.clear();
         inner.note_edit();
+        inner.unsaved.listings = true;
         drop(inner);
-        self.save();
+        self.save_now();
     }
 
     /// What the account-wide read `args` printed in `service`'s account,
@@ -524,23 +569,86 @@ impl ListingCache {
         self.reads.clear();
     }
 
+    /// The listings changed: saved `SAVE_DELAY` from now (`save_in`).
     fn save(&self) {
-        let Some(path) = &self.path else {
+        self.inner.lock().unwrap().unsaved.listings = true;
+        self.save_in(SAVE_DELAY);
+    }
+
+    /// Have what isn't on disk yet written `delay` from now, on a thread of
+    /// its own (never on the async worker that changed it), unless a save
+    /// is on its way already: that one writes what there is by then.
+    fn save_in(&self, delay: Duration) {
+        let Some(path) = self.path.clone() else {
             return;
         };
-        let _guard = self.save_lock.lock().unwrap();
+        if std::mem::replace(&mut self.inner.lock().unwrap().save_due, true) {
+            return;
+        }
+        let inner = Arc::downgrade(&self.inner);
+        let save_lock = Arc::clone(&self.save_lock);
+        let spawned = std::thread::Builder::new()
+            .name("listings".into())
+            .spawn(move || {
+                std::thread::sleep(delay);
+                // Unless the cache went meanwhile (a test's: the app keeps
+                // its own while it runs).
+                if let Some(inner) = inner.upgrade() {
+                    // What changes from here on has another save.
+                    inner.lock().unwrap().save_due = false;
+                    Self::write(&inner, &save_lock, &path);
+                }
+            });
+        if spawned.is_err() {
+            self.inner.lock().unwrap().save_due = false;
+        }
+    }
+
+    /// Write now what isn't on disk yet.
+    fn save_now(&self) {
+        if let Some(path) = &self.path {
+            Self::write(&self.inner, &self.save_lock, path);
+        }
+    }
+
+    /// Write what isn't on disk yet: when the listings were made stale, if
+    /// they were (beside them, `stale_path`), and the listings themselves
+    /// (`path`: the last few, within the limits) only if any changed. Each
+    /// by way of a temporary file (`replace`), one write at a time.
+    fn write(inner: &Mutex<Inner>, save_lock: &Mutex<()>, path: &Path) {
+        let _guard = save_lock.lock().unwrap();
         let now = now_ms();
-        let mut entries: Vec<(String, StoredEntry)> = self
-            .inner
-            .lock()
-            .unwrap()
-            .entries
-            .iter()
-            .filter(|(_, entry)| {
-                now.saturating_sub(entry.fetched_at_ms) < MAX_DISK_AGE.as_millis() as u64
-            })
-            .map(|(key, entry)| (key.clone(), entry.clone()))
-            .collect();
+        let (unsaved, stale_at_ms, mut entries) = {
+            let mut inner = inner.lock().unwrap();
+            let unsaved = std::mem::take(&mut inner.unsaved);
+            let entries: Vec<(String, StoredEntry)> = inner
+                .entries
+                .iter()
+                // None to copy if the listings aren't written.
+                .filter(|_| unsaved.listings)
+                .filter(|(_, entry)| {
+                    now.saturating_sub(entry.fetched_at_ms) < MAX_DISK_AGE.as_millis() as u64
+                })
+                .map(|(key, entry)| (key.clone(), entry.clone()))
+                .collect();
+            (unsaved, inner.stale_at_ms, entries)
+        };
+        if !unsaved.stale && !unsaved.listings {
+            return;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if unsaved.stale {
+            replace(
+                &stale_path(path),
+                &path.with_extension("stale.tmp"),
+                stale_at_ms.to_string().as_bytes(),
+            );
+        }
+        if !unsaved.listings {
+            return;
+        }
         entries.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.fetched_at_ms));
 
         let mut kept = HashMap::new();
@@ -562,18 +670,27 @@ impl ListingCache {
         let Ok(raw) = serde_json::to_vec(&kept) else {
             return;
         };
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        replace(path, &path.with_extension("tmp"), &raw);
+    }
+}
+
+/// Beside the listings saved at `path` (`listings.stale`): when they were
+/// last made stale, in ms. One listed by then is stale when loaded,
+/// whatever its own time says there.
+fn stale_path(path: &Path) -> PathBuf {
+    path.with_extension("stale")
+}
+
+/// Write `raw` to `path` by way of `tmp`, so that a reader never sees half
+/// of it, and a write the app closes in the middle of leaves it as it was.
+fn replace(path: &Path, tmp: &Path, raw: &[u8]) {
+    if std::fs::write(tmp, raw).is_ok() {
+        // On Windows a rename does not replace an existing file.
+        #[cfg(windows)]
+        {
+            let _ = std::fs::remove_file(path);
         }
-        let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, raw).is_ok() {
-            // On Windows a rename does not replace an existing file.
-            #[cfg(windows)]
-            {
-                let _ = std::fs::remove_file(path);
-            }
-            let _ = std::fs::rename(&tmp, path);
-        }
+        let _ = std::fs::rename(tmp, path);
     }
 }
 
@@ -823,6 +940,7 @@ mod tests {
         ));
         let cache = ListingCache::load(Some(path.clone()));
         cache.put("path:/".into(), listing("/"), Service::O2);
+        cache.save_now();
 
         // The second save must also reach disk; Windows cannot rename over
         // an existing file.
@@ -834,6 +952,7 @@ mod tests {
             size: 0,
         });
         cache.put("path:/".into(), updated, Service::O2);
+        cache.save_now();
 
         let loaded = ListingCache::load(Some(path.clone()));
         let cached = loaded.get("path:/", Service::O2).expect("persisted listing");
@@ -842,6 +961,115 @@ mod tests {
         assert!(!cached.stale);
 
         let _ = std::fs::remove_file(path);
+    }
+
+    /// A scratch `listings.json`, and what is saved beside it.
+    fn scratch(name: &str) -> (PathBuf, PathBuf) {
+        let path = std::env::temp_dir().join(format!(
+            "o2cloud-listings-{name}-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let stale = stale_path(&path);
+        (path, stale)
+    }
+
+    /// Each file of a batch of uploads changes the cache twice (its folder
+    /// listed, then every listing made stale), and each change wrote every
+    /// listing saved, on the async worker that made it.
+    #[test]
+    fn the_changes_of_a_batch_are_saved_once_a_while_later() {
+        let (path, stale) = scratch("batch");
+        let cache = ListingCache::load(Some(path.clone()));
+        let listed = |id| with("/Documentos", vec![], vec![file(id, "/Documentos/a.bin")]);
+        // The file the folder has, as saved.
+        let saved = || {
+            let loaded = ListingCache::load(Some(path.clone()));
+            loaded.get("id:5", Service::O2).map(|kept| kept.listing.files[0].id)
+        };
+
+        // A change is written a while later (here, a short one), by a
+        // thread of its own.
+        cache.inner.lock().unwrap().put_folder(5, listed(9), Service::O2, now_ms());
+        cache.inner.lock().unwrap().unsaved.listings = true;
+        cache.save_in(Duration::from_millis(20));
+        let waiting = Instant::now();
+        while saved() != Some(9) && waiting.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(saved(), Some(9));
+
+        // Three files uploaded: nothing written by the changes themselves,
+        // and one save on its way for them all.
+        for id in 10..13 {
+            cache.keep(Some(5), "id:5".into(), listed(id), Service::O2, cache.changes());
+            cache.mark_all_stale();
+        }
+        assert_eq!(saved(), Some(9));
+        assert!(!stale.exists());
+        assert!(cache.inner.lock().unwrap().save_due);
+        // What it writes when its time comes: all there is by then.
+        cache.save_now();
+        assert_eq!(saved(), Some(12));
+        assert!(stale.exists());
+        let unsaved = std::mem::take(&mut cache.inner.lock().unwrap().unsaved);
+        assert!(!unsaved.listings && !unsaved.stale);
+
+        // Forgetting them all isn't left for later: gone from disk at once.
+        cache.put("path:/".into(), listing("/"), Service::O2);
+        cache.clear();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+
+        // Never half a file: written whole elsewhere, then put in place.
+        assert!(!path.with_extension("tmp").exists());
+        assert!(!path.with_extension("stale.tmp").exists());
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(stale);
+    }
+
+    /// Making the listings stale changes no listing: they aren't written
+    /// again for it (the root's alone can be several MB), only when it was
+    /// done, beside them. Those listed before are stale when loaded.
+    #[test]
+    fn making_the_listings_stale_does_not_write_them_again() {
+        let (path, stale) = scratch("stale");
+        let cache = ListingCache::load(Some(path.clone()));
+        cache.put("path:/".into(), listing("/"), Service::O2);
+        cache.save_now();
+        let saved = std::fs::read(&path).unwrap();
+        assert!(!stale.exists());
+
+        // An upload ends.
+        cache.mark_all_stale();
+        cache.save_now();
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+        let mark = std::fs::read_to_string(&stale).unwrap();
+        let at: u64 = mark.parse().unwrap();
+        assert!(at <= now_ms() && at + 60_000 > now_ms());
+        // Stale the next time the app opens, though saved as fresh.
+        let stale_when_loaded = |key: &str| {
+            let loaded = ListingCache::load(Some(path.clone()));
+            loaded.get(key, Service::O2).expect(key).stale
+        };
+        assert!(stale_when_loaded("path:/"));
+
+        // With nothing beside them (as 1.2.0 left them: it wrote the
+        // listings again to make them stale), or with something else
+        // there, the listings are as they say.
+        std::fs::remove_file(&stale).unwrap();
+        assert!(!stale_when_loaded("path:/"));
+        std::fs::write(&stale, "{not a time").unwrap();
+        assert!(!stale_when_loaded("path:/"));
+        std::fs::write(&stale, &mark).unwrap();
+
+        // One listed after it (a millisecond after, at least) is fresh, the
+        // other still stale.
+        std::thread::sleep(Duration::from_millis(2));
+        cache.put_folder(5, listing("/Documentos"), Service::O2);
+        cache.save_now();
+        assert!(stale_when_loaded("path:/"));
+        assert!(!stale_when_loaded("id:5"));
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(stale);
     }
 
     /// The listings the app 0.5.6 (CLI 1.9.1) saved keep loading after the
@@ -923,6 +1151,7 @@ mod tests {
         assert!(cache.get("id:7", Service::Movistar).is_some());
 
         // Saved with its service, and read back so.
+        cache.save_now();
         let loaded = ListingCache::load(Some(path.clone()));
         assert!(loaded.get("path:/", Service::O2).is_none());
         assert_eq!(
@@ -1044,6 +1273,7 @@ mod tests {
         let cache = ListingCache::load(Some(path.clone()));
         keep(&cache);
         cache.put("path:/".into(), listing("/"), Service::O2);
+        cache.save_now();
         assert!(!std::fs::read_to_string(&path).unwrap().contains("canciones"));
         assert!(!kept(&ListingCache::load(Some(path.clone()))));
         let _ = std::fs::remove_file(path);
