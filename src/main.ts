@@ -4597,11 +4597,12 @@ function renderLabelViews() {
   // Nothing goes into a moment or place (O2 makes them). Música and
   // Documentos take uploads: they go to O2 Cloud's root, and O2 files them
   // there by their kind. Nor does anything go into Papelera or Enlaces:
-  // Papelera can be emptied.
+  // Papelera can be emptied. Nor into a search's results, which are no
+  // folder: «Subir» there would send to the root.
   const ownTable = view === TRASH_VIEW || view === SHARES_VIEW;
   $("#upload-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || ownTable,
+    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || view.startsWith(SEARCH) || ownTable,
   );
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
