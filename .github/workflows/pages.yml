@@ -1,0 +1,120 @@
+name: pages
+
+# Publishes site/ (the landing page) to GitHub Pages. It deploys only when
+# Pages is enabled with Settings › Pages › Source: «GitHub Actions»; until
+# then each run says so and does nothing else. Steps: site/PUBLICAR.md.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "site/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # The site's public address, ending in "/". site/ spells it out in full
+  # (canonical, Open Graph, JSON-LD, sitemap.xml, robots.txt) as
+  # https://dcarnicer.github.io/o2cloud-app/, and the deploy writes this value
+  # in its place: for a custom domain, change only this line.
+  SITE_URL: https://dcarnicer.github.io/o2cloud-app/
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.pages.outputs.enabled }}
+    steps:
+      - name: Check that Pages publishes from GitHub Actions
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if build_type="$(gh api "repos/$REPO/pages" --jq .build_type 2>/dev/null)"; then
+            if [ "$build_type" = "workflow" ]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::GitHub Pages publishes from a branch (build_type: $build_type), not from GitHub Actions: nothing deployed. Set Settings › Pages › Source to «GitHub Actions» (site/PUBLICAR.md)."
+          else
+            echo "::notice::GitHub Pages isn't enabled for this repository: nothing deployed. To publish the site, follow site/PUBLICAR.md."
+          fi
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: site
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Prepare the site
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          set -euo pipefail
+          case "$SITE_URL" in
+            https://*/) ;;
+            *) echo "::error::SITE_URL must start with https:// and end in /: $SITE_URL"; exit 1 ;;
+          esac
+          mkdir _site
+          cp -R site/. _site/
+          # The publishing steps are for the owner, not for the web.
+          rm -f _site/PUBLICAR.md
+          python3 - "https://dcarnicer.github.io/o2cloud-app/" "$SITE_URL" <<'PY'
+          import pathlib
+          import sys
+
+          old, new = sys.argv[1], sys.argv[2]
+          if old != new:
+              for path in sorted(pathlib.Path("_site").rglob("*")):
+                  if path.suffix in {".html", ".xml", ".txt"}:
+                      text = path.read_text(encoding="utf-8")
+                      if old in text:
+                          path.write_text(text.replace(old, new), encoding="utf-8")
+                          print(f"{path}: {old} -> {new}")
+          PY
+          if [ "${PAGES_URL%/}/" != "$SITE_URL" ]; then
+            echo "::warning::Pages serves the site at ${PAGES_URL%/}/ but SITE_URL is $SITE_URL: the canonical URL, the sitemap and the social image point elsewhere. Update SITE_URL in .github/workflows/pages.yml."
+          fi
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
