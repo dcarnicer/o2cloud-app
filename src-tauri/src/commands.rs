@@ -681,6 +681,60 @@ fn login_error(service: Service, error: String) -> String {
 /// Tauri window.
 const LOGIN_WINDOW: &str = "o2cloud-login";
 
+/// The login window's size (logical points), what the service's page needs.
+const LOGIN_SIZE: (f64, f64) = (480.0, 700.0);
+
+/// A rectangle on the desktop, in logical points (a screen left of the main
+/// one has negative x).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Where a window of `size` goes to be centred over `parent`, kept inside
+/// `screen` (the parent's) when it is known: the top left corner.
+fn centred_over(parent: Area, screen: Option<Area>, size: (f64, f64)) -> (f64, f64) {
+    let (width, height) = size;
+    let mut x = parent.x + (parent.width - width) / 2.0;
+    let mut y = parent.y + (parent.height - height) / 2.0;
+    if let Some(screen) = screen {
+        // A screen smaller than the window: its top left corner.
+        x = x.min(screen.x + screen.width - width).max(screen.x);
+        y = y.min(screen.y + screen.height - height).max(screen.y);
+    }
+    (x, y)
+}
+
+/// The login window's place over the app window `main` (see `centred_over`),
+/// or None if the window can't tell where it is.
+fn login_position(main: &tauri::WebviewWindow) -> Option<(f64, f64)> {
+    // Each converted with its own scale: the window's and its screen's.
+    let scale = main.scale_factor().ok()?;
+    let at = main.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = main.outer_size().ok()?.to_logical::<f64>(scale);
+    let parent = Area {
+        x: at.x,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+    };
+    let screen = main.current_monitor().ok().flatten().map(|monitor| {
+        let scale = monitor.scale_factor();
+        let at = monitor.position().to_logical::<f64>(scale);
+        let size = monitor.size().to_logical::<f64>(scale);
+        Area {
+            x: at.x,
+            y: at.y,
+            width: size.width,
+            height: size.height,
+        }
+    });
+    Some(centred_over(parent, screen, LOGIN_SIZE))
+}
+
 fn login_device_id() -> String {
     format!("web-{}", uuid::Uuid::new_v4().simple())
 }
@@ -699,17 +753,29 @@ async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, Str
     let mut builder = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::External(url))
         // The service's own login page: the title names it, not the app.
         .title(format!("Iniciar sesión en {}", service.name()))
-        .inner_size(480.0, 700.0)
-        .center()
+        .inner_size(LOGIN_SIZE.0, LOGIN_SIZE.1)
         .incognito(true);
     // Keep the login window above the app window: clicking the app while the
-    // login is open must not hide it behind the main window.
+    // login is open must not hide it behind the main window. And over it, on
+    // its screen: `center()` puts it in the middle of the main screen, and
+    // where each screen has its own Spaces a child window on another screen
+    // than its parent isn't drawn at all (it opened unseen with Cúmulo on a
+    // second screen).
     if let Some(main) = app.get_webview_window("main") {
+        builder = match login_position(&main) {
+            Some((x, y)) => builder.position(x, y),
+            None => builder.center(),
+        };
         builder = builder.parent(&main).map_err(|e| e.to_string())?;
+    } else {
+        builder = builder.center();
     }
     let window = builder
         .build()
         .map_err(|e| format!("No se pudo abrir la ventana de inicio de sesión: {e}"))?;
+    // In front and with the keyboard, for the phone number: the app itself
+    // may be behind other windows (it asks for a login as it starts).
+    let _ = window.set_focus();
 
     let result = wait_for_cookies(app, &window, service).await;
     if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
@@ -10189,6 +10255,47 @@ mod tests {
             ..CliError::default()
         };
         assert_eq!(cli_error_text(&said), "Create folder failed (FOL-1035)");
+    }
+
+    fn area(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// The login window opens over the app window, wherever that is: on a
+    /// screen left of the main one (negative x) too, not in the middle of
+    /// the main screen, where a child of a window on another screen isn't
+    /// drawn.
+    #[test]
+    fn the_login_window_opens_over_the_app_window() {
+        let laptop = area(-1710.0, 0.0, 1710.0, 1107.0);
+        let app = area(-1405.0, 366.0, 1100.0, 720.0);
+        assert_eq!(centred_over(app, Some(laptop), LOGIN_SIZE), (-1095.0, 376.0));
+        let main_screen = area(0.0, 0.0, 3440.0, 1440.0);
+        let app = area(1722.0, 31.0, 1100.0, 720.0);
+        assert_eq!(centred_over(app, Some(main_screen), LOGIN_SIZE), (2032.0, 41.0));
+        // Not knowing the screen: just centred.
+        assert_eq!(centred_over(app, None, LOGIN_SIZE), (2032.0, 41.0));
+    }
+
+    /// It stays on the app window's screen: an app window half off it, or
+    /// smaller than the login window near an edge, leaves it inside.
+    #[test]
+    fn the_login_window_stays_on_the_app_windows_screen() {
+        let screen = area(0.0, 25.0, 1440.0, 875.0);
+        // Pushed down past the bottom and right past the edge.
+        let low = area(1200.0, 700.0, 500.0, 300.0);
+        assert_eq!(centred_over(low, Some(screen), LOGIN_SIZE), (960.0, 200.0));
+        // Above the top: down to the screen's top.
+        let high = area(100.0, -400.0, 600.0, 400.0);
+        assert_eq!(centred_over(high, Some(screen), LOGIN_SIZE), (160.0, 25.0));
+        // A screen shorter than the window: its top.
+        let short = area(0.0, 0.0, 800.0, 600.0);
+        assert_eq!(centred_over(short, Some(short), LOGIN_SIZE), (160.0, 0.0));
     }
 
     const FOLDER_CYCLE_ERROR: &str =
