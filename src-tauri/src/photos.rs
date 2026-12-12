@@ -37,7 +37,9 @@ pub struct PhotoAsset {
     pub height: u32,
     /// The unedited original's filename, when the file to upload is the
     /// edited version (see `name_after_original`). Not sent to the front.
+    /// Only macOS's Photos has edited items.
     #[serde(default, skip_serializing)]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub original_name: Option<String>,
 }
 
@@ -48,6 +50,7 @@ impl PhotoAsset {
     /// first one. Use the original's name with the render's extension
     /// (`IMG_1234.HEIC` edited → `IMG_1234.jpeg`), as Photos does when it
     /// exports an edited item.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn name_after_original(&mut self) {
         self.name = upload_name(&self.name, self.original_name.as_deref());
     }

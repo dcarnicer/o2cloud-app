@@ -2482,9 +2482,7 @@ fn windows_safe_file_name(name: &str) -> String {
 
     // Windows silently strips these, which can make the name collide with
     // another file or become a reserved device name.
-    safe = safe
-        .trim_end_matches(|character| character == ' ' || character == '.')
-        .to_string();
+    safe = safe.trim_end_matches([' ', '.']).to_string();
     if safe.is_empty() || safe == "." || safe == ".." {
         safe = "_".into();
     }
@@ -2518,9 +2516,7 @@ fn windows_safe_file_name(name: &str) -> String {
         let extension_units = extension.encode_utf16().count();
         let mut truncated = truncate_utf16(stem, MAX_UTF16 - extension_units);
         truncated.push_str(extension);
-        truncated = truncated
-            .trim_end_matches(|character| character == ' ' || character == '.')
-            .to_string();
+        truncated = truncated.trim_end_matches([' ', '.']).to_string();
         safe = if truncated.is_empty() {
             "_".into()
         } else {
