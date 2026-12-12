@@ -281,6 +281,15 @@ const CAMERA_UPLOADS = {
   }),
 };
 
+/** Ajustes, with its «Caché» box measured: it grows from «Midiendo…» to a
+ * line per kind, which moves what is under it (scroll only after that). */
+async function settingsMeasured(h) {
+  await h.page.waitForFunction(() => {
+    const box = document.querySelector("#settings-cache");
+    return box && !/Midiendo/.test(box.textContent ?? "");
+  });
+}
+
 /** «Nueva carpeta…», en el menú de Subir (ya no tiene botón propio). */
 async function newFolder(h) {
   await h.page.click("#upload-btn");
@@ -1865,6 +1874,7 @@ export const scenarios = [
       await h.ready();
       await h.page.click("#settings-btn");
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await settingsMeasured(h);
       await h.page.evaluate(() => document.querySelector("#settings-session").scrollIntoView({ block: "center" }));
       await h.settle(200);
       await h.shot();
@@ -1921,7 +1931,7 @@ export const scenarios = [
         throw new Error(`La confirmación no nombra el servicio del trabajo: ${asked}`);
       }
       const toast = await h.page.locator(".toast").first().innerText();
-      if (!toast.includes("se quedan en O2 Cloud")) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
+      if (!/se quedan (por ahora )?en O2 Cloud/.test(toast)) throw new Error(`El aviso no dice dónde quedan las partes: ${toast}`);
     },
   },
   // ---------- People changed in the service (from danielperez9430's PR #4) ----------
@@ -2283,6 +2293,7 @@ export const scenarios = [
       await h.ready();
       await h.page.click("#settings-btn");
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await settingsMeasured(h);
       await h.page.evaluate(() => document.querySelector("#upload-limit").scrollIntoView({ block: "center" }));
       await h.page.click("#upload-limit");
       await h.page.keyboard.type("2.5 MB/s", { delay: 10 });
@@ -2414,6 +2425,7 @@ export const scenarios = [
       await h.page.click("#settings-btn");
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
       await h.page.waitForFunction(() => document.querySelector("#settings-cache").children.length > 3);
+      await settingsMeasured(h);
       await h.page.evaluate(() => document.querySelector("#settings-clear-cache").scrollIntoView({ block: "center" }));
       await h.settle(200);
       await h.shot();
@@ -3125,6 +3137,7 @@ export const scenarios = [
       await closeToasts(h);
       await h.page.click("#settings-btn");
       await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await settingsMeasured(h);
       await h.page.evaluate(() => document.querySelector("#settings-session").scrollIntoView({ block: "center" }));
       const asked = await h.page.evaluate(() => window.__harness.calls.length);
       await h.emit("session-ended", {
