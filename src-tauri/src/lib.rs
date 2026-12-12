@@ -49,8 +49,21 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// Windows: whether this process is the app's exe started only to send a CLI
+/// Ctrl+C (`cli::signaler`), and then its exit code, the Ctrl+C sent. `main`
+/// asks first of all, before anything of the app starts.
+#[cfg(windows)]
+pub fn ctrl_c_signaler() -> Option<i32> {
+    cli::signaler::run()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The CLIs inherit it: an app started ignoring Ctrl+C would leave them
+    // deaf to the one that asks them to stop (`cli::ctrl_c`).
+    #[cfg(windows)]
+    cli::signaler::heed_ctrl_c();
+
     // «O2 Cloud.app» becomes «Cúmulo.app» and opens again: before anything
     // starts (setup() starts the queue), so two copies never share it.
     #[cfg(target_os = "macos")]

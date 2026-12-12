@@ -84,6 +84,18 @@ una consola. Tanto esa comprobación como `run_watched` usan ahora
 `CREATE_NO_WINDOW` en Windows. La ventana propia del login del CLI sigue
 apareciendo, porque es una ventana del CLI y no una consola.
 
+### Parar el CLI
+
+Pausar o quitar un trabajo, el watchdog y cerrar la app piden al CLI que pare
+con Ctrl+C, como SIGTERM en macOS y Linux: un CLI 2.x termina con `cancelled`
+(salida 130), y solo se mata si no ha acabado a los 3 s. Cada CLI tiene su
+propia consola sin ventana y la app no tiene ninguna, así que el Ctrl+C lo
+envía una copia del propio ejecutable, lanzada como
+`o2cloud-app.exe --cumulo-ctrl-c <pid>`: se conecta a la consola del CLI, lo
+envía y termina, antes de que arranque nada de la app. Ctrl+Break no sirve: el
+CLI muere sin `end`. Los CLI heredan si se ignora Ctrl+C, así que la app deja
+de ignorarlo al arrancar, por si la lanzaron así.
+
 ### Archivos ocultos y de sistema
 
 Al subir una carpeta, la app omite archivos que empiezan por `.`. En Windows

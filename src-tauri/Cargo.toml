@@ -53,8 +53,9 @@ libc = "0.2"
 # A job that kills the CLI processes with the app (cli.rs, `job`). It needs
 # Win32_Security (`CreateJobObjectW`) and Win32_System_Threading
 # (`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`) too: named here, not left to
-# other crates that happen to turn them on.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+# other crates that happen to turn them on. Win32_System_Console: the Ctrl+C
+# that asks a CLI to stop (cli.rs, `signaler`).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2.4.0"
