@@ -73,6 +73,42 @@
   </script>
 </head>
 <body>
+  <!--
+    Iconos: los de la app (src/icons.ts), de Lucide (https://lucide.dev,
+    licencia ISC; mira THIRD_PARTY_NOTICES.md), sin cambiar su dibujo.
+    laptop, monitor, terminal y keyboard son dibujos propios, genéricos (sin
+    logotipos de marcas). Todos son decorativos: lo que significan lo dice
+    siempre el texto.
+  -->
+  <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></symbol>
+    <symbol id="i-images" viewBox="0 0 24 24"><path d="m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16"/><path d="M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"/><circle cx="13" cy="7" r="1" fill="currentColor"/><rect x="8" y="2" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
+    <symbol id="i-arrow-down-up" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></symbol>
+    <symbol id="i-file-video-camera" viewBox="0 0 24 24"><path d="M4 12V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m10 17.843 3.033-1.755a.64.64 0 0 1 .967.56v4.704a.65.65 0 0 1-.967.56L10 20.157"/><rect width="7" height="6" x="3" y="16" rx="1"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+    <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+    <symbol id="i-file-archive" viewBox="0 0 24 24"><path d="M13.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v11.5"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M8 12v-1"/><path d="M8 18v-2"/><path d="M8 7V6"/><circle cx="8" cy="20" r="2"/></symbol>
+    <symbol id="i-folder-sync" viewBox="0 0 24 24"><path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v.5"/><path d="M12 10v4h4"/><path d="m12 14 1.535-1.605a5 5 0 0 1 8 1.5"/><path d="M22 22v-4h-4"/><path d="m22 18-1.535 1.605a5 5 0 0 1-8-1.5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+    <symbol id="i-rotate-cw" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><rect width="16" height="11" x="4" y="4" rx="2"/><path d="M2 19h20"/><path d="M4 15 2.5 19"/><path d="M20 15l1.5 4"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m6 9 3 3-3 3"/><path d="M12 15h6"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 9h.01"/><path d="M10 9h.01"/><path d="M14 9h.01"/><path d="M18 9h.01"/><path d="M6 13h.01"/><path d="M10 13h.01"/><path d="M14 13h.01"/><path d="M18 13h.01"/><path d="M8 16.5h8"/></symbol>
+  </svg>
+
+  <div class="sky" aria-hidden="true"></div>
   <a class="skip" href="#contenido">Saltar al contenido</a>
 
   <header class="site-header">
@@ -84,7 +120,6 @@
       <nav aria-label="Secciones">
         <ul>
           <li><a href="#funciones">Funciones</a></li>
-          <li><a href="#capturas">Capturas</a></li>
           <li><a href="#descargar">Descargar</a></li>
           <li><a href="#preguntas">Preguntas</a></li>
           <li class="nav-github"><a href="https://github.com/dcarnicer/o2cloud-app">GitHub</a></li>
@@ -95,30 +130,45 @@
 
   <main id="contenido">
     <section class="hero" aria-labelledby="titulo">
-      <div class="wrap">
-        <p class="eyebrow">Para Mac, Windows y Linux · Gratis y de código abierto</p>
-        <h1 id="titulo">Cúmulo, el programa de escritorio para O2&nbsp;Cloud</h1>
-        <p class="lead">
-          Recorre tu almacenamiento de O2 Cloud (Telefónica España) como una
-          carpeta de tu ordenador, sube y descarga con una cola que sobrevive a
-          los reinicios, y mira tus fotos, tu música y tus documentos. O2 Cloud
-          rechaza cualquier archivo de más de 4&nbsp;GB: Cúmulo los sube en
-          partes que se pueden verificar.
-        </p>
-        <div class="actions">
-          <a class="button" href="#descargar">Descargar gratis</a>
-          <a class="button secondary" href="https://github.com/dcarnicer/o2cloud-app">Ver el código en GitHub</a>
+      <div class="clouds" aria-hidden="true">
+        <svg class="cloud cloud-1" viewBox="0 0 24 24"><use href="#i-cloud"/></svg>
+        <svg class="cloud cloud-2" viewBox="0 0 24 24"><use href="#i-cloud"/></svg>
+        <svg class="cloud cloud-3" viewBox="0 0 24 24"><use href="#i-cloud"/></svg>
+      </div>
+      <div class="wrap hero-grid">
+        <div class="hero-text">
+          <p class="eyebrow">Gratis y de código abierto</p>
+          <h1 id="titulo">Cúmulo, el programa de escritorio para O2&nbsp;Cloud</h1>
+          <p class="lead">
+            Recorre tu almacenamiento de O2 Cloud (Telefónica España) como una
+            carpeta de tu ordenador, sube y descarga con una cola que sobrevive
+            a los reinicios, y mira tus fotos, tu música y tus documentos. O2
+            Cloud rechaza cualquier archivo de más de 4&nbsp;GB: Cúmulo los sube
+            en partes que se pueden verificar.
+          </p>
+          <div class="actions">
+            <a class="button" href="#descargar">
+              <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-download"/></svg>
+              Descargar gratis
+            </a>
+            <a class="button secondary" href="https://github.com/dcarnicer/o2cloud-app">Ver el código en GitHub</a>
+          </div>
+          <ul class="platforms" aria-label="Sistemas">
+            <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-laptop"/></svg>macOS</li>
+            <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg>Windows</li>
+            <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg>Linux</li>
+          </ul>
+          <p class="notice" id="no-oficial">
+            <strong>Proyecto no oficial.</strong> Cúmulo no está afiliado a
+            Telefónica, O2, Movistar ni Synchronoss, ni cuenta con su respaldo
+            ni su soporte. Úsalo solo con tu propia cuenta y de acuerdo con las
+            condiciones del servicio.
+          </p>
         </div>
-        <p class="notice" id="no-oficial">
-          <strong>Proyecto no oficial.</strong> Cúmulo no está afiliado a
-          Telefónica, O2, Movistar ni Synchronoss, ni cuenta con su respaldo ni
-          su soporte. Úsalo solo con tu propia cuenta y de acuerdo con las
-          condiciones del servicio.
-        </p>
         <figure class="hero-shot">
           <img src="img/main-window-1392.webp"
                srcset="img/main-window-720.webp 720w, img/main-window-1392.webp 1392w"
-               sizes="(min-width: 1180px) 1100px, 94vw"
+               sizes="(min-width: 1440px) 770px, (min-width: 1000px) 54vw, 94vw"
                width="1392" height="912" fetchpriority="high"
                alt="Ventana principal de Cúmulo en macOS: la barra lateral con Archivos, Fotos y Biblioteca; la carpeta «Viajes» con miniaturas de las fotos, tamaños y fechas; y a la derecha el panel Actividad, con una subida y una descarga en curso y cinco subidas en cola">
           <figcaption>Cúmulo en macOS, con datos de ejemplo.</figcaption>
@@ -126,148 +176,250 @@
       </div>
     </section>
 
-    <section class="band" id="para-quien" aria-labelledby="para-quien-titulo">
+    <section id="para-quien" aria-labelledby="para-quien-titulo">
       <div class="wrap">
         <h2 id="para-quien-titulo">¿Para quién es?</h2>
-        <ul class="checks">
-          <li>Tienes <strong>O2 Cloud</strong> y quieres usarlo desde el ordenador como una carpeta más: arrastrar archivos y carpetas, descargar carpetas enteras, mover y renombrar.</li>
-          <li>Guardas <strong>copias grandes</strong>, como vídeos, imágenes de disco o carpetas con miles de archivos, y algunas pasan de 4&nbsp;GB o del límite de carpetas de O2.</li>
-          <li>Sincronizas las <strong>fotos del móvil</strong> con O2 y quieres verlas por años, meses o días, o subir la fototeca del Mac sin repetir lo que ya está.</li>
-          <li>Tienes <strong>Movistar Cloud</strong> y te animas a probarlo en el ordenador: es experimental.</li>
+        <ul class="audience">
+          <li>
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-folder-open"/></svg></span>
+            <p>Tienes <strong>O2 Cloud</strong> y quieres usarlo desde el ordenador como una carpeta más: arrastrar archivos y carpetas, descargar carpetas enteras, mover y renombrar.</p>
+          </li>
+          <li>
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-hard-drive"/></svg></span>
+            <p>Guardas <strong>copias grandes</strong>, como vídeos, imágenes de disco o carpetas con miles de archivos, y algunas pasan de 4&nbsp;GB o del límite de carpetas de O2.</p>
+          </li>
+          <li>
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-images"/></svg></span>
+            <p>Sincronizas las <strong>fotos del móvil</strong> con O2 y quieres verlas por años, meses o días, o subir la fototeca del Mac sin repetir lo que ya está.</p>
+          </li>
+          <li>
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cloud"/></svg></span>
+            <p>Tienes <strong>Movistar Cloud</strong> y te animas a probarlo en el ordenador: es experimental.</p>
+          </li>
         </ul>
       </div>
     </section>
 
-    <section id="funciones" aria-labelledby="funciones-titulo">
+    <section class="band" id="funciones" aria-labelledby="funciones-titulo">
       <div class="wrap">
         <h2 id="funciones-titulo">Qué hace</h2>
-        <div class="features">
-          <article>
-            <h3>Recorre O2 Cloud como una carpeta</h3>
-            <p>En lista o en iconos, con miniaturas. Ordena por nombre, tamaño, fecha o cuándo se añadió cada archivo; previsualiza fotos, PDF y vídeos (en streaming desde O2) y busca en una carpeta o en toda la cuenta. Descarga archivos o carpetas enteras, renombra, mueve y copia dentro de O2 sin descargar nada.</p>
+        <p class="section-intro">Todas las capturas están hechas con datos inventados, sin ninguna cuenta real.</p>
+
+        <div class="rows">
+          <article class="row">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-folder-open"/></svg></span>
+              <h3>Recorre O2 Cloud como una carpeta</h3>
+              <p>En lista o en iconos, con miniaturas. Ordena por nombre, tamaño, fecha o cuándo se añadió cada archivo, y busca en una carpeta o en toda la cuenta.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Previsualiza fotos, PDF y vídeos, en streaming desde O2.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Descarga archivos o carpetas enteras.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Renombra, mueve y copia dentro de O2 sin descargar nada.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Arrastra archivos o carpetas a la ventana para subirlos.</span></li>
+              </ul>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/windows-1392.webp"
+                   srcset="img/windows-720.webp 720w, img/windows-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="945" loading="lazy" decoding="async"
+                   alt="Cúmulo en Windows 11, con la barra de título del sistema: la carpeta «Viajes» con cinco elementos seleccionados y la barra de abajo con Descargar, Mover a…, la papelera y más acciones">
+              <figcaption>En Windows 11, con la barra de título del sistema.</figcaption>
+            </figure>
           </article>
-          <article>
-            <h3>Una cola que sobrevive a los reinicios</h3>
-            <p>Cada subida y cada descarga es un trabajo de una cola que sigue donde se quedó al volver a abrir la app. Espera a un disco que no está conectado o a que vuelvas a iniciar sesión, se pausa y se reintenta. El panel Actividad enseña primero lo que te necesita y después lo que está en marcha, con su velocidad y el tiempo que falta.</p>
+
+          <article class="row">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow-down-up"/></svg></span>
+              <h3>Una cola que sobrevive a los reinicios</h3>
+              <p>Cada subida y cada descarga es un trabajo de una cola: si cierras la app, al volver a abrirla sigue donde se quedó.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Espera a un disco que no está conectado o a que vuelvas a iniciar sesión.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Se pausa y se reintenta, con límites de velocidad de subida y de bajada.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Actividad enseña primero lo que te necesita, con el mensaje entero y un botón, y después lo que está en marcha, con su velocidad y el tiempo que falta.</span></li>
+              </ul>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/activity-1392.webp"
+                   srcset="img/activity-720.webp 720w, img/activity-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="El panel Actividad junto a la raíz de la cuenta: cuatro elementos que necesitan atención, cada uno con su mensaje y un botón (Elegir…, Reintentar, Reparar…), después dos transferencias en curso con su velocidad y el tiempo que falta, y cinco subidas en cola">
+            </figure>
           </article>
-          <article>
-            <h3>Sube archivos de más de 4&nbsp;GB a O2 Cloud</h3>
-            <p>O2 Cloud rechaza cualquier archivo de más de 4&nbsp;GB. Cúmulo lo sube solo, en partes y con un manifiesto SHA-256: al descargarlo se comprueba entero y, si la subida se corta, sigue desde las partes que ya están en O2.</p>
+
+          <article class="row">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file-archive"/></svg></span>
+              <h3>Sube archivos de más de 4&nbsp;GB a O2 Cloud</h3>
+              <p>O2 Cloud rechaza cualquier archivo de más de 4&nbsp;GB. Cúmulo lo sube solo, en partes y con un manifiesto SHA-256, y en la app se ve como un solo archivo.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Al descargarlo, las partes se juntan y se comprueba entero.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Si la subida se corta, sigue desde las partes que ya están en O2.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Cada parte es un archivo normal: <code>cat</code> o 7-Zip lo reconstruyen sin la app.</span></li>
+              </ul>
+            </div>
+            <figure class="row-media stage diagram">
+              <ol class="flow">
+                <li class="flow-step">
+                  <p class="flow-title">Tu archivo, de más de 4&nbsp;GB</p>
+                  <div class="tiles">
+                    <span class="tile tile-big"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file-video-camera"/></svg>pelicula.mkv</span>
+                  </div>
+                </li>
+                <li class="flow-step">
+                  <p class="flow-title">Se sube a O2 en partes, con un manifiesto</p>
+                  <div class="tiles">
+                    <span class="tile"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file"/></svg>pelicula.mkv.001</span>
+                    <span class="tile"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file"/></svg>pelicula.mkv.002</span>
+                    <span class="tile tile-more"><span aria-hidden="true">…</span><span class="sr-only">y las demás partes</span></span>
+                    <span class="tile tile-manifest"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file-text"/></svg><span>pelicula.mkv.o2split.json<small>el SHA-256 del archivo entero y de cada parte</small></span></span>
+                  </div>
+                </li>
+                <li class="flow-step">
+                  <p class="flow-title">Al descargarlo, se junta y se comprueba</p>
+                  <div class="tiles">
+                    <span class="tile tile-ok"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-circle-check"/></svg>pelicula.mkv · SHA-256 comprobado</span>
+                  </div>
+                </li>
+              </ol>
+              <figcaption>Un ejemplo: cómo guarda Cúmulo en O2 un archivo de más de 4&nbsp;GB.</figcaption>
+            </figure>
           </article>
-          <article>
-            <h3>Fotos: Cámara, Momentos, Lugares y Personas</h3>
-            <p>Cámara junta lo que sincroniza el móvil y lo que subes desde Fotos, en una cuadrícula por años, meses o días. Los Momentos, Lugares (en un mapa) y Personas de O2, y pases de fotos. En macOS sube directamente desde la fototeca, también los originales que solo están en iCloud.</p>
+
+          <article class="row">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-images"/></svg></span>
+              <h3>Tus fotos, por años, meses o días</h3>
+              <p>Cámara junta lo que sincroniza el móvil y lo que subes desde Fotos, en una cuadrícula por años, meses o días.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Los Momentos, Lugares (en un mapa) y Personas de O2, y pases de fotos.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>En macOS, sube directamente desde la fototeca, también los originales que solo están en iCloud, sin repetir lo que ya está en O2.</span></li>
+              </ul>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/camera-1392.webp"
+                   srcset="img/camera-720.webp 720w, img/camera-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="Cámara como cuadrícula de fotos por meses: tres fotos camino de O2 desde Fotos, una al 60 %, y después noviembre y octubre de 2026, con la duración de los vídeos y el raíl de años a la derecha">
+            </figure>
           </article>
-          <article>
-            <h3>Música y documentos</h3>
-            <p>Música por título, artista y álbum, con portadas y un reproductor a lo ancho de la ventana, también con las teclas multimedia. Documentos lista todos los documentos de la cuenta y la carpeta en la que está cada uno.</p>
+
+          <article class="row">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-music"/></svg></span>
+              <h3>Música y documentos</h3>
+              <p>Música por título, artista y álbum, con portadas y un reproductor a lo ancho de la ventana, también con las teclas multimedia.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Documentos lista todos los documentos y la carpeta en la que está cada uno.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Temas claro y oscuro, con el contraste medido.</span></li>
+              </ul>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/music-dark-1392.webp"
+                   srcset="img/music-dark-720.webp 720w, img/music-dark-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="Música en modo oscuro: seis portadas de álbumes y el reproductor en la parte de abajo de la ventana, con «Mar de fondo», de «Los Ejemplos», en el minuto 1:04 de 3:50">
+              <figcaption>En modo oscuro.</figcaption>
+            </figure>
           </article>
-          <article>
+
+          <article class="row">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-house"/></svg></span>
+              <h3>Toda la cuenta de un vistazo</h3>
+              <p>La app se abre en Inicio: el espacio usado, las carpetas frente al límite de 10.000 de O2, la papelera, lo último y qué ocupa espacio.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Recientes muestra lo último que se ha añadido en toda la cuenta, esté donde esté.</span></li>
+              </ul>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/home-1392.webp"
+                   srcset="img/home-720.webp 720w, img/home-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="Inicio: tres tarjetas con el espacio usado (201 GB de 500 GB), las carpetas (31 de 10.000, tres de ellas en la papelera) y la papelera (3,4 GB, 15 elementos); debajo, los últimos archivos añadidos y qué ocupa espacio: vídeos, documentos, fotos y música">
+            </figure>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="mas" aria-labelledby="mas-titulo">
+      <div class="wrap">
+        <h2 id="mas-titulo">Y además</h2>
+        <div class="cards">
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></span>
             <h3>Nada se sube dos veces</h3>
-            <p>Una biblioteca de huellas SHA-256, guardada en tu propia cuenta, reconoce los duplicados entre tus equipos. Tú decides cuando O2 tiene otra versión de un archivo, y los archivos que O2 rechazaría (una extensión equivocada, un JPEG que no sabe leer) se detectan antes y se pueden reparar.</p>
+            <p>Una biblioteca de huellas SHA-256, guardada en tu propia cuenta, reconoce los duplicados entre tus equipos, y tú decides cuando O2 tiene otra versión de un archivo.</p>
           </article>
-          <article>
-            <h3>Carpetas grandes y sincronizar</h3>
-            <p>Mueve por partes las carpetas de más de 1.000 elementos, que O2 no mueve de una vez. Comprueba el límite de unas 10.000 carpetas de O2 antes de subir una carpeta, y puede subirla como un solo <code>.zip</code>. «Sincronizar carpeta…» pone al día en O2 una carpeta de tu disco y enseña antes lo que va a hacer.</p>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-scan"/></svg></span>
+            <h3>Comprueba antes de subir</h3>
+            <p>Los archivos que O2 rechazaría (una extensión equivocada, un JPEG que no sabe leer) se detectan antes y se pueden reparar.</p>
           </article>
-          <article>
-            <h3>Papelera, enlaces y teclado</h3>
-            <p>Restaura, borra para siempre o vacía la papelera de O2; crea enlaces públicos y quítalos de uno en uno o varios a la vez. Todo se puede hacer con el teclado, con nombres y avisos para lectores de pantalla, y con temas claro y oscuro.</p>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-file-archive"/></svg></span>
+            <h3>Carpetas grandes</h3>
+            <p>Mueve por partes las carpetas de más de 1.000 elementos, comprueba el límite de unas 10.000 carpetas de O2 antes de subir y puede subir una carpeta como un solo <code>.zip</code>.</p>
           </article>
-          <article>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-folder-sync"/></svg></span>
+            <h3>Sincronizar carpeta</h3>
+            <p>Pone al día en O2 una carpeta de tu disco, enseña antes lo que va a hacer y solo quita lo que borraste si se lo dices.</p>
+          </article>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-link"/></svg></span>
+            <h3>Papelera y enlaces</h3>
+            <p>Restaura, borra para siempre o vacía la papelera de O2; crea enlaces públicos y quítalos de uno en uno o varios a la vez.</p>
+          </article>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-keyboard"/></svg></span>
+            <h3>Teclado y accesibilidad</h3>
+            <p>Todo se puede hacer con el teclado, con nombres y avisos para lectores de pantalla, zoom, y temas claro y oscuro.</p>
+          </article>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-panel-left"/></svg></span>
+            <h3>La ventana de cada sistema</h3>
+            <p>Al estilo del Mac, con la barra de menús en castellano, en macOS; con la barra de título del sistema en Windows y Linux.</p>
+          </article>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-key-round"/></svg></span>
+            <h3>Sin analítica ni telemetría</h3>
+            <p>Tus archivos y tu sesión solo van a O2, y los secretos de la sesión se quedan en el llavero de tu sistema.</p>
+          </article>
+          <article class="card">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate-cw"/></svg></span>
             <h3>Se actualiza sola</h3>
-            <p>Ofrece cada versión nueva al arrancar y solo la instala si va firmada con la clave propia de la app. Una ventana al estilo del Mac en macOS, y la barra de título del sistema en Windows y Linux. La interfaz está en castellano.</p>
+            <p>Ofrece cada versión nueva al arrancar y solo la instala si va firmada con la clave propia de la app.</p>
           </article>
         </div>
 
-        <div class="movistar" id="movistar">
-          <h3>Movistar Cloud en el PC y el Mac, en pruebas</h3>
-          <p>
-            Desde la versión 1.1, Cúmulo también puede iniciar sesión en
-            <strong>Movistar Cloud</strong>, la misma plataforma de Telefónica
-            con sus propias cuentas y servidores: elígelo en el diálogo de
-            inicio de sesión. Es experimental: el autor del CLI lo ha probado
-            con una cuenta real, pero con Cúmulo aún no se ha probado. Si lo
-            usas, cuéntanos cómo va en
-            <a href="https://github.com/danielperez9430/o2cloud-cli/issues/99">o2cloud-cli#99</a>
-            o en los <a href="https://github.com/dcarnicer/o2cloud-app/issues">issues del proyecto</a>.
-          </p>
+        <div class="callout" id="movistar">
+          <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cloud"/></svg></span>
+          <div>
+            <h3>Movistar Cloud en el PC y el Mac<span class="sr-only">,</span> <span class="pill">En pruebas</span></h3>
+            <p>
+              Desde la versión 1.1, Cúmulo también puede iniciar sesión en
+              <strong>Movistar Cloud</strong>, la misma plataforma de Telefónica
+              con sus propias cuentas y servidores: elígelo en el diálogo de
+              inicio de sesión. Es experimental: el autor del CLI lo ha probado
+              con una cuenta real, pero con Cúmulo aún no se ha probado. Si lo
+              usas, cuéntanos cómo va en
+              <a href="https://github.com/danielperez9430/o2cloud-cli/issues/99">o2cloud-cli#99</a>
+              o en los <a href="https://github.com/dcarnicer/o2cloud-app/issues">issues del proyecto</a>.
+            </p>
+          </div>
         </div>
 
         <p class="more">Todo con detalle, en inglés: <a href="https://github.com/dcarnicer/o2cloud-app/blob/main/docs/features.md">funciones de Cúmulo</a>.</p>
       </div>
     </section>
 
-    <section class="band" id="capturas" aria-labelledby="capturas-titulo">
-      <div class="wrap">
-        <h2 id="capturas-titulo">Capturas</h2>
-        <p class="section-intro">Todas hechas con datos inventados, sin ninguna cuenta real.</p>
-        <div class="gallery">
-          <figure>
-            <a href="img/home-1392.webp">
-              <img src="img/home-1392.webp"
-                   srcset="img/home-720.webp 720w, img/home-1392.webp 1392w"
-                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
-                   width="1392" height="912" loading="lazy" decoding="async"
-                   alt="Inicio: tres tarjetas con el espacio usado (201 GB de 500 GB), las carpetas (31 de 10.000, tres de ellas en la papelera) y la papelera (3,4 GB, 15 elementos); debajo, los últimos archivos añadidos y qué ocupa espacio: vídeos, documentos, fotos y música">
-            </a>
-            <figcaption><strong>Inicio:</strong> el espacio, las carpetas frente al límite de O2, la papelera y lo último.</figcaption>
-          </figure>
-          <figure>
-            <a href="img/activity-1392.webp">
-              <img src="img/activity-1392.webp"
-                   srcset="img/activity-720.webp 720w, img/activity-1392.webp 1392w"
-                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
-                   width="1392" height="912" loading="lazy" decoding="async"
-                   alt="El panel Actividad junto a la raíz de la cuenta: cuatro elementos que necesitan atención, cada uno con su mensaje y un botón (Elegir…, Reintentar, Reparar…), después dos transferencias en curso con su velocidad y el tiempo que falta, y cinco subidas en cola">
-            </a>
-            <figcaption><strong>Actividad:</strong> primero lo que te necesita, después lo que está en marcha.</figcaption>
-          </figure>
-          <figure>
-            <a href="img/camera-1392.webp">
-              <img src="img/camera-1392.webp"
-                   srcset="img/camera-720.webp 720w, img/camera-1392.webp 1392w"
-                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
-                   width="1392" height="912" loading="lazy" decoding="async"
-                   alt="Cámara como cuadrícula de fotos por meses: tres fotos camino de O2 desde Fotos, una al 60 %, y después noviembre y octubre de 2026, con la duración de los vídeos y el raíl de años a la derecha">
-            </a>
-            <figcaption><strong>Cámara:</strong> las fotos del móvil, por meses.</figcaption>
-          </figure>
-          <figure>
-            <a href="img/music-dark-1392.webp">
-              <img src="img/music-dark-1392.webp"
-                   srcset="img/music-dark-720.webp 720w, img/music-dark-1392.webp 1392w"
-                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
-                   width="1392" height="912" loading="lazy" decoding="async"
-                   alt="Música en modo oscuro: seis portadas de álbumes y el reproductor en la parte de abajo de la ventana, con «Mar de fondo», de «Los Ejemplos», en el minuto 1:04 de 3:50">
-            </a>
-            <figcaption><strong>Música</strong> en modo oscuro, con el reproductor.</figcaption>
-          </figure>
-          <figure>
-            <a href="img/trash-1392.webp">
-              <img src="img/trash-1392.webp"
-                   srcset="img/trash-720.webp 720w, img/trash-1392.webp 1392w"
-                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
-                   width="1392" height="912" loading="lazy" decoding="async"
-                   alt="La vista Papelera: quince archivos y carpetas borrados con su tamaño, cuándo se borraron y cuánto falta para que O2 los borre para siempre, y el botón «Vaciar papelera»">
-            </a>
-            <figcaption><strong>Papelera:</strong> restaurar, borrar para siempre o vaciar.</figcaption>
-          </figure>
-          <figure>
-            <a href="img/windows-1392.webp">
-              <img src="img/windows-1392.webp"
-                   srcset="img/windows-720.webp 720w, img/windows-1392.webp 1392w"
-                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
-                   width="1392" height="945" loading="lazy" decoding="async"
-                   alt="Cúmulo en Windows 11, con la barra de título del sistema: la carpeta «Viajes» con cinco elementos seleccionados y la barra de abajo con Descargar, Mover a…, la papelera y más acciones">
-            </a>
-            <figcaption><strong>Windows:</strong> la misma app, con la barra de título del sistema.</figcaption>
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <section id="descargar" aria-labelledby="descargar-titulo">
+    <section class="band" id="descargar" aria-labelledby="descargar-titulo">
       <div class="wrap">
         <h2 id="descargar-titulo">Descargar Cúmulo</h2>
         <p class="section-intro">
@@ -277,6 +429,7 @@
         </p>
         <div class="downloads">
           <article class="platform">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-laptop"/></svg></span>
             <h3>macOS</h3>
             <p class="req">macOS 11 (Big Sur) o posterior, Apple Silicon o Intel.</p>
             <p>Archivo: <code>Cumulo_&lt;versión&gt;_universal.dmg</code>.</p>
@@ -284,6 +437,7 @@
             <a class="button" href="https://github.com/dcarnicer/o2cloud-app/releases/latest">Descargar para macOS</a>
           </article>
           <article class="platform">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg></span>
             <h3>Windows</h3>
             <p class="req">Windows 10 u 11, de 64 bits (x64).</p>
             <p>Archivo: <code>Cumulo_&lt;versión&gt;_x64-setup.exe</code> (para tu usuario) o <code>Cumulo_&lt;versión&gt;_x64.msi</code> (para todo el equipo).</p>
@@ -291,6 +445,7 @@
             <a class="button" href="https://github.com/dcarnicer/o2cloud-app/releases/latest">Descargar para Windows</a>
           </article>
           <article class="platform">
+            <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg></span>
             <h3>Linux</h3>
             <p class="req">x64: Ubuntu 22.04 o posterior, o una distribución parecida.</p>
             <p>Archivo: <code>Cumulo_&lt;versión&gt;_amd64.AppImage</code> o <code>Cumulo_&lt;versión&gt;_amd64.deb</code>.</p>
@@ -308,100 +463,108 @@
       </div>
     </section>
 
-    <section class="band" id="requisitos" aria-labelledby="requisitos-titulo">
+    <section id="requisitos" aria-labelledby="requisitos-titulo">
       <div class="wrap">
         <h2 id="requisitos-titulo">Requisitos</h2>
-        <ul class="checks">
-          <li>Una cuenta de <strong>O2 Cloud</strong> (o de Movistar Cloud, en pruebas) y el móvil de la cuenta, para el código que llega por SMS al iniciar sesión.</li>
-          <li><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida).</li>
-          <li>Nada más: el CLI <code>o2cloud</code> va incluido.</li>
-          <li>En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la fototeca.</li>
+        <ul class="ticks ticks-wide">
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Una cuenta de <strong>O2 Cloud</strong> (o de Movistar Cloud, en pruebas) y el móvil de la cuenta, para el código que llega por SMS al iniciar sesión.</span></li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida).</span></li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Nada más: el CLI <code>o2cloud</code> va incluido.</span></li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la fototeca.</span></li>
         </ul>
       </div>
     </section>
 
-    <section id="preguntas" aria-labelledby="preguntas-titulo">
+    <section class="band" id="preguntas" aria-labelledby="preguntas-titulo">
       <div class="wrap narrow">
         <h2 id="preguntas-titulo">Preguntas frecuentes</h2>
-
-        <h3>¿Es una app oficial de O2 o de Movistar?</h3>
-        <p>
-          No. Cúmulo es un proyecto personal y no oficial: no está afiliado a
-          Telefónica, O2, Movistar ni Synchronoss, ni cuenta con su respaldo ni
-          su soporte. Usa la misma API no oficial que el CLI en el que se basa,
-          y el servicio puede cambiar en cualquier momento. Úsalo solo con tu
-          propia cuenta y de acuerdo con las condiciones del servicio.
-        </p>
-
-        <h3>¿Es seguro? ¿Adónde van mis archivos?</h3>
-        <p>
-          Tus archivos y tu sesión solo van a O2. Aparte de O2, la app solo
-          pregunta a GitHub si hay una versión nueva y carga las teselas de
-          OpenStreetMap si abres Lugares en el mapa (OpenStreetMap ve qué zonas
-          se miran, nunca tus fotos). No tiene analítica ni telemetría. El
-          código es abierto, las actualizaciones solo se instalan si van
-          firmadas con la clave propia de la app, y los informes de fallo no
-          salen de tu equipo si no los adjuntas tú.
-        </p>
-
-        <h3>¿Dónde se guarda mi sesión?</h3>
-        <p>
-          En tu ordenador. Inicias sesión en una ventana de O2 con tu número de
-          teléfono y el código que te llega por SMS, y la app no guarda ninguna
-          contraseña. Los secretos de la sesión van al llavero del sistema (el
-          Llavero de macOS, el Administrador de credenciales de Windows, o
-          GNOME Keyring o KWallet en Linux) y el resto, al <code>auth.json</code>
-          del CLI. En macOS, la primera vez, el sistema puede pedirte la
-          contraseña de inicio de sesión para que <code>o2cloud</code> use su
-          elemento del llavero: elige «Permitir siempre».
-        </p>
-
-        <h3>¿Cómo subo a O2 Cloud un archivo de más de 4&nbsp;GB?</h3>
-        <p>
-          Con Cúmulo, como cualquier otro: arrástralo a la ventana o usa
-          «Subir». O2 Cloud rechaza los archivos de más de 4&nbsp;GB, así que
-          Cúmulo lo sube solo en partes (<code>nombre.001</code>,
-          <code>nombre.002</code>…) con un manifiesto que guarda el SHA-256 del
-          archivo entero y de cada parte. En Cúmulo se ve como un solo archivo;
-          al descargarlo, las partes se juntan y se comprueba entero. Cada parte
-          es un archivo normal, así que <code>cat</code> o 7-Zip pueden
-          reconstruirlo sin la app. No renombres ni borres las partes sueltas
-          desde la web de O2.
-        </p>
-
-        <h3>¿Funciona con Movistar Cloud?</h3>
-        <p>
-          En pruebas. Desde la 1.1 puedes elegir Movistar Cloud al iniciar
-          sesión. El autor del CLI lo ha probado con una cuenta real, pero con
-          Cúmulo aún no se ha probado: <a href="#movistar">más arriba</a> está
-          dónde contarnos cómo va.
-        </p>
-
-        <h3>¿Cuánto cuesta?</h3>
-        <p>
-          Nada. Cúmulo es gratis y de código abierto, con licencia MIT.
-        </p>
-
-        <h3>¿Por qué avisan macOS o Windows al instalarla?</h3>
-        <p>
-          Porque las compilaciones no están firmadas por Apple ni por
-          Microsoft. En macOS, ábrela una vez con clic derecho › Abrir; en
-          Windows, elige Más información › Ejecutar de todas formas. Si quieres,
-          comprueba antes la descarga con el <code>SHA256SUMS.txt</code> de la
-          misma versión.
-        </p>
-
-        <h3>¿Antes se llamaba «O2 Cloud»?</h3>
-        <p>
-          Sí: hasta la versión 0.5.6. Cúmulo 1.0 es la misma app con otro
-          nombre; al actualizar conservas los ajustes, la cola de
-          transferencias, la biblioteca de subidas y la sesión. Búscala como
-          «Cúmulo» en Spotlight, el menú Inicio o tu lanzador.
-        </p>
+        <div class="faq">
+          <div class="qa">
+            <h3>¿Es una app oficial de O2 o de Movistar?</h3>
+            <p>
+              No. Cúmulo es un proyecto personal y no oficial: no está afiliado a
+              Telefónica, O2, Movistar ni Synchronoss, ni cuenta con su respaldo ni
+              su soporte. Usa la misma API no oficial que el CLI en el que se basa,
+              y el servicio puede cambiar en cualquier momento. Úsalo solo con tu
+              propia cuenta y de acuerdo con las condiciones del servicio.
+            </p>
+          </div>
+          <div class="qa">
+            <h3>¿Es seguro? ¿Adónde van mis archivos?</h3>
+            <p>
+              Tus archivos y tu sesión solo van a O2. Aparte de O2, la app solo
+              pregunta a GitHub si hay una versión nueva y carga las teselas de
+              OpenStreetMap si abres Lugares en el mapa (OpenStreetMap ve qué zonas
+              se miran, nunca tus fotos). No tiene analítica ni telemetría. El
+              código es abierto, las actualizaciones solo se instalan si van
+              firmadas con la clave propia de la app, y los informes de fallo no
+              salen de tu equipo si no los adjuntas tú.
+            </p>
+          </div>
+          <div class="qa">
+            <h3>¿Dónde se guarda mi sesión?</h3>
+            <p>
+              En tu ordenador. Inicias sesión en una ventana de O2 con tu número de
+              teléfono y el código que te llega por SMS, y la app no guarda ninguna
+              contraseña. Los secretos de la sesión van al llavero del sistema (el
+              Llavero de macOS, el Administrador de credenciales de Windows, o
+              GNOME Keyring o KWallet en Linux) y el resto, al <code>auth.json</code>
+              del CLI. En macOS, la primera vez, el sistema puede pedirte la
+              contraseña de inicio de sesión para que <code>o2cloud</code> use su
+              elemento del llavero: elige «Permitir siempre».
+            </p>
+          </div>
+          <div class="qa">
+            <h3>¿Cómo subo a O2 Cloud un archivo de más de 4&nbsp;GB?</h3>
+            <p>
+              Con Cúmulo, como cualquier otro: arrástralo a la ventana o usa
+              «Subir». O2 Cloud rechaza los archivos de más de 4&nbsp;GB, así que
+              Cúmulo lo sube solo en partes (<code>nombre.001</code>,
+              <code>nombre.002</code>…) con un manifiesto que guarda el SHA-256 del
+              archivo entero y de cada parte. En Cúmulo se ve como un solo archivo;
+              al descargarlo, las partes se juntan y se comprueba entero. Cada parte
+              es un archivo normal, así que <code>cat</code> o 7-Zip pueden
+              reconstruirlo sin la app. No renombres ni borres las partes sueltas
+              desde la web de O2.
+            </p>
+          </div>
+          <div class="qa">
+            <h3>¿Funciona con Movistar Cloud?</h3>
+            <p>
+              En pruebas. Desde la 1.1 puedes elegir Movistar Cloud al iniciar
+              sesión. El autor del CLI lo ha probado con una cuenta real, pero con
+              Cúmulo aún no se ha probado: <a href="#movistar">más arriba</a> está
+              dónde contarnos cómo va.
+            </p>
+          </div>
+          <div class="qa">
+            <h3>¿Cuánto cuesta?</h3>
+            <p>Nada. Cúmulo es gratis y de código abierto, con licencia MIT.</p>
+          </div>
+          <div class="qa">
+            <h3>¿Por qué avisan macOS o Windows al instalarla?</h3>
+            <p>
+              Porque las compilaciones no están firmadas por Apple ni por
+              Microsoft. En macOS, ábrela una vez con clic derecho › Abrir; en
+              Windows, elige Más información › Ejecutar de todas formas. Si quieres,
+              comprueba antes la descarga con el <code>SHA256SUMS.txt</code> de la
+              misma versión.
+            </p>
+          </div>
+          <div class="qa">
+            <h3>¿Antes se llamaba «O2 Cloud»?</h3>
+            <p>
+              Sí: hasta la versión 0.5.6. Cúmulo 1.0 es la misma app con otro
+              nombre; al actualizar conservas los ajustes, la cola de
+              transferencias, la biblioteca de subidas y la sesión. Búscala como
+              «Cúmulo» en Spotlight, el menú Inicio o tu lanzador.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="band" id="creditos" aria-labelledby="creditos-titulo">
+    <section id="creditos" aria-labelledby="creditos-titulo">
       <div class="wrap narrow">
         <h2 id="creditos-titulo">Créditos</h2>
         <p>

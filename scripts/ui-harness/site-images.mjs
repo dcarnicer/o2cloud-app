@@ -27,7 +27,7 @@ const SHOTS = join(REPO, "docs", "screenshots");
 const DEST = join(REPO, "site", "img");
 
 /** Las capturas que usa site/index.html, y sus anchos. */
-const SCREENSHOTS = ["main-window", "home", "activity", "camera", "music-dark", "trash", "windows"];
+const SCREENSHOTS = ["main-window", "windows", "activity", "camera", "music-dark", "home"];
 const WIDTHS = [1392, 720];
 const WEBP_QUALITY = 0.86;
 
