@@ -120,11 +120,16 @@ impl CliError {
     }
 
     /// Not logged in, or the session refused (exit 4): `session_ended`
-    /// without noting anything.
+    /// without noting anything. `login_window` (exit 1) is the CLI's own
+    /// login window failing to open (`the login window can't open on this
+    /// system`, or `O2CLOUD_LOGIN_WINDOW=1` where there is no display): the
+    /// app never wants that window (`cli::run_inner` clears the variable),
+    /// but should one ever be reached the session is expired all the same,
+    /// so it is treated as ended and opens the app's own login.
     fn ends_session(&self) -> bool {
         matches!(
             self.code.as_str(),
-            "session_expired" | "not_logged_in" | "auth_failed"
+            "session_expired" | "not_logged_in" | "auth_failed" | "login_window"
         )
     }
 
@@ -734,6 +739,22 @@ mod tests {
         };
         assert!(cancelled.cancelled() && !cancelled.session_ended());
         assert_eq!(cancelled.message_for_app(), "Cancelled");
+    }
+
+    #[test]
+    fn a_login_window_error_is_an_ended_session() {
+        // The CLI's login window failing (`login_window`, exit 1) still means
+        // the session is expired: the app treats it as ended and opens its own
+        // login, rather than showing the CLI's window message.
+        let login_window = CliError {
+            code: "login_window".into(),
+            message: "the login window can't open on this system (no display)".into(),
+            exit_code: Some(1),
+            ..Default::default()
+        };
+        assert!(login_window.ends_session());
+        assert!(login_window.session_ended());
+        assert_eq!(login_window.message_for_app(), SESSION_EXPIRED);
     }
 
     #[test]

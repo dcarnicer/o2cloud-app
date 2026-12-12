@@ -458,9 +458,13 @@ fn with_service(args: Vec<String>, service: Option<Service>) -> Vec<String> {
     }
 }
 
-/// Any authenticated command opens the CLI's own login window when the session
-/// has expired. That window crashes on macOS 27 when it loses key, and the app
-/// has its own login flow, so the CLI is stopped as soon as it announces one.
+/// A fallback for the login window the CLI opens for an expired session: it
+/// crashes on macOS before CLI 2.6.0, and the app has its own login flow, so
+/// the CLI is stopped as soon as it announces one. With CLI 2.6.0 (the one
+/// bundled) a run without a terminal fails with exit 4 instead of opening it
+/// (`CliError::ends_session`), and `run_inner` clears `O2CLOUD_LOGIN_WINDOW`
+/// so nothing forces it; this marker still catches an older CLI, or a window
+/// announced some other way.
 const LOGIN_WINDOW_MARKER: &str = "Opening login window";
 
 pub fn version_supported(version: &str) -> bool {
@@ -1417,6 +1421,13 @@ async fn run_inner(
     let mut cmd = tokio::process::Command::from(command(path));
     cmd.args(with_service(with_speed_limit(args, limits), run_service()))
         .envs(env.iter().copied())
+        // The app has its own login flow (a Tauri webview, see
+        // `commands::login_cookies`) and never wants the CLI's native login
+        // window, which crashed on macOS before CLI 2.6.0. Without a terminal
+        // the CLI already declines to open it (exit 4, a `session_expired`
+        // the app turns into its own login); clearing the variable makes sure
+        // an inherited `O2CLOUD_LOGIN_WINDOW=1` can't force that window open.
+        .env_remove("O2CLOUD_LOGIN_WINDOW")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
