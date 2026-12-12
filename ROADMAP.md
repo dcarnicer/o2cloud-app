@@ -181,5 +181,15 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de los `.o2part` antiguos; borrar un archivo en partes con un solo `rm` cuando
   el CLI sepa borrar un grupo por su nombre base (hoy, uno por parte).
 - **Fotos:** probar a cancelar una descarga real de iCloud sin nada en caché.
+- **App móvil para iOS y Android** (pedido el 12 dic 2026). Tauri 2 compila
+  para los dos, y buena parte de la interfaz se podría reutilizar.
+  - **El CLI:** en el móvil la app no puede lanzar `o2cloud` como un programa
+    aparte (iOS no lo permite y Android lo pone difícil). Habría que llevarlo
+    dentro de la app como biblioteca de Rust, y eso depende de que
+    `o2cloud-cli` se pueda usar así, o de pedírselo a su autor.
+  - **La interfaz:** pensada para el dedo y la pantalla pequeña.
+  - **Las subidas en segundo plano:** con los límites de cada sistema.
+  - **La distribución:** en iOS, App Store, con cuenta de desarrollador y su
+    revisión; en Android, Google Play o el APK en las releases.
 - Notarización de macOS y firma de los instaladores de Windows, si el
   proyecto deja de ser personal.
