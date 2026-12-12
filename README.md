@@ -5,7 +5,7 @@
 <p align="center">
   <b>A desktop client for O2 Cloud and Movistar Cloud (experimental).</b><br>
   macOS · Windows · Linux<br>
-  <a href="README.es.md">Leer en español</a>
+  <a href="https://dcarnicer.github.io/o2cloud-app/">Website (Spanish)</a> · <a href="README.es.md">Leer en español</a>
 </p>
 
 <p align="center">
