@@ -2096,6 +2096,69 @@ archivos de prueba propios (`o2app-live-*`) y dejarlo todo como estaba.
 - [ ] Con la release: actualizar desde la app (en el Mac del dueño, desde la 1.0.1): la
       sesión sigue, y anotar si macOS pide la contraseña del llavero por el CLI nuevo.
 
+### 41. Revisión de toda la app y CLI 2.7.0 — 1.3.0 (13 dic 2026)
+
+Los arreglos de una revisión de toda la app, probados con `cargo test`, el arnés
+(datos inventados) y, lo que se dejaba, en la app de verdad con la cuenta del
+dueño, solo en carpetas de prueba que después se vaciaron.
+
+**CLI 2.7.0, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
+
+- [x] Los cuatro archivos que usa la release coinciden con el `SHA256SUMS` de la 2.7.0 y
+      con los resúmenes de GitHub, y `gh attestation verify` dice de cada uno que lo hizo
+      su `release.yml` desde la etiqueta `v2.7.0` (commit `87ba05a`). `release.yml` con
+      esos hashes; `MIN_VERSION = "2.7.0"`.
+- [x] `src-tauri/bin/macos/o2cloud` rehecho con `lipo`, cada mitad idéntica al binario
+      oficial (la de arm64, firmada ad hoc por el enlazador); `--version` da 2.7.0. Linux:
+      lo que exige de glibc sin las referencias débiles sigue acabando en `GLIBC_2.34`.
+- [x] De la 2.6.0 a la 2.7.0 solo cambia `cp`: con `-r` copia una carpeta entera, y sin
+      él dice que se use `-r`; la app solo copia archivos. El aviso del límite de
+      carpetas (`FOL-1035`) cambia una palabra («Take fewer folders»); la app no lo lee
+      por su texto. El JSON de lo demás no cambia: no hay salidas nuevas que grabar.
+
+**En la app de verdad, en el Mac** (12 dic, la app de la rama, con la cuenta del dueño)
+
+- [x] Abrirla otra vez con una ya abierta: la segunda sale enseguida y la ventana
+      abierta pasa al frente; un solo proceso.
+- [x] Subir una carpeta desde la vista de una carpeta que entretanto se mandó a la
+      papelera: falla con «La carpeta de destino ya no está en O2…» y no la crea de
+      nuevo. `ls folder:<id>` de una carpeta en la papelera da `not_found`.
+- [x] Mover una carpeta que O2 rechaza con `FOL-1010`: el aviso, en castellano, la
+      nombra, y la carpeta sigue donde estaba (`docs/how-it-works.md`, «Moving big
+      folders in parts»).
+- [x] Sin sesión, abrir la app con `O2CLOUD_LOGIN_WINDOW=1` en el entorno: no se abre la
+      ventana de login del CLI, los CLI que lanza la app no llevan la variable, y se
+      entra con la ventana de la app.
+- [x] Desde Fotos, dos Live Photos subieron cada una con su `.MOV` (el mismo nombre con
+      fecha) y dos fotos normales solas. La fecha del nombre va en UTC, a propósito.
+- [ ] Un RAW+JPEG desde Fotos sube los dos archivos (no había ninguno en la fototeca).
+- [ ] La ventana de login se abre sobre la de la app, en su pantalla y al frente, también
+      con la app en un segundo monitor (antes se abría donde no se veía; ahora solo
+      con pruebas unitarias). Hace falta cerrar sesión y el SMS.
+- [ ] «Subir» en Inicio, Recientes, Música y Documentos: subir una carpeta, una como
+      `.zip` y desde Fotos; todo va a la raíz (probado en el arnés, escenario 113).
+
+**En la app de verdad, en Windows** (12 dic, build de release en un PC del dueño)
+
+- [x] Cancelar una subida desde Actividad: el CLI acaba `cancelled` en menos de medio
+      segundo, sin procesos que se queden, y la carpeta de prueba, vacía.
+- [x] Salir a mitad de una subida: la app sale en menos de un segundo y la cola sigue
+      al volver a abrirla.
+- [x] Matar la app (`taskkill /F`): su CLI acaba con ella al momento. El registro de esa
+      ejecución del CLI queda vacío (lo escribe al final; es cosa del CLI).
+- [x] Abrirla otra vez: trae al frente la ventana abierta; un solo proceso.
+
+**Conocido, sin arreglar:** la vista de una carpeta borrada entretanto muestra en Avisos
+el error del CLI en inglés («Not found: there is no folder with the ID …»).
+
+**Publicación**
+
+- [ ] Publicada: el `latest.json` público da la 1.3.0; borrador verificado (13 archivos
+      con sus sumas, CLI 2.7.0 universal firmado con el certificado de la app, `.deb`).
+- [ ] Con la release: actualizar desde la app (en el Mac del dueño, desde la 1.2.0) con
+      «Actualizar y reiniciar»: vuelve a abrirse una sola Cúmulo, la nueva, con la
+      sesión; anotar si macOS pide la contraseña del llavero por el CLI nuevo.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

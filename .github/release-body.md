@@ -2,6 +2,81 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.3.0
+
+This release comes from a review of the whole app. Its fixes were tried in
+the real app on macOS and Windows before publishing.
+
+- **«Subir» offers everything wherever it shows.** In Inicio, Recientes,
+  Música, Documentos and Cámara it offered only files; now it offers a
+  folder, a folder as `.zip`, «Sincronizar carpeta…» and Fotos too, all to
+  the root, as files already went. The list's background menu offers the
+  same.
+- **One Cúmulo at a time.** Opening the app again brings the open window to
+  the front instead of starting a second copy that shared its queue.
+- **The login window opens over the app's window**, on its screen and in
+  front. With the app on a second display, it could open where it couldn't
+  be seen.
+- **Fotos (macOS).** A Live Photo goes up with its video, and a RAW+JPEG
+  pair with both files. Each item goes up with its capture date (UTC) in its
+  name, `IMG_1234_2026-12-01_101530.heic`: cameras repeat their numbers, and
+  a different photo no longer finds its name taken. What was uploaded before
+  keeps its name. A removed or paused Fotos job leaves no exported copy
+  behind.
+- **Two accounts of the same service are told apart** by their phone
+  number: a queued job waits for its own account, and each account has its
+  own upload library, so a file is never taken for «already there» because
+  the other account had it.
+- **Moving folders.** When O2 refuses a move with `FOL-1010` (it believes
+  the destination is inside the folder, though it isn't), the app says so
+  in Spanish, names each item that failed and tells how many were moved.
+- **The queue is safer.** It is saved only once the disk has it, on its own
+  thread, and the app says so if it can't be saved; a queue that can't be
+  read is no longer taken for an empty one. A failed job is never forgotten
+  by itself, «Limpiar terminadas» clears only what went well, and
+  «Reintentar las fallidas» retries only the failed ones it counts.
+- **Stopping cleanly on Windows too.** Pausing, removing a job or quitting
+  asks the CLI to stop (Ctrl+C, as on macOS and Linux) and only kills it
+  after 3 seconds; if Cúmulo itself is killed, its CLIs end with it.
+- **Folders.** A folder upload checks its destination by ID, so one moved to
+  the trash meanwhile isn't made again; it is refused for O2's limit of
+  10,000 folders only when it clearly won't fit (the trash counts); and a
+  failed listing never leads to a twin folder.
+- **Names with emojis.** O2 drops emojis from names, so such a file was
+  uploaded again on each sync and its parts weren't found to resume; names
+  are now compared as O2 keeps them.
+- **Files in parts.** Renaming one renames its parts and its manifest too;
+  a downloaded one is checked against its manifest before the manifest is
+  removed; and its parts are found whatever way the name's accents are
+  written.
+- **Safer with what comes from O2.** A part manifest can only name its own
+  file's parts, a download into a chosen folder stays in it whatever the
+  name O2 gives, and a name starting with a dash is never taken for an
+  option. On Windows and Linux, the CLI that Settings installs is chosen and
+  checked by the app itself: this platform's archive from the CLI's own
+  releases, only if it matches their `SHA256SUMS`. At start the app runs
+  only its own CLI, not every `o2cloud` on the `PATH`.
+- **«Sincronizar carpeta…»:** a deletion plan you approved expires after 3
+  days, and is shown again against what there is then.
+- **Cámara** dates a photo by local time (one taken on 31 December at night
+  no longer lands in the next year) and lists HEVC videos.
+- **Fixes.** A download already whole in its folder counts as done instead
+  of failing with «ya existe»; the player stops once every song has failed,
+  keeps its queue when a file can't be played, and media keys have the same
+  guard as play; the slideshow and the player ask for a login when the
+  session has ended; Inicio says when the space couldn't be read; a big
+  selection in the Papelera is restored or deleted in runs of 200; a folder
+  upload or its `.zip` says how many symbolic links it passed over;
+  «Actualizar y reiniciar» starts a single update; Space no longer steals
+  the focused button's press; and a dozen smaller ones.
+- **CLI 2.7.0**, bundled and required. It adds `cp -r`, copying a folder
+  with everything in it on the server; the app doesn't use it yet. Nothing
+  the app reads changed. GitHub Actions are pinned to commits, and the Rust
+  dependencies with advisories were updated.
+
+Coming from 1.2.0? That's all. Coming from 1.1.0 or older? The sections below
+apply too, down to your version.
+
 ## 1.2.0
 
 Most of what's new comes from
@@ -174,7 +249,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 since 1.2.0). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 since 1.3.0). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -214,7 +289,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.6.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.7.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.

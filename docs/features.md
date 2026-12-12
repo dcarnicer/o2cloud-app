@@ -383,8 +383,12 @@ and folders onto the window.
   same name and size are skipped before downloading them from iCloud, and a
   download can be cancelled while it runs. Photos and videos edited in Fotos go
   up under the original's name (`IMG_1234.jpeg`), as Fotos does when it exports
-  them (until 1.0 they went up as `FullSizeRender.jpeg`). It needs permission to
-  read the Photos library.
+  them (until 1.0 they went up as `FullSizeRender.jpeg`). Since 1.3 each item
+  goes up with its capture date (UTC) after its name
+  (`IMG_1234_2026-12-01_101530.jpeg`): cameras repeat their numbers and
+  everything from Fotos goes to one folder, so a different photo no longer
+  finds its name taken. A Live Photo takes its video along, and a RAW+JPEG
+  pair both files. It needs permission to read the Photos library.
 
 ## Music and documents
 
@@ -472,6 +476,8 @@ How it matches files, and its limits:
   AppImage or `.deb`), so it leaves no second copy. Since 0.4.0 the transfer
   queue pauses for the restart and carries on after it. Versions before 0.2.5
   have no updater: install 0.2.5 or later by hand once.
+- Only one Cúmulo runs at a time (since 1.3): opening it again brings the
+  open window to the front, and the queue is never shared by two copies.
 - On Windows and Linux, startup also asks GitHub for the latest CLI; if it's
   newer, a notification links to Settings with «Actualizar CLI» ready (not when
   `O2CLOUD_CLI` is set, and nothing is said offline). On macOS the CLI is

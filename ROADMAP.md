@@ -1,6 +1,39 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.2.0, publicada (11 dic 2026)
+## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
+
+Sale de una revisión de toda la app; sus arreglos se probaron en la app de
+verdad en macOS y en Windows antes de publicarla ([`PENDING_TESTS.md`](PENDING_TESTS.md) §41).
+
+- **«Subir» ofrece todo donde aparece:** en Inicio, Recientes, Música,
+  Documentos y Cámara, también carpeta, carpeta como `.zip`, «Sincronizar
+  carpeta…» y Fotos, todo a la raíz. Momentos, Lugares, Personas, búsquedas,
+  Papelera y Enlaces siguen sin «Subir».
+- **Una sola Cúmulo abierta:** abrirla otra vez trae al frente la ventana que
+  ya está.
+- **La ventana de login se abre sobre la de la app**, en su pantalla y al
+  frente (con la app en un segundo monitor podía abrirse donde no se veía).
+- **Fotos:** una Live Photo sube con su vídeo y un RAW+JPEG con los dos; cada
+  elemento lleva su fecha de captura (UTC) en el nombre.
+- **Dos cuentas del mismo servicio se distinguen por el teléfono:** la cola y
+  la biblioteca de subidas son de cada cuenta.
+- **Mover carpetas:** el `FOL-1010` de O2 se explica en castellano, con cada
+  elemento que falló y cuántos se movieron.
+- **La cola, más segura:** se guarda en su propio hilo y solo cuando el disco
+  la tiene; un trabajo fallido nunca se olvida solo; «Limpiar terminadas» y
+  «Reintentar las fallidas» hacen solo lo que dicen.
+- **Parar bien también en Windows** (Ctrl+C y 3 s antes de matar el CLI), y
+  los CLI acaban con la app si la matan.
+- Carpetas comprobadas por ID, nombres con emojis comparados como los guarda
+  O2, archivos en partes que se renombran con sus partes, manifiestos que solo
+  nombran sus propias partes, descargas que no salen de su carpeta, el CLI que
+  instala Ajustes elegido y comprobado por la app, el plan de borrado de una
+  sincronización que caduca a los 3 días, Cámara por hora local, y arreglos
+  del reproductor, la Papelera, Inicio y Actividad.
+- **CLI 2.7.0**, exigido e incluido: trae `cp -r` (copiar una carpeta entera
+  en el servidor), que la app aún no usa.
+
+## Cúmulo 1.2.0, publicada (11 dic 2026)
 
 Lo nuevo viene casi todo de la
 [PR #4](https://github.com/dcarnicer/o2cloud-app/pull/4) de Daniel Pérez
@@ -126,7 +159,8 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
 
 - Mejoras que abre la 2.x y aún no usa la app: filtros de `find`, `du` por
   carpeta (Inicio ya lo usa para el límite de carpetas), espejo O2 → disco
-  (`download-dir --update/--delete`).
+  (`download-dir --update/--delete`) y copiar carpetas enteras con «Copiar a…»
+  (`cp -r`, CLI 2.7.0).
 - Los 12 controles de accesibilidad que aún fallan
   (`scripts/ui-harness/a11y.mjs --strict`) y una pasada con VoiceOver.
 - **Listados al día solos:** tras subir, mover, copiar o renombrar, las otras
@@ -136,9 +170,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   segundo marca 00:00/00:00; en Cámara › Meses, las duraciones tardan en salir.
 - **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
   archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
-- **La biblioteca de subidas por cuenta**, no solo por servicio: otra cuenta
-  del mismo servicio hereda hoy los hashes de la primera y podría dar archivos
-  por «ya estaba».
 - **Descargar carpetas:** un paso «qué se descargaría» con `--dry-run` antes de
   una carpeta grande, y descargar un momento o un lugar con
   `download-dir --label`.

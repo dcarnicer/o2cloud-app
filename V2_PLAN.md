@@ -229,6 +229,9 @@ eventos.
   la app móvil del CLI sirve también para Movistar Cloud (una sesión así se
   renueva sola, como la de O2) y su ventana de login ya no se cierra en macOS
   al perder el foco (la app usa la suya). No cambia nada de lo que lee la app.
+- **CLI 2.7.0** (10 dic, para Cúmulo 1.3.0): exigida e incluida. `cp -r` copia
+  una carpeta entera en el servidor; la app aún no lo usa («Copiar a…» sigue
+  copiando solo archivos). No cambia nada de lo que lee la app.
 - **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
   él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
   macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una
