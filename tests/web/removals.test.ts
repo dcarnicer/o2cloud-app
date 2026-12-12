@@ -7,6 +7,7 @@ import {
   forgetMoved,
   forgetRemoved,
   forgetRestored,
+  partialMoveMessage,
   rememberRemoved,
   removedNow,
   type Removals,
@@ -98,4 +99,13 @@ test("a file in parts comes back as its parts: the rows that go by a name show a
     { id: null, kind: "file" },
   ]);
   assert.deepEqual(hidden(removals, docs, 1), ["file:9", "folder:3"]);
+});
+
+test("a move O2 refused in part says how many went, with each error below", () => {
+  const error = "«Archivo 2019»: O2 no deja mover esta carpeta ahí (FOL-1010)\nAPI error: Update folder failed";
+  assert.equal(partialMoveMessage(4, [error]), `Se movieron 3 de 4 elementos\n${error}`);
+  assert.equal(partialMoveMessage(4, ["«a»: x", "«b»: y"]), "Se movieron 2 de 4 elementos\n«a»: x\n«b»: y");
+  assert.equal(partialMoveMessage(2, ["«a»: x", "«b»: y"]), "No se movió ningún elemento de 2\n«a»: x\n«b»: y");
+  // One item alone: its own error, as before.
+  assert.equal(partialMoveMessage(1, [error]), error);
 });

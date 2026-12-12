@@ -23,7 +23,7 @@ import { transferVerb } from "./activity";
 import { cleanupNotices, type Cleanup } from "./cleanup";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
-import { forgetMoved, forgetRemoved, forgetRestored, rememberRemoved, removedNow, type Removals } from "./removals";
+import { forgetMoved, forgetRemoved, forgetRestored, partialMoveMessage, rememberRemoved, removedNow, type Removals } from "./removals";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -11102,6 +11102,11 @@ function renameInView(entry: FolderEntry | FileEntry, name: string) {
  * in parts by a job of the queue. */
 interface MovedEntries {
   in_parts: { job: string; id: number; name: string }[];
+  /** What O2 refused, one named error each; the rest was moved. */
+  failed: string[];
+  /** Which of the files (by position) and folders (by ID) those are. */
+  failed_files: number[];
+  failed_folders: number[];
 }
 
 /** «Mover a…» and «Copiar a…»: what goes (`MoveSource`: where it can't
@@ -11305,26 +11310,50 @@ async function submitMove() {
       folders: folders.map(({ folder }) => folder.id),
       to: target.id,
       service: currentService,
+      fileNames: files.map(({ name }) => name),
+      folderNames: folders.map(({ name }) => name),
     });
+    // What O2 refused (FOL-1010, say) stays where it was: its rows come
+    // back; the rest went, and the message says how many.
+    const refusedFiles = new Set(moved?.failed_files ?? []);
+    const refusedFolders = new Set(moved?.failed_folders ?? []);
+    const refused = new Set<string>([
+      ...files.filter((_, index) => refusedFiles.has(index)).map(({ key }) => key),
+      ...folders.filter(({ folder }) => refusedFolders.has(folder.id)).map(({ key }) => key),
+    ]);
+    const failed = moved?.failed ?? [];
+    const went = new Set([...keys].filter((key) => !refused.has(key)));
     // Where they are now shows them: moved out of a folder by mistake and
     // back, that folder was still hiding them, as gone from it.
-    forgetMoved(pendingRemovals, keys, view);
+    forgetMoved(pendingRemovals, went, view);
+    if (failed.length) forgetRemovals(view, refused);
     // A folder O2 won't move whole goes in parts, as a job of the queue:
     // its row in Actividad says how it goes, and its pins move once it's over.
     const inParts = new Set((moved?.in_parts ?? []).map((part) => part.id));
-    const whole = entries.filter((entry) => entry.kind !== "folder" || !inParts.has(entry.folder.id));
-    if (whole.length) {
+    const whole = entries.filter(
+      (entry) => !refused.has(entry.key) && (entry.kind !== "folder" || !inParts.has(entry.folder.id)),
+    );
+    if (failed.length) {
+      // Kept until it is closed: the full text is behind «Ver detalles», and
+      // the row of Actividad has it too. Nothing is tried again: it lasts.
+      const message = partialMoveMessage(entries.length, failed);
+      finishOperation(operation, message, true);
+      reportError(message, 0);
+    } else if (whole.length) {
       finishOperation(operation, whole.length === 1 ? "Movido" : "Movidos");
     } else {
       state.queue.delete(operation);
       renderQueue();
     }
     for (const entry of folders) {
-      if (inParts.has(entry.folder.id)) continue;
+      if (inParts.has(entry.folder.id) || refused.has(entry.key)) continue;
       const from = folderPin(entry)?.path ?? pinOf(entry.folder.id)?.path ?? null;
       repathPins(entry.folder.id, from, joinPath(target.path, entry.folder.name));
     }
-    if (inParts.size) {
+    if (failed.length) {
+      // What did move shows where it went, and what didn't, where it was.
+      void refresh({ fresh: true });
+    } else if (inParts.size) {
       toast(`Moviendo por partes: ${serviceShort()} no mueve más de 1.000 elementos de una vez`, "info", 8000);
     } else {
       toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");

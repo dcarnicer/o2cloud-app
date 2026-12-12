@@ -6475,13 +6475,15 @@ where
 }
 
 /// `mv file:<id> <to>` each of the files `ids`, `PARALLEL_DELETES` at a
-/// time. Errors go to `errors`; returns the IDs that failed, or `None` if a
-/// task died and the failures aren't all known.
+/// time. Errors go to `errors`, with the name of the item (`names`, by ID);
+/// returns the IDs that failed, or `None` if a task died and the failures
+/// aren't all known.
 async fn each_parallel(
     app: &AppHandle,
     cli_path: &Path,
     ids: Vec<u64>,
     to: &str,
+    names: &HashMap<u64, String>,
     errors: &mut Vec<String>,
 ) -> Option<HashSet<u64>> {
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
@@ -6514,7 +6516,7 @@ async fn each_parallel(
                 }
                 if let Err(err) = moved {
                     failed.insert(id);
-                    errors.push(err);
+                    errors.push(named_error(names.get(&id).map(String::as_str), err));
                 }
             }
             Err(err) => {
@@ -6535,6 +6537,21 @@ async fn mv_file(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<
         .map_err(|err| explain_organize_error(&err))
 }
 
+/// O2 refusing to move a folder because it believes the destination is
+/// inside it («Cycling redundancy using the give parent id»), when it isn't:
+/// a stale parent record on O2's side that lasts. Never a case for the move
+/// in parts, and never retried.
+const FOLDER_CYCLE: &str = "FOL-1010";
+
+/// An error of one item of a move, with its name first when it is known:
+/// «Viajes»: …
+fn named_error(name: Option<&str>, err: String) -> String {
+    match name {
+        Some(name) => format!("«{name}»: {err}"),
+        None => err,
+    }
+}
+
 /// A CLI error about renaming, moving or sharing, said in Spanish when it
 /// is one of the known ones; the CLI's words stay below. A folder O2 won't
 /// move whole (FOL-1036) is moved in parts (`move_parts`): that error is
@@ -6546,6 +6563,12 @@ pub(crate) fn explain_organize_error(err: &str) -> String {
          («Mover a…» lo hace por partes)."
     } else if err.contains("FOL-1035") {
         return explain_folder_limit(err);
+    } else if err.contains(FOLDER_CYCLE) {
+        "O2 no deja mover esta carpeta ahí: cree que el destino está dentro de ella \
+         (FOL-1010), aunque no es así. Es un error de los datos de O2: su web falla igual. \
+         Mientras lo arreglan, puedes mover el contenido de la carpeta a una carpeta nueva \
+         dentro del destino. No borres la carpeta hasta que O2 lo arregle: podría llevarse \
+         a la papelera el destino con todo lo que tiene."
     } else if err.contains("into itself") {
         "No se puede mover una carpeta dentro de sí misma."
     } else if err.contains("already has a folder named") {
@@ -6813,11 +6836,56 @@ fn mv_args(what: &str, to: &str) -> Vec<String> {
 async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<bool, String> {
     let args = mv_args(&crate::target::folder(id), to);
     let envelope = cli::run_envelope::<Item, serde_json::Value>(app, cli_path, &args).await?;
-    match &envelope.error {
+    folder_move_outcome(envelope.error.as_ref())
+}
+
+/// What the CLI's answer to moving a folder comes to: moved, to be moved in
+/// parts (FOL-1036), or an error said in Spanish. FOL-1010 is an error, not
+/// a case for the parts: the destination isn't inside the folder, so
+/// splitting it would only fail later, or leave it half moved.
+fn folder_move_outcome(error: Option<&CliError>) -> Result<bool, String> {
+    match error {
+        Some(error) if cli_error_text(error).contains(FOLDER_CYCLE) => {
+            Err(explain_organize_error(&cli_error_text(error)))
+        }
         Some(error) if crate::move_parts::too_many_items(error) => Ok(false),
         Some(error) => Err(explain_organize_error(&cli_error_text(error))),
         None => Ok(true),
     }
+}
+
+/// What moving folders one by one came to.
+#[derive(Default, Debug, PartialEq)]
+struct FolderMoves {
+    /// Moved whole (or already there).
+    moved: Vec<u64>,
+    /// O2 won't move them whole (FOL-1036): for the queue.
+    too_big: Vec<u64>,
+    /// One error per folder that failed, named; the rest went on.
+    failed: Vec<String>,
+    /// Those folders.
+    failed_ids: Vec<u64>,
+}
+
+/// Move each folder (`id`, name) with `mv`; one failing doesn't stop the
+/// others, and its error says which it was.
+async fn move_folders_each<F, Fut>(folders: Vec<(u64, Option<String>)>, mut mv: F) -> FolderMoves
+where
+    F: FnMut(u64) -> Fut,
+    Fut: std::future::Future<Output = Result<bool, String>>,
+{
+    let mut done = FolderMoves::default();
+    for (id, name) in folders {
+        match mv(id).await {
+            Ok(true) => done.moved.push(id),
+            Ok(false) => done.too_big.push(id),
+            Err(err) => {
+                done.failed_ids.push(id);
+                done.failed.push(named_error(name.as_deref(), err));
+            }
+        }
+    }
+    done
 }
 
 /// What `move_entries` did: the folders O2 wouldn't move whole, now moved
@@ -6825,12 +6893,23 @@ async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Resul
 #[derive(Serialize, Default)]
 pub struct MovedEntries {
     pub in_parts: Vec<crate::move_parts::InParts>,
+    /// What O2 refused, one error per item (named); the rest was moved.
+    pub failed: Vec<String>,
+    /// Which of the `files` (by position) and `folders` those are: the
+    /// rest was moved (or goes in parts, `in_parts`).
+    pub failed_files: Vec<usize>,
+    pub failed_folders: Vec<u64>,
 }
 
 /// Move files and folders into the folder `to` (its ID; `None`, the
 /// root). Files go a few at a time; a chunked file's manifest after all
 /// its parts, as `delete_entries` does. Folders go last, one by one; one O2
 /// won't move whole (FOL-1036) goes to the queue, to be moved in parts.
+/// One item O2 refuses (FOL-1010 for a folder, say) doesn't stop the rest:
+/// what failed comes back in `failed`, each error with its item's name
+/// (`file_names` and `folder_names`, in the order of `files` and `folders`).
+/// Nothing is retried: such a refusal lasts.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn move_entries(
     app: AppHandle,
@@ -6839,18 +6918,31 @@ pub async fn move_entries(
     folders: Vec<u64>,
     to: Option<u64>,
     service: Service,
+    file_names: Option<Vec<String>>,
+    folder_names: Option<Vec<String>>,
 ) -> Result<MovedEntries, String> {
     let cli_path = state.cli.path_or_err()?;
     let mut errors = Vec::new();
+    let mut failed_files: Vec<usize> = Vec::new();
+    let mut failed_folders: Vec<u64> = Vec::new();
     let mut folder_ids: HashSet<u64> = folders.iter().copied().collect();
+    let file_names = file_names.unwrap_or_default();
+    let folder_names = folder_names.unwrap_or_default();
+    // By ID, each part and manifest of a file in parts with its name.
+    let mut id_names: HashMap<u64, String> = HashMap::new();
+    for (file, name) in files.iter().zip(&file_names) {
+        for id in file.ids.iter().copied().chain(file.manifest_id) {
+            id_names.insert(id, name.clone());
+        }
+    }
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         let to_id = to;
         let to = crate::target::folder_or_root(to);
         let mut moved = MovedEntries::default();
         let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-        let failed = each_parallel(&app, &cli_path, ids, &to, &mut errors).await;
-        let manifests = match failed {
+        let failed = each_parallel(&app, &cli_path, ids, &to, &id_names, &mut errors).await;
+        let manifests = match &failed {
             Some(failed) => files
                 .iter()
                 .filter(|f| f.ids.iter().all(|id| !failed.contains(id)))
@@ -6858,27 +6950,51 @@ pub async fn move_entries(
                 .collect(),
             None => Vec::new(),
         };
-        each_parallel(&app, &cli_path, manifests, &to, &mut errors).await;
-        for id in folders {
-            match mv_folder(&app, &cli_path, id, &to).await {
-                Ok(true) => {}
-                // Still where it was until the job has moved all it has.
-                Ok(false) => {
-                    match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
-                        Ok(parts) => {
-                            folder_ids.remove(&id);
-                            moved.in_parts.push(parts);
-                        }
-                        Err(err) => errors.push(err),
-                    }
+        let failed_manifests =
+            each_parallel(&app, &cli_path, manifests, &to, &id_names, &mut errors).await;
+        // A file fails when a part or its manifest did, or when it isn't
+        // known which went (a task died).
+        failed_files = match (&failed, &failed_manifests) {
+            (Some(parts), Some(manifests)) => files
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| {
+                    f.ids.iter().any(|id| parts.contains(id))
+                        || f.manifest_id.is_some_and(|id| manifests.contains(&id))
+                })
+                .map(|(i, _)| i)
+                .collect(),
+            _ => (0..files.len()).collect(),
+        };
+        let named = folders
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (*id, folder_names.get(i).cloned()))
+            .collect();
+        let by_folder = move_folders_each(named, |id| mv_folder(&app, &cli_path, id, &to)).await;
+        failed_folders.extend(by_folder.failed_ids);
+        errors.extend(by_folder.failed);
+        for id in by_folder.too_big {
+            // Still where it was until the job has moved all it has.
+            match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
+                Ok(parts) => {
+                    folder_ids.remove(&id);
+                    moved.in_parts.push(parts);
                 }
-                Err(err) => errors.push(err),
+                Err(err) => {
+                    failed_folders.push(id);
+                    let name = folders
+                        .iter()
+                        .position(|f| *f == id)
+                        .and_then(|i| folder_names.get(i));
+                    errors.push(named_error(name.map(String::as_str), err));
+                }
             }
         }
         Ok(moved)
     })
     .await;
-    let moved = match result {
+    let mut moved = match result {
         Ok(moved) => moved,
         Err(error) => {
             // Refused before anything was tried, or stopped partway.
@@ -6904,11 +7020,10 @@ pub async fn move_entries(
         state.listings.clear();
         state.all_files.write().unwrap().at = None;
     }
-    if errors.is_empty() {
-        Ok(moved)
-    } else {
-        Err(errors.join("\n"))
-    }
+    moved.failed = errors;
+    moved.failed_files = failed_files;
+    moved.failed_folders = failed_folders;
+    Ok(moved)
 }
 
 /// A file to copy: its ID, or for a file the CLI uploaded in parts its path
@@ -10074,6 +10189,94 @@ mod tests {
             ..CliError::default()
         };
         assert_eq!(cli_error_text(&said), "Create folder failed (FOL-1035)");
+    }
+
+    const FOLDER_CYCLE_ERROR: &str =
+        "API error: Update folder failed: Cycling redundancy using the give parent id (FOL-1010)";
+
+    #[test]
+    fn explains_the_folder_cycle_error_of_o2() {
+        let said = explain_organize_error(FOLDER_CYCLE_ERROR);
+        assert!(
+            said.starts_with(
+                "O2 no deja mover esta carpeta ahí: cree que el destino está dentro de ella \
+                 (FOL-1010), aunque no es así."
+            ),
+            "{said}"
+        );
+        assert!(said.contains("su web falla igual"), "{said}");
+        assert!(said.contains("mover el contenido de la carpeta a una carpeta nueva"), "{said}");
+        assert!(said.contains("No borres la carpeta hasta que O2 lo arregle"), "{said}");
+        // The CLI's words stay below.
+        assert!(said.ends_with(&format!("\n{FOLDER_CYCLE_ERROR}")), "{said}");
+        assert_eq!(
+            named_error(Some("Archivo 2019"), said.clone()),
+            format!("«Archivo 2019»: {said}")
+        );
+    }
+
+    #[test]
+    fn the_folder_cycle_error_is_never_moved_in_parts() {
+        let envelope: Envelope<Item, serde_json::Value> = cli2_envelope("mv-folder-cycle.json");
+        let error = envelope.error.as_ref().expect("an error");
+        assert_eq!(error.code, "api_error");
+        assert_eq!(error.sapi_code.as_deref(), Some("FOL-1010"));
+        // An error, said in Spanish: never `Ok(false)`, the move in parts.
+        let said = folder_move_outcome(envelope.error.as_ref()).unwrap_err();
+        assert!(said.starts_with("O2 no deja mover esta carpeta ahí"), "{said}");
+        // Neither when only the code says it, nor when only the words do.
+        let bare = CliError {
+            code: "api_error".into(),
+            message: "API error: Update folder failed".into(),
+            sapi_code: Some("FOL-1010".into()),
+            ..CliError::default()
+        };
+        assert!(folder_move_outcome(Some(&bare)).is_err());
+        let words = CliError {
+            message: FOLDER_CYCLE_ERROR.into(),
+            ..CliError::default()
+        };
+        assert!(folder_move_outcome(Some(&words)).is_err());
+        // FOL-1036 still goes in parts; nothing at all is a move.
+        let big = CliError {
+            sapi_code: Some("FOL-1036".into()),
+            ..CliError::default()
+        };
+        assert_eq!(folder_move_outcome(Some(&big)), Ok(false));
+        assert_eq!(folder_move_outcome(None), Ok(true));
+    }
+
+    #[tokio::test]
+    async fn moving_folders_goes_on_after_one_fails_and_names_it() {
+        let folders = vec![
+            (1, Some("Viajes".to_string())),
+            (2, Some("Archivo 2019".to_string())),
+            (3, Some("Fotos antiguas".to_string())),
+            (4, None),
+        ];
+        let mut tried = Vec::new();
+        let done = move_folders_each(folders, |id| {
+            tried.push(id);
+            async move {
+                match id {
+                    2 => Err(explain_organize_error(FOLDER_CYCLE_ERROR)),
+                    3 => Ok(false),
+                    4 => Err("sin nombre".to_string()),
+                    _ => Ok(true),
+                }
+            }
+        })
+        .await;
+        assert_eq!(tried, [1, 2, 3, 4]);
+        assert_eq!(done.moved, [1]);
+        assert_eq!(done.too_big, [3]);
+        assert_eq!(done.failed.len(), 2);
+        assert!(
+            done.failed[0].starts_with("«Archivo 2019»: O2 no deja mover esta carpeta ahí"),
+            "{}",
+            done.failed[0]
+        );
+        assert_eq!(done.failed[1], "sin nombre");
     }
 
     #[test]
