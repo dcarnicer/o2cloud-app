@@ -103,9 +103,14 @@ test("a file in parts comes back as its parts: the rows that go by a name show a
 
 test("a move O2 refused in part says how many went, with each error below", () => {
   const error = "«Archivo 2019»: O2 no deja mover esta carpeta ahí (FOL-1010)\nAPI error: Update folder failed";
-  assert.equal(partialMoveMessage(4, [error]), `Se movieron 3 de 4 elementos\n${error}`);
-  assert.equal(partialMoveMessage(4, ["«a»: x", "«b»: y"]), "Se movieron 2 de 4 elementos\n«a»: x\n«b»: y");
-  assert.equal(partialMoveMessage(2, ["«a»: x", "«b»: y"]), "No se movió ningún elemento de 2\n«a»: x\n«b»: y");
+  assert.equal(partialMoveMessage(4, 1, [error]), `Se movieron 3 de 4 elementos\n${error}`);
+  assert.equal(partialMoveMessage(4, 2, ["«a»: x", "«b»: y"]), "Se movieron 2 de 4 elementos\n«a»: x\n«b»: y");
+  assert.equal(partialMoveMessage(2, 2, ["«a»: x", "«b»: y"]), "No se movió ningún elemento de 2\n«a»: x\n«b»: y");
+  // A file in parts whose two parts failed is one item that stayed, not two.
+  assert.equal(
+    partialMoveMessage(3, 1, ["«peli.mkv»: x", "«peli.mkv»: y"]),
+    "Se movieron 2 de 3 elementos\n«peli.mkv»: x\n«peli.mkv»: y",
+  );
   // One item alone: its own error, as before.
-  assert.equal(partialMoveMessage(1, [error]), error);
+  assert.equal(partialMoveMessage(1, 1, [error]), error);
 });

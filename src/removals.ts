@@ -74,13 +74,14 @@ export function removedNow(removals: Removals, view: string, now: number): Set<s
   return keys;
 }
 
-/** What a move says when O2 refused some of `total` items (`failed` is one
- * named error each): how many went, and each error below it, so the notice
- * shows the first line and the rest behind «Ver detalles». One item alone
- * just gives its error. */
-export function partialMoveMessage(total: number, failed: readonly string[]): string {
+/** What a move says when O2 refused `refused` of `total` items (`failed`
+ * has the named errors: a file in parts can have one per part, so they are
+ * not counted): how many went, and each error below it, so the notice shows
+ * the first line and the rest behind «Ver detalles». One item alone just
+ * gives its error. */
+export function partialMoveMessage(total: number, refused: number, failed: readonly string[]): string {
   if (total <= 1) return failed.join("\n");
-  const went = Math.max(total - failed.length, 0);
+  const went = Math.max(total - refused, 0);
   const head = went === 0 ? `No se movió ningún elemento de ${total}` : `Se movieron ${went} de ${total} elementos`;
   return `${head}\n${failed.join("\n")}`;
 }

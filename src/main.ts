@@ -11336,7 +11336,7 @@ async function submitMove() {
     if (failed.length) {
       // Kept until it is closed: the full text is behind «Ver detalles», and
       // the row of Actividad has it too. Nothing is tried again: it lasts.
-      const message = partialMoveMessage(entries.length, failed);
+      const message = partialMoveMessage(entries.length, refused.size || failed.length, failed);
       finishOperation(operation, message, true);
       reportError(message, 0);
     } else if (whole.length) {
