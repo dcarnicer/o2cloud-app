@@ -3171,6 +3171,56 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "menu-subir-inicio",
+    title: "Menú «Subir» en Inicio: lo mismo que en una carpeta, todo a la raíz",
+    how: "Inicio → botón «Subir». Comprueba también Recientes, Música, Documentos y Cámara, y el menú del fondo de la lista.",
+    async run(h) {
+      await h.ready();
+      const uploads = ["Archivos…", "Carpeta…", "Carpeta como .zip…", "Sincronizar carpeta…", "Desde Fotos…"];
+      const labels = () => h.page.locator("#menu:not(.hidden) .menu-item .menu-label").allInnerTexts();
+      const subir = async () => {
+        await h.page.click("#upload-btn");
+        await h.page.waitForSelector("#menu:not(.hidden)");
+        const shown = await labels();
+        await h.page.keyboard.press("Escape");
+        await h.page.waitForSelector("#menu.hidden", { state: "attached" });
+        return shown;
+      };
+      // The views that are no folder: every upload of a folder, none of its «Nueva carpeta…»
+      // but in Cámara (which made it in the root before).
+      for (const [view, section, newFolder] of [
+        ["Recientes", "home", false],
+        ["Música", "library", false],
+        ["Documentos", "library", false],
+        ["Cámara", "photos", true],
+      ]) {
+        await h.sidebar(view, section);
+        const shown = await subir();
+        const expected = newFolder ? [...uploads, "Nueva carpeta…"] : uploads;
+        if (shown.join("|") !== expected.join("|")) throw new Error(`«Subir» en ${view}: ${shown.join(", ")}`);
+        // The list's background menu offers the same uploads (Cámara's grid has none).
+        if (view === "Cámara") continue;
+        await h.page.evaluate(() => {
+          const wrap = document.querySelector("#table-wrap");
+          const box = wrap.getBoundingClientRect();
+          wrap.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 40, clientY: box.bottom - 40 }));
+        });
+        await h.page.waitForSelector("#menu:not(.hidden)");
+        const background = await labels();
+        await h.page.keyboard.press("Escape");
+        const wanted = ["Subir archivos…", "Subir carpeta…", "Subir carpeta como .zip…", "Sincronizar carpeta…", "Subir desde Fotos…", "Recargar"];
+        if (background.join("|") !== wanted.join("|")) throw new Error(`El fondo de ${view}: ${background.join(", ")}`);
+      }
+      await h.sidebar("Inicio", "home");
+      await h.page.click("#upload-btn");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.wait(150);
+      await h.shot();
+      const shown = await labels();
+      if (shown.join("|") !== uploads.join("|")) throw new Error(`«Subir» en Inicio: ${shown.join(", ")}`);
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

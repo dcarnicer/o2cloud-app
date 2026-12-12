@@ -404,6 +404,10 @@ and folders onto the window.
 - **Documentos** lists O2's documents wherever they are, with «Ubicación», the
   folder of each; they open and download like any file.
 - Uploads from these views go to the root, where O2 files them by kind.
+  «Subir» offers there what it offers in a folder (files, a folder, a
+  folder as .zip, «Sincronizar carpeta…», Fotos), as in Inicio, Recientes
+  and Cámara, all to the root; a moment, a place, a person, a search,
+  Papelera and Enlaces take nothing in.
 
 ## The shared upload library
 

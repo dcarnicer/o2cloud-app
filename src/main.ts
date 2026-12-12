@@ -6330,9 +6330,10 @@ function groupedView(): "labels" | "media" | null {
 }
 
 /** What «Subir» offers here (also the list's background menu): files,
- * folders, Fotos, and a new folder where folders can be made. */
+ * folders, Fotos, and a new folder where folders can be made. The same
+ * everywhere «Subir» shows: in a view that is no folder (Inicio, Recientes,
+ * Música, Documentos, Cámara) it all goes to the root, as files do. */
 function uploadMenu(): MenuEntry[] {
-  if (groupedView() === "media") return [{ label: "Archivos…", icon: "file-up", run: () => void chooseFiles(false) }];
   const items: MenuEntry[] = [
     { label: "Archivos…", icon: "file-up", run: () => void chooseFiles(false) },
     { label: "Carpeta…", icon: "folder-up", run: () => void chooseFiles(true) },
@@ -6362,9 +6363,7 @@ function backgroundMenu(): MenuEntry[] {
   }
   const grouped = groupedView();
   if (grouped === "labels") return [refreshItem];
-  if (grouped === "media") {
-    return [{ label: "Subir archivos…", icon: "file-up", run: () => void chooseFiles(false) }, "separator", refreshItem];
-  }
+  // The uploads of «Subir» (to the root where the view is no folder).
   const items: MenuEntry[] = [
     { label: "Subir archivos…", icon: "file-up", run: () => void chooseFiles(false) },
     { label: "Subir carpeta…", icon: "folder-up", run: () => void chooseFiles(true) },
@@ -6374,16 +6373,18 @@ function backgroundMenu(): MenuEntry[] {
   if (state.photos.available) {
     items.push({ label: "Subir desde Fotos…", icon: "image", run: () => void openPhotos() });
   }
-  items.push({ label: "Nueva carpeta…", icon: "folder-plus", hint: SHORTCUT.newFolder, run: () => createFolder() });
-  // The folder on show, to the sidebar (or out of it).
-  const here = currentFolderPin();
-  if (here) {
-    items.push(
-      "separator",
-      pinOf(here.id)
-        ? { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(here.id) }
-        : { label: "Añadir a la barra lateral", icon: "pin", run: () => pinFolder(here) },
-    );
+  if (!grouped) {
+    items.push({ label: "Nueva carpeta…", icon: "folder-plus", hint: SHORTCUT.newFolder, run: () => createFolder() });
+    // The folder on show, to the sidebar (or out of it).
+    const here = currentFolderPin();
+    if (here) {
+      items.push(
+        "separator",
+        pinOf(here.id)
+          ? { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(here.id) }
+          : { label: "Añadir a la barra lateral", icon: "pin", run: () => pinFolder(here) },
+      );
+    }
   }
   items.push("separator", refreshItem);
   return items;
@@ -9807,11 +9808,14 @@ async function chooseSyncFolder() {
     showLoginModal();
     return;
   }
-  const crumb = currentCrumb();
-  if (crumb.virtual) {
-    toast(`Abre la carpeta de ${serviceShort()} en la que sincronizar (o la raíz).`, "info");
+  if (groupedView() === "labels") {
+    toast("Aquí no se puede subir: abre una carpeta o la raíz.", "info");
     return;
   }
+  // A view that is no folder (Inicio, Recientes, Cámara…) syncs into the
+  // root, where its uploads go.
+  const here = currentCrumb();
+  const crumb = here.virtual ? ROOT : here;
   const selected = await open({ directory: true, multiple: false, title: "Elige la carpeta que sincronizar" });
   if (!selected || Array.isArray(selected)) return;
   const repaired = await offerLocalRepairs([selected]);
