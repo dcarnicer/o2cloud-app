@@ -143,6 +143,20 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   una carpeta grande, y descargar un momento o un lugar con
   `download-dir --label`.
 - **Música:** una vista por artista, y el género.
+- **Last.fm** (pedido el 12 dic 2026): registrar en Last.fm lo que suena en
+  Cúmulo. Al empezar una canción, «Escuchando ahora»; el scrobble, cuando
+  pasa de la mitad o de 4 minutos (solo canciones de más de 30 s), como pide
+  Last.fm. La cuenta se conecta y desconecta en Ajustes con la autorización
+  web de Last.fm: la app guarda la clave de sesión en el llavero, nunca la
+  contraseña. Los scrobbles sin red esperan en una cola y salen al volver.
+  Quizá también «Me gusta», y la carátula de Last.fm para los álbumes sin
+  portada. Falta decidir la clave de API: una app de código abierto la lleva
+  dentro, como otros reproductores de escritorio.
+- **Reproductor:** volumen, aleatorio y repetir; una lista «A continuación» a
+  la que añadir canciones, álbumes o carpetas; cargar la siguiente canción
+  antes de que acabe la que suena, para que no haya silencio entre las dos;
+  recordar qué sonaba y por dónde al volver a abrir la app; y la barra
+  espaciadora para reproducir y pausar.
 - **Fotos (macOS):** contar la fototeca con `PHFetchResult.count` y predicados
   de `PHFetchOptions` en lugar de recorrer todos sus elementos: con 52.000, la
   primera página de «Fotos y vídeos» tarda 1–2 minutos.
