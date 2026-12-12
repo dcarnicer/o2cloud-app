@@ -266,6 +266,18 @@ escenario más en `docs-scenarios.mjs` (con `reuse("nombre", { name: … })` si 
 `scenarios.mjs`), y su imagen y su texto alternativo, en inglés y en castellano, en los dos
 README. Antes de hacer commit, mírala entera: solo datos de `fixture.mjs`.
 
+### Las imágenes de la página web (`site-images.mjs`)
+
+```sh
+node scripts/ui-harness/site-images.mjs
+```
+
+Hace con Chrome headless las imágenes de `site/img/` a partir de esas capturas y de
+`app-icon.png`: cada captura que usa `site/index.html` en WebP a 1392 y 720 px, los
+iconos (`icon-32.png`, `icon-96.png`, `apple-touch-icon.png`) y `social.png`, la imagen
+de 1200×630 al compartir un enlace. Se rehace después de `docs-shots.mjs`; la lista de
+capturas está al principio del script. Cómo se publica la página: `site/PUBLICAR.md`.
+
 ## Comparar capturas (`compare.mjs`)
 
 ```sh

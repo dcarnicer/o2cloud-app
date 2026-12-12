@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dcarnicer.github.io/o2cloud-app/sitemap.xml

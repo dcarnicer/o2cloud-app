@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>O2 Cloud para Mac, Windows y Linux | Cúmulo (no oficial)</title>
+  <meta name="description" content="Programa de escritorio gratis y no oficial para O2 Cloud en Mac, Windows y Linux: sube archivos de más de 4 GB, con una cola que sigue tras reiniciar.">
+  <!--
+    La dirección pública de la página es https://dcarnicer.github.io/o2cloud-app/
+    y aparece completa aquí (canonical, Open Graph, Twitter, JSON-LD), en
+    sitemap.xml y en robots.txt. No la cambies a mano: para un dominio propio,
+    cambia solo SITE_URL en .github/workflows/pages.yml (mira PUBLICAR.md).
+  -->
+  <link rel="canonical" href="https://dcarnicer.github.io/o2cloud-app/">
+  <!--
+    Google Search Console: verificación con la etiqueta HTML.
+    Quita los signos de comentario de la línea siguiente y pega el código que
+    te dé Search Console en content (mira PUBLICAR.md). No la borres después:
+    Google la vuelve a comprobar de vez en cuando.
+  -->
+  <!-- <meta name="google-site-verification" content="PEGA-AQUÍ-EL-CÓDIGO-DE-SEARCH-CONSOLE"> -->
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121019" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="img/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="img/icon-96.png" sizes="96x96" type="image/png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Cúmulo">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:url" content="https://dcarnicer.github.io/o2cloud-app/">
+  <meta property="og:title" content="Cúmulo: programa de escritorio para O2 Cloud en Mac, Windows y Linux">
+  <meta property="og:description" content="Gratis, de código abierto y no oficial. Recorre O2 Cloud como una carpeta y sube archivos de más de 4 GB, con una cola que sigue tras reiniciar. Movistar Cloud, en pruebas.">
+  <meta property="og:image" content="https://dcarnicer.github.io/o2cloud-app/img/social.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="El icono de Cúmulo, una nube con una puesta de sol, junto al texto «Cúmulo: programa de escritorio para O2 Cloud. macOS, Windows y Linux. Gratis, código abierto, no oficial» y la ventana de la app con una carpeta de ejemplo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Cúmulo: programa de escritorio para O2 Cloud en Mac, Windows y Linux">
+  <meta name="twitter:description" content="Gratis, de código abierto y no oficial. Sube archivos de más de 4 GB a O2 Cloud, con una cola que sigue tras reiniciar.">
+  <meta name="twitter:image" content="https://dcarnicer.github.io/o2cloud-app/img/social.png">
+  <meta name="twitter:image:alt" content="El icono de Cúmulo junto al texto «Programa de escritorio para O2 Cloud» y la ventana de la app con una carpeta de ejemplo">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "@id": "https://dcarnicer.github.io/o2cloud-app/#app",
+    "name": "Cúmulo",
+    "alternateName": "Cúmulo para O2 Cloud",
+    "description": "Programa de escritorio no oficial para O2 Cloud (y, en pruebas, Movistar Cloud) en macOS, Windows y Linux: recorre la cuenta como una carpeta, sube y descarga con una cola que sobrevive a los reinicios y sube en partes verificables los archivos de más de 4 GB.",
+    "url": "https://dcarnicer.github.io/o2cloud-app/",
+    "downloadUrl": "https://github.com/dcarnicer/o2cloud-app/releases/latest",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS 11 o posterior, Windows 10, Windows 11, Linux",
+    "inLanguage": "es",
+    "isAccessibleForFree": true,
+    "license": "https://opensource.org/license/mit",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "EUR"
+    },
+    "image": "https://dcarnicer.github.io/o2cloud-app/img/social.png",
+    "screenshot": "https://dcarnicer.github.io/o2cloud-app/img/main-window-1392.webp",
+    "sameAs": [
+      "https://github.com/dcarnicer/o2cloud-app"
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="Cúmulo, inicio">
+        <img src="img/icon-96.png" width="40" height="40" alt="">
+        <span>Cúmulo</span>
+      </a>
+      <nav aria-label="Secciones">
+        <ul>
+          <li><a href="#funciones">Funciones</a></li>
+          <li><a href="#capturas">Capturas</a></li>
+          <li><a href="#descargar">Descargar</a></li>
+          <li><a href="#preguntas">Preguntas</a></li>
+          <li class="nav-github"><a href="https://github.com/dcarnicer/o2cloud-app">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <section class="hero" aria-labelledby="titulo">
+      <div class="wrap">
+        <p class="eyebrow">Para Mac, Windows y Linux · Gratis y de código abierto</p>
+        <h1 id="titulo">Cúmulo, el programa de escritorio para O2&nbsp;Cloud</h1>
+        <p class="lead">
+          Recorre tu almacenamiento de O2 Cloud (Telefónica España) como una
+          carpeta de tu ordenador, sube y descarga con una cola que sobrevive a
+          los reinicios, y mira tus fotos, tu música y tus documentos. O2 Cloud
+          rechaza cualquier archivo de más de 4&nbsp;GB: Cúmulo los sube en
+          partes que se pueden verificar.
+        </p>
+        <div class="actions">
+          <a class="button" href="#descargar">Descargar gratis</a>
+          <a class="button secondary" href="https://github.com/dcarnicer/o2cloud-app">Ver el código en GitHub</a>
+        </div>
+        <p class="notice" id="no-oficial">
+          <strong>Proyecto no oficial.</strong> Cúmulo no está afiliado a
+          Telefónica, O2, Movistar ni Synchronoss, ni cuenta con su respaldo ni
+          su soporte. Úsalo solo con tu propia cuenta y de acuerdo con las
+          condiciones del servicio.
+        </p>
+        <figure class="hero-shot">
+          <img src="img/main-window-1392.webp"
+               srcset="img/main-window-720.webp 720w, img/main-window-1392.webp 1392w"
+               sizes="(min-width: 1180px) 1100px, 94vw"
+               width="1392" height="912" fetchpriority="high"
+               alt="Ventana principal de Cúmulo en macOS: la barra lateral con Archivos, Fotos y Biblioteca; la carpeta «Viajes» con miniaturas de las fotos, tamaños y fechas; y a la derecha el panel Actividad, con una subida y una descarga en curso y cinco subidas en cola">
+          <figcaption>Cúmulo en macOS, con datos de ejemplo.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band" id="para-quien" aria-labelledby="para-quien-titulo">
+      <div class="wrap">
+        <h2 id="para-quien-titulo">¿Para quién es?</h2>
+        <ul class="checks">
+          <li>Tienes <strong>O2 Cloud</strong> y quieres usarlo desde el ordenador como una carpeta más: arrastrar archivos y carpetas, descargar carpetas enteras, mover y renombrar.</li>
+          <li>Guardas <strong>copias grandes</strong>, como vídeos, imágenes de disco o carpetas con miles de archivos, y algunas pasan de 4&nbsp;GB o del límite de carpetas de O2.</li>
+          <li>Sincronizas las <strong>fotos del móvil</strong> con O2 y quieres verlas por años, meses o días, o subir la fototeca del Mac sin repetir lo que ya está.</li>
+          <li>Tienes <strong>Movistar Cloud</strong> y te animas a probarlo en el ordenador: es experimental.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="funciones" aria-labelledby="funciones-titulo">
+      <div class="wrap">
+        <h2 id="funciones-titulo">Qué hace</h2>
+        <div class="features">
+          <article>
+            <h3>Recorre O2 Cloud como una carpeta</h3>
+            <p>En lista o en iconos, con miniaturas. Ordena por nombre, tamaño, fecha o cuándo se añadió cada archivo; previsualiza fotos, PDF y vídeos (en streaming desde O2) y busca en una carpeta o en toda la cuenta. Descarga archivos o carpetas enteras, renombra, mueve y copia dentro de O2 sin descargar nada.</p>
+          </article>
+          <article>
+            <h3>Una cola que sobrevive a los reinicios</h3>
+            <p>Cada subida y cada descarga es un trabajo de una cola que sigue donde se quedó al volver a abrir la app. Espera a un disco que no está conectado o a que vuelvas a iniciar sesión, se pausa y se reintenta. El panel Actividad enseña primero lo que te necesita y después lo que está en marcha, con su velocidad y el tiempo que falta.</p>
+          </article>
+          <article>
+            <h3>Sube archivos de más de 4&nbsp;GB a O2 Cloud</h3>
+            <p>O2 Cloud rechaza cualquier archivo de más de 4&nbsp;GB. Cúmulo lo sube solo, en partes y con un manifiesto SHA-256: al descargarlo se comprueba entero y, si la subida se corta, sigue desde las partes que ya están en O2.</p>
+          </article>
+          <article>
+            <h3>Fotos: Cámara, Momentos, Lugares y Personas</h3>
+            <p>Cámara junta lo que sincroniza el móvil y lo que subes desde Fotos, en una cuadrícula por años, meses o días. Los Momentos, Lugares (en un mapa) y Personas de O2, y pases de fotos. En macOS sube directamente desde la fototeca, también los originales que solo están en iCloud.</p>
+          </article>
+          <article>
+            <h3>Música y documentos</h3>
+            <p>Música por título, artista y álbum, con portadas y un reproductor a lo ancho de la ventana, también con las teclas multimedia. Documentos lista todos los documentos de la cuenta y la carpeta en la que está cada uno.</p>
+          </article>
+          <article>
+            <h3>Nada se sube dos veces</h3>
+            <p>Una biblioteca de huellas SHA-256, guardada en tu propia cuenta, reconoce los duplicados entre tus equipos. Tú decides cuando O2 tiene otra versión de un archivo, y los archivos que O2 rechazaría (una extensión equivocada, un JPEG que no sabe leer) se detectan antes y se pueden reparar.</p>
+          </article>
+          <article>
+            <h3>Carpetas grandes y sincronizar</h3>
+            <p>Mueve por partes las carpetas de más de 1.000 elementos, que O2 no mueve de una vez. Comprueba el límite de unas 10.000 carpetas de O2 antes de subir una carpeta, y puede subirla como un solo <code>.zip</code>. «Sincronizar carpeta…» pone al día en O2 una carpeta de tu disco y enseña antes lo que va a hacer.</p>
+          </article>
+          <article>
+            <h3>Papelera, enlaces y teclado</h3>
+            <p>Restaura, borra para siempre o vacía la papelera de O2; crea enlaces públicos y quítalos de uno en uno o varios a la vez. Todo se puede hacer con el teclado, con nombres y avisos para lectores de pantalla, y con temas claro y oscuro.</p>
+          </article>
+          <article>
+            <h3>Se actualiza sola</h3>
+            <p>Ofrece cada versión nueva al arrancar y solo la instala si va firmada con la clave propia de la app. Una ventana al estilo del Mac en macOS, y la barra de título del sistema en Windows y Linux. La interfaz está en castellano.</p>
+          </article>
+        </div>
+
+        <div class="movistar" id="movistar">
+          <h3>Movistar Cloud en el PC y el Mac, en pruebas</h3>
+          <p>
+            Desde la versión 1.1, Cúmulo también puede iniciar sesión en
+            <strong>Movistar Cloud</strong>, la misma plataforma de Telefónica
+            con sus propias cuentas y servidores: elígelo en el diálogo de
+            inicio de sesión. Es experimental: el autor del CLI lo ha probado
+            con una cuenta real, pero con Cúmulo aún no se ha probado. Si lo
+            usas, cuéntanos cómo va en
+            <a href="https://github.com/danielperez9430/o2cloud-cli/issues/99">o2cloud-cli#99</a>
+            o en los <a href="https://github.com/dcarnicer/o2cloud-app/issues">issues del proyecto</a>.
+          </p>
+        </div>
+
+        <p class="more">Todo con detalle, en inglés: <a href="https://github.com/dcarnicer/o2cloud-app/blob/main/docs/features.md">funciones de Cúmulo</a>.</p>
+      </div>
+    </section>
+
+    <section class="band" id="capturas" aria-labelledby="capturas-titulo">
+      <div class="wrap">
+        <h2 id="capturas-titulo">Capturas</h2>
+        <p class="section-intro">Todas hechas con datos inventados, sin ninguna cuenta real.</p>
+        <div class="gallery">
+          <figure>
+            <a href="img/home-1392.webp">
+              <img src="img/home-1392.webp"
+                   srcset="img/home-720.webp 720w, img/home-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="Inicio: tres tarjetas con el espacio usado (201 GB de 500 GB), las carpetas (31 de 10.000, tres de ellas en la papelera) y la papelera (3,4 GB, 15 elementos); debajo, los últimos archivos añadidos y qué ocupa espacio: vídeos, documentos, fotos y música">
+            </a>
+            <figcaption><strong>Inicio:</strong> el espacio, las carpetas frente al límite de O2, la papelera y lo último.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/activity-1392.webp">
+              <img src="img/activity-1392.webp"
+                   srcset="img/activity-720.webp 720w, img/activity-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="El panel Actividad junto a la raíz de la cuenta: cuatro elementos que necesitan atención, cada uno con su mensaje y un botón (Elegir…, Reintentar, Reparar…), después dos transferencias en curso con su velocidad y el tiempo que falta, y cinco subidas en cola">
+            </a>
+            <figcaption><strong>Actividad:</strong> primero lo que te necesita, después lo que está en marcha.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/camera-1392.webp">
+              <img src="img/camera-1392.webp"
+                   srcset="img/camera-720.webp 720w, img/camera-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="Cámara como cuadrícula de fotos por meses: tres fotos camino de O2 desde Fotos, una al 60 %, y después noviembre y octubre de 2026, con la duración de los vídeos y el raíl de años a la derecha">
+            </a>
+            <figcaption><strong>Cámara:</strong> las fotos del móvil, por meses.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/music-dark-1392.webp">
+              <img src="img/music-dark-1392.webp"
+                   srcset="img/music-dark-720.webp 720w, img/music-dark-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="Música en modo oscuro: seis portadas de álbumes y el reproductor en la parte de abajo de la ventana, con «Mar de fondo», de «Los Ejemplos», en el minuto 1:04 de 3:50">
+            </a>
+            <figcaption><strong>Música</strong> en modo oscuro, con el reproductor.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/trash-1392.webp">
+              <img src="img/trash-1392.webp"
+                   srcset="img/trash-720.webp 720w, img/trash-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
+                   width="1392" height="912" loading="lazy" decoding="async"
+                   alt="La vista Papelera: quince archivos y carpetas borrados con su tamaño, cuándo se borraron y cuánto falta para que O2 los borre para siempre, y el botón «Vaciar papelera»">
+            </a>
+            <figcaption><strong>Papelera:</strong> restaurar, borrar para siempre o vaciar.</figcaption>
+          </figure>
+          <figure>
+            <a href="img/windows-1392.webp">
+              <img src="img/windows-1392.webp"
+                   srcset="img/windows-720.webp 720w, img/windows-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 540px, (min-width: 760px) 46vw, 94vw"
+                   width="1392" height="945" loading="lazy" decoding="async"
+                   alt="Cúmulo en Windows 11, con la barra de título del sistema: la carpeta «Viajes» con cinco elementos seleccionados y la barra de abajo con Descargar, Mover a…, la papelera y más acciones">
+            </a>
+            <figcaption><strong>Windows:</strong> la misma app, con la barra de título del sistema.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="descargar" aria-labelledby="descargar-titulo">
+      <div class="wrap">
+        <h2 id="descargar-titulo">Descargar Cúmulo</h2>
+        <p class="section-intro">
+          Gratis. Descarga el archivo de tu sistema de la última versión, en
+          GitHub. El CLI <code>o2cloud</code> va incluido, así que no hay que
+          instalar nada más.
+        </p>
+        <div class="downloads">
+          <article class="platform">
+            <h3>macOS</h3>
+            <p class="req">macOS 11 (Big Sur) o posterior, Apple Silicon o Intel.</p>
+            <p>Archivo: <code>Cumulo_&lt;versión&gt;_universal.dmg</code>.</p>
+            <p class="small">Va firmada con el certificado propio del proyecto, pero sin notarizar: ábrela la primera vez con clic derecho › Abrir, o permítela en Ajustes del Sistema › Privacidad y seguridad.</p>
+            <a class="button" href="https://github.com/dcarnicer/o2cloud-app/releases/latest">Descargar para macOS</a>
+          </article>
+          <article class="platform">
+            <h3>Windows</h3>
+            <p class="req">Windows 10 u 11, de 64 bits (x64).</p>
+            <p>Archivo: <code>Cumulo_&lt;versión&gt;_x64-setup.exe</code> (para tu usuario) o <code>Cumulo_&lt;versión&gt;_x64.msi</code> (para todo el equipo).</p>
+            <p class="small">SmartScreen puede detener el instalador: elige Más información › Ejecutar de todas formas.</p>
+            <a class="button" href="https://github.com/dcarnicer/o2cloud-app/releases/latest">Descargar para Windows</a>
+          </article>
+          <article class="platform">
+            <h3>Linux</h3>
+            <p class="req">x64: Ubuntu 22.04 o posterior, o una distribución parecida.</p>
+            <p>Archivo: <code>Cumulo_&lt;versión&gt;_amd64.AppImage</code> o <code>Cumulo_&lt;versión&gt;_amd64.deb</code>.</p>
+            <p class="small">Haz ejecutable el AppImage (<code>chmod +x</code>) y ábrelo, o instala el <code>.deb</code> con <code>sudo apt install ./Cumulo_&lt;versión&gt;_amd64.deb</code>.</p>
+            <a class="button" href="https://github.com/dcarnicer/o2cloud-app/releases/latest">Descargar para Linux</a>
+          </article>
+        </div>
+        <p class="small after-downloads">
+          Las compilaciones no están firmadas por Apple ni por Microsoft: Cúmulo
+          es un proyecto personal y gratuito y no paga certificados de firma de
+          código, así que el sistema avisará la primera vez. Puedes comprobar la
+          descarga con el <code>SHA256SUMS.txt</code> de la misma versión. A
+          partir de ahí, Cúmulo se actualiza sola.
+        </p>
+      </div>
+    </section>
+
+    <section class="band" id="requisitos" aria-labelledby="requisitos-titulo">
+      <div class="wrap">
+        <h2 id="requisitos-titulo">Requisitos</h2>
+        <ul class="checks">
+          <li>Una cuenta de <strong>O2 Cloud</strong> (o de Movistar Cloud, en pruebas) y el móvil de la cuenta, para el código que llega por SMS al iniciar sesión.</li>
+          <li><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida).</li>
+          <li>Nada más: el CLI <code>o2cloud</code> va incluido.</li>
+          <li>En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la fototeca.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="preguntas" aria-labelledby="preguntas-titulo">
+      <div class="wrap narrow">
+        <h2 id="preguntas-titulo">Preguntas frecuentes</h2>
+
+        <h3>¿Es una app oficial de O2 o de Movistar?</h3>
+        <p>
+          No. Cúmulo es un proyecto personal y no oficial: no está afiliado a
+          Telefónica, O2, Movistar ni Synchronoss, ni cuenta con su respaldo ni
+          su soporte. Usa la misma API no oficial que el CLI en el que se basa,
+          y el servicio puede cambiar en cualquier momento. Úsalo solo con tu
+          propia cuenta y de acuerdo con las condiciones del servicio.
+        </p>
+
+        <h3>¿Es seguro? ¿Adónde van mis archivos?</h3>
+        <p>
+          Tus archivos y tu sesión solo van a O2. Aparte de O2, la app solo
+          pregunta a GitHub si hay una versión nueva y carga las teselas de
+          OpenStreetMap si abres Lugares en el mapa (OpenStreetMap ve qué zonas
+          se miran, nunca tus fotos). No tiene analítica ni telemetría. El
+          código es abierto, las actualizaciones solo se instalan si van
+          firmadas con la clave propia de la app, y los informes de fallo no
+          salen de tu equipo si no los adjuntas tú.
+        </p>
+
+        <h3>¿Dónde se guarda mi sesión?</h3>
+        <p>
+          En tu ordenador. Inicias sesión en una ventana de O2 con tu número de
+          teléfono y el código que te llega por SMS, y la app no guarda ninguna
+          contraseña. Los secretos de la sesión van al llavero del sistema (el
+          Llavero de macOS, el Administrador de credenciales de Windows, o
+          GNOME Keyring o KWallet en Linux) y el resto, al <code>auth.json</code>
+          del CLI. En macOS, la primera vez, el sistema puede pedirte la
+          contraseña de inicio de sesión para que <code>o2cloud</code> use su
+          elemento del llavero: elige «Permitir siempre».
+        </p>
+
+        <h3>¿Cómo subo a O2 Cloud un archivo de más de 4&nbsp;GB?</h3>
+        <p>
+          Con Cúmulo, como cualquier otro: arrástralo a la ventana o usa
+          «Subir». O2 Cloud rechaza los archivos de más de 4&nbsp;GB, así que
+          Cúmulo lo sube solo en partes (<code>nombre.001</code>,
+          <code>nombre.002</code>…) con un manifiesto que guarda el SHA-256 del
+          archivo entero y de cada parte. En Cúmulo se ve como un solo archivo;
+          al descargarlo, las partes se juntan y se comprueba entero. Cada parte
+          es un archivo normal, así que <code>cat</code> o 7-Zip pueden
+          reconstruirlo sin la app. No renombres ni borres las partes sueltas
+          desde la web de O2.
+        </p>
+
+        <h3>¿Funciona con Movistar Cloud?</h3>
+        <p>
+          En pruebas. Desde la 1.1 puedes elegir Movistar Cloud al iniciar
+          sesión. El autor del CLI lo ha probado con una cuenta real, pero con
+          Cúmulo aún no se ha probado: <a href="#movistar">más arriba</a> está
+          dónde contarnos cómo va.
+        </p>
+
+        <h3>¿Cuánto cuesta?</h3>
+        <p>
+          Nada. Cúmulo es gratis y de código abierto, con licencia MIT.
+        </p>
+
+        <h3>¿Por qué avisan macOS o Windows al instalarla?</h3>
+        <p>
+          Porque las compilaciones no están firmadas por Apple ni por
+          Microsoft. En macOS, ábrela una vez con clic derecho › Abrir; en
+          Windows, elige Más información › Ejecutar de todas formas. Si quieres,
+          comprueba antes la descarga con el <code>SHA256SUMS.txt</code> de la
+          misma versión.
+        </p>
+
+        <h3>¿Antes se llamaba «O2 Cloud»?</h3>
+        <p>
+          Sí: hasta la versión 0.5.6. Cúmulo 1.0 es la misma app con otro
+          nombre; al actualizar conservas los ajustes, la cola de
+          transferencias, la biblioteca de subidas y la sesión. Búscala como
+          «Cúmulo» en Spotlight, el menú Inicio o tu lanzador.
+        </p>
+      </div>
+    </section>
+
+    <section class="band" id="creditos" aria-labelledby="creditos-titulo">
+      <div class="wrap narrow">
+        <h2 id="creditos-titulo">Créditos</h2>
+        <p>
+          Cúmulo no existiría sin
+          <a href="https://github.com/danielperez9430/o2cloud-cli"><code>o2cloud-cli</code></a>,
+          de <a href="https://github.com/danielperez9430">Daniel Pérez Fernández (@danielperez9430)</a>,
+          publicado con licencia MIT. El CLI implementa el acceso a O2 Cloud,
+          el inicio de sesión, las subidas en partes y mucho más; Cúmulo es la
+          capa de interfaz, verificación, Fotos y biblioteca compartida que va
+          encima, hecha con Tauri 2 y Rust.
+        </p>
+        <p>
+          El código de Cúmulo está en
+          <a href="https://github.com/dcarnicer/o2cloud-app">github.com/dcarnicer/o2cloud-app</a>.
+          Los issues y los pull requests son bienvenidos.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>
+        <strong>Marcas.</strong> O2 Cloud y Movistar Cloud son marcas de
+        Telefónica. Cúmulo es un cliente no oficial, no afiliado a Telefónica,
+        O2, Movistar ni Synchronoss, ni respaldado ni soportado por ellos.
+      </p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/dcarnicer/o2cloud-app">Código fuente</a></li>
+        <li><a href="https://github.com/dcarnicer/o2cloud-app/releases">Versiones</a></li>
+        <li><a href="https://github.com/dcarnicer/o2cloud-app/issues">Issues</a></li>
+        <li><a href="https://github.com/dcarnicer/o2cloud-app/blob/main/README.es.md#privacidad">Privacidad</a></li>
+        <li><a href="https://github.com/dcarnicer/o2cloud-app/blob/main/LICENSE">Licencia MIT</a></li>
+        <li><a href="https://github.com/dcarnicer/o2cloud-app/blob/main/README.md" hreflang="en" lang="en">Read in English</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
