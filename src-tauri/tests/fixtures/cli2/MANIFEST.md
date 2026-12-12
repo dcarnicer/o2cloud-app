@@ -469,6 +469,7 @@ does (still the same in 2.5.0: a folder first).
 | `rm-file-ids-partial.json` | `o2cloud rm file:105 file:100 --json` | files by typed ID, one not there: the other goes; the failed item has `kind: null` and its `target` as given | 6 | mock run; `src/ops/delete.rs` |
 | `mv-file-id.json` | `o2cloud mv file:150 folder:5 --json` | the file 150 into the folder 5, beside the folder 150: the file moves | 0 | mock run; `src/ops/manage.rs` (`move_item`) |
 | `mv-folder-id.json` | `o2cloud mv folder:150 folder:5 --json` | the folder 150 into the folder 5 | 0 | mock run; `src/ops/manage.rs` |
+| `mv-folder-cycle.json` | `o2cloud mv folder:150 folder:5 --json` | O2 refusing a folder move with FOL-1010 (it believes the destination is inside the folder, when it isn't): `api_error`, `sapi_code` FOL-1010, exit 1. Written by hand from the real error text, not a mock run | 1 | hand-made; the CLI passes O2's error on |
 | `rename-file-id.json` | `o2cloud rename file:150 'foto 2.jpg' --json` | the file 150 renamed | 0 | mock run; `src/ops/manage.rs` (`rename_item`) |
 | `share-file-id.json` | `o2cloud share file:150 --json` | a link to the file 150 | 0 | mock run; `src/ops/share.rs` (`share`) |
 | `cp-file-id.json` | `o2cloud cp file:150 folder:1 --json` | the file 150 copied into the root | 0 | mock run; `src/ops/manage.rs` (`copy_item`) |

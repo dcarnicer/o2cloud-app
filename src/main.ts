@@ -12,12 +12,18 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
+import { safeDownloadName } from "./download-name";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
+import { afterFailure } from "./player";
+import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
+import { transferVerb } from "./activity";
+import { cleanupNotices, type Cleanup } from "./cleanup";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import { forgetMoved, forgetRemoved, forgetRestored, partialMoveMessage, rememberRemoved, removedNow, type Removals } from "./removals";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
@@ -44,25 +50,6 @@ const SHORTCUT = {
   menu: IS_MAC ? "⇧F10" : "Mayús+F10",
   zoom: IS_MAC ? "⌘+ ⌘− ⌘0" : "Ctrl++ Ctrl+− Ctrl+0",
 };
-
-/** O2 allows characters and device names that Windows cannot save. */
-function safeDownloadName(name: string): string {
-  if (!IS_WINDOWS) return name;
-  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-  let safe = name
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
-    .replace(/[. ]+$/g, "");
-  if (!safe || safe === "." || safe === "..") safe = "_";
-  if (reserved.test(safe)) safe = `_${safe}`;
-  if (safe.length > 180) {
-    const dot = safe.lastIndexOf(".");
-    const extension = dot > 0 && safe.length - dot <= 32 ? safe.slice(dot) : "";
-    safe = safe.slice(0, 180 - extension.length) + extension;
-    safe = safe.replace(/[. ]+$/g, "");
-    if (!safe) safe = "_";
-  }
-  return safe;
-}
 
 interface RemoteFolder {
   id: number;
@@ -380,6 +367,8 @@ interface UploadSummary {
   skipped: number;
   /** Left out of folders because O2 never takes them (.tmp, FrontPage's _vti_cnf). */
   left_out?: number;
+  /** Symbolic links in folders (or their .zip), not followed. */
+  links?: number;
   failed: string[];
   /** Files O2 already has with the same name and another size. */
   conflicts?: UploadConflict[];
@@ -1387,11 +1376,24 @@ function manageDialogFocus() {
  * Ajustes › Sesión and in the space used's tooltip. */
 function renderSession() {
   document.body.dataset.session = state.session?.logged_in ? "in" : "out";
+  // The space used and Papelera's count were the session's: they go with
+  // it, and a login asks for them again.
+  if (!state.session?.logged_in) {
+    $("#quota").classList.add("hidden");
+    if (trashCount !== null) {
+      trashCount = null;
+      renderPlaces();
+    }
+  }
   // The content's empty state and the footer say it.
   renderListing();
   renderQueue();
   // And Ajustes, if open: the session may change behind it (keep_alive.rs).
-  if (!$("#settings-modal").classList.contains("hidden")) renderSettingsSession();
+  // Its switch for Personas is off without one.
+  if (!$("#settings-modal").classList.contains("hidden")) {
+    renderSettingsSession();
+    renderFaces();
+  }
 }
 
 function storageLabel(storage: StorageSpace): string {
@@ -1427,6 +1429,11 @@ async function refreshQuota() {
       .join(" · ");
   } catch {
     box.classList.add("hidden");
+    // Inicio's cards say so, unless they have what it said before.
+    if (!homeState.quota) {
+      homeState.quota = null;
+      if (currentCrumb().virtual === HOME.virtual) renderHome();
+    }
   }
 }
 
@@ -1917,7 +1924,7 @@ function announce(text: string) {
   window.setTimeout(() => (region.textContent = text), 50);
 }
 
-/** How many items Papelera has, for the sidebar. */
+/** How many items Papelera has, for the sidebar and Inicio's card. */
 let trashCountSeq = 0;
 async function refreshTrashCount() {
   if (!state.session?.logged_in) return;
@@ -1927,6 +1934,7 @@ async function refreshTrashCount() {
     if (seq !== trashCountSeq) return;
     trashCount = listing.items.length;
     renderPlaces();
+    if (currentCrumb().virtual === HOME.virtual) renderHomeCards();
   } catch {
     // The sidebar shows no count.
   }
@@ -2216,6 +2224,9 @@ function activeSort(): { key: SortKey; dir: 1 | -1 } {
 
 function setActiveSort(sort: { key: SortKey; dir: 1 | -1 }) {
   const kind = tableKind();
+  // An album keeps its songs' order (by track number): its headers sort
+  // nothing, and the folders' order isn't theirs to change.
+  if (kind === "album") return;
   if (kind === "music") {
     viewSorts.music = sort;
     saveSort(MUSIC_SORT_STORAGE, sort);
@@ -4593,11 +4604,12 @@ function renderLabelViews() {
   // Nothing goes into a moment or place (O2 makes them). Música and
   // Documentos take uploads: they go to O2 Cloud's root, and O2 files them
   // there by their kind. Nor does anything go into Papelera or Enlaces:
-  // Papelera can be emptied.
+  // Papelera can be emptied. Nor into a search's results, which are no
+  // folder: «Subir» there would send to the root.
   const ownTable = view === TRASH_VIEW || view === SHARES_VIEW;
   $("#upload-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || ownTable,
+    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || view.startsWith(SEARCH) || ownTable,
   );
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
@@ -4678,8 +4690,9 @@ function renderCards() {
 // its place.
 
 const homeState = {
-  /** The space, as `get_quota` said it last (Espacio and Papelera). */
-  quota: null as StorageSpace | null,
+  /** The space, as `get_quota` said it last (Espacio and Papelera):
+   * undefined until it does; null if it couldn't. */
+  quota: undefined as StorageSpace | null | undefined,
   /** What `du` said of the folders: undefined until it does; null if it
    * couldn't (`foldersError`). */
   folders: undefined as FolderLimit | null | undefined,
@@ -4752,8 +4765,14 @@ function renderHomeCards() {
   const percent = quota && limited ? (quota.used / quota.quota) * 100 : null;
   setHomeCard(
     "space",
-    quota ? formatSize(quota.used) : null,
-    quota ? (limited ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado` : "Sin límite de espacio") : "",
+    quota === undefined ? null : quota ? formatSize(quota.used) : "—",
+    !quota
+      ? quota === null
+        ? "No se ha podido leer."
+        : ""
+      : limited
+        ? `de ${formatSize(quota.quota)} · ${Math.round(percent!)} % usado`
+        : "Sin límite de espacio",
     percent,
   );
 
@@ -4784,10 +4803,22 @@ function renderHomeCards() {
 
   const items = trashCount;
   const trashed = quota?.softdeleted ?? 0;
+  // The space couldn't be read: Papelera says what its count does or,
+  // without that either, that it couldn't.
+  const unread = quota === null && items == null;
+  const known = quota !== undefined && !unread;
   setHomeCard(
     "trash",
-    quota ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : null,
-    quota ? (trashed && items ? plural(items, "elemento", "elementos") : trashed || items ? "" : "Nada que vaciar") : "",
+    known ? (trashed ? formatSize(trashed) : items ? plural(items, "elemento", "elementos") : "Vacía") : unread ? "—" : null,
+    known
+      ? trashed && items
+        ? plural(items, "elemento", "elementos")
+        : trashed || items
+          ? ""
+          : "Nada que vaciar"
+      : unread
+        ? "No se ha podido leer."
+        : "",
   );
 }
 
@@ -5298,7 +5329,7 @@ async function openSlideshow(label?: { id: string; name: string }) {
   try {
     slides = await invoke<Slide[]>("label_slides", { id });
   } catch (error) {
-    toast(String(error), "error");
+    reportError(error);
     return;
   } finally {
     slideshow.opening = false;
@@ -5583,15 +5614,21 @@ function currentTrackSource(): TrackSource {
 
 /** Play a whole source from its first song (a folder of Música's ▶). */
 async function playSource(source: TrackSource) {
+  // What plays now stays as it is until this is known to have a song.
+  let found = tracksFor(source);
+  if (!found.length) found = await loadTracks(source);
+  if (!found.length) return;
   trackSource = source;
-  tracks = tracksFor(source);
-  if (!tracks.length && !(await loadTracks())) return;
+  tracks = found;
   playTrack(0);
 }
 let trackIndex = -1;
 /** The song whose link was asked for again (once per song, until it
  * plays), in case it had expired. */
 let retriedTrackId: number | null = null;
+/** How many songs have failed one after another, none playing in between
+ * (`afterFailure`). */
+let failedInARow = 0;
 
 function inMusic(): boolean {
   // All the songs, or one of Música's folders or albums.
@@ -5617,40 +5654,48 @@ function formatTime(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-async function loadTracks(): Promise<boolean> {
+/** Ask for every song again (their links, fresh) and give `source`'s: none
+ * if they couldn't be fetched or it has none, as it says. What the player
+ * goes through is the caller's to change. */
+async function loadTracks(source: TrackSource): Promise<Track[]> {
   try {
     allTracks = await invoke<Track[]>("music_tracks");
   } catch (error) {
-    toast(String(error), "error");
-    return false;
+    reportError(error);
+    return [];
   }
-  tracks = tracksFor(trackSource);
-  if (!tracks.length) {
+  const found = tracksFor(source);
+  if (!found.length) {
     toast(
-      trackSource.kind === "ids"
+      source.kind === "ids"
         ? `${serviceShort()} no trata estas canciones como música (por ejemplo .flac u .ogg), así que no se pueden escuchar aquí. Descárgalas para oírlas.`
         : "No hay música que reproducir.",
       "info",
       8000,
     );
   }
-  return tracks.length > 0;
+  return found;
 }
 
 /** Play `file` (a row of Música), or the selection, or from the first. */
 async function playFile(file?: LogicalFile) {
   // It plays through what's on screen: one folder's songs, or all of them.
-  trackSource = currentTrackSource();
-  tracks = tracksFor(trackSource);
+  // What plays now stays as it is until the song is known to be one of
+  // them: a file that can't be played here leaves it alone.
+  const source = currentTrackSource();
+  let found = tracksFor(source);
   const id = file?.normal_id ?? null;
   // A song uploaded since the list was fetched: fetch it again.
-  const known = id === null ? tracks.length > 0 : tracks.some((t) => t.id === id);
-  if (!known && !(await loadTracks())) return;
+  const known = id === null ? found.length > 0 : found.some((t) => t.id === id);
+  if (!known) {
+    found = await loadTracks(source);
+    if (!found.length) return;
+  }
   if (id === null && file) {
     toast("Este archivo no se puede reproducir aquí.", "info");
     return;
   }
-  const index = id === null ? 0 : tracks.findIndex((t) => t.id === id);
+  const index = id === null ? 0 : found.findIndex((t) => t.id === id);
   if (index < 0) {
     toast(
       inMusic()
@@ -5661,6 +5706,8 @@ async function playFile(file?: LogicalFile) {
     );
     return;
   }
+  trackSource = source;
+  tracks = found;
   playTrack(index);
 }
 
@@ -5743,6 +5790,7 @@ function bindPlayer() {
   audio.addEventListener("play", updatePlayButton);
   audio.addEventListener("playing", () => {
     retriedTrackId = null;
+    failedInARow = 0;
   });
   audio.addEventListener("pause", updatePlayButton);
   audio.addEventListener("ended", () => playTrack(trackIndex + 1));
@@ -5764,16 +5812,34 @@ function bindPlayer() {
     // Its link may have expired: ask for them again, once per song.
     if (failed && retriedTrackId !== failed.id) {
       retriedTrackId = failed.id;
-      if (await loadTracks()) {
-        // Another song was chosen meanwhile: leave it.
-        if (audio.getAttribute("src") !== failed.url) return;
-        const again = tracks.findIndex((t) => t.id === failed.id);
-        if (again >= 0) return playTrack(again);
+      const source = trackSource;
+      const fresh = await loadTracks(source);
+      // Another song was chosen meanwhile: leave it.
+      if (trackSource !== source || audio.getAttribute("src") !== failed.url) return;
+      if (!fresh.length) {
+        // No links to be had (no network, the session ended), as it has
+        // just said: the next song would fail the same. It stops here, and
+        // asks again the next time.
+        retriedTrackId = null;
+        return;
       }
+      tracks = fresh;
+      const again = tracks.findIndex((t) => t.id === failed.id);
+      if (again >= 0) return playTrack(again);
     }
-    toast(`No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`, "error");
-    // On with the next one, unless it is the only one.
-    if (tracks.length > 1) playTrack(trackIndex + 1);
+    failedInARow += 1;
+    const after = afterFailure(failedInARow, tracks.length);
+    toast(
+      after === "none"
+        ? "No se pudo reproducir ninguna canción."
+        : `No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`,
+      "error",
+    );
+    // On with the next one, until they have all failed in turn (or it is
+    // the only one): it stops there, and the next try asks for the links
+    // again.
+    if (after === "next") playTrack(trackIndex + 1);
+    else retriedTrackId = null;
   });
   seek.addEventListener("input", () => {
     seeking = true;
@@ -5784,13 +5850,20 @@ function bindPlayer() {
     seeking = false;
   });
   if ("mediaSession" in navigator) {
-    // Media keys act only while there is a song, and not over the slideshow.
+    // Media keys act only while there is a song, and not over the slideshow
+    // or a video: previous and next would start one too (after the player
+    // was closed, from the songs it had).
+    const keysAct = () => !!audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown();
     navigator.mediaSession.setActionHandler("play", () => {
-      if (audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown()) void audio.play().catch(() => {});
+      if (keysAct()) void audio.play().catch(() => {});
     });
     navigator.mediaSession.setActionHandler("pause", () => audio.pause());
-    navigator.mediaSession.setActionHandler("previoustrack", () => playTrack(trackIndex - 1));
-    navigator.mediaSession.setActionHandler("nexttrack", () => playTrack(trackIndex + 1));
+    navigator.mediaSession.setActionHandler("previoustrack", () => {
+      if (keysAct()) playTrack(trackIndex - 1);
+    });
+    navigator.mediaSession.setActionHandler("nexttrack", () => {
+      if (keysAct()) playTrack(trackIndex + 1);
+    });
   }
 }
 
@@ -6190,7 +6263,8 @@ function selectionMenu(): MenuEntry[] {
   if (entries.length === 1) {
     const entry = entries[0];
     const why = cantAddress(entry);
-    items.push({ label: "Renombrar…", icon: "pencil", disabled: !!why, run: () => openRename(entry) });
+    const whyRename = cantRename(entry);
+    items.push({ label: "Renombrar…", icon: "pencil", disabled: !!whyRename, run: () => openRename(entry) });
     items.push({ label: "Compartir enlace…", icon: "link", disabled: !!why, run: () => void shareEntry(entry) });
     const pin = entry.kind === "folder" ? folderPin(entry) : null;
     if (pin) {
@@ -6256,9 +6330,10 @@ function groupedView(): "labels" | "media" | null {
 }
 
 /** What «Subir» offers here (also the list's background menu): files,
- * folders, Fotos, and a new folder where folders can be made. */
+ * folders, Fotos, and a new folder where folders can be made. The same
+ * everywhere «Subir» shows: in a view that is no folder (Inicio, Recientes,
+ * Música, Documentos, Cámara) it all goes to the root, as files do. */
 function uploadMenu(): MenuEntry[] {
-  if (groupedView() === "media") return [{ label: "Archivos…", icon: "file-up", run: () => void chooseFiles(false) }];
   const items: MenuEntry[] = [
     { label: "Archivos…", icon: "file-up", run: () => void chooseFiles(false) },
     { label: "Carpeta…", icon: "folder-up", run: () => void chooseFiles(true) },
@@ -6288,9 +6363,7 @@ function backgroundMenu(): MenuEntry[] {
   }
   const grouped = groupedView();
   if (grouped === "labels") return [refreshItem];
-  if (grouped === "media") {
-    return [{ label: "Subir archivos…", icon: "file-up", run: () => void chooseFiles(false) }, "separator", refreshItem];
-  }
+  // The uploads of «Subir» (to the root where the view is no folder).
   const items: MenuEntry[] = [
     { label: "Subir archivos…", icon: "file-up", run: () => void chooseFiles(false) },
     { label: "Subir carpeta…", icon: "folder-up", run: () => void chooseFiles(true) },
@@ -6300,16 +6373,18 @@ function backgroundMenu(): MenuEntry[] {
   if (state.photos.available) {
     items.push({ label: "Subir desde Fotos…", icon: "image", run: () => void openPhotos() });
   }
-  items.push({ label: "Nueva carpeta…", icon: "folder-plus", hint: SHORTCUT.newFolder, run: () => createFolder() });
-  // The folder on show, to the sidebar (or out of it).
-  const here = currentFolderPin();
-  if (here) {
-    items.push(
-      "separator",
-      pinOf(here.id)
-        ? { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(here.id) }
-        : { label: "Añadir a la barra lateral", icon: "pin", run: () => pinFolder(here) },
-    );
+  if (!grouped) {
+    items.push({ label: "Nueva carpeta…", icon: "folder-plus", hint: SHORTCUT.newFolder, run: () => createFolder() });
+    // The folder on show, to the sidebar (or out of it).
+    const here = currentFolderPin();
+    if (here) {
+      items.push(
+        "separator",
+        pinOf(here.id)
+          ? { label: "Quitar de la barra lateral", icon: "pin-off", run: () => unpinFolder(here.id) }
+          : { label: "Añadir a la barra lateral", icon: "pin", run: () => pinFolder(here) },
+      );
+    }
   }
   items.push("separator", refreshItem);
   return items;
@@ -7026,13 +7101,16 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
   }
   const bytes = item.bytes_total > 0;
   const amount = bytes ? amountOf(item.bytes_done, item.bytes_total) : `${item.current} de ${plural(item.total, "archivo", "archivos")}`;
+  // Counted in files, a transfer says which it is; the duplicate check
+  // counts them too, and says what it is looking at (its message).
+  const verb = transferVerb(item.kind);
   let meta: string;
   if (sending(item) && bytes) {
     meta = [up ? "Subiendo" : "Descargando", amount, rate > 0 && left > 0 ? `${formatSize(rate)}/s` : ""]
       .filter(Boolean)
       .join(" · ");
-  } else if (!bytes && item.total > 0 && item.phase !== "scan") {
-    meta = `${up ? "Subiendo" : "Descargando"} · ${amount}`;
+  } else if (verb && !bytes && item.total > 0 && item.phase !== "scan") {
+    meta = `${verb} · ${amount}`;
   } else if (item.phase === "starting") {
     meta = "Empezando…";
   } else {
@@ -7111,6 +7189,15 @@ function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem
         busy: askingConflicts.has(job.id),
         run: () => {
           if (askingConflicts.has(job.id)) return;
+          // Its account is the other service's (askPendingConflicts).
+          if (jobService(job) !== currentService) {
+            toast(
+              `«${name}» es de ${serviceName(jobService(job))}, y la sesión es de ${serviceName()}: podrás elegir con una sesión de ${serviceName(jobService(job))}.`,
+              "info",
+              8000,
+            );
+            return;
+          }
           answerConflicts([job]);
           // Answered, the row moves to «Terminadas»: when the dialog gives
           // the focus back to «Elegir…», it is no longer there.
@@ -7586,7 +7673,7 @@ function renderActivityTotals(view: ActivityView) {
 
 /** The ⋯ menu: what is done to many at once. */
 function activityMenu(view: ActivityView): MenuEntry[] {
-  const retryable = [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length).length;
+  const retryable = retryableJobs().length;
   const failed = failedItems(view).length;
   return [
     {
@@ -7855,9 +7942,8 @@ async function clearFinishedTransfers() {
   renderQueue();
   if (!jobs.length) return;
   try {
-    // With nothing failed, the backend's own «clear finished» is the same, in one go.
-    if (![...queueJobs.values()].some((job) => job.state === "failed")) await invoke<Cleanup>("queue_clear_finished");
-    else await Promise.all(jobs.map((job) => invoke<Cleanup>("queue_remove", { id: job.id })));
+    // The backend takes only what went well: one that failed just now stays.
+    await invoke<Cleanup>("queue_clear_finished");
   } catch (error) {
     reportError(error);
   }
@@ -7899,6 +7985,7 @@ async function clearFailedTransfers() {
     if (result.status === "fulfilled") {
       cleanup.trashed += result.value.trashed;
       cleanup.kept += result.value.kept;
+      cleanup.pending = (cleanup.pending ?? 0) + (result.value.pending ?? 0);
       cleanup.kept_in ??= result.value.kept_in;
       if (result.value.left?.length) cleanup.left = [...(cleanup.left ?? []), ...result.value.left];
     }
@@ -8353,8 +8440,14 @@ function retryJobs(rowIds: string[]) {
   if (ids.length) void invoke("queue_retry", { ids }).catch(reportError);
 }
 
+/** What «Reintentar las fallidas» retries, and counts: not an upload that
+ * asks what to do with another version (its answer uploads it again). */
+function retryableJobs(): QueueJob[] {
+  return [...queueJobs.values()].filter((job) => job.state === "failed" && !job.conflicts?.length);
+}
+
 function retryAllFailed() {
-  retryJobs([...queueJobs.values()].filter((job) => job.state === "failed").map((job) => job.id));
+  retryJobs(retryableJobs().map((job) => job.id));
 }
 
 /** Take a job out of the queue, stopping it if it runs. An upload in parts
@@ -8416,42 +8509,11 @@ async function removeJob(id: string) {
   }
 }
 
-/** What taking uploads out of the queue did with the parts they had sent. */
-interface Cleanup {
-  trashed: number;
-  /** Uploads whose parts stay: another job of the queue carries on from
-   * them, or they are in another service's account than the session's. */
-  kept: number;
-  /** That service, when so: only a session there can take them to its trash. */
-  kept_in?: ServiceId;
-  /** Why some parts stay although they could go: a folder has their ID,
-   * and the CLI would take (or took) the folder instead. */
-  left?: string[];
-}
-
+/** Say what taking uploads out of the queue did with the parts they had
+ * sent (`cleanupNotices`). */
 function reportCleanup(cleanup: Cleanup, name?: string) {
-  const of = name ? ` de «${name}»` : "";
-  if (cleanup.kept_in && !cleanup.trashed) {
-    // Its own service's name: not rewritten for the session's.
-    toast(
-      `Las partes ya subidas${of} se quedan en ${serviceName(cleanup.kept_in)}: solo con una sesión de ${serviceName(cleanup.kept_in)} se pueden llevar a su papelera.`,
-      "info",
-      10000,
-    );
-  } else if (cleanup.kept && !cleanup.trashed) {
-    toast(
-      `Las partes ya subidas${of} se quedan en ${serviceShort()}: otra subida de la cola sigue desde ellas.`,
-      "info",
-      8000,
-    );
-  } else if (cleanup.trashed) {
-    toast(
-      `${cleanup.trashed} parte${cleanup.trashed === 1 ? "" : "s"}${of} en la papelera de ${serviceShort()}.`,
-      "success",
-    );
-  } else if (name && !cleanup.left?.length) {
-    toast(`No quedaban partes${of} que llevar a la papelera.`, "info");
-  }
+  const where = { here: serviceShort(), keptIn: cleanup.kept_in && serviceName(cleanup.kept_in) };
+  for (const notice of cleanupNotices(cleanup, where, name)) toast(notice.message, notice.type, notice.timeout);
   if (cleanup.left?.length) reportError(cleanup.left.join("\n"));
 }
 
@@ -8546,6 +8608,10 @@ function askPendingConflicts() {
   const groups = new Map<string, QueueJob[]>();
   for (const job of queueJobs.values()) {
     if (!job.conflicts?.length || askingConflicts.has(job.id) || !isUploadSpec(job.spec)) continue;
+    // Another service's account: asked with a session there. What is
+    // uploaded again goes to the account on screen (addJobs), and its
+    // folder's ID is of the other one.
+    if (jobService(job) !== currentService) continue;
     const key = `${job.spec.folder_id ?? ""}|${job.spec.folder_path}`;
     if (busy.has(key)) continue;
     groups.set(key, [...(groups.get(key) ?? []), job]);
@@ -8563,6 +8629,10 @@ function answerConflicts(jobs: QueueJob[]) {
     try {
       const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
       const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      // The session turned out to be the other service's meanwhile (the
+      // first status, after a login there from outside): they are asked
+      // again with a session of theirs.
+      if (jobs.some((job) => jobService(job) !== currentService)) return;
       // A folder that went as a .zip goes again as one.
       const zips = new Set(conflicts.filter((conflict) => conflict.zip).map((conflict) => conflict.local));
       if (overwrite.length) {
@@ -8613,6 +8683,7 @@ function jobFinished(event: JobFinished) {
       uploadTally.uploaded += summary.uploaded;
       uploadTally.skipped += summary.skipped;
       uploadTally.left_out = (uploadTally.left_out ?? 0) + (summary.left_out ?? 0);
+      uploadTally.links = (uploadTally.links ?? 0) + (summary.links ?? 0);
       uploadTally.failed.push(...summary.failed);
       uploadTally.library_warning ??= summary.library_warning;
       if (summary.conflicts?.length) {
@@ -8828,16 +8899,15 @@ let listingView = "";
 
 /** How long a local change is trusted while O2's listing catches up. */
 const MUTATION_GRACE_MS = 60_000;
-/** A delete can wait for several whole-account CLI listings. */
-const REMOVAL_GRACE_MS = 5 * 60_000;
 
 /** Folders created here but not yet present in O2's listing, by view. */
 const pendingFolderAdds = new Map<
   string,
   Map<number, { folder: RemoteFolder; until: number }>
 >();
-/** Entries deleted here but possibly still present in O2's listing, by view. */
-const pendingRemovals = new Map<string, { keys: Set<string>; until: number }>();
+/** Entries deleted here but possibly still present in O2's listing, by
+ * view, each for its own grace time (removals.ts). */
+const pendingRemovals: Removals = new Map();
 
 function rememberFolderAdd(view: string, folder: RemoteFolder) {
   let folders = pendingFolderAdds.get(view);
@@ -8852,21 +8922,12 @@ function rememberFolderAdd(view: string, folder: RemoteFolder) {
 }
 
 function rememberRemovals(view: string, keys: Set<string>) {
-  let pending = pendingRemovals.get(view);
-  if (!pending) {
-    pending = { keys: new Set(), until: 0 };
-    pendingRemovals.set(view, pending);
-  }
-  for (const key of keys) pending.keys.add(key);
-  pending.until = Date.now() + REMOVAL_GRACE_MS;
+  rememberRemoved(pendingRemovals, view, keys, Date.now());
 }
 
 /** Undo an optimistic removal when O2 rejects the delete. */
 function forgetRemovals(view: string, keys: Set<string>) {
-  const pending = pendingRemovals.get(view);
-  if (!pending) return;
-  for (const key of keys) pending.keys.delete(key);
-  if (pending.keys.size === 0) pendingRemovals.delete(view);
+  forgetRemoved(pendingRemovals, view, keys);
 }
 
 /**
@@ -8893,18 +8954,14 @@ function applyPendingMutations(view: string, listing: LogicalListing): LogicalLi
     if (adds.size === 0) pendingFolderAdds.delete(view);
   }
 
-  const removals = pendingRemovals.get(view);
-  if (removals) {
-    if (removals.until <= now) {
-      pendingRemovals.delete(view);
-    } else {
-      listing.folders = listing.folders.filter(
-        (folder) => !removals.keys.has(`folder:${folder.id}`),
-      );
-      listing.files = listing.files.filter(
-        (file) => !removals.keys.has(fileKey(file)),
-      );
-    }
+  const removed = removedNow(pendingRemovals, view, now);
+  if (removed.size) {
+    listing.folders = listing.folders.filter(
+      (folder) => !removed.has(`folder:${folder.id}`),
+    );
+    listing.files = listing.files.filter(
+      (file) => !removed.has(fileKey(file)),
+    );
   }
 
   return listing;
@@ -9092,8 +9149,10 @@ async function refresh(options: { fresh?: boolean } = {}) {
   }
   ++refreshSeq;
   // A listing is only shown in the view it is for (fast clicks between
-  // views leave several on their way).
-  const stillHere = () => crumbKey(currentCrumb()) === view;
+  // views leave several on their way). `here` is that view's key: the one
+  // it was asked for by, until the listing brings its folder another path.
+  let here = view;
+  const stillHere = () => crumbKey(currentCrumb()) === here;
 
   // A folder created in this session is empty. Show it at once instead of
   // paying for another `ls` just to confirm what we already know. The marker
@@ -9166,6 +9225,10 @@ async function refresh(options: { fresh?: boolean } = {}) {
     }
     if (listing.path && listing.path !== crumb.path && listing.path !== "/") {
       crumb.path = listing.path;
+      // Renamed or moved since it was opened (here before, or elsewhere and
+      // it is pinned). A view's key has its path: the one on show is the
+      // same view by its new key, and this listing is its own.
+      if (currentCrumb() === crumb) listingView = here = crumbKey(crumb);
     }
     if (state.stack.length === 1) state.rootFolders = listing.folders;
     reconcilePins(crumb, listing);
@@ -9186,7 +9249,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
       renderPlaces();
     }
     reportError(error, 9000);
-    if (listingView === view && state.listing) {
+    if (listingView === here && state.listing) {
       // A failed refresh must not throw away the rows already on screen.
       state.listing = {
         ...state.listing,
@@ -9207,7 +9270,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
         virtual_folders: [],
         stale: false,
       };
-      listingView = view;
+      listingView = here;
     }
     renderWarnings();
   } finally {
@@ -9215,10 +9278,12 @@ async function refresh(options: { fresh?: boolean } = {}) {
     const pending = pendingListings.get(view);
     if (pending !== undefined) {
       pendingListings.delete(view);
-      if (crumbKey(currentCrumb()) === view) void refresh({ fresh: pending });
+      if (stillHere()) void refresh({ fresh: pending });
     }
     if (stillHere()) {
-      state.loading = false;
+      // A reload asked for meanwhile is on its way by now (just above): the
+      // view goes on loading until that one comes.
+      state.loading = listingsInFlight.has(here);
       const revealed = takeReveal(view, { fresh: options.fresh ?? false, listed });
       renderListing();
       if (revealed) revealEntry(revealed);
@@ -9372,6 +9437,7 @@ function sessionEnded(status: SessionStatus) {
 function reportUploadSummary(summary: UploadSummary) {
   const conflicts = summary.conflicts?.length ?? 0;
   const leftOut = summary.left_out ?? 0;
+  const links = summary.links ?? 0;
   const skipped =
     (summary.skipped
       ? ` ${summary.skipped} ya estaba${summary.skipped === 1 ? "" : "n"} en ${serviceShort()}.`
@@ -9379,6 +9445,7 @@ function reportUploadSummary(summary: UploadSummary) {
     (leftOut
       ? ` ${leftOut} omitido${leftOut === 1 ? "" : "s"}: ${serviceShort()} no acepta temporales .tmp ni metadatos de FrontPage (_vti_cnf).`
       : "") +
+    (links ? ` ${plural(links, "enlace simbólico", "enlaces simbólicos")} sin seguir.` : "") +
     (conflicts ? ` ${conflicts} con otra versión en ${serviceShort()}: elige qué hacer.` : "");
   if (summary.failed.length) {
     toast(
@@ -9612,10 +9679,13 @@ async function prepareUploadPaths(paths: string[]) {
     showLoginModal();
     return;
   }
+  // Where they go: the folder on show now, as they are dropped or chosen.
+  // The checks that follow read every file without holding the window, and
+  // the user may be somewhere else by the time they end.
+  const crumb = currentCrumb();
   const repaired = await offerLocalRepairs(paths);
   if (!repaired) return;
   paths = repaired;
-  const crumb = currentCrumb();
   // The check hashes files before the upload queue starts, which can take a
   // while on a slow disk. Show it as an operation with live progress instead
   // of a toast that disappears.
@@ -9738,11 +9808,14 @@ async function chooseSyncFolder() {
     showLoginModal();
     return;
   }
-  const crumb = currentCrumb();
-  if (crumb.virtual) {
-    toast(`Abre la carpeta de ${serviceShort()} en la que sincronizar (o la raíz).`, "info");
+  if (groupedView() === "labels") {
+    toast("Aquí no se puede subir: abre una carpeta o la raíz.", "info");
     return;
   }
+  // A view that is no folder (Inicio, Recientes, Cámara…) syncs into the
+  // root, where its uploads go.
+  const here = currentCrumb();
+  const crumb = here.virtual ? ROOT : here;
   const selected = await open({ directory: true, multiple: false, title: "Elige la carpeta que sincronizar" });
   if (!selected || Array.isArray(selected)) return;
   const repaired = await offerLocalRepairs([selected]);
@@ -10462,10 +10535,14 @@ function matchPhotoAssets(assets: PhotoAsset[]) {
 
 async function loadMorePhotos() {
   if (state.photos.loading || !state.photos.truncated) return;
+  // A filter changed meanwhile asks for another list (loadPhotos): this
+  // page is then of the one before, and what is loading is the new one.
+  const seq = photosSeq;
   state.photos.loading = true;
   renderPhotos();
   try {
     const list = await invoke<PhotoList>("photos_list", photoListArgs(state.photos.assets.length));
+    if (seq !== photosSeq) return;
     state.photos.assets.push(...list.assets);
     state.photos.total = list.total;
     state.photos.truncated = list.truncated;
@@ -10474,6 +10551,7 @@ async function loadMorePhotos() {
     renderPhotos();
     matchPhotoAssets(list.assets);
   } catch (error) {
+    if (seq !== photosSeq) return;
     state.photos.loading = false;
     renderPhotos();
     reportError(error);
@@ -10689,7 +10767,7 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
   if (files.length === 1 && !into) {
     const dest = await save({
       title: "Guardar archivo",
-      defaultPath: safeDownloadName(files[0].name),
+      defaultPath: safeDownloadName(files[0].name, IS_WINDOWS),
     });
     if (!dest) return;
     jobs = [{ file: files[0], dest, overwrite: true }];
@@ -10704,7 +10782,7 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
     jobs = await Promise.all(
       files.map(async (file) => ({
         file,
-        dest: await join(dir, safeDownloadName(file.name)),
+        dest: await join(dir, safeDownloadName(file.name, IS_WINDOWS)),
         overwrite: false,
       })),
     );
@@ -10862,6 +10940,41 @@ function cantAddress(entry: FolderEntry | FileEntry): string | null {
   return null;
 }
 
+/** Why an entry can't be renamed, if it can't: as `cantAddress`, except that a
+ * file in parts of the app's own format can be, from its folder: the backend
+ * renames its parts and its manifest together. */
+function cantRename(entry: FolderEntry | FileEntry): string | null {
+  if (entry.kind === "file") {
+    const file = entry.file;
+    if (file.chunked && !file.cli_split && !file.incomplete) {
+      return file.manifest_id != null && partsFolder(file) !== undefined ? null : "Ábrelo desde su carpeta";
+    }
+  }
+  return cantAddress(entry);
+}
+
+/** The ID of the folder the file's parts are in (`null`: the root); none
+ * (`undefined`) where it isn't known: a search or a grouping of folders. */
+function partsFolder(file: LogicalFile): number | null | undefined {
+  if (file.folder_path != null) return undefined;
+  const crumb = currentCrumb();
+  return crumb.virtual ? undefined : crumb.id;
+}
+
+/** What `rename_entry` takes of a file in parts, so that its parts and its
+ * manifest are renamed with it. */
+function inPartsOf(file: LogicalFile) {
+  const folderId = partsFolder(file);
+  if (!file.chunked || file.manifest_id == null || folderId === undefined) return null;
+  return {
+    name: file.name,
+    parts: file.parts,
+    manifestId: file.manifest_id,
+    folderId,
+    cliSplit: file.cli_split,
+  };
+}
+
 /** What the CLI takes for an entry: its ID, a folder's or a file's
  * (`folder`: the backend names it `folder:<id>` or `file:<id>`, as O2's
  * files and folders number apart), or a file in parts by its path (the CLI
@@ -10885,7 +10998,7 @@ function fileIds(file: LogicalFile) {
 let renaming: FolderEntry | FileEntry | null = null;
 
 function openRename(entry: FolderEntry | FileEntry) {
-  if (cantAddress(entry)) return;
+  if (cantRename(entry)) return;
   renaming = entry;
   namingPerson = null;
   $("#rename-title").textContent = entry.kind === "folder" ? "Renombrar carpeta" : "Renombrar archivo";
@@ -10936,30 +11049,37 @@ async function submitRename(event: SubmitEvent) {
   button.disabled = true;
   button.textContent = "Renombrando…";
   error.textContent = "";
+  // As a person's naming: the dialog may be closed meanwhile, or opened
+  // for something else (another entry, a person's name), and only its own
+  // is closed, told why or given its button back.
+  const asking = () => renaming === entry;
   try {
     const { id, folder, splitPath } = addressOf(entry);
-    await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService });
+    const inParts = entry.kind === "file" ? inPartsOf(entry.file) : null;
+    await invoke("rename_entry", { id, folder, splitPath, newName: name, service: currentService, inParts });
     if (entry.kind === "folder") {
       const from = folderPin(entry)?.path ?? null;
       if (from || pinOf(entry.folder.id)) {
         repathPins(entry.folder.id, from, joinPath(parentPath(from ?? pinOf(entry.folder.id)!.path), name));
       }
     }
-    hideRename();
+    if (asking()) hideRename();
     renameInView(entry, name);
     toast(`«${entry.name}» ahora se llama «${name}»`, "success");
   } catch (err) {
     const message = String(err);
-    if (isSessionError(message)) {
-      hideRename();
+    if (isSessionError(message) || !asking()) {
+      if (asking()) hideRename();
       reportError(err);
     } else {
       error.textContent = message.split("\n")[0];
       error.title = message;
     }
   } finally {
-    button.disabled = false;
-    button.textContent = "Renombrar";
+    if (asking()) {
+      button.disabled = false;
+      button.textContent = "Renombrar";
+    }
   }
 }
 
@@ -10986,6 +11106,11 @@ function renameInView(entry: FolderEntry | FileEntry, name: string) {
  * in parts by a job of the queue. */
 interface MovedEntries {
   in_parts: { job: string; id: number; name: string }[];
+  /** What O2 refused, one named error each; the rest was moved. */
+  failed: string[];
+  /** Which of the files (by position) and folders (by ID) those are. */
+  failed_files: number[];
+  failed_folders: number[];
 }
 
 /** «Mover a…» and «Copiar a…»: what goes (`MoveSource`: where it can't
@@ -11189,23 +11314,50 @@ async function submitMove() {
       folders: folders.map(({ folder }) => folder.id),
       to: target.id,
       service: currentService,
+      fileNames: files.map(({ name }) => name),
+      folderNames: folders.map(({ name }) => name),
     });
+    // What O2 refused (FOL-1010, say) stays where it was: its rows come
+    // back; the rest went, and the message says how many.
+    const refusedFiles = new Set(moved?.failed_files ?? []);
+    const refusedFolders = new Set(moved?.failed_folders ?? []);
+    const refused = new Set<string>([
+      ...files.filter((_, index) => refusedFiles.has(index)).map(({ key }) => key),
+      ...folders.filter(({ folder }) => refusedFolders.has(folder.id)).map(({ key }) => key),
+    ]);
+    const failed = moved?.failed ?? [];
+    const went = new Set([...keys].filter((key) => !refused.has(key)));
+    // Where they are now shows them: moved out of a folder by mistake and
+    // back, that folder was still hiding them, as gone from it.
+    forgetMoved(pendingRemovals, went, view);
+    if (failed.length) forgetRemovals(view, refused);
     // A folder O2 won't move whole goes in parts, as a job of the queue:
     // its row in Actividad says how it goes, and its pins move once it's over.
     const inParts = new Set((moved?.in_parts ?? []).map((part) => part.id));
-    const whole = entries.filter((entry) => entry.kind !== "folder" || !inParts.has(entry.folder.id));
-    if (whole.length) {
+    const whole = entries.filter(
+      (entry) => !refused.has(entry.key) && (entry.kind !== "folder" || !inParts.has(entry.folder.id)),
+    );
+    if (failed.length) {
+      // Kept until it is closed: the full text is behind «Ver detalles», and
+      // the row of Actividad has it too. Nothing is tried again: it lasts.
+      const message = partialMoveMessage(entries.length, refused.size || failed.length, failed);
+      finishOperation(operation, message, true);
+      reportError(message, 0);
+    } else if (whole.length) {
       finishOperation(operation, whole.length === 1 ? "Movido" : "Movidos");
     } else {
       state.queue.delete(operation);
       renderQueue();
     }
     for (const entry of folders) {
-      if (inParts.has(entry.folder.id)) continue;
+      if (inParts.has(entry.folder.id) || refused.has(entry.key)) continue;
       const from = folderPin(entry)?.path ?? pinOf(entry.folder.id)?.path ?? null;
       repathPins(entry.folder.id, from, joinPath(target.path, entry.folder.name));
     }
-    if (inParts.size) {
+    if (failed.length) {
+      // What did move shows where it went, and what didn't, where it was.
+      void refresh({ fresh: true });
+    } else if (inParts.size) {
       toast(`Moviendo por partes: ${serviceShort()} no mueve más de 1.000 elementos de una vez`, "info", 8000);
     } else {
       toast(`${what} ${entries.length === 1 ? "movido" : "movidos"} a ${where}`, "success");
@@ -11521,8 +11673,10 @@ async function restoreTrash(entries: TrashEntry[]) {
       service: currentService,
     });
     const message = reportTrashOutcome(outcome, "restaurado", "restaurados");
-    // They're back in their folders: list those afresh.
+    // They're back in their folders: list those afresh, and show them there
+    // (sent to the trash from here a moment ago, they were still hidden).
     freshNextListing = true;
+    forgetRestored(pendingRemovals, outcome.done);
     return { failed: outcome.failed, message: outcome.failed.length ? message : "Restaurado" };
   });
 }
@@ -11710,6 +11864,7 @@ async function startLogin() {
     hideLoginModal();
     toast("Sesión iniciada", "success");
     await refresh({ fresh: true });
+    void refreshTrashCount();
   } catch (error) {
     setLoginStatus(String(error), "error");
   } finally {
@@ -12357,14 +12512,20 @@ async function setPersonCover(file: FileEntry) {
 // ---------- Settings ----------
 
 function populateSettings() {
-  ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
-  ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
-  ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+  // What is chosen and typed, only as Ajustes opens (showSettings fills it
+  // before showing it): its library and CLI buttons come back here when
+  // they end, for the new figures, and what was changed meanwhile and not
+  // yet saved stays as the user left it.
+  if ($("#settings-modal").classList.contains("hidden")) {
+    ($("#group-camera") as HTMLInputElement).checked = state.settings.group_camera;
+    ($("#theme") as HTMLSelectElement).value = state.settings.theme ?? "auto";
+    ($("#slideshow-music") as HTMLSelectElement).value = state.settings.slideshow_music || "forget-me-not";
+    ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
+    ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
+    ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
+    ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
+  }
   renderMusicPreview();
-  ($("#hash-non-media") as HTMLInputElement).checked = state.settings.hash_non_media;
-  ($("#skip-empty-folders") as HTMLInputElement).checked = state.settings.skip_empty_folders ?? true;
-  ($("#upload-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.upload_limit);
-  ($("#download-limit") as HTMLInputElement).value = formatSpeedLimit(state.settings.download_limit);
 
   const appDetails = $("#settings-app-info");
   appDetails.replaceChildren();
@@ -12836,7 +12997,9 @@ async function notifyAppUpdate() {
  */
 async function installAppUpdate() {
   const update = pendingAppUpdate;
-  if (!update) return;
+  // One at a time: pressed again while this one pauses the queue or
+  // downloads, it would pause and install a second time.
+  if (!update || updatingApp) return;
   const result = $("#app-update-result");
   if (operationsRunning()) {
     result.textContent =
@@ -12847,6 +13010,11 @@ async function installAppUpdate() {
   // Windows the installer ends the app without a word to the CLI).
   const paused = queuePaused === null;
   updatingApp = true;
+  // Said at once: pausing the queue takes over a second, with nothing to
+  // see and the button still there to press.
+  const button = $("#settings-install-app-update") as HTMLButtonElement;
+  button.disabled = true;
+  result.textContent = `Descargando ${update.version}…`;
   const resumeQueue = () => {
     updatingApp = false;
     if (!paused) return;
@@ -12861,17 +13029,15 @@ async function installAppUpdate() {
       updatingApp = false;
       localStorage.removeItem(RESUME_AFTER_UPDATE);
       result.textContent = `No se pudo pausar la cola: ${String(error)}`;
+      button.disabled = false;
       return;
     }
     // Let the stopped CLI exit.
     await new Promise((resolve) => window.setTimeout(resolve, 1000));
   }
-  const button = $("#settings-install-app-update") as HTMLButtonElement;
-  button.disabled = true;
   dismissAppUpdateNotice?.();
   let total = 0;
   let received = 0;
-  result.textContent = `Descargando ${update.version}…`;
   try {
     await update.downloadAndInstall((event) => {
       if (event.event === "Started") {
@@ -12917,10 +13083,8 @@ async function installCliUpdate() {
     `Descargando ${release.latest}…`,
   );
   try {
-    const info = await invoke<CliInfo>("install_cli_update", {
-      version: release.latest,
-      url: release.asset_url,
-    });
+    // The backend finds the release itself: it takes no version or URL.
+    const info = await invoke<CliInfo>("install_cli_update");
     state.cli = info;
     // Installed: nothing left to update until the next check finds more.
     state.pendingRelease = null;
@@ -13387,17 +13551,22 @@ function onKeyDown(event: KeyboardEvent) {
     moveSelection(steps[key], event.shiftKey);
   } else if (!mod && key === " ") {
     // Space: a preview, as Quick Look; with the list focused, never a scroll.
+    // On a button or another control the focus is on, it is the control's,
+    // as Intro (above). A row's checkbox and buttons are their row's: they
+    // aren't Tab stops.
     const row = target?.closest<HTMLTableRowElement>("#file-list tr.row, .photo-grid__cell");
+    const control = target?.closest("button, a[href], [role=button], select, input");
+    const on: ListSpaceTarget =
+      control && !row ? "control" : row || target?.id === "table-wrap" || target?.id === "content" ? "list" : "other";
     const focused = focusedEntry(target);
     const files =
       focused?.kind === "file" && !state.selected.has(focused.key)
         ? [focused]
         : selectedEntries().filter((e): e is FileEntry => e.kind === "file");
-    if (row || target?.id === "table-wrap" || target?.id === "content") event.preventDefault();
-    if (files.length === 1 && previewable(files[0].file)) {
-      event.preventDefault();
-      openViewer(files[0].file);
-    }
+    const action = listSpace(on, files.length === 1 && previewable(files[0].file));
+    if (action === "own") return;
+    event.preventDefault();
+    if (action === "preview") openViewer(files[0].file);
   }
 }
 

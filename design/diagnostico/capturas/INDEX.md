@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-10 21:00 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-12 22:58 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-245 capturas.
+246 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -266,6 +266,7 @@ idéntico al de la app.
 | [111-mostrar-en-su-carpeta-guardado-copiar.png](111-mostrar-en-su-carpeta-guardado-copiar.png) | «Mostrar en su carpeta» cuando lo guardado de la carpeta no tiene el archivo: se vuelve a listar sola y el archivo sale elegido, sin el aviso del listado guardado — «Copiar a…» desde la carpeta abierta por su ruta: en esa carpeta, con «Copiar» a ella | Barra lateral → «Recientes» → buscar «caldera» → clic derecho en la factura → «Mostrar en su carpeta». Después, clic derecho en ella → «Copiar a…»: se abre en esa carpeta. | El mock contesta el listado de «Casa» pedido por su ruta sin `fresh` como el que guardaba el backend (su subcarpeta, ningún archivo y `stale`), y el pedido de nuevo, entero. |
 | [112-sesion-web-caducada-sola.png](112-sesion-web-caducada-sola.png) | La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login | Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos). | El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir `status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud. |
 | [112-sesion-web-caducada-sola-cerrado.png](112-sesion-web-caducada-sola-cerrado.png) | La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login — Ajustes cerrado: la ventana sin sesión | Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos). | El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir `status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud. |
+| [113-menu-subir-inicio.png](113-menu-subir-inicio.png) | Menú «Subir» en Inicio: lo mismo que en una carpeta, todo a la raíz | Inicio → botón «Subir». Comprueba también Recientes, Música, Documentos y Cámara, y el menú del fondo de la lista. |  |
 
 ## No capturado
 

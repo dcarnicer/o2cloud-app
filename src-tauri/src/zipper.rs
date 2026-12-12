@@ -166,6 +166,28 @@ pub fn build(
     Ok(())
 }
 
+/// Whether the zip at `zip` is the one `build` makes of `plan`: the same
+/// entries in the same order, each with its size and its date as a zip
+/// keeps it. Only its list is read. A zip kept from an earlier try is the
+/// folder's as long as this holds; once a file was added, removed or
+/// changed, it is the zip of what the folder was.
+pub fn made_from(plan: &ZipPlan, zip: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(zip) else {
+        return false;
+    };
+    let Ok(archive) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+        return false;
+    };
+    archive.len() == plan.entries.len()
+        && plan.entries.iter().enumerate().all(|(index, entry)| {
+            archive.by_index_data(index).is_ok_and(|kept| {
+                kept.name().is_ok_and(|name| name == entry.name)
+                    && kept.size() == entry.size
+                    && kept.last_modified() == Some(dos_time(entry.modified))
+            })
+        })
+}
+
 /// Already compressed: stored as it is.
 fn stored(name: &str) -> bool {
     const STORED: &[&str] = &[
@@ -210,7 +232,7 @@ fn dos_time(time: Option<SystemTime>) -> DateTime {
 
 /// Days since 1970-01-01 to (year, month, day), as in Howard Hinnant's
 /// `civil_from_days`.
-fn civil_from_days(days: i64) -> (i64, u8, u8) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, u8, u8) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -328,6 +350,56 @@ mod tests {
             std::fs::remove_file(path).unwrap();
         }
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn tells_the_zip_of_the_folder_as_it_is_from_an_older_one() {
+        let cancel = AtomicBool::new(false);
+        // A folder and its zip, kept from an earlier try.
+        let zipped = || {
+            let root = folder();
+            let out =
+                std::env::temp_dir().join(format!("o2-zip-kept-{}.zip", uuid::Uuid::new_v4()));
+            let first = plan(&root).unwrap();
+            assert!(!made_from(&first, &out), "none kept yet");
+            build(&first, &out, |_| {}, &cancel).unwrap();
+            assert!(made_from(&first, &out));
+            (root, out)
+        };
+        let done = |root: PathBuf, out: PathBuf| {
+            std::fs::remove_file(out).unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        };
+        // Read again with nothing changed: still its zip.
+        let (root, out) = zipped();
+        assert!(made_from(&plan(&root).unwrap(), &out));
+        // A file added since.
+        std::fs::write(root.join("docs/nuevo.txt"), "x").unwrap();
+        assert!(!made_from(&plan(&root).unwrap(), &out));
+        done(root, out);
+        // One removed.
+        let (root, out) = zipped();
+        std::fs::remove_file(root.join("z.bin")).unwrap();
+        assert!(!made_from(&plan(&root).unwrap(), &out));
+        done(root, out);
+        // One of another size.
+        let (root, out) = zipped();
+        std::fs::write(root.join("z.bin"), "binario").unwrap();
+        assert!(!made_from(&plan(&root).unwrap(), &out));
+        done(root, out);
+        // One of the same size, written later.
+        let (root, out) = zipped();
+        let file = std::fs::File::options()
+            .write(true)
+            .open(root.join("fotos/a.JPG"))
+            .unwrap();
+        let later = file.metadata().unwrap().modified().unwrap() + Duration::from_secs(10);
+        file.set_modified(later).unwrap();
+        assert!(!made_from(&plan(&root).unwrap(), &out));
+        // Not a zip at all (cut short): made again.
+        std::fs::write(&out, b"PK").unwrap();
+        assert!(!made_from(&plan(&root).unwrap(), &out));
+        done(root, out);
     }
 
     #[test]

@@ -206,11 +206,12 @@ and folders onto the window.
   and upload everything again.
 - Folder uploads leave out hidden files and what O2 always rejects (`.tmp`
   files and FrontPage's `_vti_cnf` metadata folders); the row and the final
-  notice say how many were left out. On Windows, files with the *hidden* or
-  *system* attribute (`desktop.ini`, `Thumbs.db`) are left out too. By default
-  they don't create, in O2, subfolders with nothing to upload (Settings ›
-  «No crear carpetas vacías al subir»), since O2 allows about 10,000 folders an
-  account.
+  notice say how many were left out. Symbolic links aren't followed, in a
+  folder or in its .zip, and they are counted and said the same way. On
+  Windows, files with the *hidden* or *system* attribute (`desktop.ini`,
+  `Thumbs.db`) are left out too. By default they don't create, in O2,
+  subfolders with nothing to upload (Settings › «No crear carpetas vacías al
+  subir»), since O2 allows about 10,000 folders an account.
 - **Upload conflicts:** when O2 already has the same name with another size,
   the app shows both sizes and dates and asks, per file, whether to overwrite
   (the old copy goes to O2's trash) or skip, instead of silently creating
@@ -224,7 +225,11 @@ and folders onto the window.
   in parts, or clearing it once it failed, takes the parts that upload had sent
   (and its manifest) to O2's trash. Parts that were in the folder before, parts
   another job of the queue may resume from, and a file that did go up whole
-  are never touched.
+  are never touched. Parts that can't go to the trash right then (the session
+  ended, there is no network, the session is the other service's, or another
+  job may still resume from them) are kept in mind in `queue.json`, also
+  through a restart, and go once a session of their service is there and no
+  job needs them; the notice says they are still there.
 - **The folder limit, checked first:** an O2 account holds 10,000 folders
   besides the root, those in the trash included. Before a folder upload the app
   counts the folders it would create (comparing names as they're compared on
@@ -253,9 +258,12 @@ and folders onto the window.
   on 2026-12-01; O2 lists the part minutes later) are retried, resuming from
   the parts O2 has. The zip comes out the same if made again (entries in order
   with their files' dates, and the zip dated as the newest file), so the CLI
-  takes it for the same file and resumes even then. It's deleted once
-  uploaded, or when its job is removed; a light request every 5 minutes keeps
-  the O2 session alive while it's made.
+  takes it for the same file and resumes even then. A zip kept from an earlier
+  try (a failed job retried) is sent only if the folder hasn't changed since
+  (its files' names, sizes and dates); otherwise it's made again. It's deleted once
+  uploaded, or when its job is removed (unless another job of the queue zips
+  the same folder); a light request every 5 minutes keeps the O2 session alive
+  while it's made.
 - **«Sincronizar carpeta…»** puts a local folder into the folder shown, as the
   CLI's `upload-dir --update` does it: new files go up, changed ones (another
   size, or newer on the disk) replace O2's copy, which goes to the trash, and
@@ -396,6 +404,10 @@ and folders onto the window.
 - **Documentos** lists O2's documents wherever they are, with «Ubicación», the
   folder of each; they open and download like any file.
 - Uploads from these views go to the root, where O2 files them by kind.
+  «Subir» offers there what it offers in a folder (files, a folder, a
+  folder as .zip, «Sincronizar carpeta…», Fotos), as in Inicio, Recientes
+  and Cámara, all to the root; a moment, a place, a person, a search,
+  Papelera and Enlaces take nothing in.
 
 ## The shared upload library
 

@@ -1,0 +1,1 @@
+{"schema":2,"command":"mv","run":"00000000","items":[],"summary":{},"error":{"code":"api_error","message":"API error: Update folder failed: Cycling redundancy using the give parent id (FOL-1010)","retryable":false,"status":null,"sapi_code":"FOL-1010","exit_code":1,"run":"00000000"}}

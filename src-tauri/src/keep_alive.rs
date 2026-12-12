@@ -103,6 +103,16 @@ impl SessionWatch {
         *self.known.lock().unwrap_or_else(|e| e.into_inner()) = Some(KnownSession::of(status));
     }
 
+    /// A `status` found the session ended (`SESSION_EXPIRED`): known as not
+    /// logged in, so no more are sent to keep it alive until one finds it
+    /// usable.
+    pub fn ended(&self) {
+        *self.known.lock().unwrap_or_else(|e| e.into_inner()) = Some(KnownSession {
+            logged_in: false,
+            renews_silently: false,
+        });
+    }
+
     /// No session known: after a logout, or a `status` that couldn't read
     /// it (until one can).
     pub fn forget(&self) {
@@ -124,7 +134,7 @@ impl SessionWatch {
         self.changing.load(Ordering::SeqCst) > 0
     }
 
-    fn changes(&self) -> u64 {
+    pub fn changes(&self) -> u64 {
         self.changes.load(Ordering::SeqCst)
     }
 }
@@ -150,9 +160,41 @@ pub async fn run(app: AppHandle) {
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The first tick is at once, while the app starts: nothing is known yet.
     ticks.tick().await;
+    let mut retry = Retry::default();
     loop {
         ticks.tick().await;
-        check(&app).await;
+        check(&app, &mut retry).await;
+    }
+}
+
+/// How long to wait before the next `status` after those that failed (on
+/// the network, or in any way): the checks to let go by, doubling up to
+/// `KEEP_ALIVE_AFTER`. One that works starts over.
+#[derive(Debug, Default)]
+struct Retry {
+    failures: u32,
+    /// Due checks still to let go by before the next try.
+    wait: u32,
+}
+
+impl Retry {
+    /// Whether to send a `status` at this check, which is due.
+    fn due(&mut self) -> bool {
+        if self.wait == 0 {
+            return true;
+        }
+        self.wait -= 1;
+        false
+    }
+
+    fn failed(&mut self) {
+        self.failures = (self.failures + 1).min(16);
+        let checks = KEEP_ALIVE_AFTER.as_secs() / CHECK_EVERY.as_secs();
+        self.wait = (1u64 << self.failures).min(checks) as u32 - 1;
+    }
+
+    fn worked(&mut self) {
+        *self = Self::default();
     }
 }
 
@@ -162,22 +204,30 @@ pub async fn run(app: AppHandle) {
 /// with a CLI the app can't use. One that fails on the network says
 /// nothing, and is sent again at the next check (a run that failed on the
 /// network isn't a use of the session).
-async fn check(app: &AppHandle) {
+async fn check(app: &AppHandle, retry: &mut Retry) {
     let state = app.state::<AppState>();
     let watch = &state.session_watch;
     let Ok(path) = state.cli.path_or_err() else {
         return;
     };
     let changes = watch.changes();
+    // One reading of the clock for both: a run that went on between two
+    // would be "used after now", which `status_due` takes for a clock set back.
+    let now = SystemTime::now();
     if !status_due(
-        SystemTime::now(),
-        cli::session_last_used(),
+        now,
+        cli::session_last_used(now),
         watch.known(),
         watch.changing(),
     ) {
         return;
     }
+    // After a failure the next tries wait longer.
+    if !retry.due() {
+        return;
+    }
     let Ok(exit) = commands::run_session_status(app, &path).await else {
+        retry.failed();
         return;
     };
     // A login or a logout began meanwhile: this was of the session there
@@ -185,16 +235,18 @@ async fn check(app: &AppHandle) {
     if watch.changes() != changes {
         return;
     }
-    match commands::take_session_status(app, exit) {
+    match commands::take_session_status(app, exit, changes) {
         Ok(status) if !status.logged_in => tell_ended(app, status).await,
-        Ok(_) => {}
+        Ok(_) => retry.worked(),
         Err(error) if error == SESSION_EXPIRED => {
+            // Known as ended (`take_session_status`): no more until a login.
             tell_ended(app, SessionStatus::logged_out(error)).await
         }
-        // On the network, or anything else: nothing said. A session the
-        // CLI can't read is no longer known (`take_session_status`), so
-        // the keychain isn't asked every minute.
-        Err(_) => {}
+        // On the network, or anything else: nothing said, and the next
+        // tries wait longer. A session the CLI can't read is no longer
+        // known (`take_session_status`), so the keychain isn't asked every
+        // minute.
+        Err(_) => retry.failed(),
     }
 }
 
@@ -278,6 +330,39 @@ mod tests {
         assert_ne!(before, after);
         let _again = watch.change();
         assert_ne!(watch.changes(), after);
+    }
+
+    #[test]
+    fn waits_longer_after_each_failure_up_to_the_keep_alive_time() {
+        let mut retry = Retry::default();
+        // Not tried before: at once.
+        assert!(retry.due());
+        let mut waits = Vec::new();
+        for _ in 0..7 {
+            retry.failed();
+            let mut skipped = 0;
+            while !retry.due() {
+                skipped += 1;
+            }
+            waits.push(skipped);
+        }
+        // Checks are a minute apart: 1, 3, 7, 15 minutes let go by, then
+        // the 20 of `KEEP_ALIVE_AFTER` less one.
+        assert_eq!(waits, [1, 3, 7, 15, 19, 19, 19]);
+        retry.failed();
+        retry.worked();
+        assert!(retry.due());
+    }
+
+    #[test]
+    fn a_session_found_ended_is_no_longer_kept_alive() {
+        let watch = SessionWatch::default();
+        let mut status = SessionStatus::logged_out(String::new());
+        status.logged_in = true;
+        watch.note(&status);
+        assert!(status_due(at(3600), at(0), watch.known(), false));
+        watch.ended();
+        assert!(!status_due(at(3600), at(0), watch.known(), false));
     }
 
     #[test]

@@ -258,11 +258,18 @@ fn talks_to_service(args: &[String]) -> bool {
     )
 }
 
+/// Whether a run that ended with this exit code (none: a signal) shows the
+/// service answered it. One killed, stalled or dropped (`Err` before an
+/// exit), or that failed on the network, didn't reach it.
+fn service_answered(code: Option<i32>) -> bool {
+    code.is_some_and(|code| code != NETWORK_FAILED)
+}
+
 /// When the CLI's runs last used the session: when the last one that
 /// talked to the service ended (`talks_to_service`), and how many such runs
 /// are going now. Any run counts, the front's, the queue's and the
-/// library's, `status` included; one that failed on the network
-/// (`NETWORK_FAILED`) doesn't. The app keeps a web session alive by it
+/// library's, `status` included; one that didn't reach the service
+/// (`service_answered`) doesn't. The app keeps a web session alive by it
 /// (`keep_alive`).
 ///
 /// In wall-clock time (`SystemTime`), not `Instant`: on macOS an `Instant`
@@ -282,7 +289,7 @@ impl CliActivity {
         self.running += 1;
     }
 
-    /// A run ended at `now`; `used` unless it failed on the network.
+    /// A run ended at `now`; `used` if the service answered it.
     fn ended(&mut self, now: std::time::SystemTime, used: bool) {
         self.running = self.running.saturating_sub(1);
         if used {
@@ -312,16 +319,19 @@ fn with_activity<T>(f: impl FnOnce(&mut CliActivity) -> T) -> T {
 }
 
 /// When a CLI run last used the session (see `CliActivity`).
-pub fn session_last_used() -> std::time::SystemTime {
-    with_activity(|activity| activity.last_used(std::time::SystemTime::now()))
+///
+/// `now` is the instant the caller compares it with: read apart, a run that
+/// went on between the two readings would be "used after now".
+pub fn session_last_used(now: std::time::SystemTime) -> std::time::SystemTime {
+    with_activity(|activity| activity.last_used(now))
 }
 
 /// A run of the CLI that talks to the service, noted in `CLI_ACTIVITY`
 /// while it lasts and when it ends, however it ends (a kill, the login
-/// window, an error): as having used the session unless it failed on the
-/// network.
+/// window, an error): as having used the session only if it ended with an
+/// exit that proves the service answered (`service_answered`).
 struct ServiceRun {
-    network_failed: bool,
+    answered: bool,
 }
 
 impl ServiceRun {
@@ -331,16 +341,13 @@ impl ServiceRun {
             return None;
         }
         with_activity(CliActivity::started);
-        Some(Self {
-            network_failed: false,
-        })
+        Some(Self { answered: false })
     }
 }
 
 impl Drop for ServiceRun {
     fn drop(&mut self) {
-        let used = !self.network_failed;
-        with_activity(|activity| activity.ended(std::time::SystemTime::now(), used));
+        with_activity(|activity| activity.ended(std::time::SystemTime::now(), self.answered));
     }
 }
 
@@ -451,9 +458,13 @@ fn with_service(args: Vec<String>, service: Option<Service>) -> Vec<String> {
     }
 }
 
-/// Any authenticated command opens the CLI's own login window when the session
-/// has expired. That window crashes on macOS 27 when it loses key, and the app
-/// has its own login flow, so the CLI is stopped as soon as it announces one.
+/// A fallback for the login window the CLI opens for an expired session: it
+/// crashes on macOS before CLI 2.6.0, and the app has its own login flow, so
+/// the CLI is stopped as soon as it announces one. With CLI 2.6.0 (the one
+/// bundled) a run without a terminal fails with exit 4 instead of opening it
+/// (`CliError::ends_session`), and `run_inner` clears `O2CLOUD_LOGIN_WINDOW`
+/// so nothing forces it; this marker still catches an older CLI, or a window
+/// announced some other way.
 const LOGIN_WINDOW_MARKER: &str = "Opening login window";
 
 pub fn version_supported(version: &str) -> bool {
@@ -663,6 +674,28 @@ fn parse_version(raw: &str) -> Option<String> {
 /// or `system`).
 type FoundCli = (PathBuf, String, String);
 
+/// The CLIs of `candidates` that exist and answer `--version`.
+fn probe(candidates: Vec<(PathBuf, String)>) -> Vec<FoundCli> {
+    candidates
+        .into_iter()
+        .filter(|(path, _)| path.is_file())
+        .filter_map(|(path, source)| version_of(&path).map(|version| (path, version, source)))
+        .collect()
+}
+
+/// Where a CLI the user installed may be.
+fn system_candidates() -> Vec<(PathBuf, String)> {
+    let mut candidates = Vec::new();
+    if let Ok(path) = which::which("o2cloud") {
+        candidates.push((path, "system".into()));
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push((home.join(".local/bin").join(exe_name()), "system".into()));
+        candidates.push((home.join(".cargo/bin").join(exe_name()), "system".into()));
+    }
+    candidates
+}
+
 fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
 
@@ -683,19 +716,14 @@ fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
         candidates.push((bundled, "bundled".into()));
     }
 
-    if let Ok(path) = which::which("o2cloud") {
-        candidates.push((path, "system".into()));
+    // What the app controls (or the user chose with `O2CLOUD_CLI`) is run
+    // first. A CLI found on the system (PATH, ~/.local/bin, ~/.cargo/bin) is
+    // run only if none of those works: the app doesn't execute whatever
+    // `o2cloud` lies around at every start, and starts faster.
+    let mut found = probe(candidates);
+    if !found.iter().any(|c| version_supported(&c.1)) {
+        found.extend(probe(system_candidates()));
     }
-    if let Some(home) = dirs::home_dir() {
-        candidates.push((home.join(".local/bin").join(exe_name()), "system".into()));
-        candidates.push((home.join(".cargo/bin").join(exe_name()), "system".into()));
-    }
-
-    let found: Vec<FoundCli> = candidates
-        .into_iter()
-        .filter(|(path, _)| path.is_file())
-        .filter_map(|(path, source)| version_of(&path).map(|version| (path, version, source)))
-        .collect();
 
     choose_cli(&found).ok_or_else(|| "No se ha encontrado el CLI de O2 Cloud. Instálalo con `cargo install o2cloud-cli` o descarga un binario desde GitHub.".into())
 }
@@ -739,6 +767,31 @@ pub struct CliOutput {
     pub stderr: String,
 }
 
+/// The next line of a run's output, without its end, or `None` once there
+/// is no more. Read as bytes (`raw` is the buffer, kept between lines): a
+/// line that isn't UTF-8 (a file name from a disk in another encoding) is
+/// read all the same, with `�` for what isn't. `lines()` ends at such a
+/// line: the rest was never read, the envelope after it included, and a
+/// CLI with more to say than the pipe holds waited on it.
+async fn next_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    raw: &mut Vec<u8>,
+) -> Option<String> {
+    raw.clear();
+    match reader.read_until(b'\n', raw).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            if raw.last() == Some(&b'\n') {
+                raw.pop();
+                if raw.last() == Some(&b'\r') {
+                    raw.pop();
+                }
+            }
+            Some(String::from_utf8_lossy(raw).into_owned())
+        }
+    }
+}
+
 async fn collect_stream<R: AsyncRead + Unpin>(
     reader: R,
     app: AppHandle,
@@ -747,9 +800,10 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> String {
-    let mut lines = BufReader::new(reader).lines();
+    let mut reader = BufReader::new(reader);
+    let mut raw = Vec::new();
     let mut collected = String::new();
-    while let Ok(Some(line)) = lines.next_line().await {
+    while let Some(line) = next_line(&mut reader, &mut raw).await {
         // `--json-lines` for a whole folder: every event goes to the caller,
         // and none is kept (a whole account is hundreds of thousands).
         if let Some(events) = &events {
@@ -1043,9 +1097,10 @@ pub async fn run_lines(
     run_inner(app, path, args, &[], None, Some(events), watch).await
 }
 
-/// How long a CLI asked to stop (SIGTERM) has to end before it is killed.
-/// A 2.x CLI ends its output with `cancelled` and exits (130) within 2 s;
-/// a killed one (SIGKILL) leaves no `end` and no exit code.
+/// How long a CLI asked to stop (SIGTERM; Ctrl+C on Windows, see `ctrl_c`)
+/// has to end before it is killed. A 2.x CLI ends its output with
+/// `cancelled` and exits (130) within 2 s; a killed one (SIGKILL) leaves no
+/// `end` and no exit code.
 pub const STOP_GRACE: Duration = Duration::from_secs(3);
 
 /// The CLI processes not ended yet, by PID. Quitting the app stops them
@@ -1091,6 +1146,227 @@ fn signal(pid: u32, signal: libc::c_int) {
     }
 }
 
+/// Windows: the app's exe started only to send a CLI Ctrl+C, Windows' way to
+/// ask a console program to stop as SIGTERM does elsewhere: a 2.x CLI then
+/// ends its output with `cancelled` and exits 130 (Ctrl+Break kills it
+/// outright, with no `end`). Each CLI has a console of its own, without a
+/// window (CREATE_NO_WINDOW), and the event can only be sent from a process
+/// attached to it. Not the app: attaching would drop its Ctrl handlers, the
+/// "ignore Ctrl+C" it would need meanwhile passes to any CLI started then,
+/// and a process has one console at a time. So a copy of the app's exe run
+/// as `<exe> --cumulo-ctrl-c <pid>` does it and ends (`main` checks first of
+/// all, before anything of the app starts), see `ctrl_c`.
+#[cfg(windows)]
+pub(crate) mod signaler {
+    use std::ffi::OsString;
+    use std::time::Duration;
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
+    };
+
+    /// The argument that makes the app's exe the signaler; no other program
+    /// would pass it.
+    pub const FLAG: &str = "--cumulo-ctrl-c";
+
+    /// The signaler's exit codes: the event was sent, or the step that
+    /// failed.
+    pub const SENT: i32 = 0;
+    pub const NOT_ATTACHED: i32 = 2;
+    pub const NOT_IGNORED: i32 = 3;
+    pub const NOT_SENT: i32 = 4;
+
+    /// How long the signaler stays on the CLI's console after sending: the
+    /// console runs each process's handler on a thread of its own, this
+    /// one's too (which ignores it). The CLI's ends long before.
+    const LINGER: Duration = Duration::from_millis(300);
+
+    /// The CLI's PID if the program's arguments (its own path first) are
+    /// exactly `<exe> --cumulo-ctrl-c <pid>`, the PID in digits and not 0.
+    /// Anything else is the app's.
+    pub fn pid(args: impl IntoIterator<Item = OsString>) -> Option<u32> {
+        let mut args = args.into_iter().skip(1);
+        let (Some(flag), Some(number), None) = (args.next(), args.next(), args.next()) else {
+            return None;
+        };
+        let number = number.to_str()?;
+        if flag.to_str() != Some(FLAG)
+            || number.is_empty()
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        number.parse().ok().filter(|pid| *pid != 0)
+    }
+
+    /// If this process is the signaler, send the Ctrl+C: its exit code.
+    pub fn run() -> Option<i32> {
+        pid(std::env::args_os()).map(send)
+    }
+
+    /// Send Ctrl+C to the console of the process `pid`: `SENT`, or the step
+    /// that failed.
+    fn send(pid: u32) -> i32 {
+        // SAFETY: plain Win32 calls on this process's own console, in a
+        // process that does nothing else.
+        unsafe {
+            // A debug build's own console, or one it was started with; a
+            // release build (a GUI app) has none, and this does nothing.
+            FreeConsole();
+            if AttachConsole(pid) == 0 {
+                return NOT_ATTACHED;
+            }
+            // The event reaches every process on the console, this one too.
+            if SetConsoleCtrlHandler(None, 1) == 0 {
+                FreeConsole();
+                return NOT_IGNORED;
+            }
+            if GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) == 0 {
+                FreeConsole();
+                return NOT_SENT;
+            }
+            std::thread::sleep(LINGER);
+            FreeConsole();
+        }
+        SENT
+    }
+
+    /// Heed Ctrl+C, should the app have been started ignoring it (by a
+    /// process that made it a group of its own, say): its CLIs would inherit
+    /// that, and ignore the signaler's.
+    pub fn heed_ctrl_c() {
+        // SAFETY: a plain Win32 call; it needs no console.
+        unsafe {
+            SetConsoleCtrlHandler(None, 0);
+        }
+    }
+}
+
+/// How long the signaler may take before it is given up on (and killed):
+/// it is done in about 0.3 s.
+#[cfg(windows)]
+const SIGNALER_LIMIT: Duration = Duration::from_secs(2);
+
+/// Ask the CLI `pid` to stop with Ctrl+C, sent by the app's exe as the
+/// `signaler`: whether it was sent. Blocks while the signaler runs.
+#[cfg(windows)]
+fn ctrl_c(pid: u32) -> bool {
+    use std::os::windows::process::CommandExt;
+    let Some(exe) = signaler_exe() else {
+        return false;
+    };
+    let Ok(mut signaler) = std::process::Command::new(exe)
+        .args([signaler::FLAG, &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + SIGNALER_LIMIT;
+    loop {
+        match signaler.try_wait() {
+            Ok(Some(status)) => return status.code() == Some(signaler::SENT),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = signaler.kill();
+                let _ = signaler.wait();
+                return false;
+            }
+        }
+    }
+}
+
+/// `ctrl_c`, from async code: off the runtime's threads.
+#[cfg(windows)]
+async fn ask_to_stop(pid: u32) -> bool {
+    tokio::task::spawn_blocking(move || ctrl_c(pid))
+        .await
+        .unwrap_or(false)
+}
+
+/// The signaler's exe: the app's own. A unit test runs in the test binary,
+/// so there it is the app's, which cargo builds next to it for the
+/// integration tests (`target/<profile>/`).
+#[cfg(windows)]
+fn signaler_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    #[cfg(test)]
+    let exe = exe.parent()?.parent()?.join("o2cloud-app.exe");
+    Some(exe)
+}
+
+/// Kill the process `pid` and the ones it started: Windows' SIGKILL.
+#[cfg(windows)]
+fn taskkill(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status();
+}
+
+/// Windows: every CLI process goes into one job that kills its members
+/// when it closes. The job's only handle is this process's, so the CLIs
+/// die with the app even if it is killed or crashes (`stop_children` only
+/// runs on a normal quit); the queue starts their jobs again on the next
+/// launch. macOS and Linux have no such tie, so there only a normal quit
+/// stops them.
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::RawHandle;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+
+    /// The job's handle (an integer so the cell is `Sync`); never closed,
+    /// so it closes when the app's process ends. 0: it couldn't be made.
+    static JOB: OnceLock<usize> = OnceLock::new();
+
+    fn create() -> usize {
+        // SAFETY: plain Win32 calls; `info` is zeroed, as the API expects,
+        // and outlives the call that reads it.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return 0;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let set = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if set == 0 {
+                return 0;
+            }
+            job as usize
+        }
+    }
+
+    /// Put the process into the job. Best effort: without it the CLI still
+    /// stops on a normal quit.
+    pub fn assign(process: RawHandle) {
+        let job = *JOB.get_or_init(create);
+        if job != 0 {
+            // SAFETY: both handles are valid; the process one is the
+            // child's, held by its `tokio::process::Child`.
+            unsafe {
+                AssignProcessToJobObject(job as HANDLE, process as HANDLE);
+            }
+        }
+    }
+}
+
 /// A CLI process while its run lasts, noted in `CHILDREN`. A run dropped
 /// before its process ended (its queue job was paused or removed) asks it
 /// to stop as a user's cancel does: SIGTERM, so a 2.x CLI ends its output
@@ -1113,6 +1389,10 @@ impl Running {
         let child = cmd
             .spawn()
             .map_err(|e| format!("No se pudo ejecutar {}: {e}", path.display()))?;
+        #[cfg(windows)]
+        if let Some(handle) = child.raw_handle() {
+            job::assign(handle);
+        }
         let pid = child.id();
         children.extend(pid);
         Ok(Self {
@@ -1143,13 +1423,27 @@ impl Running {
         self.ended();
     }
 
-    /// Ask it to stop (SIGTERM), kill it if it hasn't ended within
-    /// `STOP_GRACE`, and wait for it.
+    /// Ask it to stop (SIGTERM; Ctrl+C on Windows), kill it if it hasn't
+    /// ended within `STOP_GRACE`, and wait for it.
     async fn stop(&mut self) {
         #[cfg(unix)]
         if let (Some(child), Some(pid)) = (self.child.as_mut(), self.pid) {
             signal(pid, libc::SIGTERM);
             if tokio::time::timeout(STOP_GRACE, child.wait()).await.is_ok() {
+                self.ended();
+                return;
+            }
+        }
+        // The grace counts from the asking, as on Unix: the signaler's own
+        // time is part of it. Killed at once if it couldn't be asked.
+        #[cfg(windows)]
+        if let (Some(child), Some(pid)) = (self.child.as_mut(), self.pid) {
+            let deadline = tokio::time::Instant::now() + STOP_GRACE;
+            if ask_to_stop(pid).await
+                && tokio::time::timeout_at(deadline, child.wait())
+                    .await
+                    .is_ok()
+            {
                 self.ended();
                 return;
             }
@@ -1181,8 +1475,31 @@ impl Drop for Running {
             });
             return;
         }
-        // Windows (no SIGTERM to a process without a console), or no
-        // runtime to wait on: killed at once.
+        // The same with Ctrl+C, which the signaler sends off the runtime's
+        // threads (it takes a moment): the kill comes `STOP_GRACE` after the
+        // asking, as `stopped_runs_ended` expects, or at once if it couldn't
+        // be asked.
+        #[cfg(windows)]
+        if let (Some(pid), Ok(runtime)) = (self.pid, tokio::runtime::Handle::try_current()) {
+            let asked = std::time::Instant::now();
+            STOPPING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((pid, asked));
+            runtime.spawn(async move {
+                let deadline = tokio::time::Instant::from_std(asked) + STOP_GRACE;
+                if !ask_to_stop(pid).await
+                    || tokio::time::timeout_at(deadline, child.wait())
+                        .await
+                        .is_err()
+                {
+                    let _ = child.kill().await;
+                }
+                forget_child(pid);
+            });
+            return;
+        }
+        // No runtime to wait on: killed at once.
         let _ = child.start_kill();
         if let Some(pid) = self.pid {
             forget_child(pid);
@@ -1210,42 +1527,43 @@ pub async fn stopped_runs_ended() {
 }
 
 /// Stop every CLI process still running: the app is quitting. Each is
-/// asked to stop (SIGTERM: a 2.x CLI ends its output with `cancelled`,
-/// exit 130) and killed if it hasn't ended within `STOP_GRACE`; no new run
-/// starts from now on.
+/// asked to stop (SIGTERM; Ctrl+C on Windows: a 2.x CLI ends its output
+/// with `cancelled`, exit 130) and killed if it hasn't ended within
+/// `STOP_GRACE`; no new run starts from now on.
 pub fn stop_children() {
     QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
     let pids = CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     #[cfg(unix)]
-    {
-        for &pid in &pids {
-            signal(pid, libc::SIGTERM);
-        }
-        // Their runs note each one that ends (the async runtime still runs).
-        let alive = || -> Vec<u32> {
-            CHILDREN
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .iter()
-                .copied()
-                .filter(|pid| pids.contains(pid))
-                .collect()
-        };
-        let deadline = std::time::Instant::now() + STOP_GRACE;
-        while !alive().is_empty() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        for pid in alive() {
-            signal(pid, libc::SIGKILL);
-        }
+    for &pid in &pids {
+        signal(pid, libc::SIGTERM);
     }
+    // All at once: each signaler takes a moment, and one CLI may run per
+    // lane.
     #[cfg(windows)]
-    for pid in pids {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .status();
+    std::thread::scope(|scope| {
+        for &pid in &pids {
+            scope.spawn(move || ctrl_c(pid));
+        }
+    });
+    // Their runs note each one that ends (the async runtime still runs).
+    let alive = || -> Vec<u32> {
+        CHILDREN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied()
+            .filter(|pid| pids.contains(pid))
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + STOP_GRACE;
+    while !alive().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for pid in alive() {
+        #[cfg(unix)]
+        signal(pid, libc::SIGKILL);
+        #[cfg(windows)]
+        taskkill(pid);
     }
 }
 
@@ -1305,6 +1623,13 @@ async fn run_inner(
     let mut cmd = tokio::process::Command::from(command(path));
     cmd.args(with_service(with_speed_limit(args, limits), run_service()))
         .envs(env.iter().copied())
+        // The app has its own login flow (a Tauri webview, see
+        // `commands::login_cookies`) and never wants the CLI's native login
+        // window, which crashed on macOS before CLI 2.6.0. Without a terminal
+        // the CLI already declines to open it (exit 4, a `session_expired`
+        // the app turns into its own login); clearing the variable makes sure
+        // an inherited `O2CLOUD_LOGIN_WINDOW=1` can't force that window open.
+        .env_remove("O2CLOUD_LOGIN_WINDOW")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1386,10 +1711,10 @@ async fn run_inner(
         }
         return Err(SESSION_EXPIRED.into());
     }
-    if status.code() == Some(NETWORK_FAILED)
+    if service_answered(status.code())
         && let Some(run) = service_run.as_mut()
     {
-        run.network_failed = true;
+        run.answered = true;
     }
     let stdout = drain_stream(out_task).await?;
     let stderr = drain_stream(err_task).await?;
@@ -1519,11 +1844,86 @@ fn newest_supported_release(releases: &[serde_json::Value]) -> Option<&serde_jso
         .map(|(_, release)| release)
 }
 
-pub async fn check_update(current: &str) -> Result<CliRelease, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|e| e.to_string())?;
+/// Where the CLI's releases keep their files. What Settings installs, and
+/// then runs, is only ever fetched from under it.
+const RELEASE_DOWNLOADS: &str = "https://github.com/danielperez9430/o2cloud-cli/releases/download/";
+
+/// The file of a CLI release with the SHA-256 of each of its archives, a
+/// line each as `sha256sum` writes them. The hashes the release workflow
+/// pins for the bundled CLI are its too.
+const RELEASE_CHECKSUMS: &str = "SHA256SUMS";
+
+/// The version a release's tag names (`v2.6.0`, `2.6.0`), if it is a plain
+/// `MAJOR.MINOR.PATCH`: the only tags a CLI is installed from. Digits and
+/// dots, it is safe in a URL and as a folder's name (`version_dir`).
+fn release_version(tag: &str) -> Option<String> {
+    let version = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
+    (version.pre.is_empty() && version.build.is_empty()).then(|| version.to_string())
+}
+
+/// Where the file `name` of `release` (one of GitHub's list) is, if the
+/// release has it and GitHub gives for it the URL the CLI's own releases
+/// have: `RELEASE_DOWNLOADS`, the tag, the name. A release that lists it
+/// anywhere else has none: nothing is fetched from another host, another
+/// repository or over plain HTTP, whatever the answer says.
+fn release_file_url(release: &serde_json::Value, name: &str) -> Option<String> {
+    let tag = release["tag_name"].as_str()?;
+    release_version(tag)?;
+    let url = format!("{RELEASE_DOWNLOADS}{tag}/{name}");
+    release["assets"]
+        .as_array()?
+        .iter()
+        .any(|asset| {
+            asset["name"].as_str() == Some(name)
+                && asset["browser_download_url"].as_str() == Some(url.as_str())
+        })
+        .then_some(url)
+}
+
+/// The SHA-256 that `sums` (a release's `SHA256SUMS`) gives for the file
+/// `name`, in lower case.
+fn published_sha256(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        // `<hash>  <name>`, or `<hash> *<name>` for one read as binary.
+        let (hash, file) = line.split_once([' ', '\t'])?;
+        let file = file.trim_start_matches([' ', '\t']);
+        let file = file.strip_prefix('*').unwrap_or(file);
+        (file == name && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| hash.to_ascii_lowercase())
+    })
+}
+
+/// Check `bytes`, the archive `name` of a release as it was downloaded,
+/// against the SHA-256 the release publishes for it (`sums`). Before any of
+/// it is unpacked, copied or run.
+fn check_download(bytes: &[u8], sums: &str, name: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let expected = published_sha256(sums, name).ok_or_else(|| {
+        format!(
+            "El {RELEASE_CHECKSUMS} de la versión no trae el SHA-256 de {name}; no se ha instalado."
+        )
+    })?;
+    let actual = hex::encode(Sha256::digest(bytes));
+    if actual != expected {
+        return Err(format!(
+            "El SHA-256 de la descarga ({actual}) no es el que publica la versión ({expected}); \
+             no se ha instalado."
+        ));
+    }
+    Ok(())
+}
+
+/// The folder of the CLI of `version` that Settings installs, under
+/// `cli_root` (`<app data>/cli`): `versions/<version>`. Only for a plain
+/// version (`release_version`), so what is joined is always one name.
+fn version_dir(cli_root: &Path, version: &str) -> Option<PathBuf> {
+    (release_version(version).as_deref() == Some(version))
+        .then(|| cli_root.join("versions").join(version))
+}
+
+/// Of the CLI's releases as GitHub lists them now (`RELEASES_API`), the one
+/// Settings offers (`newest_supported_release`); null if there is none.
+async fn offered_release(client: &reqwest::Client) -> Result<serde_json::Value, String> {
     let resp = client
         .get(RELEASES_API)
         .send()
@@ -1533,25 +1933,24 @@ pub async fn check_update(current: &str) -> Result<CliRelease, String> {
         return Err(format!("GitHub respondió HTTP {}", resp.status()));
     }
     let releases: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    let json = releases
+    Ok(releases
         .as_array()
         .and_then(|releases| newest_supported_release(releases))
         .cloned()
-        .unwrap_or_default();
+        .unwrap_or_default())
+}
+
+pub async fn check_update(current: &str) -> Result<CliRelease, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let json = offered_release(&client).await?;
     let tag = json["tag_name"].as_str().unwrap_or_default();
     let latest = clean_version(tag);
     let asset_name = asset_name_for_platform();
-    let asset = asset_name.and_then(|name| {
-        json["assets"]
-            .as_array()?
-            .iter()
-            .find(|a| a["name"].as_str() == Some(name))
-            .cloned()
-    });
-    let asset_url = asset
-        .as_ref()
-        .and_then(|a| a["browser_download_url"].as_str())
-        .map(|s| s.to_string());
+    // Only where `download_and_install` would fetch it from.
+    let asset_url = asset_name.and_then(|name| release_file_url(&json, name));
     let notes = json["body"].as_str().map(|s| s.to_string());
 
     let update_available = update_offered(current, &latest);
@@ -1570,11 +1969,28 @@ pub async fn check_update(current: &str) -> Result<CliRelease, String> {
     })
 }
 
-pub async fn download_and_install(
-    app: &AppHandle,
-    version: &str,
-    url: &str,
-) -> Result<CliInfo, String> {
+/// A file of a CLI release, from `url` (one of `release_file_url`'s).
+async fn fetch_release_file(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Descarga fallida: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Descarga fallida: HTTP {}", resp.status()));
+    }
+    Ok(resp.bytes().await.map_err(|e| e.to_string())?.to_vec())
+}
+
+/// Install the CLI release Settings offers over `current`, the version in
+/// use. Which one, and from where, is GitHub's answer now, read as
+/// `check_update` reads it: the page says neither, so nothing it could be
+/// made to ask for is downloaded and run. The archive is this platform's of
+/// that release, from the CLI's own releases (`release_file_url`), and is
+/// checked against the release's `SHA256SUMS` before it is unpacked. That
+/// file comes from the same release: it catches an archive damaged or
+/// swapped on the way, not a release whose files were replaced at GitHub.
+pub async fn download_and_install(app: &AppHandle, current: &str) -> Result<CliInfo, String> {
     if !MANAGED_UPDATES {
         return Err(
             "En macOS el CLI se actualiza con la app: va firmado con su certificado para \
@@ -1584,31 +2000,44 @@ pub async fn download_and_install(
     }
     let client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .https_only(true)
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Descarga fallida: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("Descarga fallida: HTTP {}", resp.status()));
-    }
-    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let release = offered_release(&client).await?;
+    let version = release["tag_name"]
+        .as_str()
+        .and_then(release_version)
+        .filter(|version| update_offered(current, version))
+        .ok_or("No hay ninguna versión nueva del CLI que instalar.")?;
+    let version = version.as_str();
+    let archive_name =
+        asset_name_for_platform().ok_or("No hay CLI publicado para este sistema.")?;
+    let url = release_file_url(&release, archive_name).ok_or_else(|| {
+        format!("La versión {version} no trae {archive_name} entre los archivos del CLI.")
+    })?;
+    let sums_url = release_file_url(&release, RELEASE_CHECKSUMS).ok_or_else(|| {
+        format!(
+            "La versión {version} no publica {RELEASE_CHECKSUMS}: no se instala sin poder \
+             comprobar la descarga."
+        )
+    })?;
+    let sums = fetch_release_file(&client, &sums_url).await?;
+    let bytes = fetch_release_file(&client, &url).await?;
+    check_download(&bytes, &String::from_utf8_lossy(&sums), archive_name)?;
 
     let cli_root = app
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
         .join("cli");
-    let target_dir = cli_root.join("versions").join(version);
+    let target_dir = version_dir(&cli_root, version)
+        .ok_or_else(|| format!("{version} no es una versión del CLI."))?;
     std::fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
 
     let temp_dir = cli_root.join("tmp");
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
 
-    let archive_name = url.rsplit('/').next().unwrap_or("download");
     let archive_path = temp_dir.join(archive_name);
     std::fs::write(&archive_path, &bytes).map_err(|e| e.to_string())?;
 
@@ -1813,6 +2242,16 @@ mod tests {
     }
 
     #[test]
+    fn only_an_exit_that_shows_the_service_answered_is_a_use() {
+        assert!(service_answered(Some(0)));
+        // An error the service gave: it answered.
+        assert!(service_answered(Some(4)) && service_answered(Some(1)));
+        // The network failed, or a signal ended it (a kill, a stall).
+        assert!(!service_answered(Some(NETWORK_FAILED)));
+        assert!(!service_answered(None));
+    }
+
+    #[test]
     fn notes_when_a_run_last_used_the_session() {
         let start = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let later = |secs| start + Duration::from_secs(secs);
@@ -1832,6 +2271,20 @@ mod tests {
         assert_eq!(activity.last_used(later(5100)), later(5100));
         activity.ended(later(5200), false);
         assert_eq!(activity.last_used(later(6000)), later(3600));
+        // With a run going, read at the instant the caller compares with,
+        // it is never after it: no `status` is sent over a run.
+        activity.started();
+        let known = Some(crate::keep_alive::KnownSession {
+            logged_in: true,
+            renews_silently: false,
+        });
+        assert!(!crate::keep_alive::status_due(
+            later(9000),
+            activity.last_used(later(9000)),
+            known,
+            false
+        ));
+        activity.ended(later(9001), true);
 
         // What talks to the service: every command on the account, `status`
         // and `login` too; not what only looks at the CLI or local files.
@@ -1915,9 +2368,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_task_spawned_by_work_for_a_service_is_for_it_too() {
+    async fn only_a_task_spawned_for_the_works_service_is_for_it() {
         let ((seen, other), outer) = for_service(Service::Movistar, async {
             let service = run_service();
+            // Spawned as it is, a task is for no service: `spawned_for` is
+            // what makes it the work's.
+            let bare = tokio::spawn(async { run_service() });
+            assert_eq!(bare.await.unwrap(), None);
             let task = tokio::spawn(async move {
                 spawned_for(service, async {
                     // What its CLI runs say, and a refusal of the session.
@@ -2005,6 +2462,47 @@ mod tests {
         assert_eq!(error_detail("✗ Not logged in.\n"), "✗ Not logged in.");
     }
 
+    #[tokio::test]
+    async fn reads_past_a_line_that_is_not_utf8() {
+        // A file name in Latin-1 among the CLI's messages: read, and the
+        // lines after it too (`\r\n` or `\n`, and a last one with no end).
+        let output: &[u8] = b"\xe2\x86\x92 Uploading a.bin\r\nError: cannot read 'a\xf1o.txt'\n\n{\"schema\":2}";
+        let mut reader = BufReader::new(output);
+        let mut raw = Vec::new();
+        let mut lines = Vec::new();
+        while let Some(line) = next_line(&mut reader, &mut raw).await {
+            lines.push(line);
+        }
+        assert_eq!(
+            lines,
+            [
+                "→ Uploading a.bin",
+                "Error: cannot read 'a\u{fffd}o.txt'",
+                "",
+                "{\"schema\":2}"
+            ]
+        );
+    }
+
+    /// Only the candidates given are run: a missing file isn't, and one that
+    /// answers `--version` is found with the source it came with.
+    #[cfg(unix)]
+    #[test]
+    fn probes_only_the_candidates_it_is_given() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake-cli");
+        std::fs::write(&fake, "#!/bin/sh\necho 'o2cloud 9.9.9'\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let found = probe(vec![
+            (dir.join("missing"), "bundled".into()),
+            (fake.clone(), "managed".into()),
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, vec![(fake, "9.9.9".to_string(), "managed".to_string())]);
+    }
+
     #[test]
     fn spots_the_cli_login_window_announcement() {
         assert!(opens_login_window(
@@ -2065,7 +2563,7 @@ mod tests {
 
     /// The tests that start a shell in the CLI's place, one at a time: they
     /// share `CHILDREN` and `STOPPING`, and time how long stopping takes.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     static SHELLS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     /// As the CLI does: SIGTERM ends it (exit 130).
@@ -2092,7 +2590,7 @@ mod tests {
         running
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn noted(pid: u32) -> bool {
         CHILDREN.lock().unwrap().contains(&pid)
     }
@@ -2126,6 +2624,214 @@ mod tests {
         stopped_runs_ended().await;
         assert!(!noted(pid));
         assert!(started.elapsed() >= STOP_GRACE, "{:?}", started.elapsed());
+    }
+
+    /// Windows: `ping` in the CLI's place, started as a run's CLI is
+    /// (CREATE_NO_WINDOW): Ctrl+C ends it, as it ends the CLI. `deaf`, in a
+    /// process group of its own, which has Ctrl+C off: only a kill ends it.
+    #[cfg(windows)]
+    async fn console(deaf: bool) -> Running {
+        // As the app does as it starts (`run`): the test may have been
+        // started ignoring Ctrl+C, and `ping` would inherit that.
+        signaler::heed_ctrl_c();
+        let mut flags = 0x0800_0000; // CREATE_NO_WINDOW
+        if deaf {
+            flags |= 0x0000_0200; // CREATE_NEW_PROCESS_GROUP
+        }
+        let running = Running::spawn(
+            tokio::process::Command::new("ping")
+                .args(["-n", "60", "127.0.0.1"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .creation_flags(flags)
+                .kill_on_drop(true),
+            Path::new("ping"),
+        )
+        .unwrap();
+        // Time for it to start.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        running
+    }
+
+    /// Windows: a stopped run's CLI is asked to stop with Ctrl+C, which the
+    /// app's binary sends as the signaler, and killed if it doesn't end
+    /// within `STOP_GRACE`; its PID is forgotten once it's reaped.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_stopped_run_ends_its_process_with_ctrl_c() {
+        let _one_at_a_time = SHELLS.lock().await;
+        // Ctrl+C ends it by itself.
+        let mut running = console(false).await;
+        let pid = running.pid.unwrap();
+        assert!(ask_to_stop(pid).await, "the signaler didn't send Ctrl+C");
+        let ended = tokio::time::timeout(STOP_GRACE, running.child().wait()).await;
+        assert!(ended.is_ok(), "Ctrl+C didn't end it");
+        running.ended();
+        assert!(!noted(pid));
+        // A run dropped (a queue job paused or removed).
+        let running = console(false).await;
+        let pid = running.pid.unwrap();
+        assert!(noted(pid));
+        let started = std::time::Instant::now();
+        drop(running);
+        stopped_runs_ended().await;
+        assert!(!noted(pid));
+        assert!(started.elapsed() < STOP_GRACE, "{:?}", started.elapsed());
+        // The watchdog's stop, the same way.
+        let mut running = console(false).await;
+        let pid = running.pid.unwrap();
+        let started = std::time::Instant::now();
+        running.stop().await;
+        assert!(running.child.is_none() && !noted(pid));
+        assert!(started.elapsed() < STOP_GRACE, "{:?}", started.elapsed());
+        // Deaf to Ctrl+C: killed once the grace is over (so the Ctrl+C was
+        // sent: had it not been, the kill would have come at once).
+        let running = console(true).await;
+        let pid = running.pid.unwrap();
+        let started = std::time::Instant::now();
+        drop(running);
+        stopped_runs_ended().await;
+        assert!(!noted(pid));
+        assert!(started.elapsed() >= STOP_GRACE, "{:?}", started.elapsed());
+    }
+
+    #[cfg(windows)]
+    fn signaler_pid(args: &[&str]) -> Option<u32> {
+        signaler::pid(args.iter().map(std::ffi::OsString::from))
+    }
+
+    /// Only `<exe> --cumulo-ctrl-c <pid>` makes the app's exe the signaler.
+    #[cfg(windows)]
+    #[test]
+    fn the_signaler_takes_only_its_own_arguments() {
+        let exe = r"C:\Program Files\Cúmulo\o2cloud-app.exe";
+        assert_eq!(signaler_pid(&[exe, "--cumulo-ctrl-c", "1234"]), Some(1234));
+        assert_eq!(
+            signaler_pid(&[exe, "--cumulo-ctrl-c", "4294967295"]),
+            Some(u32::MAX)
+        );
+    }
+
+    /// Anything else is the app's: more arguments, no PID, one that isn't
+    /// digits or doesn't fit, PID 0, another flag, or not Unicode.
+    #[cfg(windows)]
+    #[test]
+    fn the_app_starts_for_any_other_arguments() {
+        let exe = "o2cloud-app.exe";
+        for args in [
+            &[][..],
+            &[exe],
+            &[exe, "--cumulo-ctrl-c"],
+            &[exe, "--cumulo-ctrl-c", "1234", "5678"],
+            &[exe, "--cumulo-ctrl-c", "1234", ""],
+            &[exe, "--cumulo-ctrl-c", "0"],
+            &[exe, "--cumulo-ctrl-c", "12a"],
+            &[exe, "--cumulo-ctrl-c", "-5"],
+            &[exe, "--cumulo-ctrl-c", "+5"],
+            &[exe, "--cumulo-ctrl-c", " 5"],
+            &[exe, "--cumulo-ctrl-c", ""],
+            &[exe, "--cumulo-ctrl-c", "4294967296"],
+            &[exe, "--ctrl-c", "1234"],
+            &[exe, "--CUMULO-CTRL-C", "1234"],
+            &[exe, "1234", "--cumulo-ctrl-c"],
+        ] {
+            assert_eq!(signaler_pid(args), None, "{args:?}");
+        }
+        use std::os::windows::ffi::OsStringExt;
+        let odd = std::ffi::OsString::from_wide(&[0xD800]);
+        let flag = std::ffi::OsString::from("--cumulo-ctrl-c");
+        assert_eq!(signaler::pid([exe.into(), flag, odd.clone()]), None);
+        assert_eq!(signaler::pid([exe.into(), odd, "1234".into()]), None);
+    }
+
+    /// A real upload asked to stop as the app asks on Windows (`ctrl_c`, the
+    /// app's binary as the signaler): the CLI ends its output with
+    /// `cancelled` and exits 130. It starts uploading the file, so give it a
+    /// folder for tests, and remove that after. Run with
+    /// `O2CLOUD_LIVE_CLI=<o2cloud.exe> O2CLOUD_LIVE_UPLOAD=<a file of 1 GB or
+    /// so> O2CLOUD_LIVE_FOLDER=<folder ID> cargo test live_ctrl_c -- --ignored
+    /// --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn live_ctrl_c_cancels_an_upload() {
+        use std::io::BufRead;
+        use std::os::windows::process::CommandExt;
+        let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
+        let file = std::env::var("O2CLOUD_LIVE_UPLOAD").expect("O2CLOUD_LIVE_UPLOAD");
+        let folder = std::env::var("O2CLOUD_LIVE_FOLDER").expect("O2CLOUD_LIVE_FOLDER");
+        let folder = crate::target::folder(folder.parse().expect("a folder ID"));
+        // As the app does as it starts (`run`).
+        signaler::heed_ctrl_c();
+        // As `run_inner` runs an upload (`transfer::upload_args`).
+        let args = strings(&[
+            "upload",
+            &file,
+            "--json-lines",
+            "--on-conflict",
+            "fail",
+            "--folder",
+            &folder,
+        ]);
+        let mut child = command(&cli)
+            .args(with_service(
+                with_speed_limit(&args, (0, 0)),
+                Some(Service::O2),
+            ))
+            .env_remove("O2CLOUD_LOGIN_WINDOW")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (sender, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                let _ = sender.send(line);
+            }
+        });
+        // Well under way.
+        let mut progress = 0;
+        while progress < 20 {
+            match lines.recv_timeout(Duration::from_secs(60)) {
+                Ok(line) if line.contains(r#""event":"progress""#) => progress += 1,
+                Ok(_) => {}
+                Err(_) => {
+                    let _ = child.kill();
+                    panic!("the upload didn't get under way");
+                }
+            }
+        }
+        let asked = std::time::Instant::now();
+        let sent = ctrl_c(child.id());
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if asked.elapsed() >= STOP_GRACE {
+                let _ = child.kill();
+                panic!("still running {STOP_GRACE:?} after Ctrl+C (sent: {sent})");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let took = asked.elapsed();
+        let end = lines
+            .iter()
+            .filter(|line| line.contains(r#""event":"end""#))
+            .last();
+        println!(
+            "sent: {sent}; ended {took:?} after; exit {:?}; {end:?}",
+            status.code()
+        );
+        assert!(sent, "the signaler didn't send Ctrl+C");
+        assert_eq!(status.code(), Some(130));
+        let end = end.expect("no end event");
+        assert!(end.contains(r#""code":"cancelled""#), "{end}");
     }
 
     /// Waiting for the stopped runs doesn't end before a CLI deaf to
@@ -2187,14 +2893,14 @@ mod tests {
         assert!(on_the_list);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn uses_one_universal_cli_on_macos() {
-        #[cfg(target_os = "macos")]
         assert_eq!(bundled_dir(), "macos");
     }
 
     #[test]
-    fn requires_cli_2_5_0() {
+    fn requires_cli_2_6_0() {
         assert!(!version_supported("0.12.0"));
         assert!(!version_supported("not-a-version"));
         // 1.x writes schema 1, and can't read a session a 2.x moved.
@@ -2282,6 +2988,114 @@ mod tests {
         // None of the supported major version (or none at all): none.
         assert!(newest_supported_release(&releases[..5]).is_none());
         assert!(newest_supported_release(&[]).is_none());
+    }
+
+    #[test]
+    fn installs_only_from_the_clis_own_releases() {
+        // A release as GitHub lists it, with what it says of each file.
+        let release = |tag: &str, url_of: &dyn Fn(&str) -> String| {
+            let asset = |name: &str| {
+                serde_json::json!({"name": name, "browser_download_url": url_of(name)})
+            };
+            serde_json::json!({
+                "tag_name": tag,
+                "assets": [
+                    asset("o2cloud-x86_64-pc-windows-msvc.zip"),
+                    asset("o2cloud-x86_64-unknown-linux-gnu.tar.gz"),
+                    asset("SHA256SUMS"),
+                ],
+            })
+        };
+        let base = "https://github.com/danielperez9430/o2cloud-cli/releases/download";
+        let linux = "o2cloud-x86_64-unknown-linux-gnu.tar.gz";
+        let own = release("v2.6.0", &|name| format!("{base}/v2.6.0/{name}"));
+        assert_eq!(
+            release_file_url(&own, linux),
+            Some(format!("{base}/v2.6.0/{linux}"))
+        );
+        assert_eq!(
+            release_file_url(&own, RELEASE_CHECKSUMS),
+            Some(format!("{base}/v2.6.0/SHA256SUMS"))
+        );
+        // Not a file of the release.
+        assert_eq!(release_file_url(&own, "o2cloud.tar.gz"), None);
+        assert_eq!(release_file_url(&serde_json::Value::Null, linux), None);
+        // Listed somewhere else: another host, another repository, plain
+        // HTTP, another release's file, a path that climbs out.
+        for url in [
+            "https://example.invalid/v2.6.0/{name}",
+            "https://github.com.example.invalid/danielperez9430/o2cloud-cli/releases/download/v2.6.0/{name}",
+            "https://github.com/otro/o2cloud-cli/releases/download/v2.6.0/{name}",
+            "http://github.com/danielperez9430/o2cloud-cli/releases/download/v2.6.0/{name}",
+            "https://github.com/danielperez9430/o2cloud-cli/releases/download/v2.5.0/{name}",
+            "https://github.com/danielperez9430/o2cloud-cli/releases/download/v2.6.0/../../../../otro/{name}",
+            "https://github.com/danielperez9430/o2cloud-cli/releases/download/v2.6.0/{name}?x=1",
+        ] {
+            let elsewhere = release("v2.6.0", &|name| url.replace("{name}", name));
+            assert_eq!(release_file_url(&elsewhere, linux), None, "{url}");
+        }
+        // A tag that isn't a plain version gives no URL, and no folder.
+        for tag in [
+            "../../../x",
+            "v2.6.0/../..",
+            "/tmp/x",
+            "C:\\x",
+            "2.6",
+            "v2.6.0-rc.1",
+            "2.6.0+build",
+            "vv2.6.0",
+            " 2.6.0",
+            "2.6.0\n",
+            "latest",
+            "",
+        ] {
+            assert_eq!(release_version(tag), None, "{tag:?}");
+            let odd = release(tag, &|name| format!("{base}/{tag}/{name}"));
+            assert_eq!(release_file_url(&odd, linux), None, "{tag:?}");
+            assert_eq!(version_dir(Path::new("/data/cli"), tag), None, "{tag:?}");
+        }
+        // The version is its folder's whole name, under `versions`.
+        assert_eq!(release_version("v2.6.0").as_deref(), Some("2.6.0"));
+        assert_eq!(release_version("2.10.3").as_deref(), Some("2.10.3"));
+        assert_eq!(
+            version_dir(Path::new("/data/cli"), "2.6.0"),
+            Some(PathBuf::from("/data/cli/versions/2.6.0"))
+        );
+        // The tag is not the folder's name: only the version it names.
+        assert_eq!(version_dir(Path::new("/data/cli"), "v2.6.0"), None);
+    }
+
+    #[test]
+    fn checks_a_cli_download_against_the_releases_checksums() {
+        use sha2::{Digest, Sha256};
+        let archive = b"the archive, as the release has it";
+        let hash = hex::encode(Sha256::digest(archive));
+        let name = "o2cloud-x86_64-unknown-linux-gnu.tar.gz";
+        // As `sha256sum` writes SHA256SUMS: a line for each archive.
+        let sums = format!(
+            "{}  o2cloud-x86_64-pc-windows-msvc.zip\n{hash}  {name}\n",
+            "0".repeat(64)
+        );
+        assert_eq!(published_sha256(&sums, name), Some(hash.clone()));
+        assert_eq!(check_download(archive, &sums, name), Ok(()));
+        // Read as binary, in capitals, with Windows line ends: the same.
+        let binary = format!("{} *{name}\r\n", hash.to_uppercase());
+        assert_eq!(check_download(archive, &binary, name), Ok(()));
+        // Other bytes under that name: refused, with both hashes said.
+        let err = check_download(b"another archive", &sums, name).unwrap_err();
+        assert!(err.contains(&hash) && err.contains("no se ha instalado"), "{err}");
+        // Nothing to check it against: refused too.
+        for sums in [
+            String::new(),
+            format!("{hash}  otro.tar.gz\n"),
+            format!("{hash}  {name}.sig\n"),
+            format!("{}  {name}\n", &hash[..63]),
+            format!("{}  {name}\n", "z".repeat(64)),
+            format!("{hash}{name}\n"),
+        ] {
+            let err = check_download(archive, &sums, name).unwrap_err();
+            assert!(err.contains("SHA256SUMS"), "{sums:?}: {err}");
+        }
     }
 
     #[test]

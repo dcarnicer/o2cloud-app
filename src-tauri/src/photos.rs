@@ -37,7 +37,9 @@ pub struct PhotoAsset {
     pub height: u32,
     /// The unedited original's filename, when the file to upload is the
     /// edited version (see `name_after_original`). Not sent to the front.
+    /// Only macOS's Photos has edited items.
     #[serde(default, skip_serializing)]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub original_name: Option<String>,
 }
 
@@ -48,8 +50,70 @@ impl PhotoAsset {
     /// first one. Use the original's name with the render's extension
     /// (`IMG_1234.HEIC` edited → `IMG_1234.jpeg`), as Photos does when it
     /// exports an edited item.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn name_after_original(&mut self) {
         self.name = upload_name(&self.name, self.original_name.as_deref());
+    }
+}
+
+/// A secondary file of an asset, uploaded next to its primary one: the
+/// video of a Live Photo, or the RAW of a RAW+JPEG pair (PhotoKit's
+/// `PairedVideo`/`FullSizePairedVideo` and `AlternatePhoto` resources).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PhotoExtra {
+    /// 1 = the Live Photo's video, 2 = the RAW (see `o2_photos_export`).
+    pub kind: i32,
+    /// The resource's filename, as for `PhotoAsset::name`.
+    pub name: String,
+    #[serde(default)]
+    pub size: u64,
+    /// The unedited video's filename when this is an edited one's render.
+    #[serde(default)]
+    pub original_name: Option<String>,
+}
+
+impl PhotoExtra {
+    /// This file as an asset of its own, to name, compare and export like
+    /// the primary one: same id and date, its own name and size.
+    pub fn as_asset(&self, of: &PhotoAsset) -> PhotoAsset {
+        PhotoAsset {
+            name: upload_name(&self.name, self.original_name.as_deref()),
+            size: self.size,
+            original_name: None,
+            ..of.clone()
+        }
+    }
+}
+
+/// The name a Photos file goes up under: its own plus the capture date and
+/// time (UTC, so any machine makes the same name), before the extension:
+/// `IMG_0001.JPG` taken at 2026-12-01 10:15:30 UTC → `IMG_0001_2026-12-01_101530.JPG`.
+/// A camera repeats its numbers (a new card, a reset counter, two phones),
+/// and everything from Photos goes to one flat folder: with the bare name,
+/// a second, different photo found the first one's name taken. The name is
+/// still only a hint: a file is the same one when its size and SHA-256 (and
+/// capture date) are. Without a date the name stays as it is.
+pub fn dated_name(name: &str, date_ms: Option<i64>) -> String {
+    let Some(ms) = date_ms.filter(|ms| *ms > 0) else {
+        return name.to_string();
+    };
+    let secs = ms.div_euclid(1000);
+    let (year, month, day) = crate::zipper::civil_from_days(secs.div_euclid(86_400));
+    let rest = secs.rem_euclid(86_400);
+    let stamp = format!(
+        "{year:04}-{month:02}-{day:02}_{:02}{:02}{:02}",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    );
+    let (stem, ext) = split_name(name);
+    // Already carrying it (an item exported before, named by its date).
+    if stem.ends_with(&stamp) {
+        return name.to_string();
+    }
+    match ext {
+        Some(ext) => format!("{stem}_{stamp}.{ext}"),
+        None => format!("{stem}_{stamp}"),
     }
 }
 
@@ -276,6 +340,32 @@ pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
     }
 }
 
+/// The secondary files of an asset (none for most): a Live Photo's video and
+/// the RAW of a RAW+JPEG pair.
+pub async fn extras(identifier: &str) -> Result<Vec<PhotoExtra>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let identifier = std::ffi::CString::new(identifier)
+            .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
+        let raw = tokio::task::spawn_blocking(move || unsafe {
+            take_string(ffi::o2_photos_extras_json(identifier.as_ptr()))
+        })
+        .await
+        .map_err(|err| err.to_string())??;
+        #[derive(Deserialize)]
+        struct Extras {
+            #[serde(default)]
+            extras: Vec<PhotoExtra>,
+        }
+        Ok(parse_payload::<Extras>(&raw)?.extras)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = identifier;
+        Ok(Vec::new())
+    }
+}
+
 /// A filename that is safe to use inside the app's cache directory.
 pub fn safe_file_name(name: &str) -> String {
     let base = name
@@ -300,13 +390,15 @@ pub fn safe_file_name(name: &str) -> String {
     safe
 }
 
-/// Export the original file of `asset` to `destination`, reporting progress
-/// as an upload in the transfers popover. Blocking PhotoKit work runs on a
-/// worker thread.
+/// Export a file of `asset` to `destination`: its original (`kind` 0) or one
+/// of its secondary files (`PhotoExtra::kind`), reporting progress as an
+/// upload in the transfers popover. Blocking PhotoKit work runs on a worker
+/// thread.
 pub async fn export(
     app: AppHandle,
     transfer_id: String,
     asset: PhotoAsset,
+    kind: i32,
     destination: PathBuf,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -332,6 +424,7 @@ pub async fn export(
             let error = unsafe {
                 ffi::o2_photos_export(
                     identifier.as_ptr(),
+                    kind,
                     destination.as_ptr(),
                     request_key.as_ptr(),
                     &mut context as *mut ExportContext as *mut std::os::raw::c_void,
@@ -353,7 +446,7 @@ pub async fn export(
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, transfer_id, asset, destination);
+        let _ = (app, transfer_id, asset, kind, destination);
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
@@ -431,8 +524,10 @@ mod ffi {
             end_ms: i64,
         ) -> *mut c_char;
         pub fn o2_photos_asset_json(identifier: *const c_char) -> *mut c_char;
+        pub fn o2_photos_extras_json(identifier: *const c_char) -> *mut c_char;
         pub fn o2_photos_export(
             identifier: *const c_char,
+            kind: c_int,
             destination: *const c_char,
             request_key: *const c_char,
             context: *mut c_void,
@@ -470,7 +565,7 @@ fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{safe_file_name, upload_name};
+    use super::{dated_name, safe_file_name, upload_name, PhotoAsset, PhotoExtra};
     #[cfg(target_os = "macos")]
     use super::{PhotoList, parse_payload};
 
@@ -530,6 +625,83 @@ mod tests {
         // The front never sees the original's name.
         let sent = serde_json::to_value(&list.assets[0]).unwrap();
         assert!(sent.get("original_name").is_none());
+    }
+
+    #[test]
+    fn extras_are_named_and_sized_as_their_own_files() {
+        let asset = PhotoAsset {
+            id: "L0/1".into(),
+            name: "IMG_0001.HEIC".into(),
+            size: 100,
+            date: Some(1_700_000_000_000),
+            duration: 0.0,
+            media_type: "photo".into(),
+            width: 1,
+            height: 1,
+            original_name: None,
+        };
+        let video = PhotoExtra {
+            kind: 1,
+            name: "IMG_0001.MOV".into(),
+            size: 500,
+            original_name: None,
+        };
+        let as_asset = video.as_asset(&asset);
+        assert_eq!(as_asset.name, "IMG_0001.MOV");
+        assert_eq!(as_asset.size, 500);
+        // Same item: the id and the capture date are the photo's.
+        assert_eq!(as_asset.id, asset.id);
+        assert_eq!(as_asset.date, asset.date);
+        // An edited Live Photo's video render takes the original's name.
+        let render = PhotoExtra {
+            kind: 1,
+            name: "FullSizeRender.mov".into(),
+            size: 1,
+            original_name: Some("IMG_0001.MOV".into()),
+        };
+        assert_eq!(render.as_asset(&asset).name, "IMG_0001.mov");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn extras_payloads_are_parsed() {
+        #[derive(serde::Deserialize)]
+        struct Extras {
+            extras: Vec<PhotoExtra>,
+        }
+        let list: Extras = parse_payload(
+            r#"{"extras":[{"kind":1,"name":"IMG_0001.MOV","size":9,"original_name":null},{"kind":2,"name":"IMG_0001.DNG","size":20}]}"#,
+        )
+        .unwrap();
+        assert_eq!(list.extras.len(), 2);
+        assert_eq!(list.extras[1].kind, 2);
+        assert_eq!(list.extras[1].original_name, None);
+    }
+
+    #[test]
+    fn photos_with_the_same_name_get_their_capture_date() {
+        // 2023-11-14 22:13:20 UTC.
+        let at = Some(1_700_000_000_000);
+        assert_eq!(dated_name("IMG_0001.JPG", at), "IMG_0001_2023-11-14_221320.JPG");
+        // Two photos with one name and different dates no longer collide;
+        // the same photo always gets the same name.
+        assert_ne!(
+            dated_name("IMG_0001.JPG", at),
+            dated_name("IMG_0001.JPG", Some(1_700_000_001_000))
+        );
+        assert_eq!(dated_name("IMG_0001.JPG", at), dated_name("IMG_0001.JPG", at));
+        // The Live Photo's video and the photo keep matching stems.
+        assert_eq!(dated_name("IMG_0001.MOV", at), "IMG_0001_2023-11-14_221320.MOV");
+        // Only the last dot is the extension; none is fine too.
+        assert_eq!(dated_name("a.b.png", at), "a.b_2023-11-14_221320.png");
+        assert_eq!(dated_name("Escaneo", at), "Escaneo_2023-11-14_221320");
+        // Milliseconds don't matter; no date, or an unusable one, no change.
+        assert_eq!(dated_name("IMG_0001.JPG", Some(1_700_000_000_999)), dated_name("IMG_0001.JPG", at));
+        assert_eq!(dated_name("IMG_0001.JPG", None), "IMG_0001.JPG");
+        assert_eq!(dated_name("IMG_0001.JPG", Some(0)), "IMG_0001.JPG");
+        // Not added twice.
+        let once = dated_name("IMG_0001.JPG", at);
+        assert_eq!(dated_name(&once, at), once);
     }
 
     #[test]

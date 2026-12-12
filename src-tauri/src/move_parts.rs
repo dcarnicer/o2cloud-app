@@ -62,8 +62,9 @@ const SETTLE: Duration = Duration::from_secs(15);
 /// How often the uploads into a folder about to be emptied are looked at.
 const UPLOADS_RECHECK: Duration = Duration::from_secs(20);
 
-/// After those uploads, the time O2 may take to list what they sent.
-const AFTER_UPLOADS: Duration = Duration::from_secs(60);
+/// After those uploads, the time O2 may take to list what they sent: a
+/// folder isn't removed for empty on a listing from before that.
+pub(crate) const AFTER_UPLOADS: Duration = Duration::from_secs(60);
 
 /// How often the count of what was moved is saved (the folders made and
 /// trashed are saved at once).
@@ -165,6 +166,9 @@ pub trait MoveOps: Sync {
     /// Whether an upload of the queue still goes into the folder `id` (at
     /// `path`) or into one in it.
     fn uploads_pending_into(&self, id: u64, path: &str) -> bool;
+    /// How long ago an upload of the queue into that folder, or into one in
+    /// it, last stopped (done or not), as far as is known.
+    fn upload_ended_into(&self, id: u64, path: &str) -> Option<Duration>;
 }
 
 /// Why a move in parts stopped before the end.
@@ -590,8 +594,16 @@ impl<O: MoveOps> Mover<'_, O> {
                     }
                     Err(failure) => return Err(failure.stop("")),
                 };
-                // Verified empty by this fresh listing: it goes.
                 if listed.is_empty() {
+                    // Empty as O2 lists it, which may be without what an
+                    // upload has just sent, or sends now: once those are
+                    // waited for, it is listed again (not a round more:
+                    // nothing was found in it).
+                    if self.uploads_unlisted(source.id, &path).await {
+                        rounds -= 1;
+                        continue;
+                    }
+                    // Verified empty by this fresh listing: it goes.
                     match self.remove(&source, &path).await? {
                         Removal::Done => return Ok(true),
                         Removal::NotEmpty => {
@@ -771,6 +783,32 @@ impl<O: MoveOps> Mover<'_, O> {
             self.ops.sleep(AFTER_UPLOADS).await;
             self.tell(None);
         }
+    }
+
+    /// Whether a listing of the folder taken just now may lack what an
+    /// upload sent: one into it is still to run (`wait_for_uploads` waits
+    /// for it before the next listing), or one stopped less than
+    /// `AFTER_UPLOADS` ago, and the rest of that time is waited here. A
+    /// folder such a listing finds empty isn't removed for it: what is
+    /// deleted for good with it can't be brought back.
+    async fn uploads_unlisted(&self, id: u64, path: &str) -> bool {
+        if self.ops.uploads_pending_into(id, path) {
+            return true;
+        }
+        let ended = self.ops.upload_ended_into(id, path);
+        let Some(left) = ended
+            .and_then(|ago| AFTER_UPLOADS.checked_sub(ago))
+            .filter(|left| !left.is_zero())
+        else {
+            return false;
+        };
+        self.tell(Some(&format!(
+            "Esperando por si O2 aún no lista lo último subido a «{}»…",
+            last_segment(path)
+        )));
+        self.ops.sleep(left).await;
+        self.tell(None);
+        true
     }
 
     /// A subfolder of the folder at `parent`: into `target` whole, or in
@@ -1139,6 +1177,14 @@ impl MoveOps for CliOps<'_> {
             .view()
             .uploads_pending_into(id, path)
     }
+
+    fn upload_ended_into(&self, id: u64, path: &str) -> Option<Duration> {
+        self.app
+            .state::<AppState>()
+            .queue
+            .view()
+            .upload_ended_into(id, path, Instant::now())
+    }
 }
 
 /// Run a `MoveFolder` job of the queue.
@@ -1292,7 +1338,14 @@ mod tests {
         Session,
         /// The fake's own answer, after adding a file to the folder.
         AddFile(u64, &'static str),
+        /// The fake's own answer, as an upload of the queue stores a file
+        /// in the folder, which O2 lists `LISTING_LAG` after the upload
+        /// ends: it has, or it does after so many checks find it pending.
+        Upload(u64, &'static str, usize),
     }
+
+    /// What the fake takes to list a file an upload stored (O2: 10–60 s).
+    const LISTING_LAG: Duration = Duration::from_secs(45);
 
     /// O2 as the CLI 2.2.0 shows it, for the commands a move in parts
     /// runs; each answer in the shape of the CLI's real output (the
@@ -1315,6 +1368,11 @@ mod tests {
         faults: Vec<Fault>,
         /// The next checks of pending uploads that say yes.
         uploads: usize,
+        /// When the last of those uploads ended, by the fake's clock
+        /// (`now`), and the files it stored, not listed until
+        /// `LISTING_LAG` after that.
+        upload_ended: Option<Duration>,
+        unlisted: Vec<u64>,
         /// Runs take a turn of the runtime, as the CLI's take time: what
         /// goes at once shows in `most_at_once`.
         slow: bool,
@@ -1363,6 +1421,13 @@ mod tests {
             join_path(&self.path(*parent), name)
         }
 
+        /// The fake's clock: the time slept so far.
+        fn now(&self) -> Duration {
+            self.sleeps.iter().sum()
+        }
+
+        /// What O2 lists in a folder (as `ls`, and as the CLI's `rm` looks
+        /// at it): not yet what an upload has just stored.
         fn children(&self, id: u64) -> (Vec<u64>, Vec<u64>) {
             let folders = self
                 .folders
@@ -1370,10 +1435,13 @@ mod tests {
                 .filter(|(_, f)| f.1 == id)
                 .map(|(k, _)| *k)
                 .collect();
+            let listed = self
+                .upload_ended
+                .is_some_and(|ended| self.now() >= ended + LISTING_LAG);
             let files = self
                 .files
                 .iter()
-                .filter(|(_, f)| f.1 == id)
+                .filter(|(k, f)| f.1 == id && (listed || !self.unlisted.contains(k)))
                 .map(|(k, _)| *k)
                 .collect();
             (folders, files)
@@ -1583,7 +1651,8 @@ mod tests {
         }
 
         /// `trash rm folder:<id> -y --json` (`trash-rm.json`,
-        /// `trash-restore-not-found.json`'s not found).
+        /// `trash-restore-not-found.json`'s not found). What went to the
+        /// trash in the folder is deleted for good with it.
         fn purge(&mut self, target: &str) -> (Value, i32) {
             let id = typed(target, "folder");
             if !self.trash.contains(&id) {
@@ -1602,6 +1671,7 @@ mod tests {
                 );
             }
             self.trash.retain(|t| *t != id);
+            self.files.retain(|_, f| f.1 != id);
             (
                 json!({"schema":2,"command":"trash rm","run":"00000000","items":[{"kind":"folder","ids":[id],"name":"x","action":"purged"}],"summary":{"purged":1,"failed":0,"verified":true}}),
                 0,
@@ -1626,6 +1696,13 @@ mod tests {
                 Some(Answer::AddFile(id, name)) => {
                     let folder = typed(&args[1], "folder");
                     self.files.insert(id, (name.into(), folder));
+                }
+                Some(Answer::Upload(id, name, checks)) => {
+                    let folder = typed(&args[1], "folder");
+                    self.files.insert(id, (name.into(), folder));
+                    self.unlisted.push(id);
+                    self.uploads = checks;
+                    self.upload_ended = (checks == 0).then(|| self.now());
                 }
                 None => {}
             }
@@ -1688,7 +1765,16 @@ mod tests {
             let mut o2 = self.0.lock().unwrap();
             let pending = o2.uploads > 0;
             o2.uploads = o2.uploads.saturating_sub(1);
+            // Found pending for the last time: it ends right then.
+            if pending && o2.uploads == 0 {
+                o2.upload_ended = Some(o2.now());
+            }
             pending
+        }
+
+        fn upload_ended_into(&self, _id: u64, _path: &str) -> Option<Duration> {
+            let o2 = self.0.lock().unwrap();
+            o2.upload_ended.map(|ended| o2.now() - ended)
         }
     }
 
@@ -2312,6 +2398,41 @@ mod tests {
             o2.progress.iter().any(|(_, _, note)| note.as_deref()
                 == Some("Esperando a que acaben las subidas a «Viaje»…"))
         );
+    }
+
+    #[test]
+    fn a_listing_behind_an_upload_doesnt_take_the_folder() {
+        // An upload of the queue stores a file in S and ends as S, all
+        // moved, is listed again: no upload is pending, and O2 doesn't list
+        // the file yet (nor does the CLI's `rm`, which looks too).
+        let (fake, plan) = account();
+        fake.fault("ls folder:10 ", 1, Answer::Upload(777, "recién subida.jpg", 0));
+        let finished = run(&fake, &plan, MoveState::default()).unwrap();
+        assert!(finished.ok, "{}", finished.message);
+        {
+            let o2 = fake.o2();
+            // S didn't go on that listing, the file deleted for good with
+            // it: the rest of the time O2 may take was waited, once, S
+            // listed again and the file moved.
+            assert_eq!(o2.files.get(&777).map(|f| f.1), Some(5001));
+            assert_eq!(o2.files.len(), 16, "nothing lost");
+            assert!(!o2.folders.contains_key(&10) && o2.trash.is_empty());
+            assert_eq!(o2.sleeps, [AFTER_UPLOADS]);
+            assert!(o2.progress.iter().any(|(_, _, note)| note.as_deref()
+                == Some("Esperando por si O2 aún no lista lo último subido a «Viaje»…")));
+        }
+        assert_eq!(fake.ran("ls folder:10 ").len(), 4);
+        assert_eq!(fake.ran("rm folder:10 ").len(), 1);
+        assert_eq!(finished.detail.moved, 15);
+        // One that came meanwhile and still runs: waited for, then as long.
+        let (fake, plan) = account();
+        fake.fault("ls folder:10 ", 1, Answer::Upload(777, "recién subida.jpg", 2));
+        let finished = run(&fake, &plan, MoveState::default()).unwrap();
+        assert!(finished.ok, "{}", finished.message);
+        let o2 = fake.o2();
+        assert_eq!(o2.sleeps, [UPLOADS_RECHECK, AFTER_UPLOADS]);
+        assert_eq!(o2.files.get(&777).map(|f| f.1), Some(5001));
+        assert!(!o2.folders.contains_key(&10) && o2.trash.is_empty());
     }
 
     #[test]

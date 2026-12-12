@@ -1060,9 +1060,14 @@ pub type ExistingFiles = HashMap<String, Vec<u64>>;
 /// decomposed (NFD: «a» and the accent) where the same folder uploaded
 /// from elsewhere has them composed (NFC): compared as they are, a folder
 /// went up again as a twin (a real case: 2,377 files in 105 folders).
+/// O2 also drops the characters outside the BMP (emojis) from a name, so a
+/// local `IMG😀.jpg` is listed as `IMG.jpg`: they are left out of the key
+/// too, or such a file never matched its own copy (re-uploaded, and a
+/// resumed split started over). The name is only a hint: the size, and the
+/// SHA-256 where one is known, are what say two files are the same.
 pub fn name_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
-    name.nfc().collect()
+    name.nfc().filter(|c| (*c as u32) <= 0xFFFF).collect()
 }
 
 pub fn existing_files(files: &[RemoteFile]) -> ExistingFiles {
@@ -1081,6 +1086,11 @@ pub(crate) fn already_uploaded(existing: &ExistingFiles, name: &str, size: u64) 
         .is_some_and(|sizes| sizes.contains(&size))
 }
 
+/// Whether the folder has a file of that name, of whatever size.
+fn has_name(existing: &ExistingFiles, name: &str) -> bool {
+    existing.contains_key(&name_key(name))
+}
+
 /// Logical files already in a listing, with their full size. Unlike
 /// `existing_files`, a completed chunked file appears under its logical name
 /// (not its parts), which lets the Photos view skip it before exporting it.
@@ -1094,6 +1104,29 @@ pub fn logical_files_existing(files: &[RemoteFile]) -> ExistingFiles {
             .push(file.size);
     }
     existing
+}
+
+/// The IDs of the file `name` of `size` in a listing, the one
+/// `already_uploaded` found: its own, or those of a chunked file's manifest
+/// and parts.
+pub fn existing_ids(files: &[RemoteFile], name: &str, size: u64) -> Vec<u64> {
+    let key = name_key(name);
+    let mut ids: Vec<u64> = files
+        .iter()
+        .filter(|file| file.size == Some(size) && name_key(&file.name) == key)
+        .map(|file| file.id)
+        .collect();
+    let (logical, _) = group_logical_files(files.to_vec());
+    for file in logical
+        .into_iter()
+        .filter(|file| !file.incomplete && file.size == size && name_key(&file.name) == key)
+    {
+        ids.extend(file.normal_id.into_iter().chain(file.manifest_id));
+        ids.extend(file.parts.iter().map(|part| part.id));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
 }
 
 pub enum UploadOutcome {
@@ -1210,8 +1243,8 @@ async fn sha256_split_file(
 /// A logical file is a normal object, the app's chunk group or a CLI split.
 pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<String>) {
     let mut warnings = Vec::new();
-    let mut old_manifests: HashMap<String, RemoteFile> = HashMap::new();
-    let mut old_parts: HashMap<String, Vec<RemoteFile>> = HashMap::new();
+    let mut old_manifests: HashMap<(String, String), RemoteFile> = HashMap::new();
+    let mut old_parts: HashMap<(String, String), Vec<RemoteFile>> = HashMap::new();
     let mut cli_manifests: HashMap<(String, String), RemoteFile> = HashMap::new();
     let mut cli_candidates: HashMap<(String, String), Vec<(u64, RemoteFile)>> = HashMap::new();
     let mut normals: Vec<RemoteFile> = Vec::new();
@@ -1220,11 +1253,11 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
     for file in files {
         let folder = remote_parent(file.path.as_deref());
         if let Some(base) = file.name.strip_suffix(".o2manifest.json") {
-            old_manifests.insert(base.to_string(), file);
+            old_manifests.insert((folder, base.to_string()), file);
         } else if let Some(base) = file.name.strip_suffix(".o2split.json") {
             cli_manifests.insert((folder, base.to_string()), file);
         } else if let Some((base, _)) = split_part_name(&file.name) {
-            old_parts.entry(base).or_default().push(file);
+            old_parts.entry((folder, base)).or_default().push(file);
         } else if let Some((base, number)) = cli_part_name(&file.name) {
             cli_candidates
                 .entry((folder, base))
@@ -1336,9 +1369,9 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
     }
 
     // The app's own chunks: `name.o2part.001`, … + `name.o2manifest.json`.
-    for (base, mut chunk_files) in old_parts {
+    for ((folder, base), mut chunk_files) in old_parts {
         chunk_files.sort_by(|a, b| a.name.cmp(&b.name));
-        let manifest = old_manifests.remove(&base);
+        let manifest = old_manifests.remove(&(folder, base.clone()));
         let total: u64 = chunk_files.iter().map(|f| f.size.unwrap_or(0)).sum();
         let refs: Vec<PartRef> = chunk_files
             .iter()
@@ -1370,7 +1403,7 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
         });
     }
 
-    for (base, manifest) in old_manifests {
+    for ((_folder, base), manifest) in old_manifests {
         warnings.push(format!(
             "'{base}' tiene manifiesto pero no se han encontrado sus fragmentos."
         ));
@@ -1484,6 +1517,81 @@ fn cli_split_layout_with(
         })
         .collect();
     Ok((part, pieces))
+}
+
+/// The name of a part of `old` once the file is called `new`:
+/// `old.o2part.003` → `new.o2part.003`. None if it isn't a part of `old`.
+pub fn renamed_part(part: &str, old: &str, new: &str) -> Option<String> {
+    let rest = part.strip_prefix(old)?;
+    // `old` + a separator: `movie.mkv.001`, not `movie.mkv2`'s part.
+    rest.starts_with('.').then(|| format!("{new}{rest}"))
+}
+
+/// A manifest's JSON (the app's `.o2manifest.json` or `.o2split.json`) for
+/// the file renamed to `new`: its `name` and the base of its parts' names
+/// change, everything else (sizes, hashes) stays as it was.
+pub fn renamed_manifest(raw: &[u8], new: &str) -> Result<Vec<u8>, String> {
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(raw).map_err(|e| format!("Manifiesto inválido: {e}"))?;
+    let old = manifest
+        .get("name")
+        .and_then(|name| name.as_str())
+        .ok_or("El manifiesto no dice cómo se llama el archivo")?
+        .to_string();
+    if let Some(parts) = manifest.get_mut("parts").and_then(|parts| parts.as_array_mut()) {
+        for part in parts {
+            let name = part
+                .get("name")
+                .and_then(|name| name.as_str())
+                .and_then(|name| renamed_part(name, &old, new))
+                .ok_or("El manifiesto tiene partes que no son de este archivo")?;
+            part["name"] = name.into();
+        }
+    }
+    manifest["name"] = new.into();
+    serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())
+}
+
+/// Upload, as `manifest_name` into `folder_id` (`None`: the root), a copy of
+/// the manifest `manifest_id` for the file renamed to `new`: the parts of a
+/// file in parts are found by the names in its manifest, so renaming the file
+/// without it would leave the file undownloadable. Returns its new ID. The
+/// old one stays until the parts have been renamed.
+pub async fn upload_renamed_manifest(
+    app: &AppHandle,
+    cli_path: &Path,
+    manifest_id: u64,
+    folder_id: Option<u64>,
+    manifest_name: &str,
+    new: &str,
+) -> Result<u64, String> {
+    let temp_root = app_cache_dir(app)?
+        .join("transfers")
+        .join(uuid::Uuid::new_v4().to_string());
+    tokio::fs::create_dir_all(&temp_root)
+        .await
+        .map_err(|e| e.to_string())?;
+    let result = async {
+        let old_path = temp_root.join("manifest.json");
+        cli_download(
+            app,
+            cli_path,
+            &crate::target::file(manifest_id),
+            &old_path,
+            |_, _| {},
+        )
+        .await?;
+        let raw = tokio::fs::read(&old_path).await.map_err(|e| e.to_string())?;
+        let renamed = renamed_manifest(&raw, new)?;
+        let new_path = temp_root.join(manifest_name);
+        tokio::fs::write(&new_path, renamed)
+            .await
+            .map_err(|e| e.to_string())?;
+        cli_upload(app, cli_path, &new_path, folder_id, |_, _| {}).await
+    }
+    .await;
+    let _ = tokio::fs::remove_dir_all(&temp_root).await;
+    result
 }
 
 /// Upload one local file into `folder_id`, chunked if it is larger than
@@ -1655,11 +1763,9 @@ async fn upload_file(
     // O2 had it, with that size (the CLI looked; the app's listing was
     // older): its copy's ID.
     let already_there = uploaded.reason == Some(Reason::Same);
-    let sha256 = match (known_sha256, uploaded.sha256) {
-        (Some(hash), _) => Some(hash.to_string()),
-        // Computed by the CLI as it sent the file: no second read.
-        (None, Some(hash)) => Some(hash),
-        (None, None) => {
+    let sha256 = match sent_sha256(known_sha256, uploaded.sha256) {
+        Some(hash) => Some(hash),
+        None => {
             emit(
                 app,
                 TransferProgress {
@@ -1726,6 +1832,15 @@ async fn upload_file(
     })
 }
 
+/// The SHA-256 the library records for a file the CLI uploaded whole: the
+/// one the CLI computed as it sent the file (no second read), which is of
+/// what went up; without it, the one `known` from the check made when the
+/// file was queued. That one first would record the hash the file had
+/// then, for whatever it has become since.
+fn sent_sha256(known: Option<&str>, sent: Option<String>) -> Option<String> {
+    sent.or_else(|| known.map(str::to_string))
+}
+
 /// Upload a file above the CLI's split threshold with the CLI's own split,
 /// then add `name.o2split.json` with the whole-file and per-part SHA-256.
 /// This keeps the CLI as the only split/join implementation while preserving
@@ -1747,7 +1862,7 @@ async fn upload_cli_split(
     let total_parts = pieces.len() as u64;
     let manifest_name = format!("{name}.o2split.json");
 
-    if existing.contains_key(&manifest_name) {
+    if has_name(existing, &manifest_name) {
         let same = pieces
             .iter()
             .all(|(part_name, _, part_size)| already_uploaded(existing, part_name, *part_size));
@@ -2002,7 +2117,7 @@ async fn upload_chunked(
     let part_size_of = |index: u64| chunk_size.min(total_size - (index - 1) * chunk_size);
     let manifest_name = format!("{name}.o2manifest.json");
 
-    if existing.contains_key(&manifest_name) {
+    if has_name(existing, &manifest_name) {
         let same = (1..=total_parts)
             .all(|index| already_uploaded(existing, &part_name_of(index), part_size_of(index)));
         if !same {
@@ -2323,6 +2438,34 @@ pub fn download_file_name(name: &str) -> String {
     }
 }
 
+/// Whether `dest`, the page's path for a download of `name` into a chosen
+/// folder, still ends in that whole name, made safe (`download_file_name`).
+/// The page joins the name to the folder, and a name with a path separator
+/// (or `..`) joined as it is names a file somewhere else, of which only the
+/// name's last part is left at the end. A plain name can't have left the
+/// folder, so what the page made of it stands (it replaces what Windows
+/// rejects too, before the join).
+pub fn download_keeps_to_folder(dest: &Path, name: &str) -> bool {
+    let plain = !matches!(name, "" | "." | "..") && !name.contains(std::path::is_separator);
+    plain
+        || dest.file_name().and_then(|last| last.to_str())
+            == Some(download_file_name(name).as_str())
+}
+
+/// Whether `dest`, which a download into a chosen folder (one that never
+/// replaces anything) found there, is that download already made: a file of
+/// the size asked for. One put in place by a run that ended before the queue
+/// recorded it (the app closing, a pause) is, and running again must not
+/// fail it for its own file; so is the same file downloaded there before.
+/// Either way nothing is fetched and nothing replaced. With no size to
+/// compare (`None`, or 0 for unknown) it is taken for another file.
+pub fn already_downloaded(dest: &Path, size: Option<u64>) -> bool {
+    let Some(size) = size.filter(|size| *size > 0) else {
+        return false;
+    };
+    std::fs::metadata(dest).is_ok_and(|there| there.is_file() && there.len() == size)
+}
+
 #[cfg(windows)]
 fn windows_safe_file_name(name: &str) -> String {
     /// Leave room for `.o2download` and for the folder part of the path.
@@ -2339,9 +2482,7 @@ fn windows_safe_file_name(name: &str) -> String {
 
     // Windows silently strips these, which can make the name collide with
     // another file or become a reserved device name.
-    safe = safe
-        .trim_end_matches(|character| character == ' ' || character == '.')
-        .to_string();
+    safe = safe.trim_end_matches([' ', '.']).to_string();
     if safe.is_empty() || safe == "." || safe == ".." {
         safe = "_".into();
     }
@@ -2375,9 +2516,7 @@ fn windows_safe_file_name(name: &str) -> String {
         let extension_units = extension.encode_utf16().count();
         let mut truncated = truncate_utf16(stem, MAX_UTF16 - extension_units);
         truncated.push_str(extension);
-        truncated = truncated
-            .trim_end_matches(|character| character == ' ' || character == '.')
-            .to_string();
+        truncated = truncated.trim_end_matches([' ', '.']).to_string();
         safe = if truncated.is_empty() {
             "_".into()
         } else {
@@ -2409,6 +2548,29 @@ pub(crate) fn partial_path(dest: &Path) -> PathBuf {
     let mut name = dest.file_name().unwrap_or_default().to_os_string();
     name.push(".o2download");
     dest.with_file_name(name)
+}
+
+/// Whether `id` is a job's ID as the app makes them (a UUID, or the page's
+/// `t-<time>-<random>` where it can't make one): letters, digits, `-` and
+/// `_`, so wherever it names a folder (`transfers/<id>`) it is one plain
+/// name, and never another folder's path.
+pub fn plain_job_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// Where a download keeps its manifest while it runs: `transfers/<id>` in
+/// the app's cache, removed with all in it when the download ends. The ID
+/// is its job's, which the page (or queue.json) hands in: one that isn't a
+/// plain name is refused, since it would name another folder to remove.
+fn download_temp_root(app: &AppHandle, transfer_id: &str) -> Result<PathBuf, String> {
+    if !plain_job_id(transfer_id) {
+        return Err("El identificador de la transferencia no es válido.".into());
+    }
+    Ok(app_cache_dir(app)?.join("transfers").join(transfer_id))
 }
 
 /// Put a finished download in place. The save dialog has already asked
@@ -2463,7 +2625,7 @@ pub async fn download_chunked(
             message: "Preparando descarga…".into(),
         },
     );
-    let temp_root = app_cache_dir(app)?.join("transfers").join(transfer_id);
+    let temp_root = download_temp_root(app, transfer_id)?;
     tokio::fs::create_dir_all(&temp_root)
         .await
         .map_err(|e| e.to_string())?;
@@ -2782,7 +2944,7 @@ pub async fn download_cli_split(
         },
     );
 
-    let temp_root = app_cache_dir(app)?.join("transfers").join(transfer_id);
+    let temp_root = download_temp_root(app, transfer_id)?;
     let partial = partial_path(dest);
     let _ = tokio::fs::remove_file(&partial).await;
     let mut verified = false;
@@ -2825,7 +2987,7 @@ pub async fn download_cli_split(
                     manifest.format
                 ));
             }
-            if manifest.name != name {
+            if name_key(&manifest.name) != name_key(name) {
                 return Err(format!(
                     "El manifiesto es de '{}', no de '{name}'",
                     manifest.name
@@ -4046,6 +4208,21 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn records_the_hash_of_what_the_cli_sent() {
+        // The file changed after it was queued: the CLI's hash is of what
+        // is in O2 now, the one from the queue of what it was.
+        assert_eq!(
+            sent_sha256(Some("queued"), Some("sent".into())).as_deref(),
+            Some("sent")
+        );
+        assert_eq!(sent_sha256(None, Some("sent".into())).as_deref(), Some("sent"));
+        // The CLI said none (the file was there already): the known one.
+        assert_eq!(sent_sha256(Some("queued"), None).as_deref(), Some("queued"));
+        // Neither: the file is read once more.
+        assert_eq!(sent_sha256(None, None), None);
+    }
+
     #[tokio::test]
     async fn hashing_reports_the_bytes_read() {
         let path = std::env::temp_dir().join(format!("o2-hash-progress-{}", std::process::id()));
@@ -4286,6 +4463,34 @@ mod tests {
     }
 
     #[test]
+    fn does_not_group_old_parts_across_folders() {
+        // A listing of the whole account: the same name in two folders.
+        let files = vec![
+            file_at(1, "movie.mkv.o2part.001", 100, "/A/movie.mkv.o2part.001"),
+            file_at(2, "movie.mkv.o2part.002", 50, "/A/movie.mkv.o2part.002"),
+            file_at(3, "movie.mkv.o2manifest.json", 200, "/A/movie.mkv.o2manifest.json"),
+            file_at(4, "movie.mkv.o2part.001", 70, "/B/movie.mkv.o2part.001"),
+            file_at(5, "movie.mkv.o2manifest.json", 200, "/B/movie.mkv.o2manifest.json"),
+        ];
+        let (logical, warnings) = group_logical_files(files);
+        assert!(warnings.is_empty());
+        // Each with its own parts and its own manifest.
+        let mut seen: Vec<(u64, Option<u64>, Vec<u64>)> = logical
+            .iter()
+            .map(|file| {
+                let parts = file.parts.iter().map(|part| part.id).collect();
+                (file.size, file.manifest_id, parts)
+            })
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            [(70, Some(5), vec![4]), (150, Some(3), vec![1, 2])]
+        );
+        assert!(logical.iter().all(|file| file.name == "movie.mkv"));
+    }
+
+    #[test]
     fn recognises_a_cli_split_as_existing_for_photos_and_library() {
         let existing = logical_files_existing(&[
             file(1, "movie.mkv.001", 100),
@@ -4339,6 +4544,90 @@ mod tests {
         assert!(!already_uploaded(&existing, "cancio\u{301}n.mp3", 11));
         let logical = logical_files_existing(&[file(2, "Ca\u{301}diz.jpg", 5)]);
         assert!(already_uploaded(&logical, "C\u{e1}diz.jpg", 5));
+    }
+
+    #[test]
+    fn finds_the_ids_of_the_file_already_there() {
+        let files = [
+            file(1, "a.jpg", 10),
+            file(2, "a.jpg", 20),
+            file(3, "movie.mkv.o2part.001", 100),
+            file(4, "movie.mkv.o2part.002", 50),
+            file(5, "movie.mkv.o2manifest.json", 200),
+            file(6, "broken.mkv.o2part.001", 10),
+        ];
+        assert_eq!(existing_ids(&files, "a.jpg", 10), [1]);
+        assert!(existing_ids(&files, "a.jpg", 30).is_empty());
+        assert_eq!(existing_ids(&files, "movie.mkv", 150), [3, 4, 5]);
+        assert!(existing_ids(&files, "broken.mkv", 10).is_empty());
+    }
+
+    #[test]
+    fn a_manifest_is_found_however_its_accents_are_encoded() {
+        // The manifest of a file in parts, as O2 lists it, and the name a
+        // disk from macOS gives the same file: there already, not sent
+        // (and hashed) again.
+        let existing = existing_files(&[file(1, "canci\u{f3}n.mkv.o2split.json", 200)]);
+        assert!(has_name(&existing, "cancio\u{301}n.mkv.o2split.json"));
+        assert!(has_name(&existing, "canci\u{f3}n.mkv.o2split.json"));
+        assert!(!has_name(&existing, "cancio\u{301}n.mkv.o2manifest.json"));
+    }
+
+    #[test]
+    fn parts_follow_their_file_when_it_is_renamed() {
+        assert_eq!(
+            renamed_part("old.mkv.o2part.003", "old.mkv", "new.mkv").as_deref(),
+            Some("new.mkv.o2part.003")
+        );
+        assert_eq!(renamed_part("old.mkv.001", "old.mkv", "new").as_deref(), Some("new.001"));
+        // Another file's part, or one that only starts the same.
+        assert_eq!(renamed_part("other.mkv.001", "old.mkv", "new.mkv"), None);
+        assert_eq!(renamed_part("old.mkv2.001", "old.mkv", "new.mkv"), None);
+    }
+
+    #[test]
+    fn a_renamed_manifest_keeps_everything_but_the_names() {
+        let raw = br#"{"format":"o2cloud-cli-split","version":1,"name":"old.mkv","size":30,"sha256":"aa","part_size":20,"parts":[{"name":"old.mkv.001","size":20,"sha256":"bb"},{"name":"old.mkv.002","size":10,"sha256":"cc"}],"created_at":null}"#;
+        let renamed = renamed_manifest(raw, "new.mkv").unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&renamed).unwrap();
+        assert_eq!(manifest["name"], "new.mkv");
+        assert_eq!(manifest["parts"][0]["name"], "new.mkv.001");
+        assert_eq!(manifest["parts"][1]["name"], "new.mkv.002");
+        assert_eq!(manifest["size"], 30);
+        assert_eq!(manifest["sha256"], "aa");
+        assert_eq!(manifest["parts"][1]["sha256"], "cc");
+        assert_eq!(manifest["part_size"], 20);
+        // The app's own format too, and the result still reads as one.
+        let raw = br#"{"format":"o2cloud-chunked","version":1,"name":"a.bin","size":3,"sha256":"aa","chunk_size":2,"parts":[{"name":"a.bin.o2part.001","size":2},{"name":"a.bin.o2part.002","size":1}]}"#;
+        let renamed = renamed_manifest(raw, "b.bin").unwrap();
+        let manifest: crate::types::ChunkManifest = serde_json::from_slice(&renamed).unwrap();
+        assert_eq!(manifest.name, "b.bin");
+        assert_eq!(manifest.parts[1].name, "b.bin.o2part.002");
+        // A part that isn't the file's, or no name: nothing is made up.
+        let odd = br#"{"name":"a.bin","parts":[{"name":"x.001","size":1}]}"#;
+        assert!(renamed_manifest(odd, "b.bin").is_err());
+        assert!(renamed_manifest(br#"{"parts":[]}"#, "b.bin").is_err());
+        assert!(renamed_manifest(b"no", "b.bin").is_err());
+    }
+
+    #[test]
+    fn names_match_without_the_characters_o2_drops() {
+        // O2 lists `IMG_0001😀.jpg` as `IMG_0001.jpg`; the local name must
+        // still find its copy, whole or in parts.
+        let local = "IMG_0001\u{1F600}.jpg";
+        assert_eq!(name_key(local), "IMG_0001.jpg");
+        let existing = existing_files(&[
+            file(1, "IMG_0001.jpg", 10),
+            file(2, "IMG_0001.jpg.o2split.json", 5),
+            file(3, "IMG_0001.jpg.001", 7),
+        ]);
+        assert!(already_uploaded(&existing, local, 10));
+        // The size still has to agree.
+        assert!(!already_uploaded(&existing, local, 11));
+        assert!(existing.contains_key(&name_key(&format!("{local}.o2split.json"))));
+        assert!(already_uploaded(&existing, &format!("{local}.001"), 7));
+        // Non-BMP letters that are not emoji go too; BMP ones stay.
+        assert_eq!(name_key("a\u{1D400}b\u{2764}.png"), "ab\u{2764}.png");
     }
 
     #[test]
@@ -4406,11 +4695,68 @@ mod tests {
     }
 
     #[test]
+    fn a_job_id_is_one_plain_name() {
+        // As the page and the backend make them, and as queue.json has
+        // kept them since the queue is saved.
+        assert!(plain_job_id("3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b"));
+        assert!(plain_job_id("t-1765432100000-k3j5x9abc"));
+        assert!(plain_job_id(&uuid::Uuid::new_v4().to_string()));
+        // Not what would name another folder under `transfers/`, or none.
+        for id in [
+            "", ".", "..", "../x", "a/b", "a\\b", "/tmp/x", "C:x", "a b", "a\0b", "ñ",
+        ] {
+            assert!(!plain_job_id(id), "{id:?}");
+        }
+        assert!(!plain_job_id(&"a".repeat(65)));
+    }
+
+    #[test]
     fn download_names_never_escape_the_destination_folder() {
         assert_eq!(download_file_name("../escape.txt"), ".._escape.txt");
         assert_eq!(download_file_name("a/b.txt"), "a_b.txt");
         assert_eq!(download_file_name(".."), "_");
         assert_eq!(download_file_name(""), "_");
+    }
+
+    #[test]
+    fn a_download_into_a_folder_carries_its_whole_name() {
+        let keeps = |dest: &str, name: &str| download_keeps_to_folder(Path::new(dest), name);
+        // A plain name, as the page joined it (or made it safe for Windows).
+        assert!(keeps("/d/Descargas/foto.jpg", "foto.jpg"));
+        assert!(keeps("/d/Descargas/a_b.txt", "a:b.txt"));
+        // One with a separator, made safe before the join.
+        assert!(keeps("/d/Descargas/.._.._escape.txt", "../../escape.txt"));
+        assert!(keeps("/d/Descargas/a_b.txt", "a/b.txt"));
+        assert!(keeps("/d/Descargas/_", ".."));
+        // Joined as it was (1.2.0's page on macOS and Linux): the path has
+        // left the folder, with only the name's last part at its end.
+        assert!(!keeps("/d/escape.txt", "../../escape.txt"));
+        assert!(!keeps("/d/Descargas/a/b.txt", "a/b.txt"));
+        assert!(!keeps("/d", ".."));
+        assert!(!keeps("/d/Descargas", ""));
+        assert!(!keeps("/etc/passwd", "/etc/passwd"));
+    }
+
+    #[test]
+    fn a_download_already_in_its_folder_is_not_another_file() {
+        let dir = std::env::temp_dir().join(format!("o2-there-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("carpeta")).unwrap();
+        let dest = dir.join("a.bin");
+        // Nothing there yet.
+        assert!(!already_downloaded(&dest, Some(6)));
+        // Put in place by a run that wasn't recorded: the file, whole.
+        std::fs::write(&dest, b"123456").unwrap();
+        assert!(already_downloaded(&dest, Some(6)));
+        // Another file of that name, or no size to tell: «ya existe».
+        assert!(!already_downloaded(&dest, Some(7)));
+        assert!(!already_downloaded(&dest, Some(0)));
+        assert!(!already_downloaded(&dest, None));
+        // A folder of that name is never it.
+        let folder = dir.join("carpeta");
+        let size = std::fs::metadata(&folder).unwrap().len();
+        assert!(!already_downloaded(&folder, Some(size)));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(windows)]

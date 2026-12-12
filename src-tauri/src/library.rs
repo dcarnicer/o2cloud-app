@@ -59,13 +59,18 @@ pub struct LibraryEntry {
     pub copies: Vec<LibraryCopy>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LibrarySnapshot {
     pub version: u32,
     pub device_id: String,
     pub created_at: i64,
     #[serde(default)]
     pub entries: Vec<LibraryEntry>,
+    /// Files in O2 known to come from Photos though no entry says so (one
+    /// that was skipped for being there already, or sent without a hash).
+    /// Added after 1.2.0, which ignores it: the version stays 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub photos_ids: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,6 +158,38 @@ struct StoredLibrary {
     last_sync: Option<i64>,
     #[serde(default)]
     pending_snapshot: bool,
+    #[serde(default)]
+    photos_own: Vec<u64>,
+    #[serde(default)]
+    photos_shared: Vec<u64>,
+    /// The phone of the account it is (see `UploadLibrary::phone`); a file
+    /// from before it says none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phone: Option<String>,
+}
+
+/// IDs of files in O2 known to come from Photos, independent of the entries
+/// by SHA-256 (there is none for a file skipped for being there already, or
+/// one sent without a hash, nor after «Olvidar biblioteca»).
+#[derive(Debug, Default)]
+struct PhotosIds {
+    /// Marked by this device: in each snapshot it publishes.
+    own: HashSet<u64>,
+    /// Those of other devices' snapshots.
+    shared: HashSet<u64>,
+}
+
+/// What of a library no snapshot of its device has yet (`pending_snapshot`
+/// says there is some). Not saved: a library read with a snapshot pending
+/// needs a whole one.
+#[derive(Debug, Default)]
+struct Unpublished {
+    /// What `add_uploads` added since the last snapshot was made, in order:
+    /// a snapshot of these alone (a delta) is enough, unless `all`.
+    uploads: Vec<NewUpload>,
+    /// More than those: a snapshot failed to go up, or the app closed
+    /// before one did. The next has to be this device's whole one.
+    all: bool,
 }
 
 pub struct UploadLibrary {
@@ -165,8 +202,17 @@ pub struct UploadLibrary {
     folder_id: Option<u64>,
     last_sync: Option<i64>,
     pending_snapshot: bool,
+    unpublished: Unpublished,
+    photos: PhotosIds,
     /// The service whose account this library is (its file says it too).
     service: Service,
+    /// The phone of the account, when known: two accounts can be of one
+    /// service, and each has its own file (`library_file_of`), so one's
+    /// hashes, copies and snapshot folder are never used nor published in
+    /// the other. None: a library from before this field, which takes the
+    /// phone of the first session of its service (`adopt_phone`) so a
+    /// single-account user keeps their library.
+    phone: Option<String>,
 }
 
 /// Where the library of `service`'s account is kept: O2 Cloud's in
@@ -181,20 +227,78 @@ pub fn library_file(service: Service) -> String {
     }
 }
 
+/// Where the library of `service`'s account of `phone` is kept when
+/// `library_file(service)` is another phone's: beside it, by phone.
+pub fn library_file_of(service: Service, phone: &str) -> String {
+    let digits: String = phone.chars().filter(char::is_ascii_alphanumeric).collect();
+    match service {
+        Service::O2 => format!("library-o2-{digits}.json"),
+        other => format!("library-{}-{digits}.json", other.id()),
+    }
+}
+
 impl UploadLibrary {
-    /// The library of `service`'s account.
+    /// The library of `service`'s account (whichever phone its file says).
     pub fn load(app: &AppHandle, service: Service) -> Self {
-        let name = library_file(service);
-        let path = app
-            .path()
-            .app_config_dir()
-            .map(|dir| dir.join(&name))
-            .unwrap_or_else(|_| std::env::temp_dir().join(format!("o2cloud-{name}")));
-        Self::load_from(path, service)
+        Self::load_for(app, service, None)
+    }
+
+    /// The library of `service`'s account of `phone` (None: not known): the
+    /// service's own file when it is that phone's, or nobody's yet (then it
+    /// becomes `phone`'s); another phone's file is left alone, and this
+    /// phone's has its own.
+    pub fn load_for(app: &AppHandle, service: Service, phone: Option<&str>) -> Self {
+        let dir = app.path().app_config_dir().ok();
+        let place = |name: String| {
+            dir.as_ref()
+                .map(|dir| dir.join(&name))
+                .unwrap_or_else(|| std::env::temp_dir().join(format!("o2cloud-{name}")))
+        };
+        let base = Self::load_from(place(library_file(service)), service);
+        match phone {
+            Some(phone) if !base.is_for(service, Some(phone)) => Self::load_from_for(
+                place(library_file_of(service, phone)),
+                service,
+                Some(phone.to_string()),
+            ),
+            _ => {
+                let mut base = base;
+                base.adopt_phone(phone);
+                base
+            }
+        }
+    }
+
+    /// Whether this library can be `service`'s account's of `phone`: the
+    /// service the same, and the phones not two known, different ones.
+    pub fn is_for(&self, service: Service, phone: Option<&str>) -> bool {
+        self.service == service && crate::queue::phones_fit(self.phone.as_deref(), phone)
+    }
+
+    /// The phone of the account, when known.
+    #[cfg(test)]
+    pub fn phone(&self) -> Option<&str> {
+        self.phone.as_deref()
+    }
+
+    /// A library of no phone yet is the account of the session's: it keeps
+    /// it from now on. Saved when that changes anything.
+    pub fn adopt_phone(&mut self, phone: Option<&str>) {
+        if self.phone.is_none()
+            && let Some(phone) = phone
+        {
+            self.phone = Some(phone.to_string());
+            let _ = self.save();
+        }
     }
 
     /// The library of `service`'s account kept at `path`.
     pub fn load_from(path: PathBuf, service: Service) -> Self {
+        Self::load_from_for(path, service, None)
+    }
+
+    /// `load_from`, for the account of `phone` when its file says none.
+    pub fn load_from_for(path: PathBuf, service: Service, phone: Option<String>) -> Self {
         let stored: StoredLibrary = std::fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
@@ -217,7 +321,16 @@ impl UploadLibrary {
             folder_id: stored.folder_id,
             last_sync: stored.last_sync,
             pending_snapshot: stored.pending_snapshot,
+            unpublished: Unpublished {
+                uploads: Vec::new(),
+                all: stored.pending_snapshot,
+            },
+            photos: PhotosIds {
+                own: stored.photos_own.into_iter().collect(),
+                shared: stored.photos_shared.into_iter().collect(),
+            },
             service,
+            phone: stored.phone.or(phone),
         };
         library.rebuild_indexes();
         library
@@ -226,6 +339,12 @@ impl UploadLibrary {
     /// The service whose account this library is.
     pub fn service(&self) -> Service {
         self.service
+    }
+
+    #[cfg(test)]
+    fn with_device(mut self, device_id: &str) -> Self {
+        self.device_id = device_id.into();
+        self
     }
 
     pub fn device_id(&self) -> &str {
@@ -252,12 +371,34 @@ impl UploadLibrary {
         self.pending_snapshot
     }
 
+    /// A snapshot failed to go up, or is left for a later sync to publish:
+    /// the next one is this device's whole.
     pub fn mark_snapshot_pending(&mut self) {
         self.pending_snapshot = true;
+        self.unpublished.all = true;
     }
 
-    pub fn mark_snapshot_done(&mut self) {
-        self.pending_snapshot = false;
+    /// The uploads added since this device's last snapshot as a snapshot of
+    /// their own (a delta), if they are all there is to publish; and how
+    /// many they are, for `mark_snapshot_done` once a snapshot made now
+    /// (that one, or the whole `own_snapshot`) has gone up.
+    pub fn unpublished(&self) -> (Option<LibrarySnapshot>, usize) {
+        let waiting = &self.unpublished;
+        let delta = (!waiting.all).then(|| self.snapshot_from_uploads(&waiting.uploads));
+        (delta, waiting.uploads.len())
+    }
+
+    /// A snapshot went up with the first `uploads` of those that waited
+    /// when it was made (`unpublished`); `whole`, with everything else of
+    /// this device too. What `add_uploads` added while it went up still
+    /// waits for the next one.
+    pub fn mark_snapshot_done(&mut self, uploads: usize, whole: bool) {
+        let waiting = &mut self.unpublished;
+        waiting.uploads.drain(..uploads.min(waiting.uploads.len()));
+        if whole {
+            waiting.all = false;
+        }
+        self.pending_snapshot = waiting.all || !waiting.uploads.is_empty();
     }
 
     /// Drop every hash and snapshot reference. The device ID is kept so this
@@ -269,6 +410,10 @@ impl UploadLibrary {
         self.folder_id = None;
         self.last_sync = None;
         self.pending_snapshot = false;
+        self.unpublished = Unpublished::default();
+        // What this device marked stays (it is not a hash, and is in the
+        // snapshots it published); the others' come back with theirs.
+        self.photos.shared.clear();
     }
 
     pub fn snapshots(&self) -> &HashMap<String, SnapshotState> {
@@ -301,7 +446,7 @@ impl UploadLibrary {
     /// device sharing the library): their IDs, and the names of those
     /// recorded without one. Cámara shows them with what the phone syncs.
     pub fn photos_in_root(&self) -> (HashSet<u64>, HashSet<String>) {
-        let mut ids = HashSet::new();
+        let mut ids: HashSet<u64> = self.photos.own.union(&self.photos.shared).copied().collect();
         let mut names = HashSet::new();
         for entry in self.entries.values() {
             if !entry.sources.iter().any(|source| source.source == "photos") {
@@ -359,7 +504,9 @@ impl UploadLibrary {
     }
 
     /// Add the files a batch just uploaded and rebuild the lookup indexes.
+    /// They wait for this device's next snapshot (`unpublished`).
     pub fn add_uploads(&mut self, uploads: Vec<NewUpload>) {
+        self.unpublished.uploads.extend(uploads.iter().cloned());
         for upload in uploads {
             let entry = self
                 .entries
@@ -406,10 +553,25 @@ impl UploadLibrary {
         self.rebuild_indexes();
     }
 
+    /// Mark files in O2 (their IDs) as coming from Photos, for what is
+    /// skipped as already there: no hash to record them by. They wait for
+    /// this device's next snapshot, like the uploads.
+    pub fn add_photos_ids(&mut self, ids: Vec<u64>) {
+        let before = self.photos.own.len();
+        self.photos.own.extend(ids);
+        if self.photos.own.len() != before {
+            self.pending_snapshot = true;
+            self.unpublished.all = true;
+        }
+    }
+
     /// Merge a snapshot downloaded from O2. Returns true when something was
     /// new, so the caller can decide whether to save the local state.
     pub fn merge_snapshot(&mut self, snapshot: LibrarySnapshot) -> bool {
         let mut changed = false;
+        for id in snapshot.photos_ids {
+            changed |= self.photos.shared.insert(id);
+        }
         for entry in snapshot.entries {
             if entry.sha256.trim().is_empty() {
                 continue;
@@ -472,6 +634,9 @@ impl UploadLibrary {
         remote_ids: &HashSet<u64>,
         remote_paths: &HashSet<String>,
     ) -> bool {
+        let before_photos = self.photos.own.len() + self.photos.shared.len();
+        self.photos.own.retain(|id| remote_ids.contains(id));
+        self.photos.shared.retain(|id| remote_ids.contains(id));
         let before_entries = self.entries.len();
         let before_copies: usize = self.entries.values().map(|entry| entry.copies.len()).sum();
         self.entries.retain(|_, entry| {
@@ -488,11 +653,20 @@ impl UploadLibrary {
             !entry.copies.is_empty()
         });
         let after_copies: usize = self.entries.values().map(|entry| entry.copies.len()).sum();
-        let changed = before_entries != self.entries.len() || before_copies != after_copies;
+        let changed = before_entries != self.entries.len()
+            || before_copies != after_copies
+            || before_photos != self.photos.own.len() + self.photos.shared.len();
         if changed {
             self.rebuild_indexes();
         }
         changed
+    }
+
+    /// What this device marked as from Photos, in every snapshot it makes.
+    fn own_photos_ids(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self.photos.own.iter().copied().collect();
+        ids.sort_unstable();
+        ids
     }
 
     /// The snapshot this device owns: entries with at least one copy made here.
@@ -513,6 +687,7 @@ impl UploadLibrary {
             device_id: self.device_id.clone(),
             created_at: now_ms(),
             entries,
+            photos_ids: self.own_photos_ids(),
         }
     }
 
@@ -569,6 +744,7 @@ impl UploadLibrary {
             device_id: self.device_id.clone(),
             created_at: now_ms(),
             entries: entries.into_values().collect(),
+            photos_ids: self.own_photos_ids(),
         }
     }
 
@@ -581,6 +757,9 @@ impl UploadLibrary {
             folder_id: self.folder_id,
             last_sync: self.last_sync,
             pending_snapshot: self.pending_snapshot,
+            photos_own: self.photos.own.iter().copied().collect(),
+            photos_shared: self.photos.shared.iter().copied().collect(),
+            phone: self.phone.clone(),
         };
         let raw = serde_json::to_vec_pretty(&stored).map_err(|error| error.to_string())?;
         if let Some(parent) = self.path.parent() {
@@ -670,11 +849,14 @@ pub async fn list_snapshots(
         .collect())
 }
 
+/// Download the snapshot `file` and read it: none for one that came but
+/// isn't a snapshot this app reads (`read_snapshot`), which a sync passes
+/// over. An error only when it couldn't be downloaded.
 pub async fn download_snapshot(
     app: &AppHandle,
     cli_path: &Path,
     file: &RemoteFile,
-) -> Result<LibrarySnapshot, String> {
+) -> Result<Option<LibrarySnapshot>, String> {
     let directory = transfer::app_cache_dir(app)?.join("library");
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let destination = directory.join(safe_component(&file.name));
@@ -688,17 +870,16 @@ pub async fn download_snapshot(
     ];
     // Its error, if it failed (`SESSION_EXPIRED` for an ended session).
     cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args).await?;
-    let raw = std::fs::read_to_string(&destination)
-        .map_err(|error| format!("No se puede leer la biblioteca descargada: {error}"))?;
-    let snapshot: LibrarySnapshot = serde_json::from_str(&raw)
-        .map_err(|error| format!("Biblioteca con formato inválido: {error}"))?;
-    if snapshot.version != SNAPSHOT_VERSION {
-        return Err(format!(
-            "La biblioteca usa una versión no compatible ({}).",
-            snapshot.version
-        ));
-    }
-    Ok(snapshot)
+    Ok(std::fs::read_to_string(&destination)
+        .ok()
+        .and_then(|raw| read_snapshot(&raw)))
+}
+
+/// A downloaded snapshot, if it is one: not a corrupt file, nor a snapshot
+/// of a version this app doesn't know.
+fn read_snapshot(raw: &str) -> Option<LibrarySnapshot> {
+    let snapshot: LibrarySnapshot = serde_json::from_str(raw).ok()?;
+    (snapshot.version == SNAPSHOT_VERSION).then_some(snapshot)
 }
 
 /// Upload a snapshot to the library folder. Returns its remote name and ID
@@ -812,6 +993,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_each_phones_library_apart_within_a_service() {
+        assert_eq!(library_file_of(Service::O2, "+34 600000002"), "library-o2-34600000002.json");
+        assert_eq!(
+            library_file_of(Service::Movistar, "600000002"),
+            "library-movistar-600000002.json"
+        );
+    }
+
+    #[test]
+    fn a_library_is_for_the_phone_it_took_and_any_when_it_has_none() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-phone-lib-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("library.json");
+        // A library from before the phone: it reads, with none.
+        std::fs::write(&path, r#"{"version":1,"device_id":"d","entries":[]}"#).unwrap();
+        let mut library = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert_eq!(library.phone(), None);
+        assert!(library.is_for(Service::O2, Some("600000001")));
+        assert!(library.is_for(Service::O2, None));
+        assert!(!library.is_for(Service::Movistar, None));
+        // It takes the first phone it sees, and keeps it in its file.
+        library.adopt_phone(Some("600000001"));
+        assert_eq!(library.phone(), Some("600000001"));
+        library.adopt_phone(Some("600000002"));
+        assert_eq!(library.phone(), Some("600000001"));
+        assert!(library.is_for(Service::O2, Some("600000001")));
+        assert!(!library.is_for(Service::O2, Some("600000002")));
+        assert!(library.is_for(Service::O2, None));
+        let again = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert_eq!(again.phone(), Some("600000001"));
+        // One of no phone, loaded for one, is that phone's.
+        let other = dir.join("library-o2-600000002.json");
+        let fresh = UploadLibrary::load_from_for(other, Service::O2, Some("600000002".into()));
+        assert_eq!(fresh.phone(), Some("600000002"));
+        assert!(!fresh.is_for(Service::O2, Some("600000001")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn keeps_each_services_library_apart() {
         // O2 Cloud's where it always was; Movistar Cloud's beside it.
         assert_eq!(library_file(Service::O2), "library.json");
@@ -886,7 +1106,10 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         let mut from_file = entry("c", "DSC_1.JPG", None, "/", 3);
         from_file.sources[0].source = "file".into();
@@ -906,6 +1129,64 @@ mod tests {
         assert_eq!(names, HashSet::from(["IMG_0003.MOV".to_string()]));
     }
 
+    fn photos_library(device: &str) -> UploadLibrary {
+        UploadLibrary::load_from(
+            std::env::temp_dir().join(format!("o2cloud-library-test-{}.json", uuid::Uuid::new_v4())),
+            Service::O2,
+        )
+        .with_device(device)
+    }
+
+    #[test]
+    fn a_file_marked_as_from_photos_is_in_camera_without_an_entry() {
+        let mut library = photos_library("device-a");
+        library.add_photos_ids(vec![7, 8]);
+        assert!(library.pending_snapshot());
+        assert_eq!(library.photos_in_root().0, HashSet::from([7, 8]));
+        // It is published with the device's snapshots, and a later device
+        // that merges it has it too.
+        let snapshot = library.own_snapshot();
+        assert_eq!(snapshot.photos_ids, [7, 8]);
+        let mut other = photos_library("device-b");
+        assert!(other.merge_snapshot(snapshot));
+        assert_eq!(other.photos_in_root().0, HashSet::from([7, 8]));
+        // Gone from O2: no longer known.
+        assert!(other.prune_missing(&HashSet::from([7]), &HashSet::new()));
+        assert_eq!(other.photos_in_root().0, HashSet::from([7]));
+        // «Olvidar biblioteca» keeps what this device marked.
+        library.forget();
+        assert_eq!(library.photos_in_root().0, HashSet::from([7, 8]));
+    }
+
+    #[test]
+    fn the_photos_marks_are_read_from_a_file_and_a_snapshot_without_them() {
+        // The shape up to 1.2.0.
+        let raw = r#"{"version":1,"device_id":"device-a","created_at":1,"entries":[]}"#;
+        assert!(read_snapshot(raw).unwrap().photos_ids.is_empty());
+        let path = std::env::temp_dir().join(format!("o2cloud-library-test-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&path, r#"{"version":1,"device_id":"device-a","entries":[]}"#).unwrap();
+        let mut library = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert!(library.photos_in_root().0.is_empty());
+        // A snapshot without the marks doesn't write the field, and one with
+        // it is read by a reader that doesn't know it (1.2.0's shape).
+        assert!(!serde_json::to_string(&library.own_snapshot()).unwrap().contains("photos_ids"));
+        library.add_photos_ids(vec![5]);
+        library.save().unwrap();
+        let reopened = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert_eq!(reopened.photos_in_root().0, HashSet::from([5]));
+        #[derive(Deserialize)]
+        struct Of120 {
+            version: u32,
+            #[serde(default)]
+            entries: Vec<LibraryEntry>,
+        }
+        let json = serde_json::to_string(&library.own_snapshot()).unwrap();
+        assert!(json.contains("photos_ids"));
+        let old: Of120 = serde_json::from_str(&json).unwrap();
+        assert_eq!((old.version, old.entries.len()), (1, 0));
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn finds_entries_by_size() {
         let mut library = UploadLibrary {
@@ -917,7 +1198,10 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library
             .entries
@@ -946,7 +1230,10 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         let first = entry("abc", "IMG_1.MOV", Some(123), "/A", 1);
         let mut second = entry("abc", "IMG_1.MOV", Some(123), "/B", 2);
@@ -956,6 +1243,7 @@ mod tests {
             device_id: "device-a".into(),
             created_at: 1,
             entries: vec![first, second],
+            photos_ids: Vec::new(),
         });
         let merged = library.entries.get("abc").unwrap();
         assert_eq!(merged.copies.len(), 2);
@@ -971,6 +1259,17 @@ mod tests {
     }
 
     #[test]
+    fn reads_only_the_snapshots_it_knows() {
+        let raw = r#"{"version":1,"device_id":"device-a","created_at":1,"entries":[]}"#;
+        assert_eq!(read_snapshot(raw).unwrap().device_id, "device-a");
+        // Cut short, or not a snapshot at all.
+        assert!(read_snapshot(&raw[..20]).is_none());
+        assert!(read_snapshot("<html>").is_none());
+        // Of a later version of the app.
+        assert!(read_snapshot(&raw.replace(r#""version":1"#, r#""version":2"#)).is_none());
+    }
+
+    #[test]
     fn forgetting_clears_hashes_snapshots_and_sync_state() {
         let mut library = UploadLibrary {
             path: PathBuf::from("/tmp/o2cloud-library-test.json"),
@@ -981,13 +1280,17 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library.merge_snapshot(LibrarySnapshot {
             version: SNAPSHOT_VERSION,
             device_id: "device-a".into(),
             created_at: 1,
             entries: vec![entry("abc", "IMG_1.MOV", Some(123), "/A", 1)],
+            photos_ids: Vec::new(),
         });
         library.remember_snapshot(
             "library-device-a-1.json".into(),
@@ -1020,7 +1323,10 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
 
         let snapshot = library.snapshot_from_uploads(&[NewUpload {
@@ -1045,6 +1351,96 @@ mod tests {
         assert_eq!(entry.sources[0].source, "photos");
     }
 
+    fn upload(hash: &str, id: u64) -> NewUpload {
+        NewUpload {
+            sha256: hash.into(),
+            size: 10,
+            name: format!("{hash}.jpg"),
+            captured_at: None,
+            source: "file".into(),
+            folder_id: Some(7),
+            folder_path: "/A".into(),
+            remote_id: Some(id),
+            remote_name: format!("{hash}.jpg"),
+        }
+    }
+
+    /// The hashes in a snapshot, in order.
+    fn hashes(snapshot: &LibrarySnapshot) -> Vec<&str> {
+        let mut hashes: Vec<&str> = snapshot.entries.iter().map(|e| e.sha256.as_str()).collect();
+        hashes.sort_unstable();
+        hashes
+    }
+
+    #[test]
+    fn uploads_recorded_while_a_snapshot_goes_up_wait_for_the_next() {
+        let mut library = UploadLibrary {
+            path: PathBuf::from("/tmp/o2cloud-library-test.json"),
+            device_id: "device-b".into(),
+            entries: HashMap::new(),
+            fingerprints: HashMap::new(),
+            snapshots: HashMap::new(),
+            folder_id: None,
+            last_sync: None,
+            pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
+            service: Service::O2,
+            phone: None,
+        };
+        // Two uploads end before the first's snapshot is made: they are in
+        // the library at once, and one delta carries both.
+        library.add_uploads(vec![upload("aa", 1)]);
+        library.add_uploads(vec![upload("bb", 2)]);
+        assert!(library.lookup_hash("aa").is_some() && library.lookup_hash("bb").is_some());
+        assert!(library.pending_snapshot());
+        let (delta, waiting) = library.unpublished();
+        assert_eq!(hashes(&delta.unwrap()), ["aa", "bb"]);
+        // A third ends while that snapshot goes up: still pending once it
+        // has, for a delta with just the third.
+        library.add_uploads(vec![upload("cc", 3)]);
+        library.mark_snapshot_done(waiting, false);
+        assert!(library.pending_snapshot());
+        let (delta, waiting) = library.unpublished();
+        assert_eq!(hashes(&delta.unwrap()), ["cc"]);
+        library.mark_snapshot_done(waiting, false);
+        assert!(!library.pending_snapshot());
+        // Whoever comes to publish next finds nothing left to.
+        assert!(library.unpublished().0.unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn a_whole_snapshot_follows_one_that_did_not_go_up() {
+        let path = std::env::temp_dir().join(format!(
+            "o2cloud-library-test-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut library = UploadLibrary::load_from(path.clone(), Service::O2);
+        library.add_uploads(vec![upload("aa", 1)]);
+        // Its snapshot failed to go up; then another upload ends. A delta
+        // of that one alone would leave the first unpublished.
+        library.mark_snapshot_pending();
+        library.add_uploads(vec![upload("bb", 2)]);
+        let (delta, waiting) = library.unpublished();
+        assert!(delta.is_none());
+        assert_eq!(hashes(&library.own_snapshot()), ["aa", "bb"]);
+        // A delta that went up doesn't settle it; the whole one does.
+        library.mark_snapshot_done(0, false);
+        assert!(library.pending_snapshot());
+        library.mark_snapshot_done(waiting, true);
+        assert!(!library.pending_snapshot());
+        assert!(library.unpublished().0.is_some());
+        // The app closed with a snapshot pending: read again, all of it is
+        // to publish, not only what is recorded from then on.
+        library.add_uploads(vec![upload("cc", 3)]);
+        library.save().unwrap();
+        let mut reopened = UploadLibrary::load_from(path.clone(), Service::O2);
+        assert!(reopened.pending_snapshot());
+        reopened.add_uploads(vec![upload("dd", 4)]);
+        assert!(reopened.unpublished().0.is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
     #[test]
     fn pruning_removes_copies_that_are_no_longer_in_o2() {
         let mut library = UploadLibrary {
@@ -1056,13 +1452,17 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library.merge_snapshot(LibrarySnapshot {
             version: SNAPSHOT_VERSION,
             device_id: "device-a".into(),
             created_at: 1,
             entries: vec![entry("abc", "IMG_1.MOV", Some(123), "/A", 1)],
+            photos_ids: Vec::new(),
         });
         let ids = HashSet::from([2]);
         let paths = HashSet::new();
@@ -1081,7 +1481,10 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         let mut recent = entry("recent", "recent.mov", None, "/A", 1);
         recent.copies[0].recorded_at = now_ms();
@@ -1092,6 +1495,7 @@ mod tests {
             device_id: "device-a".into(),
             created_at: 1,
             entries: vec![recent, future],
+            photos_ids: Vec::new(),
         });
 
         // Neither copy is in O2, but both are inside the grace window.
@@ -1114,7 +1518,10 @@ mod tests {
             folder_id: None,
             last_sync: None,
             pending_snapshot: false,
+            unpublished: Unpublished::default(),
+            photos: PhotosIds::default(),
             service: Service::O2,
+            phone: None,
         };
         library.add_uploads(vec![NewUpload {
             sha256: "abc".into(),

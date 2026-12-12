@@ -39,8 +39,31 @@ fn prevent_app_nap() {
     std::mem::forget(activity);
 }
 
+/// Show and raise the main window (a second launch asked for it).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Windows: whether this process is the app's exe started only to send a CLI
+/// Ctrl+C (`cli::signaler`), and then its exit code, the Ctrl+C sent. `main`
+/// asks first of all, before anything of the app starts.
+#[cfg(windows)]
+pub fn ctrl_c_signaler() -> Option<i32> {
+    cli::signaler::run()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The CLIs inherit it: an app started ignoring Ctrl+C would leave them
+    // deaf to the one that asks them to stop (`cli::ctrl_c`).
+    #[cfg(windows)]
+    cli::signaler::heed_ctrl_c();
+
     // «O2 Cloud.app» becomes «Cúmulo.app» and opens again: before anything
     // starts (setup() starts the queue), so two copies never share it.
     #[cfg(target_os = "macos")]
@@ -58,6 +81,16 @@ pub fn run() {
     let builder = builder
         .menu(app_menu::build)
         .on_menu_event(app_menu::on_menu_event);
+
+    // A second launch doesn't start: it raises the window of the first.
+    // Two copies would share queue.json and each start the queue's lanes.
+    // Registered first, as the plugin asks. The updater's restart releases
+    // the lock (`cleanup_before_exit`) before it spawns the new copy, so
+    // that one isn't taken for a second launch.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        focus_main_window(app);
+    }));
 
     builder
         .plugin(tauri_plugin_dialog::init())

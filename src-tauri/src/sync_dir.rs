@@ -32,6 +32,33 @@ pub struct SyncSpec {
     pub delete: bool,
     #[serde(default)]
     pub delete_max: Option<u64>,
+    /// When the user approved the deletions (Unix seconds), set as the job
+    /// is added. A job from before this had none: it counts as expired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_at: Option<u64>,
+}
+
+/// How long an approved `--delete` plan stays good. A job may wait weeks in
+/// the queue (a disk away, a pause); the folder changes meanwhile, so what
+/// the user saw is no longer what would go to the trash.
+pub const PLAN_MAX_AGE_SECS: u64 = 3 * 24 * 60 * 60;
+
+impl SyncSpec {
+    /// Whether the approval of the deletions is too old to run them at
+    /// `now` (Unix seconds).
+    pub fn plan_expired(&self, now: u64) -> bool {
+        self.delete
+            && self
+                .approved_at
+                .is_none_or(|at| now.saturating_sub(at) > PLAN_MAX_AGE_SECS)
+    }
+}
+
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
 }
 
 /// What a dry run says a sync would do.
@@ -319,6 +346,7 @@ async fn dry_run(
     let spec = SyncSpec {
         delete,
         delete_max: None,
+        approved_at: None,
     };
     let args = sync_args(local, folder_id, &spec, true);
     let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
@@ -332,6 +360,9 @@ async fn dry_run(
     }
     read_dry_run(&lines, &exit)
 }
+
+const EXPIRED_PLAN: &str = "la aprobación del borrado tiene más de 3 días y la carpeta puede haber cambiado; \
+     sincroniza la carpeta de nuevo para revisar y aprobar lo que se quitaría";
 
 /// What a sync run has done so far (`upload-dir --json-lines`).
 #[derive(Debug, Default)]
@@ -601,6 +632,13 @@ pub async fn run(
     };
     let mut progress = Progress::default();
     transfer::emit(app, row(&progress, "upload", progress.message()));
+    // A stale approval doesn't delete: the files still go up, and what to
+    // trash is asked again (a new sync shows the folder as it is now).
+    let expired = spec.plan_expired(now_secs());
+    let spec = &SyncSpec {
+        delete: spec.delete && !expired,
+        ..spec.clone()
+    };
     let args = sync_args(local, folder_id, spec, false);
     let (events, mut lines) = tokio::sync::mpsc::unbounded_channel();
     let mut watchdog = Watchdog::new();
@@ -639,7 +677,10 @@ pub async fn run(
     while let Ok(line) = lines.try_recv() {
         progress.take(&line);
     }
-    let outcome = progress.outcome(&exit)?;
+    let mut outcome = progress.outcome(&exit)?;
+    if expired {
+        outcome.withheld = Some(EXPIRED_PLAN.into());
+    }
     let phase = if outcome.failed.is_empty() && outcome.withheld.is_none() {
         "done"
     } else {
@@ -652,6 +693,27 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_expires() {
+        let at = 1_000_000;
+        let spec = |delete, approved_at| SyncSpec {
+            delete,
+            delete_max: Some(3),
+            approved_at,
+        };
+        assert!(!spec(true, Some(at)).plan_expired(at + PLAN_MAX_AGE_SECS));
+        assert!(spec(true, Some(at)).plan_expired(at + PLAN_MAX_AGE_SECS + 1));
+        // A job from before the stamp, or a clock gone back.
+        assert!(spec(true, None).plan_expired(at));
+        assert!(!spec(true, Some(at + 10)).plan_expired(at));
+        // Nothing to delete, nothing to expire.
+        assert!(!spec(false, None).plan_expired(at));
+        // Old queue.json: no `approved_at` loads, and isn't saved back empty.
+        let old: SyncSpec = serde_json::from_str(r#"{"delete":true,"delete_max":3}"#).unwrap();
+        assert_eq!(old.approved_at, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("approved_at"));
+    }
 
     fn fixture(name: &str) -> String {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -723,7 +785,7 @@ mod tests {
         let dry = |local: &Path, folder: u64, delete: bool| -> SyncPlan {
             let spec = SyncSpec {
                 delete,
-                delete_max: None,
+                ..SyncSpec::default()
             };
             let (code, stdout, stderr) = run(&sync_args(local, Some(folder), &spec, true));
             read_dry_run(&lines(&stdout), &exit(code, &stderr)).unwrap()
@@ -791,6 +853,7 @@ mod tests {
             let spec = SyncSpec {
                 delete: true,
                 delete_max: Some(plan.delete_items),
+                ..SyncSpec::default()
             };
             let (code, stdout, stderr) = run(&sync_args(&first, Some(folder), &spec, false));
             let mut progress = Progress::default();
@@ -846,6 +909,7 @@ mod tests {
         let mirror = SyncSpec {
             delete: true,
             delete_max: Some(12),
+            ..SyncSpec::default()
         };
         assert_eq!(
             sync_args(local, None, &mirror, false),

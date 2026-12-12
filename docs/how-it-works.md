@@ -92,8 +92,10 @@ this repository's issues.
   refuses a session of the other service (2.3.0 refuses it with
   `auth_failed` before sending anything, and leaves the session as it is),
   and each step's session check compares the service too. Removing a job of
-  the other service's account keeps the parts it sent in parts (only a
-  session there can take them to its trash), and says so. What a job
+  the other service's account keeps the parts it sent in parts for now (only
+  a session there can take them to its trash), and says so: the queue
+  remembers them, and they go to that trash once a session of its service
+  is back. What a job
   uploads goes into its own service's library, whatever the session is by
   then; library syncs run for the library's service, under its lock.
 - **The window loads again** whenever a `status` finds the session's service
@@ -212,7 +214,8 @@ movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
   of the other service it waits, and carries on when its service's session is
   back ([O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud)).
 - Pausing, removing a job or quitting asks the CLI to stop and only kills it
-  after 3 seconds.
+  after 3 seconds: SIGTERM, or on Windows a Ctrl+C that a short-lived copy of
+  the app's exe sends to the CLI's console (`--cumulo-ctrl-c <pid>`).
 - Uploads run with `--json-lines`: progress and the SHA-256 come from the CLI's
   events, and a same-name file of another size is a conflict the app asks about
   (overwrite or skip) instead of a silent `name (1)`. A `waiting` event (O2
@@ -232,7 +235,11 @@ folder is moved by a job of the queue, without asking:
   by one (each the same way if it is too big as well), then the files, a couple
   at a time. Once a fresh listing finds the original empty, it goes to the trash
   and is deleted for good from there, so that it takes no room among the
-  account's 10,000 folders (O2 counts the trashed ones).
+  account's 10,000 folders (O2 counts the trashed ones). An upload of the queue
+  into the original or into a folder in it (a folder upload that enters it by
+  name included) is waited for, and so is the minute after it stopped, for O2 to
+  list what it sent: an empty listing from before that isn't enough, and the
+  folder is listed again. After a restart the start counts as such a stop.
 - The job can stop anywhere (a pause, the app closing, the session ending,
   «Reintentar» after a failure) and carries on: each run lists both folders again
   and moves what is still in the original (a file keeps its ID, so one already
@@ -344,7 +351,14 @@ pinned version: [`RELEASING.md`](../RELEASING.md#changing-the-bundled-cli).
   password for each version ([Session and keychain](#session-and-keychain)).
 - **Windows and Linux:** Settings shows the current CLI's version and origin,
   checks GitHub's releases, downloads a new binary, tries it against the account
-  and keeps the current CLI if the new one can't list files. It only offers
+  and keeps the current CLI if the new one can't list files. What it downloads
+  is the backend's to decide, never the window's: this platform's archive of
+  the release it found, only from `o2cloud-cli`'s own release downloads, and
+  checked against the SHA-256 in that release's `SHA256SUMS` before it is
+  unpacked or run (a release without one isn't installed). That check catches
+  a damaged or swapped download, not a release replaced at GitHub: the build
+  attestation, which the bundled CLI is checked against when pinned, isn't
+  verified here. It only offers
   updates within the supported major version (2.x), looking for the newest 2.x
   release rather than GitHub's «Latest» (a later 1.x fix could become that). On
   startup the app asks GitHub for the latest CLI; if it's newer, a notification
@@ -571,16 +585,19 @@ doesn't choose where the session goes; the CLI does.
   is always a web one, and with fewer `status` runs a window left open sent
   nothing, so the next thing done asked for an SMS code again. Now the app
   notes when each CLI run that talked to the service ends (any command, the
-  queue's and the library's too; not one that failed on the network), and
+  queue's and the library's too; only one whose exit shows the service
+  answered: not one that failed on the network, or was killed), and
   once a minute, if it knows a web session that is logged in and nothing has
   used it for 20 minutes (`keep_alive::KEEP_ALIVE_AFTER`), it sends the
   same `status` as ever, whose requests (the account's role, then its
   storage) are real use of the session; it renews nothing. Never during a
   login or a logout, for a session that renews itself, or with a CLI the
   app can't use; and one at a time. One that fails on the network says
-  nothing and is sent again a minute later. One that finds the session
+  nothing and is sent again after a wait that doubles (2, 4, 8, 16, then 20
+  minutes). One that finds the session
   ended tells the window (`session-ended`), which shows it ended (the
-  sidebar, Ajustes) without the login dialog: the next thing done asks for
+  sidebar, Ajustes) without the login dialog, and none is sent again until a
+  login: the next thing done asks for
   a login, and a queued job meets the ended session as before. The time
   since is the wall clock's, so the first check after the Mac wakes counts
   the hours it slept, and finds out at once. Nothing can keep the session
@@ -599,6 +616,12 @@ doesn't choose where the session goes; the CLI does.
   snapshots from the others. Each upload batch writes a small snapshot with just
   its own entries; after 8 of its own snapshots a device publishes a full one and
   removes the old deltas, which are moved to the O2 trash.
+- An upload is added to the library and saved as soon as it ends, before it
+  waits its turn to publish the snapshot (a sync or a reconcile can take minutes
+  to release it); a folder or Fotos upload that is interrupted records what it
+  had sent. A snapshot may also carry `photos_ids`, the IDs of files found in the
+  root already there when a Fotos upload skipped them (or sent without a hash):
+  they are still from Fotos for Cámara. 1.2.0 ignores that field.
 - The app hides that folder, but the O2 web UI shows it and its snapshot files.
   Do not delete it there unless you are willing to lose the shared hashes; the
   app recreates the folder but not the old snapshots. The `-gui` suffix keeps the

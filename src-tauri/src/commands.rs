@@ -66,6 +66,11 @@ pub struct AppState {
     /// one has: the app has just started, or nobody has logged in). The
     /// upload library is this service's (see `note_service`).
     service: RwLock<Option<Service>>,
+    /// The phone of that session, as the last `status` said (the last one
+    /// said, when a later one says none: a logged-out session still is that
+    /// account's). Two accounts can be of one service: the queue and the
+    /// library go by (service, phone), see `note_service`.
+    phone: RwLock<Option<String>>,
     /// The session the last `status` found, and the logins and logouts
     /// under way: what keeping a web session alive goes by (`keep_alive`).
     pub session_watch: crate::keep_alive::SessionWatch,
@@ -90,6 +95,7 @@ impl AppState {
             all_files: RwLock::new(AllFilesCache::default()),
             root_folder_files: RwLock::new(None),
             service: RwLock::new(None),
+            phone: RwLock::new(None),
             session_watch: crate::keep_alive::SessionWatch::default(),
         }
     }
@@ -97,6 +103,11 @@ impl AppState {
     /// The service of the session, as the last `status` said.
     pub fn service(&self) -> Option<Service> {
         *self.service.read().unwrap()
+    }
+
+    /// The phone of the session, as the last `status` said.
+    pub fn phone(&self) -> Option<String> {
+        self.phone.read().unwrap().clone()
     }
 
     /// The service the work running now is for: a queued job's or a
@@ -155,17 +166,31 @@ const OTHER_SERVICE_NOW: &str =
 /// Movistar Cloud session), nothing listed from the other account stays,
 /// the upload library becomes this service's (`use_library_of`), and the
 /// window is told to load again.
-fn note_service(app: &AppHandle, service: Service) {
+///
+/// An account is a service and a phone: two phones can have an account each
+/// on one service. A `status` of another phone of the same service is
+/// treated as a change of service is: the queue's jobs of the other phone
+/// wait, the library follows (its own file) and the window loads again.
+/// A `status` that says no phone changes nothing about it.
+fn note_service(app: &AppHandle, service: Service, phone: Option<String>) {
     service::set_current(service);
     let state = app.state::<AppState>();
     // The app's idea of the service first, then the queue's: a lane that
     // starts a job of the new service as the queue learns it must find the
     // app agreeing (`run_job` checks it), or it would set it aside.
     let before = state.service.write().unwrap().replace(service);
-    if state.queue.session() != Some(service) {
-        state.queue.set_session(app, service);
+    let before_phone = state.phone();
+    let phone = phone.or_else(|| before_phone.clone().filter(|_| before == Some(service)));
+    *state.phone.write().unwrap() = phone.clone();
+    if state.queue.session() != Some(service) || state.queue.session_phone() != phone {
+        state.queue.set_session(app, service, phone.clone());
     }
-    if before == Some(service) {
+    let other_phone = before == Some(service)
+        && !crate::queue::phones_fit(before_phone.as_deref(), phone.as_deref());
+    if before == Some(service) && !other_phone {
+        // The same account (or its phone just became known): the library
+        // takes the phone if it has none yet.
+        use_library_of(app, service, phone);
         return;
     }
     // What was trusted was of the other service's session (the `status`
@@ -177,7 +202,7 @@ fn note_service(app: &AppHandle, service: Service) {
     if before.is_some() {
         state.listings.clear();
     }
-    use_library_of(app, service);
+    use_library_of(app, service, phone);
     if before.is_some() {
         let _ = app.emit(SERVICE_CHANGED, service);
     }
@@ -187,22 +212,33 @@ fn note_service(app: &AppHandle, service: Service) {
 /// the middle of a sync or a recording, which end with the library of the
 /// service they began with. Now if no sync runs; else once it ends, if the
 /// session is still that service's.
-fn use_library_of(app: &AppHandle, service: Service) {
+fn use_library_of(app: &AppHandle, service: Service, phone: Option<String>) {
     let state = app.state::<AppState>();
-    if state.library.read().unwrap().service() == service {
-        return;
+    {
+        let mut library = state.library.write().unwrap();
+        if library.is_for(service, phone.as_deref()) {
+            library.adopt_phone(phone.as_deref());
+            return;
+        }
     }
     if let Ok(_guard) = state.library_sync_lock.try_lock() {
-        *state.library.write().unwrap() = UploadLibrary::load(app, service);
+        *state.library.write().unwrap() = UploadLibrary::load_for(app, service, phone.as_deref());
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let _guard = state.library_sync_lock.lock().await;
-        if state.service() == Some(service) && state.library.read().unwrap().service() != service
+        if state.service() == Some(service)
+            && state.phone() == phone
+            && !state
+                .library
+                .read()
+                .unwrap()
+                .is_for(service, phone.as_deref())
         {
-            *state.library.write().unwrap() = UploadLibrary::load(&app, service);
+            *state.library.write().unwrap() =
+                UploadLibrary::load_for(&app, service, phone.as_deref());
         }
     });
 }
@@ -227,7 +263,13 @@ async fn for_library_service<T>(
     work: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
     let service = state.library.read().unwrap().service();
-    if state.service().is_some_and(|session| session != service) {
+    let session_is_other = state.service().is_some_and(|session| session != service)
+        || !state
+            .library
+            .read()
+            .unwrap()
+            .is_for(service, state.phone().as_deref());
+    if session_is_other {
         return Err(session_of_another_service());
     }
     let (result, other_service) = cli::for_service(service, work).await;
@@ -288,14 +330,18 @@ fn load_settings(app: &AppHandle) -> AppSettings {
         .unwrap_or_default()
 }
 
+/// Spaces are not trimmed: a folder's name may begin or end with one, and
+/// trimming the path would name another folder.
 pub(crate) fn normalize_path(path: &str) -> String {
-    let trimmed = path.trim();
-    if trimmed.is_empty() || trimmed == "/" {
+    if path.is_empty() || path == "/" {
         "/".into()
-    } else if trimmed.starts_with('/') {
-        trimmed.trim_end_matches('/').to_string()
+    } else if path.starts_with('/') {
+        match path.trim_end_matches('/') {
+            "" => "/".into(),
+            trimmed => trimmed.to_string(),
+        }
     } else {
-        format!("/{}", trimmed.trim_end_matches('/'))
+        format!("/{}", path.trim_end_matches('/'))
     }
 }
 
@@ -350,8 +396,9 @@ pub fn save_settings(
 }
 
 async fn fetch_session_status(app: &AppHandle, path: &Path) -> Result<SessionStatus, String> {
+    let changes = app.state::<AppState>().session_watch.changes();
     let exit = run_session_status(app, path).await?;
-    take_session_status(app, exit)
+    take_session_status(app, exit, changes)
 }
 
 /// Run `status --json`: what `fetch_session_status` reads
@@ -368,19 +415,29 @@ pub(crate) async fn run_session_status(
 /// active again, its service, whether to trust it (`note_session_trust`)
 /// and what keeping it alive goes by (`AppState::session_watch`). A session
 /// the CLI can't read is no longer known there, so the keychain isn't asked
-/// again to keep it alive.
+/// again to keep it alive, and one that ended is known as not logged in.
+///
+/// `changes` is what `SessionWatch::changes` said before the run: if a
+/// login or a logout began or ended since, the status is of a session that
+/// may be gone, and is returned without noting anything.
 pub(crate) fn take_session_status(
     app: &AppHandle,
     exit: cli::CliExit,
+    changes: u64,
 ) -> Result<SessionStatus, String> {
     let state = app.state::<AppState>();
+    let stale = state.session_watch.changes() != changes;
     let status = match cli::envelope_of::<AccountItem, StatusSummary>(&exit)
         .and_then(Envelope::into_result)
     {
         Ok(status) => status,
         Err(error) => {
-            if crate::cli_schema::unreadable_session(&error) {
-                state.session_watch.forget();
+            if !stale {
+                if error == SESSION_EXPIRED {
+                    state.session_watch.ended();
+                } else if crate::cli_schema::unreadable_session(&error) {
+                    state.session_watch.forget();
+                }
             }
             return Err(error);
         }
@@ -390,14 +447,21 @@ pub(crate) fn take_session_status(
         exit.output.stdout,
         cli::session_ended_since_active(),
     );
+    if stale {
+        return Ok(status);
+    }
     if status.session.as_deref() == Some("active") {
         cli::note_session_active();
     }
     if let Some(service) = status.service {
-        note_service(app, service);
+        note_service(app, service, status.phone.clone());
     }
     note_session_trust(&status);
     state.session_watch.note(&status);
+    // What removed jobs left in this account can go to its trash now.
+    if status.logged_in {
+        retry_cleanups(app);
+    }
     Ok(status)
 }
 
@@ -617,6 +681,60 @@ fn login_error(service: Service, error: String) -> String {
 /// Tauri window.
 const LOGIN_WINDOW: &str = "o2cloud-login";
 
+/// The login window's size (logical points), what the service's page needs.
+const LOGIN_SIZE: (f64, f64) = (480.0, 700.0);
+
+/// A rectangle on the desktop, in logical points (a screen left of the main
+/// one has negative x).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// Where a window of `size` goes to be centred over `parent`, kept inside
+/// `screen` (the parent's) when it is known: the top left corner.
+fn centred_over(parent: Area, screen: Option<Area>, size: (f64, f64)) -> (f64, f64) {
+    let (width, height) = size;
+    let mut x = parent.x + (parent.width - width) / 2.0;
+    let mut y = parent.y + (parent.height - height) / 2.0;
+    if let Some(screen) = screen {
+        // A screen smaller than the window: its top left corner.
+        x = x.min(screen.x + screen.width - width).max(screen.x);
+        y = y.min(screen.y + screen.height - height).max(screen.y);
+    }
+    (x, y)
+}
+
+/// The login window's place over the app window `main` (see `centred_over`),
+/// or None if the window can't tell where it is.
+fn login_position(main: &tauri::WebviewWindow) -> Option<(f64, f64)> {
+    // Each converted with its own scale: the window's and its screen's.
+    let scale = main.scale_factor().ok()?;
+    let at = main.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = main.outer_size().ok()?.to_logical::<f64>(scale);
+    let parent = Area {
+        x: at.x,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+    };
+    let screen = main.current_monitor().ok().flatten().map(|monitor| {
+        let scale = monitor.scale_factor();
+        let at = monitor.position().to_logical::<f64>(scale);
+        let size = monitor.size().to_logical::<f64>(scale);
+        Area {
+            x: at.x,
+            y: at.y,
+            width: size.width,
+            height: size.height,
+        }
+    });
+    Some(centred_over(parent, screen, LOGIN_SIZE))
+}
+
 fn login_device_id() -> String {
     format!("web-{}", uuid::Uuid::new_v4().simple())
 }
@@ -635,17 +753,29 @@ async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, Str
     let mut builder = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::External(url))
         // The service's own login page: the title names it, not the app.
         .title(format!("Iniciar sesión en {}", service.name()))
-        .inner_size(480.0, 700.0)
-        .center()
+        .inner_size(LOGIN_SIZE.0, LOGIN_SIZE.1)
         .incognito(true);
     // Keep the login window above the app window: clicking the app while the
-    // login is open must not hide it behind the main window.
+    // login is open must not hide it behind the main window. And over it, on
+    // its screen: `center()` puts it in the middle of the main screen, and
+    // where each screen has its own Spaces a child window on another screen
+    // than its parent isn't drawn at all (it opened unseen with Cúmulo on a
+    // second screen).
     if let Some(main) = app.get_webview_window("main") {
+        builder = match login_position(&main) {
+            Some((x, y)) => builder.position(x, y),
+            None => builder.center(),
+        };
         builder = builder.parent(&main).map_err(|e| e.to_string())?;
+    } else {
+        builder = builder.center();
     }
     let window = builder
         .build()
         .map_err(|e| format!("No se pudo abrir la ventana de inicio de sesión: {e}"))?;
+    // In front and with the keyboard, for the phone number: the app itself
+    // may be behind other windows (it asks for a login as it starts).
+    let _ = window.set_focus();
 
     let result = wait_for_cookies(app, &window, service).await;
     if let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
@@ -829,8 +959,9 @@ async fn fetch_listing(
     // a new login with the app's window.
     ensure_session(app, cli_path).await?;
     let service = state.work_service();
+    let started = state.listings.changes();
     let listing = run_ls(app, cli_path, &args).await?;
-    keep_listing(&state, folder_id, key, &listing, service);
+    keep_listing(&state, folder_id, key, &listing, service, started);
     Ok(CachedListing {
         listing,
         stale: false,
@@ -840,21 +971,24 @@ async fn fetch_listing(
 /// Keep `listing` (of the folder `folder_id`, if listed by ID: by its path
 /// too, `ListingCache::put_folder`), made with a session of `service`,
 /// unless the session has changed service since: a listing on its way when
-/// the other account logged in isn't kept as this one's.
+/// the other account logged in isn't kept as this one's. Nor is it kept as
+/// fresh if the account changed while it was listed (`started`, the
+/// changes there were when it was asked for: `ListingCache::keep`): it may
+/// say what was before.
 fn keep_listing(
     state: &AppState,
     folder_id: Option<u64>,
     key: String,
     listing: &LsResponse,
     service: Option<Service>,
+    started: u64,
 ) {
     if let Some(service) = service
         && state.service() == Some(service)
     {
-        match folder_id {
-            Some(id) => state.listings.put_folder(id, listing.clone(), service),
-            None => state.listings.put(key, listing.clone(), service),
-        }
+        state
+            .listings
+            .keep(folder_id, key, listing.clone(), service, started);
     }
 }
 
@@ -950,20 +1084,26 @@ async fn fetch_all_files(
     // Same as `fetch_listing`: never let `ls` open the CLI login window.
     ensure_session(app, cli_path).await?;
     let service = state.work_service();
+    let started = state.listings.changes();
     let files: Vec<RemoteFile> = run_ls(app, cli_path, &args)
         .await?
         .files
         .into_iter()
         .filter(is_account_file)
         .collect();
-    // Not if the session changed service meanwhile: it is the other's.
-    if service.is_some() && state.service() == service {
-        *state.all_files.write().unwrap() = AllFilesCache {
+    // Not if the session changed service meanwhile: it is the other's. Nor
+    // if the account changed (`ListingCache::changes`): it may list what
+    // was before. Looked at with the lock held: what changes the account
+    // counts it first and forgets these files after, so none slips in.
+    let mut kept = state.all_files.write().unwrap();
+    if service.is_some() && state.service() == service && state.listings.changes() == started {
+        *kept = AllFilesCache {
             at: Some(Instant::now()),
             files: files.clone(),
             service,
         };
     }
+    drop(kept);
     Ok(files)
 }
 
@@ -976,7 +1116,7 @@ fn is_account_file(file: &RemoteFile) -> bool {
 /// Whether the library was synced lately, and is `service`'s (if said).
 fn library_is_fresh(state: &AppState, service: Option<Service>) -> bool {
     let library = state.library.read().unwrap();
-    service.is_none_or(|service| library.service() == service)
+    service.is_none_or(|service| library.is_for(service, state.phone().as_deref()))
         && !library.pending_snapshot()
         && library
             .last_sync()
@@ -986,7 +1126,13 @@ fn library_is_fresh(state: &AppState, service: Option<Service>) -> bool {
 /// Whether the upload library is `service`'s (the account the work running
 /// now is for): what it says of a file is only that account's.
 fn library_is_for(state: &AppState, service: Option<Service>) -> bool {
-    service.is_none_or(|service| state.library.read().unwrap().service() == service)
+    service.is_none_or(|service| {
+        state
+            .library
+            .read()
+            .unwrap()
+            .is_for(service, state.phone().as_deref())
+    })
 }
 
 /// Sync the upload library with its snapshots in the account, for the work
@@ -995,15 +1141,18 @@ fn library_is_for(state: &AppState, service: Option<Service>) -> bool {
 /// session of the other service is refused, never merged into this one.
 /// Work for another service than the library's (the session changed under
 /// it, and the library follows once this ends) stops here.
+///
+/// A snapshot that couldn't be downloaded doesn't fail it: the rest is
+/// merged, the error is what it returns, and the next call syncs again.
 async fn ensure_library_synced(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     force: bool,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let service = state.work_service();
     if !force && library_is_fresh(state, service) {
-        return Ok(());
+        return Ok(None);
     }
     let _guard = state.library_sync_lock.lock().await;
     let library = state.library.read().unwrap().service();
@@ -1013,22 +1162,25 @@ async fn ensure_library_synced(
         return Err(OTHER_SERVICE_NOW.into());
     }
     if !force && library_is_fresh(state, service) {
-        return Ok(());
+        return Ok(None);
     }
     cli::for_service(library, sync_library_inner(app, state, cli_path))
         .await
         .0
 }
 
+/// The sync itself. What it returns when it went through is why a snapshot
+/// couldn't be downloaded, if one couldn't.
 async fn sync_library_inner(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let folder_id = library::ensure_folder(app, cli_path).await?;
     let remote_files = library::list_snapshots(app, cli_path, folder_id).await?;
     let known = state.library.read().unwrap().snapshots().clone();
     let mut downloaded = Vec::new();
+    let mut failed = None;
 
     for file in &remote_files {
         let size = file.size.unwrap_or(0);
@@ -1039,65 +1191,101 @@ async fn sync_library_inner(
             continue;
         }
         match library::download_snapshot(app, cli_path, file).await {
-            Ok(snapshot) => downloaded.push((
+            Ok(Some(snapshot)) => downloaded.push((
                 file.name.clone(),
                 library::SnapshotState { id: file.id, size },
                 snapshot,
             )),
-            Err(_) => {
-                // A corrupt or temporarily unavailable snapshot must not stop
-                // the rest of the library from loading.
+            // A corrupt snapshot must not stop the rest of the library
+            // from loading.
+            Ok(None) => {}
+            // An ended session stops the sync, as it does its other steps.
+            Err(error) if error == SESSION_EXPIRED => return Err(error),
+            // One that can't be had just now doesn't stop the rest either,
+            // but the sync isn't done without it.
+            Err(error) => {
+                failed.get_or_insert(error);
             }
         }
     }
 
     {
         let mut library = state.library.write().unwrap();
-        for (name, snapshot_state, snapshot) in downloaded {
-            library.merge_snapshot(snapshot);
-            library.remember_snapshot(name, snapshot_state);
-        }
-        // Snapshots removed by compaction (or from another device) must not
-        // stay in the local bookkeeping forever.
         let remote_names: HashSet<String> =
             remote_files.iter().map(|file| file.name.clone()).collect();
-        let stale: Vec<String> = library
-            .snapshots()
-            .keys()
-            .filter(|name| !remote_names.contains(*name))
-            .cloned()
-            .collect();
-        for name in stale {
-            library.forget_snapshot(&name);
-        }
-        library.set_folder_id(folder_id);
-        library.mark_synced();
+        merge_synced(&mut library, downloaded, &remote_names, folder_id, failed.is_none());
         library.save()?;
     }
 
     if state.library.read().unwrap().pending_snapshot() {
-        upload_own_snapshot(app, state, cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, cli_path, folder_id, false).await?;
     }
-    Ok(())
+    Ok(failed)
 }
 
+/// Take into `library` what a sync found: the snapshots it `downloaded`,
+/// and of those the library knew, only the ones still in the account
+/// (`remote_names`). The sync counts as done if it is `complete`; with a
+/// snapshot that couldn't be downloaded it doesn't, so the next one asks for
+/// it again rather than take the library as fresh without it.
+fn merge_synced(
+    library: &mut UploadLibrary,
+    downloaded: Vec<(String, library::SnapshotState, library::LibrarySnapshot)>,
+    remote_names: &HashSet<String>,
+    folder_id: u64,
+    complete: bool,
+) {
+    for (name, snapshot_state, snapshot) in downloaded {
+        library.merge_snapshot(snapshot);
+        library.remember_snapshot(name, snapshot_state);
+    }
+    // Snapshots removed by compaction (or from another device) must not
+    // stay in the local bookkeeping forever.
+    let stale: Vec<String> = library
+        .snapshots()
+        .keys()
+        .filter(|name| !remote_names.contains(*name))
+        .cloned()
+        .collect();
+    for name in stale {
+        library.forget_snapshot(&name);
+    }
+    library.set_folder_id(folder_id);
+    if complete {
+        library.mark_synced();
+    }
+}
+
+/// Publish a snapshot of this device's part of the library: of the uploads
+/// recorded since its last one alone (a delta) when they are all there is
+/// to publish and it needn't be `whole`; else of all of it, and its older
+/// snapshots go. If a previous snapshot failed, a delta would leave the
+/// earlier entries unpublished.
 async fn upload_own_snapshot(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
     folder_id: u64,
-    delta: Option<library::LibrarySnapshot>,
+    whole: bool,
 ) -> Result<(), String> {
-    let (full, device_id) = {
+    // `waiting` uploads are in either: those recorded while it goes up
+    // aren't, and stay for the next one.
+    let (full, delta, waiting, device_id) = {
         let library = state.library.read().unwrap();
-        (library.own_snapshot(), library.device_id().to_string())
+        let (delta, waiting) = library.unpublished();
+        (
+            library.own_snapshot(),
+            delta.filter(|_| !whole),
+            waiting,
+            library.device_id().to_string(),
+        )
     };
     let is_delta = delta.is_some();
     let mut snapshot = delta.unwrap_or_else(|| full.clone());
-    if snapshot.entries.is_empty() {
+    if snapshot.entries.is_empty() && snapshot.photos_ids.is_empty() {
         let mut library = state.library.write().unwrap();
         library.set_folder_id(folder_id);
-        library.mark_snapshot_done();
+        library.mark_snapshot_done(waiting, !is_delta);
         library.save()?;
         return Ok(());
     }
@@ -1149,46 +1337,72 @@ async fn upload_own_snapshot(
     for (_, old_name) in old {
         library.forget_snapshot(&old_name);
     }
-    library.mark_snapshot_done();
+    library.mark_snapshot_done(waiting, compact);
     library.save()
 }
 
-/// One recording of the library at a time, in the order they came.
-static LIBRARY_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// `record_library_uploads` after the upload has returned, into the library
-/// of `service` (the account the files went to: the job's, whatever the
-/// session is by then); a failure is told to the page as `library-warning`.
+/// Record `uploads` in the library of `service` (the account the files
+/// went to: the job's, whatever the session is by then), and publish their
+/// snapshot once the upload has returned (`publish_library_uploads`); a
+/// failure is told to the page as `library-warning`.
+///
+/// They are added and saved here, before anything is waited for: a long
+/// library task (a sync, a reconcile, indexing manifests) holds the lock
+/// for minutes, and every upload that ended meanwhile would be lost by
+/// quitting then. Only publishing the snapshot waits its turn.
 fn record_library_in_background(
     app: &AppHandle,
     cli_path: &Path,
     uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
     service: Service,
+    phone: Option<String>,
 ) {
-    if uploads.is_empty() {
+    if uploads.is_empty() && photos_ids.is_empty() {
         return;
+    }
+    let warn = |app: &AppHandle, error: String| {
+        let _ = app.emit(
+            "library-warning",
+            format!(
+                "Los archivos se han subido, pero no se ha podido actualizar la biblioteca: {error}"
+            ),
+        );
+    };
+    // The write guard keeps this apart from `use_library_of`'s swap, and
+    // `add_uploads_for` puts them in the library of the job's service
+    // whichever is current.
+    let added = {
+        let state = app.state::<AppState>();
+        let mut library = state.library.write().unwrap();
+        add_uploads_for(&mut library, service, phone.as_deref(), uploads, photos_ids, || {
+            UploadLibrary::load_for(app, service, phone.as_deref())
+        })
+    };
+    match added {
+        Ok(true) => {}
+        // In its own library's file, for that library's next sync.
+        Ok(false) => return,
+        Err(error) => {
+            warn(app, error);
+            return;
+        }
     }
     let app = app.clone();
     let cli_path = cli_path.to_path_buf();
     tauri::async_runtime::spawn(async move {
-        let _turn = LIBRARY_RECORDING.lock().await;
         let state = app.state::<AppState>();
-        let (recorded, other_service) = cli::for_service(
+        let (published, other_service) = cli::for_service(
             service,
-            record_library_uploads(&app, &state, &cli_path, uploads, service),
+            publish_library_uploads(&app, &state, &cli_path, service, phone.as_deref()),
         )
         .await;
         // The session changed service before the snapshot went up: it goes
         // with that library's next sync (`pending_snapshot`), not a warning.
-        if let Err(error) = recorded
+        if let Err(error) = published
             && !other_service
         {
-            let _ = app.emit(
-                "library-warning",
-                format!(
-                    "Los archivos se han subido, pero no se ha podido actualizar la biblioteca: {error}"
-                ),
-            );
+            warn(&app, error);
         }
     });
 }
@@ -1201,65 +1415,49 @@ fn record_library_in_background(
 fn add_uploads_for(
     current: &mut UploadLibrary,
     service: Service,
+    phone: Option<&str>,
     uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
     other: impl FnOnce() -> UploadLibrary,
 ) -> Result<bool, String> {
-    if current.service() == service {
+    if current.is_for(service, phone) {
         current.add_uploads(uploads);
+        current.add_photos_ids(photos_ids);
         current.save()?;
         return Ok(true);
     }
     let mut library = other();
     library.add_uploads(uploads);
+    library.add_photos_ids(photos_ids);
     library.mark_snapshot_pending();
     library.save()?;
     Ok(false)
 }
 
-async fn record_library_uploads(
+/// Publish the snapshot of the uploads `record_library_in_background` added
+/// to the library of `service`, which was the current one then.
+async fn publish_library_uploads(
     app: &AppHandle,
     state: &AppState,
     cli_path: &Path,
-    uploads: Vec<NewUpload>,
     service: Service,
+    phone: Option<&str>,
 ) -> Result<(), String> {
-    if uploads.is_empty() {
-        return Ok(());
-    }
-    // If a previous snapshot failed, publish a full one: a delta would leave
-    // the earlier entries unpublished. Otherwise the batch is enough.
-    let delta = {
-        let library = state.library.read().unwrap();
-        if library.pending_snapshot() {
-            None
-        } else {
-            Some(library.snapshot_from_uploads(&uploads))
-        }
-    };
-    // Remembered at once, as up to 1.0.1: not after waiting for a long
-    // library task (indexing manifests holds the lock for minutes), or
-    // quitting meanwhile would lose them. The write guard keeps this apart
-    // from `use_library_of`'s swap, and `add_uploads_for` puts them in the
-    // library of the job's service whichever is current.
-    let into_current = {
-        let mut library = state.library.write().unwrap();
-        add_uploads_for(&mut library, service, uploads, || {
-            UploadLibrary::load(app, service)
-        })?
-    };
-    if !into_current {
-        return Ok(());
-    }
-    // One snapshot writer at a time: another sync must not delete the file
-    // this upload is about to remember.
+    // One snapshot writer at a time, in the order they came: another sync
+    // must not delete the file this upload is about to remember.
     let _guard = state.library_sync_lock.lock().await;
     // The library changed service while this waited for the lock: the
     // entries are saved in their own file; leave its snapshot for its next
     // sync rather than publish it into this account.
-    if state.library.read().unwrap().service() != service {
-        let mut library = UploadLibrary::load(app, service);
+    if !state.library.read().unwrap().is_for(service, phone) {
+        let mut library = UploadLibrary::load_for(app, service, phone);
         library.mark_snapshot_pending();
         library.save()?;
+        return Ok(());
+    }
+    // Gone up already, with the snapshot of whoever had the lock before
+    // (another recording, or a sync): it took all that waited.
+    if !state.library.read().unwrap().pending_snapshot() {
         return Ok(());
     }
     let folder_id = {
@@ -1270,7 +1468,7 @@ async fn record_library_uploads(
         Some(folder_id) => folder_id,
         None => library::ensure_folder(app, cli_path).await?,
     };
-    upload_own_snapshot(app, state, cli_path, folder_id, delta).await
+    upload_own_snapshot(app, state, cli_path, folder_id, false).await
 }
 
 struct RemoteIndex {
@@ -1390,7 +1588,9 @@ fn copies_from_index(index: &RemoteIndex, name: &str, size: u64) -> Vec<library:
 /// be that service's.
 fn prune_library(state: &AppState, index: &RemoteIndex) -> Result<(), String> {
     let mut library = state.library.write().unwrap();
-    if cli::run_service() != Some(library.service()) {
+    if cli::run_service() != Some(library.service())
+        || !library.is_for(library.service(), state.phone().as_deref())
+    {
         return Err(session_of_another_service());
     }
     if library.prune_missing(&index.ids, &index.paths) {
@@ -1430,7 +1630,14 @@ pub async fn library_sync(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     for_library_service(&state, async {
-        ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?;
+        // Asked for by the user (or the Photos view): told if it's not whole.
+        if let Some(error) =
+            ensure_library_synced(&app, &state, &cli_path, force.unwrap_or(false)).await?
+        {
+            return Err(format!(
+                "No se ha podido descargar parte de la biblioteca de subidas: {error}"
+            ));
+        }
         Ok(state.library.read().unwrap().stats())
     })
     .await
@@ -1463,7 +1670,7 @@ pub async fn library_reconcile(
             library.folder_id()
         };
         if let Some(folder_id) = folder_id {
-            upload_own_snapshot(&app, &state, &cli_path, folder_id, None).await?;
+            upload_own_snapshot(&app, &state, &cli_path, folder_id, true).await?;
         }
         Ok(state.library.read().unwrap().stats())
     })
@@ -1624,7 +1831,7 @@ async fn index_manifests(
             Some(folder_id) => folder_id,
             None => library::ensure_folder(app, &cli_path).await?,
         };
-        upload_own_snapshot(app, state, &cli_path, folder_id, None).await?;
+        upload_own_snapshot(app, state, &cli_path, folder_id, true).await?;
     }
 
     Ok(state.library.read().unwrap().stats())
@@ -2911,15 +3118,45 @@ pub async fn list_dir(
     })
 }
 
-/// Create `name` in `parent_path`, or find it if it already exists. The
-/// flag says whether it was created (so it is known to be empty).
+/// The path the folder has now, or why it can't be told: a folder renamed
+/// or moved since a path was saved has another one, and one that was deleted
+/// or trashed has none.
+fn live_parent_path(listed: Result<String, String>) -> Result<String, String> {
+    match listed {
+        Ok(path) if !path.is_empty() => Ok(normalize_path(&path)),
+        Ok(_) => Err("No se pudo comprobar dónde está ahora la carpeta de destino.".into()),
+        Err(err) if err == SESSION_EXPIRED => Err(err),
+        Err(err) => Err(format!(
+            "La carpeta de destino ya no está en O2 (borrada, en la papelera o no se puede \
+             leer); no se crea nada dentro para no recrear su ruta anterior.\n{err}"
+        )),
+    }
+}
+
+/// Create `name` in the folder `parent_id` (at `saved_path` when it was
+/// saved, which may be stale), or find it if it already exists. The flag
+/// says whether it was created (so it is known to be empty); the path is the
+/// parent's as it is now.
+///
+/// `mkdir -p` makes any missing ancestor, so with a parent ID its current
+/// path is asked for first: a renamed parent gets the folder under its new
+/// path, and a deleted one fails instead of coming back as an empty tree.
+/// Without an ID (the account's root) the path is all there is.
 async fn create_folder_inner(
     app: &AppHandle,
     cli_path: &Path,
-    parent_path: &str,
+    parent_id: Option<u64>,
+    saved_path: &str,
     name: &str,
-) -> Result<(RemoteFolder, bool), String> {
-    let parent_path = normalize_path(parent_path);
+) -> Result<(RemoteFolder, bool, String), String> {
+    let parent_path = match parent_id {
+        Some(id) => live_parent_path(
+            fetch_listing(app, cli_path, Some(id), None, true)
+                .await
+                .map(|cached| cached.listing.path),
+        )?,
+        None => normalize_path(saved_path),
+    };
     let target = join_path(&parent_path, name);
     // `-p` reports an existing folder (with its id) instead of failing.
     let args = vec![
@@ -2938,7 +3175,7 @@ async fn create_folder_inner(
         files: 0,
         size: 0,
     };
-    Ok((folder, created.created))
+    Ok((folder, created.created, parent_path))
 }
 
 /// Run a `--json` command and read its envelope; a failed run is its error
@@ -3010,12 +3247,11 @@ pub async fn create_folder(
     service: Service,
 ) -> Result<CreatedFolder, String> {
     let cli_path = state.cli.path_or_err()?;
-    let (folder, created) = for_window_service(&state, service, async {
+    let (folder, created, parent_path) = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        create_folder_inner(&app, &cli_path, &parent_path, &name).await
+        create_folder_inner(&app, &cli_path, parent_id, &parent_path, &name).await
     })
     .await?;
-    let parent_path = normalize_path(&parent_path);
     // Música's folders, and what the other reads say, as they are now.
     state.listings.forget_reads();
 
@@ -3060,6 +3296,9 @@ pub struct UploadSummary {
     pub skipped: u64,
     /// Left out of a folder because O2 never takes them (`o2_refuses`).
     pub left_out: u64,
+    /// Symbolic links in a folder (uploaded as it is, or as a .zip), which
+    /// aren't followed: what they point at didn't go up.
+    pub links: u64,
     pub failed: Vec<String>,
     /// Files O2 already has with the same name and another size (`local`,
     /// `name`, `size`, `modified`, and the cloud's copy in `cloud`, the
@@ -3237,7 +3476,11 @@ fn thousands(count: usize) -> String {
 
 /// Refuse a folder upload that needs more folders than the account has
 /// room for, as `upload-dir` does since CLI 1.7.1 (the app uploads a folder
-/// its own way). If the account can't be listed, the upload goes ahead.
+/// its own way). The count is `du`'s, the one Inicio shows (live folders and
+/// the trash's). Only a clear overflow refuses: the folders inside trashed
+/// ones count too and `du` may not know them (`at_least`), but a non-empty
+/// trash must not block uploads; if O2 cuts one short, FOL-1035 is handled
+/// where it happens. If the account can't be counted the upload goes ahead.
 async fn check_folder_room(
     app: &AppHandle,
     cli_path: &Path,
@@ -3263,27 +3506,27 @@ async fn check_folder_room(
     if new == 0 {
         return Ok(());
     }
-    let live = account.folders.iter().filter(|f| f.path != "/").count();
-    // The trash only if it can make the difference.
-    let trashed = if live + new > MAX_FOLDERS {
-        0
-    } else {
-        let args = vec!["trash".to_string(), "--json".to_string()];
-        cli::run_envelope_ok::<Item, serde_json::Value>(app, cli_path, &args)
-            .await
-            .map(|listing| {
-                listing
-                    .items
-                    .iter()
-                    .filter(|item| item.kind == Some(Kind::Folder))
-                    .count()
-            })
-            .unwrap_or(0)
+    let args: Vec<String> = ["du", "-d", "0", "--json"].map(String::from).into();
+    let du: Envelope<serde_json::Value, home::DuSummary> =
+        match cli::run_envelope_ok(app, cli_path, &args).await {
+            Ok(du) => du,
+            Err(err) if err == SESSION_EXPIRED => return Err(err),
+            Err(_) => return Ok(()),
+        };
+    let Some(limit) = du.summary.folder_limit else {
+        return Ok(());
     };
-    match folder_room_problem(live, trashed, new) {
+    match folder_room_problem_of(&limit, new) {
         Some(problem) => Err(problem),
         None => Ok(()),
     }
+}
+
+/// `folder_room_problem` for the count `du` gives.
+fn folder_room_problem_of(limit: &home::FolderLimit, new: usize) -> Option<String> {
+    let used = limit.used as usize;
+    let trashed = (limit.trash.unwrap_or(0) as usize).min(used);
+    folder_room_problem(used - trashed, trashed, new)
 }
 
 /// What a folder upload from `root` will find in it.
@@ -3294,6 +3537,8 @@ struct FolderScan {
     /// Files it leaves out because O2 never takes them (`o2_refuses`),
     /// there or in a folder below.
     left_out: u64,
+    /// Symbolic links it passes over: it follows none.
+    links: u64,
     /// The folders below `root` it walks into.
     folders: u64,
     /// Their paths.
@@ -3333,6 +3578,8 @@ fn scan_folder(root: &Path) -> FolderScan {
                     break;
                 }
             }
+        } else if entry.file_type().is_symlink() {
+            scan.links += 1;
         }
     }
     scan
@@ -3360,6 +3607,18 @@ fn left_out_note(left_out: u64) -> String {
     )
 }
 
+/// What a folder upload (or a folder's .zip) says of the symbolic links it
+/// didn't follow, on a line of its own as `left_out_note`.
+fn links_note(links: u64) -> String {
+    if links == 1 {
+        "No se ha seguido 1 enlace simbólico: aquello a lo que apunta no se ha subido.".into()
+    } else {
+        format!(
+            "No se han seguido {links} enlaces simbólicos: aquello a lo que apuntan no se ha subido."
+        )
+    }
+}
+
 /// A remote folder being uploaded into. `existing` is filled the first
 /// time a file goes into it; a folder this upload created starts empty.
 /// `logical` groups completed chunks under their logical file name, so a
@@ -3369,6 +3628,8 @@ struct UploadTarget {
     path: String,
     existing: Option<ExistingFiles>,
     logical: Option<ExistingFiles>,
+    /// What listed, for the IDs of what is there (`ids_of`).
+    files: Vec<RemoteFile>,
     /// Its subfolders, to go into one that is there under the same name
     /// (`name_key`) instead of making a twin.
     folders: Option<Vec<RemoteFolder>>,
@@ -3383,6 +3644,7 @@ impl UploadTarget {
             path,
             existing: None,
             logical: None,
+            files: Vec::new(),
             folders: None,
         }
     }
@@ -3394,27 +3656,37 @@ impl UploadTarget {
             path,
             existing: created.then(ExistingFiles::new),
             logical: created.then(ExistingFiles::new),
+            files: Vec::new(),
             folders: created.then(Vec::new),
         }
     }
 
     /// The subfolder named `name` (however its accents are encoded), if
     /// there is one.
+    ///
+    /// An error if its subfolders can't be listed: a folder that may be
+    /// there isn't made again (a twin), and the listing is asked for again.
     async fn folder_named(
         &mut self,
         app: &AppHandle,
         cli_path: &Path,
         name: &str,
-    ) -> Option<RemoteFolder> {
+    ) -> Result<Option<RemoteFolder>, String> {
         if self.folders.is_none() {
             self.load(app, cli_path).await;
         }
+        let Some(folders) = self.folders.as_ref() else {
+            return Err(format!(
+                "No se pudo leer «{}» para saber si «{name}» ya está dentro, y no se crea \
+                 para no duplicarla.",
+                self.path
+            ));
+        };
         let key = transfer::name_key(name);
-        self.folders
-            .as_ref()?
+        Ok(folders
             .iter()
             .find(|folder| transfer::name_key(&folder.name) == key)
-            .cloned()
+            .cloned())
     }
 
     async fn existing(&mut self, app: &AppHandle, cli_path: &Path) -> &ExistingFiles {
@@ -3431,13 +3703,22 @@ impl UploadTarget {
         if listing.as_ref().is_ok_and(|listing| listing.stale) {
             listing = fetch_listing(app, cli_path, self.id, Some(&self.path), true).await;
         }
-        // Without a listing nothing is skipped; the upload still goes.
-        let (files, folders) = listing
-            .map(|listing| (listing.listing.files, listing.listing.folders))
-            .unwrap_or_default();
+        // Without a listing no file is skipped (O2 keeps one copy), so the
+        // upload still goes; but its subfolders stay unknown (None), not
+        // none: an empty guess would make a twin of any that is there.
+        let (files, folders) = match listing {
+            Ok(listing) => (listing.listing.files, Some(listing.listing.folders)),
+            Err(_) => (Vec::new(), None),
+        };
         self.logical = Some(transfer::logical_files_existing(&files));
         self.existing = Some(transfer::existing_files(&files));
-        self.folders = Some(folders);
+        self.files = files;
+        self.folders = folders;
+    }
+
+    /// The IDs of the file there with that name and size.
+    fn ids_of(&self, name: &str, size: u64) -> Vec<u64> {
+        transfer::existing_ids(&self.files, name, size)
     }
 
     fn has_logical(&self, name: &str, size: u64) -> bool {
@@ -3509,13 +3790,16 @@ async fn camera_filter(
                 "--folder-only".to_string(),
                 "--json".to_string(),
             ];
+            let started = state.listings.changes();
             let listing = run_ls(app, cli_path, &args).await.ok()?;
             let ids: HashSet<u64> = listing.files.iter().map(|file| file.id).collect();
-            // Not kept if the session changed service meanwhile.
-            if state.service() == Some(service) {
-                *state.root_folder_files.write().unwrap() =
-                    Some((Instant::now(), ids.clone(), service));
+            // Not kept if the session changed service meanwhile, nor if
+            // the account changed (as `fetch_all_files`).
+            let mut kept = state.root_folder_files.write().unwrap();
+            if state.service() == Some(service) && state.listings.changes() == started {
+                *kept = Some((Instant::now(), ids.clone(), service));
             }
+            drop(kept);
             ids
         }
     };
@@ -3556,13 +3840,74 @@ fn new_upload_from_receipt(
     })
 }
 
+/// A directory of temporary files, removed when this goes out of scope (the
+/// task that made it aborted included).
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What an upload sent that the library has to know: the files (by hash)
+/// and the IDs of those it found already in O2 to be from Photos. It is
+/// recorded when this goes out of scope, whichever way the upload ends: it
+/// returns, fails, or the task is aborted (pause, removal, quitting). Files
+/// that already went up are in O2 whether or not the upload finished, and
+/// the listings are stale either way.
+struct SentFiles {
+    uploads: Vec<NewUpload>,
+    photos_ids: Vec<u64>,
+    record: Option<Box<dyn FnOnce(Vec<NewUpload>, Vec<u64>) + Send>>,
+}
+
+impl SentFiles {
+    fn new(app: &AppHandle, cli_path: &Path, service: Service) -> Self {
+        let (app, cli_path) = (app.clone(), cli_path.to_path_buf());
+        // The account the job runs in: a job only starts with its phone's
+        // session (`run_job`).
+        let phone = app.state::<AppState>().phone();
+        Self::recording(move |uploads, photos_ids| {
+            record_library_in_background(
+                &app,
+                &cli_path,
+                uploads,
+                photos_ids,
+                service,
+                phone.clone(),
+            );
+            invalidate_after_upload(&app.state::<AppState>());
+        })
+    }
+
+    fn recording(record: impl FnOnce(Vec<NewUpload>, Vec<u64>) + Send + 'static) -> Self {
+        Self {
+            uploads: Vec::new(),
+            photos_ids: Vec::new(),
+            record: Some(Box::new(record)),
+        }
+    }
+}
+
+impl Drop for SentFiles {
+    fn drop(&mut self) {
+        if let Some(record) = self.record.take() {
+            record(
+                std::mem::take(&mut self.uploads),
+                std::mem::take(&mut self.photos_ids),
+            );
+        }
+    }
+}
+
 /// Where the library has a copy of the file `sha256`, in the account the
 /// work running now is for: another service's library says nothing of it.
 fn library_copy_folder(state: &AppState, sha256: &str) -> Option<String> {
     let library = state.library.read().unwrap();
     if !state
         .work_service()
-        .is_none_or(|service| library.service() == service)
+        .is_none_or(|service| library.is_for(service, state.phone().as_deref()))
     {
         return None;
     }
@@ -3606,11 +3951,12 @@ async fn upload_paths(
         uploaded: 0,
         skipped: 0,
         left_out: 0,
+        links: 0,
         failed: Vec::new(),
         conflicts: Vec::new(),
         library_warning: None,
     };
-    let mut library_uploads = Vec::new();
+    let mut sent = SentFiles::new(app, &cli_path, job_service(state));
     let skip_known = skip_known.unwrap_or(false);
     let skip_empty = state.settings.read().unwrap().skip_empty_folders;
 
@@ -3690,7 +4036,7 @@ async fn upload_paths(
                         folder_id,
                         target.path.clone(),
                     ) {
-                        library_uploads.push(upload);
+                        sent.uploads.push(upload);
                     }
                 }
                 // The queue puts the job back and waits for a login.
@@ -3713,9 +4059,16 @@ async fn upload_paths(
             .unwrap_or("carpeta")
             .to_string();
         let folder_transfer_id = transfer_id;
-        let scan = scan_folder(&path);
+        // A big tree takes a while to walk: off the async runtime's threads.
+        let scan_root = path.clone();
+        let scan = tokio::task::spawn_blocking(move || scan_folder(&scan_root))
+            .await
+            .map_err(|err| format!("No se pudo leer la carpeta: {err}"))?;
         let (files_in_folder, left_out) = (scan.files, scan.left_out);
         summary.left_out += left_out;
+        // The walk below passes over them; said at the end, with those.
+        let links = scan.links;
+        summary.links += links;
         // Folders with nothing to upload aren't created, if so set: they'd
         // only use up O2's limit of about 10,000.
         let empty_folders = if skip_empty {
@@ -3765,10 +4118,13 @@ async fn upload_paths(
         }
         let failed_before = summary.failed.len();
         let found = match target.folder_named(app, &cli_path, &root_name).await {
-            Some(folder) => Ok((folder, false)),
-            None => create_folder_inner(app, &cli_path, &target.path, &root_name).await,
+            Ok(Some(folder)) => Ok((folder, false, target.path.clone())),
+            Ok(None) => {
+                create_folder_inner(app, &cli_path, target.id, &target.path, &root_name).await
+            }
+            Err(err) => Err(err),
         };
-        let (root_folder, created) = match found {
+        let (root_folder, created, root_parent_path) = match found {
             Ok(found) => found,
             Err(err) => {
                 folder_progress(0, "error", err.clone());
@@ -3782,7 +4138,7 @@ async fn upload_paths(
             path.clone(),
             UploadTarget::made(
                 root_folder.id,
-                join_path(&target.path, &root_folder.name),
+                join_path(&root_parent_path, &root_folder.name),
                 created,
             ),
         );
@@ -3826,14 +4182,19 @@ async fn upload_paths(
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
-                let parent_path = parent_target.path.clone();
+                let saved_path = parent_target.path.clone();
                 // One there with that name (accents either way) is the one.
                 let found = match parent_target.folder_named(app, &cli_path, &name).await {
-                    Some(folder) => Ok((folder, false)),
-                    None => create_folder_inner(app, &cli_path, &parent_path, &name).await,
+                    Ok(Some(folder)) => Ok((folder, false, saved_path)),
+                    Ok(None) => {
+                        // No id: this run made or found the parent a moment ago, so its path
+                        // is current and needs no fresh `ls`.
+                        create_folder_inner(app, &cli_path, None, &saved_path, &name).await
+                    }
+                    Err(err) => Err(err),
                 };
                 match found {
-                    Ok((folder, created)) => {
+                    Ok((folder, created, parent_path)) => {
                         remote.insert(
                             local,
                             UploadTarget::made(
@@ -3890,7 +4251,7 @@ async fn upload_paths(
                             parent_id,
                             parent_path,
                         ) {
-                            library_uploads.push(upload);
+                            sent.uploads.push(upload);
                         }
                     }
                     Err(err) if err == SESSION_EXPIRED => return Err(err),
@@ -3919,13 +4280,14 @@ async fn upload_paths(
             ));
         }
         let folder_failed = summary.failed.len() - failed_before;
-        let (phase, mut message) = if folder_failed == 0 && left_out > 0 {
+        let omitted = left_out + links;
+        let (phase, mut message) = if folder_failed == 0 && omitted > 0 {
             (
                 "done",
                 format!(
-                    "Carpeta completada ({folder_done} {}; {left_out} {})",
+                    "Carpeta completada ({folder_done} {}; {omitted} {})",
                     files_noun(folder_done),
-                    if left_out == 1 { "omitido" } else { "omitidos" }
+                    if omitted == 1 { "omitido" } else { "omitidos" }
                 ),
             )
         } else if folder_failed == 0 {
@@ -3959,6 +4321,9 @@ async fn upload_paths(
         if left_out > 0 {
             message = format!("{message}\n{}", left_out_note(left_out));
         }
+        if links > 0 {
+            message = format!("{message}\n{}", links_note(links));
+        }
         if empty_folders > 0 {
             message = format!(
                 "{message}\nNo se han creado {empty_folders} carpetas sin nada que subir \
@@ -3968,9 +4333,7 @@ async fn upload_paths(
         folder_progress(folder_done, phase, message);
     }
 
-    // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
-    invalidate_after_upload(state);
+    // `sent` records them, and the list shows the new files without waiting.
     Ok(summary)
 }
 
@@ -4057,10 +4420,290 @@ pub(crate) fn safe_component(value: &str) -> String {
     }
 }
 
+/// Whether the library says `sha256` (so `size` bytes) from a photo
+/// captured at `date` is already in the folder `folder_path` of the work's
+/// account. The identity of a Photos file is its size, SHA-256 and capture
+/// date, not its name: another photo with the same name is another file.
+fn library_has_photo_in(
+    state: &AppState,
+    sha256: &str,
+    size: u64,
+    date: Option<i64>,
+    folder_path: &str,
+) -> bool {
+    let library = state.library.read().unwrap();
+    if !state
+        .work_service()
+        .is_none_or(|service| library.service() == service)
+    {
+        return false;
+    }
+    library.lookup_hash(sha256).is_some_and(|entry| {
+        entry.size == size
+            && (date.is_none() || entry.sources.iter().any(|s| s.captured_at == date))
+            && entry
+                .copies
+                .iter()
+                .any(|copy| copy.folder_path == folder_path)
+    })
+}
+
+/// The same, before exporting the file (its hash isn't known yet): the
+/// library recorded a file with this original name, size and capture date
+/// in the folder. Only with a date: a bare name and size say too little.
+fn library_has_fingerprint_in(
+    state: &AppState,
+    name: &str,
+    size: u64,
+    date: Option<i64>,
+    folder_path: &str,
+) -> bool {
+    if date.is_none() || size == 0 {
+        return false;
+    }
+    let library = state.library.read().unwrap();
+    if !state
+        .work_service()
+        .is_none_or(|service| library.service() == service)
+    {
+        return false;
+    }
+    library
+        .lookup_fingerprint(name, size, date)
+        .iter()
+        .any(|entry| {
+            entry
+                .copies
+                .iter()
+                .any(|copy| copy.folder_path == folder_path)
+        })
+}
+
+/// One Photos upload job (see `upload_photos`): where it goes and what it
+/// has done so far.
+struct PhotosRun<'a, 'p> {
+    app: &'a AppHandle,
+    state: &'a AppState,
+    cli_path: PathBuf,
+    folder_id: Option<u64>,
+    skip_known: bool,
+    cache_root: PathBuf,
+    target: UploadTarget,
+    summary: UploadSummary,
+    sent: SentFiles,
+    partial: &'a mut PartialTracker<'p>,
+}
+
+impl PhotosRun<'_, '_> {
+    /// Upload one file of a Photos item: `file` is its primary file or one
+    /// of the secondary ones (`kind`, see `photos::PhotoExtra`), with the
+    /// name PhotoKit gives it. It goes up as `photos::dated_name` of that.
+    /// Only a lost session is an error here; the rest goes in the summary.
+    async fn upload(
+        &mut self,
+        transfer_id: &str,
+        file: &photos::PhotoAsset,
+        kind: i32,
+        name: String,
+    ) -> Result<(), String> {
+        let (app, state) = (self.app, self.state);
+        let transfer_id = transfer_id.to_string();
+
+        if file.size > 0 {
+            let already_uploaded = {
+                let existing = self.target.existing(app, &self.cli_path).await;
+                transfer::already_uploaded(existing, &name, file.size)
+            };
+            if already_uploaded
+                || self.target.has_logical(&name, file.size)
+                // Uploaded before, under the name it had then.
+                || library_has_fingerprint_in(
+                    state,
+                    &file.name,
+                    file.size,
+                    file.date,
+                    &self.target.path,
+                )
+            {
+                // It is there, so it came from Photos for Cámara whether or
+                // not the library recorded the upload that put it there.
+                if self.target.path == "/" {
+                    self.sent
+                        .photos_ids
+                        .extend(self.target.ids_of(&name, file.size));
+                }
+                let _ = app.emit(
+                    "transfer-progress",
+                    TransferProgress {
+                        id: transfer_id.clone(),
+                        kind: "upload".into(),
+                        name: name.clone(),
+                        phase: "done".into(),
+                        current: 1,
+                        total: 1,
+                        bytes_done: file.size,
+                        bytes_total: file.size,
+                        message: "Ya estaba en O2; no se vuelve a subir".into(),
+                    },
+                );
+                self.summary.skipped += 1;
+                return Ok(());
+            }
+        }
+
+        if file.size > 0 {
+            let needed = file.size.saturating_add(PHOTOS_FREE_SPACE_MARGIN);
+            if let Some(free) = free_disk_space(self.cache_root.parent().unwrap_or(&self.cache_root))
+                && free < needed
+            {
+                let message = format!(
+                    "Espacio libre insuficiente: se necesitan {} MB y quedan {} MB",
+                    needed / (1024 * 1024),
+                    free / (1024 * 1024)
+                );
+                transfer::emit_failed(app, &transfer_id, "upload", &name, &message);
+                self.summary.failed.push(format!("{name}: {message}"));
+                return Ok(());
+            }
+        }
+
+        let temp_root = self.cache_root.join(safe_component(&transfer_id));
+        if let Err(err) = tokio::fs::create_dir_all(&temp_root).await {
+            transfer::emit_failed(app, &transfer_id, "upload", &name, &err.to_string());
+            self.summary.failed.push(format!("{name}: {err}"));
+            return Ok(());
+        }
+        // Gone with this file whichever way it ends: a job removed (or
+        // paused) while it uploads aborts the task before any removal below.
+        let _temp = RemoveOnDrop(temp_root.clone());
+        let destination = temp_root.join(&name);
+
+        if let Err(err) = photos::export(
+            app.clone(),
+            transfer_id.clone(),
+            photos::PhotoAsset {
+                name: name.clone(),
+                ..file.clone()
+            },
+            kind,
+            destination.clone(),
+        )
+        .await
+        {
+            transfer::emit_failed(app, &transfer_id, "upload", &name, &err);
+            self.summary.failed.push(format!("{name}: {err}"));
+            let _ = tokio::fs::remove_dir_all(&temp_root).await;
+            return Ok(());
+        }
+
+        // Hashing is only worth it before the upload for files that read
+        // quickly; for a large video the chunked upload computes the same
+        // SHA-256 while splitting it anyway.
+        let exported_size = std::fs::metadata(&destination)
+            .map(|meta| meta.len())
+            .unwrap_or(file.size);
+        let same_size_exists = library_is_for(state, state.work_service())
+            && state.library.read().unwrap().has_size(exported_size);
+        let sha256 = if transfer::should_hash_before_upload(exported_size, same_size_exists) {
+            transfer::sha256_file(&destination).await.ok()
+        } else {
+            None
+        };
+        // The same size, SHA-256 and capture date already in this folder:
+        // the same file, whatever it was called.
+        let in_folder = sha256.as_deref().is_some_and(|hash| {
+            library_has_photo_in(state, hash, exported_size, file.date, &self.target.path)
+        });
+        let elsewhere = if self.skip_known && !in_folder {
+            sha256
+                .as_deref()
+                .and_then(|hash| library_copy_folder(state, hash))
+        } else {
+            None
+        };
+        if in_folder || elsewhere.is_some() {
+            let message = match elsewhere {
+                Some(folder) => format!("Ya estaba en O2 en {folder}; no se vuelve a subir"),
+                None => "Ya estaba en O2; no se vuelve a subir".to_string(),
+            };
+            let _ = app.emit(
+                "transfer-progress",
+                TransferProgress {
+                    id: transfer_id.clone(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: "done".into(),
+                    current: 1,
+                    total: 1,
+                    bytes_done: file.size,
+                    bytes_total: file.size,
+                    message,
+                },
+            );
+            self.summary.skipped += 1;
+            let _ = tokio::fs::remove_dir_all(&temp_root).await;
+            return Ok(());
+        }
+
+        self.partial
+            .before_upload(&name, exported_size, self.folder_id, &self.target.path)
+            .await;
+        let existing = self.target.existing(app, &self.cli_path).await;
+        match transfer::upload_one(
+            app,
+            &self.cli_path,
+            &destination,
+            self.folder_id,
+            transfer::APP_CHUNK_SIZE,
+            &transfer_id,
+            existing,
+            sha256.as_deref(),
+            // Exported to a temporary file: reported, not offered again.
+            transfer::OnConflict::Ask,
+        )
+        .await
+        {
+            Ok(receipt) => {
+                self.partial.done();
+                self.summary.add(&receipt.outcome);
+                // Recorded with the name Photos has for it, which is what a
+                // later look for the same item finds it by.
+                match new_upload_from_receipt(
+                    &receipt,
+                    file.name.clone(),
+                    file.date,
+                    "photos",
+                    self.folder_id,
+                    self.target.path.clone(),
+                ) {
+                    Some(upload) => self.sent.uploads.push(upload),
+                    // No hash to record it by (or O2 had it): still from
+                    // Photos, by the ID of its copy.
+                    None if self.target.path == "/" => {
+                        self.sent.photos_ids.extend(receipt.remote_id)
+                    }
+                    None => {}
+                }
+            }
+            Err(err) if err == SESSION_EXPIRED => {
+                let _ = tokio::fs::remove_dir_all(&temp_root).await;
+                return Err(err);
+            }
+            Err(err) => self.summary.fail(&name, None, &err),
+        }
+        let _ = tokio::fs::remove_dir_all(&temp_root).await;
+        Ok(())
+    }
+}
+
 /// Export selected Photos originals (including iCloud-only ones) to the
 /// app cache and upload them through the same queue and chunking as local
-/// files. Files already in the target folder with the same name and size
-/// are skipped before downloading them from iCloud.
+/// files. Each goes up as `photos::dated_name` (the original name plus the
+/// capture date), so two different photos with one name both go up; one
+/// that is already in the folder (same size, SHA-256 and capture date) is
+/// skipped, before downloading it from iCloud when the library knows it.
+/// An item can have more than one file: a Live Photo's video and the RAW of
+/// a RAW+JPEG pair go up too, next to the photo, with the same date.
 async fn upload_photos(
     app: &AppHandle,
     state: &AppState,
@@ -4081,18 +4724,26 @@ async fn upload_photos(
     // Use the latest shared snapshots, but never block an upload when the
     // library cannot be reached.
     let _ = ensure_library_synced(app, state, &cli_path, false).await;
-    let mut summary = UploadSummary {
-        uploaded: 0,
-        skipped: 0,
-        left_out: 0,
-        failed: Vec::new(),
-        conflicts: Vec::new(),
-        library_warning: None,
+    let mut run = PhotosRun {
+        app,
+        state,
+        cli_path: cli_path.clone(),
+        folder_id,
+        skip_known: skip_known.unwrap_or(false),
+        cache_root: transfer::app_cache_dir(app)?.join("photos"),
+        target: UploadTarget::existing_folder(folder_id, normalize_path(&folder_path)),
+        summary: UploadSummary {
+            uploaded: 0,
+            skipped: 0,
+            left_out: 0,
+            links: 0,
+            failed: Vec::new(),
+            conflicts: Vec::new(),
+            library_warning: None,
+        },
+        sent: SentFiles::new(app, &cli_path, job_service(state)),
+        partial,
     };
-    let mut library_uploads = Vec::new();
-    let skip_known = skip_known.unwrap_or(false);
-    let mut target = UploadTarget::existing_folder(folder_id, normalize_path(&folder_path));
-    let cache_root = transfer::app_cache_dir(app)?.join("photos");
 
     for (index, asset_id) in asset_ids.into_iter().enumerate() {
         let transfer_id = transfer_ids
@@ -4103,155 +4754,39 @@ async fn upload_photos(
             Ok(asset) => asset,
             Err(err) => {
                 transfer::emit_failed(app, &transfer_id, "upload", &asset_id, &err);
-                summary.failed.push(format!("{asset_id}: {err}"));
+                run.summary.failed.push(format!("{asset_id}: {err}"));
                 continue;
             }
         };
-        let name = photos::safe_file_name(&asset.name);
-
-        if asset.size > 0 {
-            let already_uploaded = {
-                let existing = target.existing(app, &cli_path).await;
-                transfer::already_uploaded(existing, &name, asset.size)
-            };
-            if already_uploaded || target.has_logical(&name, asset.size) {
-                let _ = app.emit(
-                    "transfer-progress",
-                    TransferProgress {
-                        id: transfer_id.clone(),
-                        kind: "upload".into(),
-                        name: name.clone(),
-                        phase: "done".into(),
-                        current: 1,
-                        total: 1,
-                        bytes_done: asset.size,
-                        bytes_total: asset.size,
-                        message: "Ya estaba en O2; no se vuelve a subir".into(),
-                    },
-                );
-                summary.skipped += 1;
-                continue;
+        // The primary file first, then the Live Photo's video and the RAW.
+        let mut files = vec![(0, asset.clone())];
+        match photos::extras(&asset_id).await {
+            Ok(extras) => files.extend(extras.iter().map(|e| (e.kind, e.as_asset(&asset)))),
+            Err(err) => run
+                .summary
+                .failed
+                .push(format!("{}: no se han podido leer sus archivos asociados: {err}", asset.name)),
+        }
+        let mut used = HashSet::new();
+        for (kind, file) in files {
+            let mut name = photos::safe_file_name(&photos::dated_name(&file.name, file.date));
+            // Two files of one item with one name (a RAW named like its
+            // JPEG): the later one is told apart by what it is.
+            if !used.insert(transfer::name_key(&name)) {
+                let marker = if kind == 2 { "_raw" } else { "_video" };
+                name = match name.rsplit_once('.') {
+                    Some((stem, ext)) => format!("{stem}{marker}.{ext}"),
+                    None => format!("{name}{marker}"),
+                };
+                used.insert(transfer::name_key(&name));
             }
+            run.upload(&transfer_id, &file, kind, name).await?;
         }
-
-        if asset.size > 0 {
-            let needed = asset.size.saturating_add(PHOTOS_FREE_SPACE_MARGIN);
-            if let Some(free) = free_disk_space(cache_root.parent().unwrap_or(&cache_root))
-                && free < needed
-            {
-                let message = format!(
-                    "Espacio libre insuficiente: se necesitan {} MB y quedan {} MB",
-                    needed / (1024 * 1024),
-                    free / (1024 * 1024)
-                );
-                transfer::emit_failed(app, &transfer_id, "upload", &name, &message);
-                summary.failed.push(format!("{name}: {message}"));
-                continue;
-            }
-        }
-
-        let temp_root = cache_root.join(safe_component(&transfer_id));
-        if let Err(err) = tokio::fs::create_dir_all(&temp_root).await {
-            transfer::emit_failed(app, &transfer_id, "upload", &name, &err.to_string());
-            summary.failed.push(format!("{name}: {err}"));
-            continue;
-        }
-        let destination = temp_root.join(&name);
-
-        if let Err(err) = photos::export(
-            app.clone(),
-            transfer_id.clone(),
-            asset.clone(),
-            destination.clone(),
-        )
-        .await
-        {
-            transfer::emit_failed(app, &transfer_id, "upload", &name, &err);
-            summary.failed.push(format!("{name}: {err}"));
-            let _ = tokio::fs::remove_dir_all(&temp_root).await;
-            continue;
-        }
-
-        // Hashing is only worth it before the upload for files that read
-        // quickly; for a large video the chunked upload computes the same
-        // SHA-256 while splitting it anyway.
-        let exported_size = std::fs::metadata(&destination)
-            .map(|meta| meta.len())
-            .unwrap_or(asset.size);
-        let same_size_exists = library_is_for(state, state.work_service())
-            && state.library.read().unwrap().has_size(exported_size);
-        let sha256 = if transfer::should_hash_before_upload(exported_size, same_size_exists) {
-            transfer::sha256_file(&destination).await.ok()
-        } else {
-            None
-        };
-        if skip_known
-            && let Some(hash) = &sha256
-            && let Some(folder) = library_copy_folder(state, hash)
-        {
-            let _ = app.emit(
-                "transfer-progress",
-                TransferProgress {
-                    id: transfer_id.clone(),
-                    kind: "upload".into(),
-                    name: name.clone(),
-                    phase: "done".into(),
-                    current: 1,
-                    total: 1,
-                    bytes_done: asset.size,
-                    bytes_total: asset.size,
-                    message: format!("Ya estaba en O2 en {folder}; no se vuelve a subir"),
-                },
-            );
-            summary.skipped += 1;
-            let _ = tokio::fs::remove_dir_all(&temp_root).await;
-            continue;
-        }
-
-        partial
-            .before_upload(&name, exported_size, folder_id, &target.path)
-            .await;
-        let existing = target.existing(app, &cli_path).await;
-        match transfer::upload_one(
-            app,
-            &cli_path,
-            &destination,
-            folder_id,
-            transfer::APP_CHUNK_SIZE,
-            &transfer_id,
-            existing,
-            sha256.as_deref(),
-            // Exported to a temporary file: reported, not offered again.
-            transfer::OnConflict::Ask,
-        )
-        .await
-        {
-            Ok(receipt) => {
-                partial.done();
-                summary.add(&receipt.outcome);
-                if let Some(upload) = new_upload_from_receipt(
-                    &receipt,
-                    asset.name.clone(),
-                    asset.date,
-                    "photos",
-                    folder_id,
-                    target.path.clone(),
-                ) {
-                    library_uploads.push(upload);
-                }
-            }
-            Err(err) if err == SESSION_EXPIRED => {
-                let _ = tokio::fs::remove_dir_all(&temp_root).await;
-                return Err(err);
-            }
-            Err(err) => summary.fail(&name, None, &err),
-        }
-        let _ = tokio::fs::remove_dir_all(&temp_root).await;
     }
 
-    // The list shows the new files without waiting for this.
-    record_library_in_background(app, &cli_path, library_uploads, job_service(state));
-    invalidate_after_upload(state);
+    // `run.sent` records them when it goes out of scope, and the list shows
+    // the new files without waiting.
+    let PhotosRun { summary, .. } = run;
     Ok(summary)
 }
 
@@ -4288,9 +4823,33 @@ async fn download_file(
         dest.set_file_name(safe_name);
     }
     let transfer_id = transfer_id.to_string();
-    // The save dialog asks before replacing; downloads into a chosen folder
-    // never replace anything.
-    let result = if !overwrite.unwrap_or(false) && dest.exists() {
+    // The save dialog asks before replacing, and the name there is the
+    // user's; downloads into a chosen folder go under the remote name, which
+    // mustn't take them out of it, and never replace anything.
+    let into_folder = !overwrite.unwrap_or(false);
+    let result = if into_folder && !transfer::download_keeps_to_folder(&dest, &name) {
+        Err(format!(
+            "El nombre «{name}» llevaría la descarga fuera de la carpeta elegida; no se ha descargado."
+        ))
+    } else if into_folder && transfer::already_downloaded(&dest, size) {
+        // Put in place by a run the queue didn't get to record (the app
+        // closing, a pause), or there from before: nothing to fetch.
+        transfer::emit(
+            app,
+            TransferProgress {
+                id: transfer_id.clone(),
+                kind: "download".into(),
+                name: name.clone(),
+                phase: "done".into(),
+                current: 1,
+                total: 1,
+                bytes_done: size.unwrap_or(0),
+                bytes_total: size.unwrap_or(0),
+                message: "Ya estaba descargado".into(),
+            },
+        );
+        Ok(())
+    } else if into_folder && dest.exists() {
         Err(format!("{} ya existe en esa carpeta", dest.display()))
     } else if cli_split.unwrap_or(false) {
         let target = transfer::split_target(folder_id, folder_path.as_deref(), &name);
@@ -4327,7 +4886,12 @@ async fn download_file(
     } else {
         transfer::download_normal(app, &cli_path, id, size, &dest, &transfer_id, &name).await
     };
-    if let Err(err) = &result {
+    // Not for a session that ended or that the CLI can't read: the job goes
+    // back to wait (`stopped_job`), and its row isn't a failed one.
+    if let Err(err) = &result
+        && err != SESSION_EXPIRED
+        && !crate::cli_schema::unreadable_session(err)
+    {
         transfer::emit_failed(app, &transfer_id, "download", &name, err);
     }
     result
@@ -4413,11 +4977,15 @@ fn only_o2_links(thumbnails: Vec<FileThumbnail>) -> Vec<FileThumbnail> {
 
 /// Whether `file` belongs to `name` stored in parts: one of the CLI's
 /// (`name.001`…) or the app's (`name.o2part.001`…), or their manifest.
+/// Names are compared as O2 keeps them (`transfer::name_key`): a local
+/// name with an emoji is listed without it.
 fn part_of(file: &str, name: &str) -> bool {
-    file == format!("{name}.o2split.json")
-        || file == format!("{name}.o2manifest.json")
-        || transfer::cli_part_name(file).is_some_and(|(base, _)| base == name)
-        || transfer::split_part_name(file).is_some_and(|(base, _)| base == name)
+    let key = transfer::name_key(name);
+    let file = transfer::name_key(file);
+    file == format!("{key}.o2split.json")
+        || file == format!("{key}.o2manifest.json")
+        || transfer::cli_part_name(&file).is_some_and(|(base, _)| base == key)
+        || transfer::split_part_name(&file).is_some_and(|(base, _)| base == key)
 }
 
 /// Notes, for the queue, the file of a job that goes up in parts and the
@@ -4541,6 +5109,28 @@ struct PartsTrashed {
     /// Why some stay although they could go: the CLI took something else of
     /// their ID (`taken_instead`).
     left: Vec<String>,
+    /// Some may still be where they were, for another go to take: their
+    /// folder couldn't be listed, or an `rm` didn't take them all (no
+    /// session, no network, the service failing).
+    pending: bool,
+}
+
+impl PartsTrashed {
+    /// Nothing could be tried: all of them are still to go.
+    fn pending() -> Self {
+        Self {
+            pending: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Whether `error`, a folder's listing by its ID that failed
+/// (`transfer::current_folder_files`), is the CLI saying there is no such
+/// folder (`not_found`, in its words: `ls-folder-id-gone.json`): trashed
+/// or deleted since, with what it had.
+fn folder_gone(error: &str) -> bool {
+    error.starts_with("Not found: there is no folder with the ID ")
 }
 
 /// Move to O2's trash what `partial`'s upload sent: its parts, each by its
@@ -4550,8 +5140,11 @@ async fn trash_partial(
     cli_path: &Path,
     partial: &crate::queue::PartialUpload,
 ) -> PartsTrashed {
-    let Ok(files) = transfer::current_folder_files(app, cli_path, partial.folder_id).await else {
-        return PartsTrashed::default();
+    let files = match transfer::current_folder_files(app, cli_path, partial.folder_id).await {
+        Ok(files) => files,
+        // Its parts went with the folder: none left to take.
+        Err(error) if folder_gone(&error) => return PartsTrashed::default(),
+        Err(_) => return PartsTrashed::pending(),
     };
     let parts = parts_to_trash(&files, partial);
     trash_parts(&parts, |args| async move {
@@ -4572,8 +5165,12 @@ where
     for batch in parts.chunks(RM_BATCH) {
         let left = rm_left(batch, rm(rm_args(batch)).await);
         done.trashed += batch.len() - left.failed.len();
+        // Another go is no use for those something else was taken for.
+        done.pending |= left.failed.len() > left.taken_instead.len();
         done.left.extend(left.taken_instead);
         if left.session_ended {
+            // Nor were the batches after this one.
+            done.pending = true;
             break;
         }
     }
@@ -4581,6 +5178,8 @@ where
 }
 
 /// What taking jobs out of the queue did with the parts they had sent.
+/// Those that stay for now (`kept`, `pending`) aren't forgotten: the queue
+/// keeps them (`QueueView::cleanups`) for another go (`retry_cleanups`).
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Cleanup {
     /// Parts taken to O2's trash.
@@ -4594,6 +5193,9 @@ pub struct Cleanup {
     /// take them to its trash.
     #[serde(skip_serializing_if = "Option::is_none")]
     kept_in: Option<Service>,
+    /// Uploads whose parts couldn't go to the trash now (`PartsTrashed`'s
+    /// `pending`: no session, no network, the service failing).
+    pending: usize,
     /// Why some parts stay although they could go: the CLI took something
     /// else of their ID (`trash_parts`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -4606,31 +5208,115 @@ impl Cleanup {
         self.kept += count;
         self.kept_in = Some(service);
     }
+
+    /// Count what a go at one upload's parts did. Whether they are dealt
+    /// with: nothing of them is left for another go.
+    fn add(&mut self, done: PartsTrashed) -> bool {
+        self.trashed += done.trashed;
+        self.left.extend(done.left);
+        self.pending += usize::from(done.pending);
+        !done.pending
+    }
 }
 
 /// Whether what a job of `job`'s service sent can go to the trash with the
 /// session the app knows of: not with another service's (its IDs are of the
 /// job's account). An unknown session is tried, the CLI refusing another
 /// service's (`cli::for_service`).
-fn parts_reachable(job: Service, session: Option<Service>) -> bool {
+///
+/// Two accounts of one service are told apart by phone: a job whose phone
+/// and the session's are two known, different ones is another account's too
+/// (an unknown phone never contradicts).
+fn parts_reachable(
+    job: Service,
+    job_phone: Option<&str>,
+    session: Option<Service>,
+    session_phone: Option<&str>,
+) -> bool {
     session.is_none_or(|session| session == job)
+        && crate::queue::phones_fit(job_phone, session_phone)
 }
 
-/// Clean up what a job taken out of the queue had sent in parts: to the
-/// trash of its account, unless another job may resume from it. With a
-/// session of another service, they stay where they are (and so does the
-/// trashing again a little later): that's another account.
+/// One go at what jobs taken out of the queue had sent in parts (`jobs`,
+/// each with the `partials` still to deal with): to the trash of its
+/// account (`trash`, which says too whether the session turned out to be
+/// another service's), unless another job may resume from it (`in_use`).
+/// With a session of another service, they stay where they are: that's
+/// another account. What it did is counted in `cleanup`. Returns the files
+/// dealt with, each by its job's ID: nothing of them is left for another go.
+async fn clean_up<T, F>(
+    jobs: &[crate::queue::Job],
+    session: Option<Service>,
+    session_phone: Option<&str>,
+    in_use: impl Fn(&crate::queue::PartialUpload, &crate::queue::Job) -> bool,
+    trash: T,
+    cleanup: &mut Cleanup,
+) -> Vec<(String, crate::queue::PartialUpload)>
+where
+    T: Fn(Service, crate::queue::PartialUpload) -> F,
+    F: std::future::Future<Output = (PartsTrashed, bool)>,
+{
+    let mut dealt_with = Vec::new();
+    for job in jobs {
+        let service = job.service();
+        for partial in &job.partials {
+            if !parts_reachable(service, job.phone.as_deref(), session, session_phone) {
+                cleanup.kept_in(service, 1);
+            } else if in_use(partial, job) {
+                cleanup.kept += 1;
+            } else {
+                let (done, other_service) = trash(service, partial.clone()).await;
+                if other_service {
+                    cleanup.kept_in(service, 1);
+                } else if cleanup.add(done) {
+                    dealt_with.push((job.id.clone(), partial.clone()));
+                }
+            }
+        }
+    }
+    dealt_with
+}
+
+/// One clean-up at a time: two would list and trash the same parts.
+static CLEANING_UP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// `clean_up` for the removed jobs `jobs`, with the session and the queue
+/// as they are now; what it dealt with is no longer kept by the queue
+/// (`QueueView::cleaned`), and the rest stays there for another go.
+async fn clean_up_after(app: &AppHandle, jobs: &[crate::queue::Job], cleanup: &mut Cleanup) {
+    let _one = CLEANING_UP.lock().await;
+    let state = app.state::<AppState>();
+    let cli_path = state.cli.path_or_err().ok();
+    let session_phone = state.phone();
+    let dealt_with = clean_up(
+        jobs,
+        state.service(),
+        session_phone.as_deref(),
+        |partial, job| state.queue.view().partial_in_use(partial, job),
+        |service, partial| {
+            let cli_path = cli_path.clone();
+            async move {
+                match cli_path {
+                    Some(cli_path) => {
+                        cli::for_service(service, trash_partial(app, &cli_path, &partial)).await
+                    }
+                    None => (PartsTrashed::pending(), false),
+                }
+            }
+        },
+        cleanup,
+    )
+    .await;
+    for (id, partial) in dealt_with {
+        state.queue.cleaned(app, &id, &partial);
+    }
+}
+
+/// Clean up what a job just taken out of the queue had sent in parts
+/// (`clean_up_after`). The queue noted it as it removed the job
+/// (`QueueView::remove`), so what can't go to the trash now isn't forgotten.
 async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mut Cleanup) {
     if job.partials.is_empty() {
-        return;
-    }
-    let state = app.state::<AppState>();
-    let Ok(cli_path) = state.cli.path_or_err() else {
-        return;
-    };
-    let service = job.service();
-    if !parts_reachable(service, state.service()) {
-        cleanup.kept_in(service, job.partials.len());
         return;
     }
     if job.state == crate::queue::JobState::Running {
@@ -4639,32 +5325,77 @@ async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mu
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
     }
-    for partial in job.partials.clone() {
-        if state.queue.view().partial_in_use(&partial, job) {
-            cleanup.kept += 1;
-            continue;
+    clean_up_after(app, std::slice::from_ref(job), cleanup).await;
+    // O2 may list a part that arrived just before the stop a little later.
+    let (app, job) = (app.clone(), job.clone());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        clean_up_after(&app, &[job], &mut Cleanup::default()).await;
+    });
+}
+
+/// How long after a go at the clean-ups still pending that the service
+/// failed (`Cleanup`'s `pending`) a `status` starts the next: one comes
+/// within the minute while anything runs, and would find the same.
+const CLEANUPS_RETRY_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// `retry_cleanups`' goes: one at a time, and not too soon after one that
+/// the service failed.
+#[derive(Debug, Default)]
+struct CleanupsRetry {
+    running: bool,
+    not_before: Option<Instant>,
+}
+
+impl CleanupsRetry {
+    /// Whether a go may start at `now`; it runs then, until `end`.
+    fn start(&mut self, now: Instant) -> bool {
+        if self.running || self.not_before.is_some_and(|at| now < at) {
+            return false;
         }
-        let (done, other_service) =
-            cli::for_service(service, trash_partial(app, &cli_path, &partial)).await;
-        if other_service {
-            cleanup.kept_in(service, 1);
-            continue;
-        }
-        cleanup.trashed += done.trashed;
-        cleanup.left.extend(done.left);
-        // O2 may list a part that arrived just before the stop a little later.
-        let app = app.clone();
-        let job = job.clone();
-        let cli_path = cli_path.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(90)).await;
-            let state = app.state::<AppState>();
-            let in_use = state.queue.view().partial_in_use(&partial, &job);
-            if !in_use && parts_reachable(service, state.service()) {
-                cli::for_service(service, trash_partial(&app, &cli_path, &partial)).await;
-            }
-        });
+        self.running = true;
+        true
     }
+
+    /// The go ended at `now`; `failed`: something couldn't go to the trash.
+    fn end(&mut self, now: Instant, failed: bool) {
+        self.running = false;
+        self.not_before = failed.then(|| now + CLEANUPS_RETRY_EVERY);
+    }
+}
+
+static CLEANUPS_RETRY: std::sync::Mutex<CleanupsRetry> = std::sync::Mutex::new(CleanupsRetry {
+    running: false,
+    not_before: None,
+});
+
+/// A `status` found a session to use: what removed jobs left in its
+/// service's account and couldn't go to the trash then
+/// (`QueueView::cleanups`: there was no session, or another service's, or
+/// the service failed) is gone through again, away from the caller. So is
+/// what stayed for another job to carry on from, once that one is gone too.
+fn retry_cleanups(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let session = state.service();
+    let session_phone = state.phone();
+    let jobs: Vec<crate::queue::Job> = state
+        .queue
+        .cleanups()
+        .into_iter()
+        .filter(|job| {
+            parts_reachable(job.service(), job.phone.as_deref(), session, session_phone.as_deref())
+        })
+        .collect();
+    if jobs.is_empty() || !CLEANUPS_RETRY.lock().unwrap().start(Instant::now()) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut cleanup = Cleanup::default();
+        clean_up_after(&app, &jobs, &mut cleanup).await;
+        let failed = cleanup.pending > 0;
+        CLEANUPS_RETRY.lock().unwrap().end(Instant::now(), failed);
+    });
 }
 
 /// Where the zip of `dir` is made and kept until it's uploaded: one folder
@@ -4699,7 +5430,8 @@ impl Drop for ZipRun {
 /// «Subir como .zip»: the app zips the folder (`zipper`) into its cache,
 /// keeps the zip until it's in O2, and uploads it as any file: a big one
 /// goes in parts and resumes after O2's 504s. The zip comes out the same
-/// if made again, so a cut upload carries on even then.
+/// if made again, so a cut upload carries on even then. The zip kept is
+/// sent again only while the folder is as it was when it was made.
 #[allow(clippy::too_many_arguments)]
 async fn upload_zip_job(
     app: &AppHandle,
@@ -4722,36 +5454,49 @@ async fn upload_zip_job(
             ..Outcome::default()
         })
     };
-    if !zip_path.exists() {
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-        let row = {
-            let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
-            move |done: u64, total: u64, message: String| {
-                transfer::emit(
-                    &app,
-                    TransferProgress {
-                        id: id.clone(),
-                        kind: "upload".into(),
-                        name: name.clone(),
-                        phase: "upload".into(),
-                        current: 0,
-                        total: 1,
-                        bytes_done: done,
-                        bytes_total: total,
-                        message,
-                    },
-                )
-            }
-        };
-        row(0, 0, "Preparando el .zip…".into());
-        let source = dir.to_path_buf();
-        let plan = match tokio::task::spawn_blocking(move || zipper::plan(&source))
-            .await
-            .map_err(|e| e.to_string())?
-        {
-            Ok(plan) => plan,
-            Err(err) => return missing().ok_or(err),
-        };
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let row = {
+        let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
+        move |done: u64, total: u64, message: String| {
+            transfer::emit(
+                &app,
+                TransferProgress {
+                    id: id.clone(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: "upload".into(),
+                    current: 0,
+                    total: 1,
+                    bytes_done: done,
+                    bytes_total: total,
+                    message,
+                },
+            )
+        }
+    };
+    row(0, 0, "Preparando el .zip…".into());
+    // The folder is read every time. A zip kept from an earlier try (the
+    // job failed and is retried, or asks to overwrite) is sent as it is only
+    // while it is still the folder's (`zipper::made_from`): the folder may
+    // have changed since, days ago by now.
+    let (source, kept) = (dir.to_path_buf(), zip_path.clone());
+    let planned = tokio::task::spawn_blocking(move || {
+        zipper::plan(&source).map(|plan| {
+            let reuse = zipper::made_from(&plan, &kept);
+            (plan, reuse)
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let (plan, reuse) = match planned {
+        Ok(planned) => planned,
+        Err(err) => return missing().ok_or(err),
+    };
+    // The links the zip leaves out, for its row to say.
+    let links = plan.links;
+    if !reuse {
+        // One of the folder as it was: its room is for the new one.
+        let _ = std::fs::remove_file(&zip_path);
         // The zip is made on this disk, about as big as the folder.
         const MARGIN: u64 = 512 * 1024 * 1024;
         if let Some(free) = zipper::free_space(&work)
@@ -4835,6 +5580,7 @@ async fn upload_zip_job(
         conflict.local = dir.to_string_lossy().to_string();
         conflict.zip = true;
     }
+    summary.links = links;
     if summary.failed.is_empty() && summary.conflicts.is_empty() {
         let _ = std::fs::remove_dir_all(&work);
     }
@@ -4851,16 +5597,51 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-/// The zip a job made, gone with the job (removed, or cleared after
-/// failing): nothing will upload it.
+/// The zip a job made, gone with the job (removed, or cleared): nothing
+/// will upload it. Unless another job zips that folder too
+/// (`local_work_shared`): the zip is the folder's, one for them all.
 fn forget_zip(app: &AppHandle, job: &crate::queue::Job) {
     if let crate::queue::JobSpec::UploadPath {
         path, zip: true, ..
     } = &job.spec
+        && !local_work_shared(&app.state::<AppState>().queue.view().jobs, job)
         && let Ok(work) = zip_work_dir(app, Path::new(path))
     {
         let _ = std::fs::remove_dir_all(work);
     }
+}
+
+/// Whether another job of `jobs`, not done, has on this disk what `gone`
+/// (taken out of the queue) had there: the zip of the same local folder
+/// (`zip_work_dir`), or what a download to the same file has received
+/// (`transfer::partial_path`). It stays then: that job may be making,
+/// sending or receiving it right now, or will carry on from it.
+fn local_work_shared(jobs: &[crate::queue::Job], gone: &crate::queue::Job) -> bool {
+    use crate::queue::{JobSpec, JobState};
+    jobs.iter()
+        .filter(|job| job.id != gone.id && job.state != JobState::Done)
+        .any(|job| match (&job.spec, &gone.spec) {
+            (
+                JobSpec::UploadPath {
+                    path, zip: true, ..
+                },
+                JobSpec::UploadPath {
+                    path: gone,
+                    zip: true,
+                    ..
+                },
+            ) => path == gone,
+            (JobSpec::Download { args }, JobSpec::Download { args: gone }) => args.dest == gone.dest,
+            _ => false,
+        })
+}
+
+/// Whether an upload that ended as `summary` waits for its disk: something
+/// of it failed, and its path isn't `there` now (the disk went away
+/// halfway). One that all went up is done, whatever became of its file
+/// since: waiting, it would say it can't find it, and go again once back.
+fn waits_for_disk(summary: &UploadSummary, there: bool) -> bool {
+    !there && !summary.failed.is_empty()
 }
 
 fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
@@ -4884,13 +5665,19 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
         } else {
             format!("{which}: elige qué hacer")
         }
-    } else if summary.left_out > 0 {
-        format!(
-            "Subido; {} {}\n{}",
-            summary.left_out,
-            if summary.left_out == 1 { "omitido" } else { "omitidos" },
-            left_out_note(summary.left_out)
-        )
+    } else if summary.left_out + summary.links > 0 {
+        let omitted = summary.left_out + summary.links;
+        let mut message = format!(
+            "Subido; {omitted} {}",
+            if omitted == 1 { "omitido" } else { "omitidos" }
+        );
+        if summary.left_out > 0 {
+            message = format!("{message}\n{}", left_out_note(summary.left_out));
+        }
+        if summary.links > 0 {
+            message = format!("{message}\n{}", links_note(summary.links));
+        }
+        message
     } else if summary.uploaded == 0 && summary.skipped > 0 {
         "Ya estaba en O2".to_string()
     } else {
@@ -4930,6 +5717,10 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
         ..Outcome::default()
     };
     if state.service().is_some_and(|session| session != service) {
+        return waits();
+    }
+    // The same service, another phone: not this job's account either.
+    if !crate::queue::phones_fit(job.phone.as_deref(), state.phone().as_deref()) {
         return waits();
     }
     let (outcome, other_service) = cli::for_service(service, run_job_steps(app, job)).await;
@@ -5029,7 +5820,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 )
                 .await?;
                 // The disk went away meanwhile: wait for it.
-                if !Path::new(path).exists() {
+                if waits_for_disk(&summary, Path::new(path).exists()) {
                     return Ok(Outcome {
                         missing: true,
                         ..Outcome::default()
@@ -5165,16 +5956,30 @@ pub fn queue_view(state: State<'_, AppState>) -> crate::queue::QueueView {
     state.queue.view()
 }
 
+/// Whether the jobs the page adds all have an ID as it makes them
+/// (`transfer::plain_job_id`). An ID names more than a row: what its job
+/// keeps while it runs is in a folder of that name (`transfers/<id>`),
+/// removed when it ends.
+fn check_job_ids(jobs: &[NewJob]) -> Result<(), String> {
+    if jobs.iter().all(|job| transfer::plain_job_id(&job.id)) {
+        Ok(())
+    } else {
+        Err("El identificador de una transferencia no es válido; no se ha añadido a la cola.".into())
+    }
+}
+
 /// Add jobs at the end of the queue, in this order. `service` is the one
 /// the window was loaded for, whose account its folder IDs are (else the
 /// session's): with a session of another one by now, they wait for theirs.
+/// With an ID that isn't one of the page's (`check_job_ids`), none is added.
 #[tauri::command]
 pub fn queue_add(
     app: AppHandle,
     state: State<'_, AppState>,
     jobs: Vec<NewJob>,
     service: Option<String>,
-) {
+) -> Result<(), String> {
+    check_job_ids(&jobs)?;
     let service = service
         .as_deref()
         .and_then(Service::from_id)
@@ -5184,6 +5989,7 @@ pub fn queue_add(
         .map(|job| crate::queue::Job::new(job.id, job.spec, job.name, job.size, service))
         .collect();
     state.queue.add(&app, jobs);
+    Ok(())
 }
 
 #[tauri::command]
@@ -5216,8 +6022,8 @@ pub fn queue_retry(app: AppHandle, state: State<'_, AppState>, ids: Vec<String>)
     state.queue.retry(&app, &ids)
 }
 
-/// Take the finished jobs out of the queue. A failed upload that had sent
-/// part of a file in parts takes those parts to O2's trash.
+/// Take the jobs that went well out of the queue. The failed ones stay
+/// (`QueueView::clear_finished`): each is removed by `queue_remove`.
 #[tauri::command]
 pub async fn queue_clear_finished(
     app: AppHandle,
@@ -5238,7 +6044,8 @@ pub fn queue_conflicts_answered(app: AppHandle, state: State<'_, AppState>, id: 
 }
 
 /// Take a job out of the queue; one running is stopped. If it had sent
-/// part of a file in parts, those parts go to O2's trash.
+/// part of a file in parts, those parts go to O2's trash: now, or as soon
+/// as they can (`Cleanup`).
 #[tauri::command]
 pub async fn queue_remove(
     app: AppHandle,
@@ -5252,14 +6059,20 @@ pub async fn queue_remove(
     let Some(job) = state.queue.remove(&app, &id) else {
         return Ok(cleanup);
     };
-    // What a stopped download had received goes too.
-    if let crate::queue::JobSpec::Download { args } = &job.spec {
+    // What a stopped download had received goes too. One that ended well
+    // left nothing: what is there by now is another download's, to the same
+    // file, as is what such a download still in the queue shares with it.
+    if let crate::queue::JobSpec::Download { args } = &job.spec
+        && job.state != crate::queue::JobState::Done
+    {
         let partial = transfer::partial_path(Path::new(&args.dest));
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
-        // And the CLI's mark of a download to resume, next to it.
-        let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
-        let _ = tokio::fs::remove_file(partial).await;
+        if !local_work_shared(&state.queue.view().jobs, &job) {
+            // And the CLI's mark of a download to resume, next to it.
+            let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
+            let _ = tokio::fs::remove_file(partial).await;
+        }
     }
     forget_zip(&app, &job);
     clean_up_partial(&app, &job, &mut cleanup).await;
@@ -5545,6 +6358,10 @@ where
     let mut tasks = JoinSet::new();
     let mut running = HashMap::new();
     let mut done = RmDone::default();
+    // Each batch runs, and is read, on a task of its own: for this work's
+    // service too, so the CLI refusing a session of another one is heard
+    // where its error is read, and told to this work.
+    let service = cli::run_service();
     for batch in rm_batches(&ids) {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             done.failed.extend(batch);
@@ -5559,18 +6376,24 @@ where
         let ids = batch.clone();
         let task = tasks.spawn(async move {
             let _permit = permit;
-            let left = rm_left(&ids, rm(rm_args(&ids)).await);
+            let (left, other_service) = cli::spawned_for(service, async move {
+                rm_left(&ids, rm(rm_args(&ids)).await)
+            })
+            .await;
             if left.session_ended {
                 ended.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            left
+            (left, other_service)
         });
         running.insert(task.id(), batch);
     }
     while let Some(joined) = tasks.join_next_with_id().await {
         match joined {
-            Ok((task, left)) => {
+            Ok((task, (left, other_service))) => {
                 running.remove(&task);
+                if other_service {
+                    cli::note_other_service();
+                }
                 done.failed.extend(left.failed);
                 done.session_ended |= left.session_ended;
                 // The ended session is said once, not by each batch.
@@ -5587,6 +6410,11 @@ where
                 errors.push(error.to_string());
             }
         }
+    }
+    // Said even if every file of the run that met it went, or failed for a
+    // reason of its own: what isn't tried after it is still there.
+    if done.session_ended && !errors.iter().any(|error| error == SESSION_EXPIRED) {
+        errors.push(SESSION_EXPIRED.into());
     }
     done
 }
@@ -5646,44 +6474,46 @@ async fn delete_entries_inner(
     ensure_session(app, cli_path).await?;
 
     let mut errors = Vec::new();
-    // Each batch runs on a task of its own: for this work's service too.
-    let service = cli::run_service();
-    let other_service = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Each batch runs on a task of its own, for this work's service
+    // (`rm_files`).
     let rm = {
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let other_service = other_service.clone();
         move |args: Vec<String>| {
             let app = app.clone();
             let cli_path = cli_path.clone();
-            let other_service = other_service.clone();
-            async move {
-                let (run, other) =
-                    cli::spawned_for(service, cli::run_envelope(&app, &cli_path, &args)).await;
-                if other {
-                    other_service.store(true, std::sync::atomic::Ordering::SeqCst);
-                }
-                run
-            }
+            async move { cli::run_envelope(&app, &cli_path, &args).await }
         }
     };
     let files_done = delete_files(&files, rm, &mut errors).await;
-    if other_service.load(std::sync::atomic::Ordering::SeqCst) {
-        cli::note_other_service();
-    }
     // Without a session the folders would fail the same way.
     if !files_done.session_ended {
-        for id in folders {
-            if let Err(err) = rm_folder(app, cli_path, id).await {
-                errors.push(err);
-            }
-        }
+        delete_folders(folders, |id| rm_folder(app, cli_path, id), &mut errors).await;
     }
 
     if errors.is_empty() {
         Ok(())
     } else {
         Err(errors.join("\n"))
+    }
+}
+
+/// The folders of a delete to the trash, one by one: `rm` takes one
+/// (`rm_folder`). Errors go to `errors`. Once the session has ended the
+/// rest aren't tried: they would fail the same way.
+async fn delete_folders<R, F>(folders: Vec<u64>, rm: R, errors: &mut Vec<String>)
+where
+    R: Fn(u64) -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    for id in folders {
+        if let Err(err) = rm(id).await {
+            let ended = err == SESSION_EXPIRED;
+            errors.push(err);
+            if ended {
+                break;
+            }
+        }
     }
 }
 
@@ -5711,13 +6541,15 @@ where
 }
 
 /// `mv file:<id> <to>` each of the files `ids`, `PARALLEL_DELETES` at a
-/// time. Errors go to `errors`; returns the IDs that failed, or `None` if a
-/// task died and the failures aren't all known.
+/// time. Errors go to `errors`, with the name of the item (`names`, by ID);
+/// returns the IDs that failed, or `None` if a task died and the failures
+/// aren't all known.
 async fn each_parallel(
     app: &AppHandle,
     cli_path: &Path,
     ids: Vec<u64>,
     to: &str,
+    names: &HashMap<u64, String>,
     errors: &mut Vec<String>,
 ) -> Option<HashSet<u64>> {
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
@@ -5750,7 +6582,7 @@ async fn each_parallel(
                 }
                 if let Err(err) = moved {
                     failed.insert(id);
-                    errors.push(err);
+                    errors.push(named_error(names.get(&id).map(String::as_str), err));
                 }
             }
             Err(err) => {
@@ -5771,6 +6603,21 @@ async fn mv_file(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<
         .map_err(|err| explain_organize_error(&err))
 }
 
+/// O2 refusing to move a folder because it believes the destination is
+/// inside it («Cycling redundancy using the give parent id»), when it isn't:
+/// a stale parent record on O2's side that lasts. Never a case for the move
+/// in parts, and never retried.
+const FOLDER_CYCLE: &str = "FOL-1010";
+
+/// An error of one item of a move, with its name first when it is known:
+/// «Viajes»: …
+fn named_error(name: Option<&str>, err: String) -> String {
+    match name {
+        Some(name) => format!("«{name}»: {err}"),
+        None => err,
+    }
+}
+
 /// A CLI error about renaming, moving or sharing, said in Spanish when it
 /// is one of the known ones; the CLI's words stay below. A folder O2 won't
 /// move whole (FOL-1036) is moved in parts (`move_parts`): that error is
@@ -5782,6 +6629,12 @@ pub(crate) fn explain_organize_error(err: &str) -> String {
          («Mover a…» lo hace por partes)."
     } else if err.contains("FOL-1035") {
         return explain_folder_limit(err);
+    } else if err.contains(FOLDER_CYCLE) {
+        "O2 no deja mover esta carpeta ahí: cree que el destino está dentro de ella \
+         (FOL-1010), aunque no es así. Es un error de los datos de O2: su web falla igual. \
+         Mientras lo arreglan, puedes mover el contenido de la carpeta a una carpeta nueva \
+         dentro del destino. No borres la carpeta hasta que O2 lo arregle: podría llevarse \
+         a la papelera el destino con todo lo que tiene."
     } else if err.contains("into itself") {
         "No se puede mover una carpeta dentro de sí misma."
     } else if err.contains("already has a folder named") {
@@ -5842,11 +6695,152 @@ fn entry_target(id: u64, folder: bool, split_path: Option<&str>) -> String {
     }
 }
 
+/// `rename --json -- <target> <new name>`: the options, then `--`, then
+/// what the user typed, so a name that starts with `-` is a name, not an
+/// option the CLI would refuse or take (as `people::LabelChange::args`).
+fn rename_args(target: String, new_name: &str) -> Vec<String> {
+    vec![
+        "rename".to_string(),
+        "--json".to_string(),
+        "--".to_string(),
+        target,
+        new_name.to_string(),
+    ]
+}
+
+/// A file stored in parts, as the window knows it, for `rename_entry`: the
+/// parts and the manifest that holds their names must change with it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameInParts {
+    /// Its name now (the parts' base).
+    pub name: String,
+    /// The parts: `name.001`… (the CLI's) or `name.o2part.001`… (the app's).
+    pub parts: Vec<crate::types::PartRef>,
+    /// Its manifest (`name.o2split.json` / `name.o2manifest.json`), if it has
+    /// one (the app's own format always does).
+    pub manifest_id: Option<u64>,
+    /// The folder they are in (`None`: the root).
+    pub folder_id: Option<u64>,
+    /// True for the CLI's own split (renamed by path), false for the app's
+    /// `.o2part` chunks (renamed one by one).
+    pub cli_split: bool,
+}
+
+/// `rename <target> <new_name> --json`.
+async fn cli_rename(
+    app: &AppHandle,
+    cli_path: &Path,
+    target: String,
+    new_name: &str,
+) -> Result<(), String> {
+    let args = rename_args(target, new_name);
+    run_cli::<Item, serde_json::Value>(app, cli_path, &args)
+        .await
+        .map(|_| ())
+        .map_err(|err| explain_organize_error(&err))
+}
+
+/// Rename a file stored in parts so that it stays whole: a copy of its
+/// manifest for the new name goes up first (it says the parts' names), then
+/// the parts are renamed, then the old manifest goes to the trash. If a step
+/// fails, what was done is undone as far as it can be, and nothing is left
+/// half-renamed.
+async fn rename_in_parts(
+    app: &AppHandle,
+    cli_path: &Path,
+    in_parts: &RenameInParts,
+    split_path: Option<&str>,
+    new_name: &str,
+) -> Result<(), String> {
+    let old = in_parts.name.as_str();
+    let cli_split = in_parts.cli_split;
+    let renames: Vec<(u64, String, String)> = if cli_split {
+        Vec::new()
+    } else {
+        // The app's chunks: each part's name is the file's plus `.o2part.NNN`.
+        let mut renames = Vec::new();
+        for part in &in_parts.parts {
+            let renamed = transfer::renamed_part(&part.name, old, new_name)
+                .ok_or_else(|| format!("«{}» no es una parte de «{old}»", part.name))?;
+            renames.push((part.id, part.name.clone(), renamed));
+        }
+        if renames.is_empty() {
+            return Err("No se han encontrado las partes del archivo".into());
+        }
+        renames
+    };
+    if cli_split && split_path.is_none() {
+        return Err("Ábrelo desde su carpeta".into());
+    }
+
+    let suffix = if cli_split { ".o2split.json" } else { ".o2manifest.json" };
+    let new_manifest = match in_parts.manifest_id {
+        Some(manifest_id) => Some(
+            transfer::upload_renamed_manifest(
+                app,
+                cli_path,
+                manifest_id,
+                in_parts.folder_id,
+                &format!("{new_name}{suffix}"),
+                new_name,
+            )
+            .await
+            .map_err(|err| format!("No se ha podido preparar el manifiesto del nuevo nombre: {err}"))?,
+        ),
+        None => None,
+    };
+
+    let renamed: Result<(), String> = if cli_split {
+        // The CLI renames every part of a file it split, by its path.
+        let target = entry_target(0, false, split_path);
+        cli_rename(app, cli_path, target, new_name).await
+    } else {
+        let mut done = 0;
+        let mut failure = None;
+        for (id, _, renamed) in &renames {
+            if let Err(err) = cli_rename(app, cli_path, crate::target::file(*id), renamed).await {
+                failure = Some(err);
+                break;
+            }
+            done += 1;
+        }
+        match failure {
+            None => Ok(()),
+            Some(err) => {
+                // Back to the names they had, as far as it goes.
+                for (id, before, _) in renames.iter().take(done) {
+                    let _ = cli_rename(app, cli_path, crate::target::file(*id), before).await;
+                }
+                Err(err)
+            }
+        }
+    };
+    if let Err(err) = renamed {
+        if let Some(id) = new_manifest {
+            let _ = rm_file(app, cli_path, id).await;
+        }
+        return Err(err);
+    }
+
+    if let Some(manifest_id) = in_parts.manifest_id
+        && let Err(err) = rm_file(app, cli_path, manifest_id).await
+    {
+        return Err(format!(
+            "«{old}» ya se llama «{new_name}», pero su manifiesto antiguo sigue en la carpeta \
+             ({old}{suffix}): bórralo a mano.\n{err}"
+        ));
+    }
+    Ok(())
+}
+
 /// Rename a file or folder (`o2cloud rename`). A file the CLI uploaded in
 /// parts goes by its path (`entry_target`), so the CLI renames every part;
-/// the app's own chunked files can't be renamed (their manifest holds the
-/// parts' names).
+/// the app's own chunks are renamed one by one. Either way its manifest is
+/// replaced by one for the new name (`rename_in_parts`): without it the
+/// parts wouldn't be found again, to resume or to download.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn rename_entry(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -5855,6 +6849,7 @@ pub async fn rename_entry(
     split_path: Option<String>,
     new_name: String,
     service: Service,
+    in_parts: Option<RenameInParts>,
 ) -> Result<(), String> {
     let new_name = new_name.trim().to_string();
     if let Some(problem) = name_problem(&new_name) {
@@ -5862,18 +6857,17 @@ pub async fn rename_entry(
     }
     let cli_path = state.cli.path_or_err()?;
     let target = entry_target(id, folder, split_path.as_deref());
-    let args = vec![
-        "rename".to_string(),
-        target,
-        new_name.clone(),
-        "--json".to_string(),
-    ];
+    // Only a file that has a manifest to bring along is taken apart; any
+    // other goes as before.
+    let in_parts = in_parts.filter(|parts| !folder && parts.manifest_id.is_some());
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        run_cli::<Item, serde_json::Value>(&app, &cli_path, &args)
-            .await
-            .map(|_| ())
-            .map_err(|err| explain_organize_error(&err))
+        match &in_parts {
+            Some(in_parts) => {
+                rename_in_parts(&app, &cli_path, in_parts, split_path.as_deref(), &new_name).await
+            }
+            None => cli_rename(&app, &cli_path, target, &new_name).await,
+        }
     })
     .await;
     // With its new name in the listings kept (the folders of «Mover a…»
@@ -5882,7 +6876,7 @@ pub async fn rename_entry(
     if result.is_ok() {
         if folder {
             state.listings.rename_folder(id, &new_name, service);
-        } else if split_path.is_none() {
+        } else if split_path.is_none() && in_parts.is_none() {
             state.listings.rename_file(id, &new_name, service);
         }
     }
@@ -5908,11 +6902,56 @@ fn mv_args(what: &str, to: &str) -> Vec<String> {
 async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Result<bool, String> {
     let args = mv_args(&crate::target::folder(id), to);
     let envelope = cli::run_envelope::<Item, serde_json::Value>(app, cli_path, &args).await?;
-    match &envelope.error {
+    folder_move_outcome(envelope.error.as_ref())
+}
+
+/// What the CLI's answer to moving a folder comes to: moved, to be moved in
+/// parts (FOL-1036), or an error said in Spanish. FOL-1010 is an error, not
+/// a case for the parts: the destination isn't inside the folder, so
+/// splitting it would only fail later, or leave it half moved.
+fn folder_move_outcome(error: Option<&CliError>) -> Result<bool, String> {
+    match error {
+        Some(error) if cli_error_text(error).contains(FOLDER_CYCLE) => {
+            Err(explain_organize_error(&cli_error_text(error)))
+        }
         Some(error) if crate::move_parts::too_many_items(error) => Ok(false),
         Some(error) => Err(explain_organize_error(&cli_error_text(error))),
         None => Ok(true),
     }
+}
+
+/// What moving folders one by one came to.
+#[derive(Default, Debug, PartialEq)]
+struct FolderMoves {
+    /// Moved whole (or already there).
+    moved: Vec<u64>,
+    /// O2 won't move them whole (FOL-1036): for the queue.
+    too_big: Vec<u64>,
+    /// One error per folder that failed, named; the rest went on.
+    failed: Vec<String>,
+    /// Those folders.
+    failed_ids: Vec<u64>,
+}
+
+/// Move each folder (`id`, name) with `mv`; one failing doesn't stop the
+/// others, and its error says which it was.
+async fn move_folders_each<F, Fut>(folders: Vec<(u64, Option<String>)>, mut mv: F) -> FolderMoves
+where
+    F: FnMut(u64) -> Fut,
+    Fut: std::future::Future<Output = Result<bool, String>>,
+{
+    let mut done = FolderMoves::default();
+    for (id, name) in folders {
+        match mv(id).await {
+            Ok(true) => done.moved.push(id),
+            Ok(false) => done.too_big.push(id),
+            Err(err) => {
+                done.failed_ids.push(id);
+                done.failed.push(named_error(name.as_deref(), err));
+            }
+        }
+    }
+    done
 }
 
 /// What `move_entries` did: the folders O2 wouldn't move whole, now moved
@@ -5920,12 +6959,23 @@ async fn mv_folder(app: &AppHandle, cli_path: &Path, id: u64, to: &str) -> Resul
 #[derive(Serialize, Default)]
 pub struct MovedEntries {
     pub in_parts: Vec<crate::move_parts::InParts>,
+    /// What O2 refused, one error per item (named); the rest was moved.
+    pub failed: Vec<String>,
+    /// Which of the `files` (by position) and `folders` those are: the
+    /// rest was moved (or goes in parts, `in_parts`).
+    pub failed_files: Vec<usize>,
+    pub failed_folders: Vec<u64>,
 }
 
 /// Move files and folders into the folder `to` (its ID; `None`, the
 /// root). Files go a few at a time; a chunked file's manifest after all
 /// its parts, as `delete_entries` does. Folders go last, one by one; one O2
 /// won't move whole (FOL-1036) goes to the queue, to be moved in parts.
+/// One item O2 refuses (FOL-1010 for a folder, say) doesn't stop the rest:
+/// what failed comes back in `failed`, each error with its item's name
+/// (`file_names` and `folder_names`, in the order of `files` and `folders`).
+/// Nothing is retried: such a refusal lasts.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn move_entries(
     app: AppHandle,
@@ -5934,18 +6984,31 @@ pub async fn move_entries(
     folders: Vec<u64>,
     to: Option<u64>,
     service: Service,
+    file_names: Option<Vec<String>>,
+    folder_names: Option<Vec<String>>,
 ) -> Result<MovedEntries, String> {
     let cli_path = state.cli.path_or_err()?;
     let mut errors = Vec::new();
+    let mut failed_files: Vec<usize> = Vec::new();
+    let mut failed_folders: Vec<u64> = Vec::new();
     let mut folder_ids: HashSet<u64> = folders.iter().copied().collect();
+    let file_names = file_names.unwrap_or_default();
+    let folder_names = folder_names.unwrap_or_default();
+    // By ID, each part and manifest of a file in parts with its name.
+    let mut id_names: HashMap<u64, String> = HashMap::new();
+    for (file, name) in files.iter().zip(&file_names) {
+        for id in file.ids.iter().copied().chain(file.manifest_id) {
+            id_names.insert(id, name.clone());
+        }
+    }
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
         let to_id = to;
         let to = crate::target::folder_or_root(to);
         let mut moved = MovedEntries::default();
         let ids = files.iter().flat_map(|f| f.ids.iter().copied()).collect();
-        let failed = each_parallel(&app, &cli_path, ids, &to, &mut errors).await;
-        let manifests = match failed {
+        let failed = each_parallel(&app, &cli_path, ids, &to, &id_names, &mut errors).await;
+        let manifests = match &failed {
             Some(failed) => files
                 .iter()
                 .filter(|f| f.ids.iter().all(|id| !failed.contains(id)))
@@ -5953,27 +7016,51 @@ pub async fn move_entries(
                 .collect(),
             None => Vec::new(),
         };
-        each_parallel(&app, &cli_path, manifests, &to, &mut errors).await;
-        for id in folders {
-            match mv_folder(&app, &cli_path, id, &to).await {
-                Ok(true) => {}
-                // Still where it was until the job has moved all it has.
-                Ok(false) => {
-                    match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
-                        Ok(parts) => {
-                            folder_ids.remove(&id);
-                            moved.in_parts.push(parts);
-                        }
-                        Err(err) => errors.push(err),
-                    }
+        let failed_manifests =
+            each_parallel(&app, &cli_path, manifests, &to, &id_names, &mut errors).await;
+        // A file fails when a part or its manifest did, or when it isn't
+        // known which went (a task died).
+        failed_files = match (&failed, &failed_manifests) {
+            (Some(parts), Some(manifests)) => files
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| {
+                    f.ids.iter().any(|id| parts.contains(id))
+                        || f.manifest_id.is_some_and(|id| manifests.contains(&id))
+                })
+                .map(|(i, _)| i)
+                .collect(),
+            _ => (0..files.len()).collect(),
+        };
+        let named = folders
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (*id, folder_names.get(i).cloned()))
+            .collect();
+        let by_folder = move_folders_each(named, |id| mv_folder(&app, &cli_path, id, &to)).await;
+        failed_folders.extend(by_folder.failed_ids);
+        errors.extend(by_folder.failed);
+        for id in by_folder.too_big {
+            // Still where it was until the job has moved all it has.
+            match crate::move_parts::queue_move(&app, &cli_path, id, to_id).await {
+                Ok(parts) => {
+                    folder_ids.remove(&id);
+                    moved.in_parts.push(parts);
                 }
-                Err(err) => errors.push(err),
+                Err(err) => {
+                    failed_folders.push(id);
+                    let name = folders
+                        .iter()
+                        .position(|f| *f == id)
+                        .and_then(|i| folder_names.get(i));
+                    errors.push(named_error(name.map(String::as_str), err));
+                }
             }
         }
         Ok(moved)
     })
     .await;
-    let moved = match result {
+    let mut moved = match result {
         Ok(moved) => moved,
         Err(error) => {
             // Refused before anything was tried, or stopped partway.
@@ -5999,11 +7086,10 @@ pub async fn move_entries(
         state.listings.clear();
         state.all_files.write().unwrap().at = None;
     }
-    if errors.is_empty() {
-        Ok(moved)
-    } else {
-        Err(errors.join("\n"))
-    }
+    moved.failed = errors;
+    moved.failed_files = failed_files;
+    moved.failed_folders = failed_folders;
+    Ok(moved)
 }
 
 /// A file to copy: its ID, or for a file the CLI uploaded in parts its path
@@ -6026,6 +7112,22 @@ fn copy_name(name: &str) -> String {
         Some((stem, ext)) if !stem.is_empty() => format!("{stem} (copia).{ext}"),
         _ => format!("{name} (copia)"),
     }
+}
+
+/// `cp <file> <to> --json`, the copy named `copy_name` in the file's own
+/// folder: as `--name=<name>`, one argument, so a name that starts with `-`
+/// is its value, not another option.
+fn copy_args(file: &FileToCopy, to: &str) -> Vec<String> {
+    let mut args = vec![
+        "cp".to_string(),
+        entry_target(file.id, false, file.split_path.as_deref()),
+        to.to_string(),
+    ];
+    if file.same_folder {
+        args.push(format!("--name={}", copy_name(&file.name)));
+    }
+    args.push("--json".to_string());
+    args
 }
 
 /// Copy files into the folder `to` (its ID; `None`, the root) on O2's side,
@@ -6072,15 +7174,7 @@ async fn copy_files(
         };
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let mut args = vec![
-            "cp".to_string(),
-            entry_target(file.id, false, file.split_path.as_deref()),
-            to.clone(),
-        ];
-        if file.same_folder {
-            args.extend(["--name".to_string(), copy_name(&file.name)]);
-        }
-        args.push("--json".to_string());
+        let args = copy_args(&file, &to);
         tasks.spawn(async move {
             let _permit = permit;
             let (copied, other_service) = cli::spawned_for(
@@ -6174,6 +7268,17 @@ pub struct SearchResult {
 /// the view with the whole account.
 const SEARCH_LIMIT: usize = 2_000;
 
+/// `find --json -- <query>`: after `--`, so text that starts with `-` is
+/// looked for, not taken for an option (as `rename_args`).
+fn search_args(query: String) -> Vec<String> {
+    vec![
+        "find".to_string(),
+        "--json".to_string(),
+        "--".to_string(),
+        query,
+    ]
+}
+
 /// Files and folders in the whole account whose name has `query`
 /// (`o2cloud find`, case-insensitive). The app's hidden folder is left out,
 /// and files in parts are grouped as in a folder view.
@@ -6189,7 +7294,7 @@ pub async fn search_account(
     }
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    let args = vec!["find".to_string(), query, "--json".to_string()];
+    let args = search_args(query);
     let found = cli::run_envelope_ok(&app, &cli_path, &args).await?;
     Ok(search_result(FindOutput::from_envelope(found)))
 }
@@ -6411,7 +7516,9 @@ const LINK_GONE: &str = "Ese enlace ya no existe.";
 /// `shares` fails whole when O2's list of links to files does: a folder's
 /// link is sent all the same, as before CLI 2.5.0 (`unshared` checks it was
 /// that one); a link to files isn't, and the error is said. So is an ended
-/// session, one of another service, or one the CLI can't read.
+/// session, one of another service, or one the CLI can't read: told by
+/// their words, since `session_of_another_service()` would note one for the
+/// work running now, which would end as that once the link was removed.
 fn link_to_unshare(
     listed: Result<Vec<ListedLink>, String>,
     link_id: u64,
@@ -6426,7 +7533,7 @@ fn link_to_unshare(
         Err(error)
             if folder == Some(true)
                 && error != SESSION_EXPIRED
-                && error != session_of_another_service()
+                && error != OTHER_SERVICE_NOW
                 && !crate::cli_schema::unreadable_session(&error) =>
         {
             Ok(true)
@@ -6717,12 +7824,10 @@ pub async fn trash_restore(
     service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    let mut args = vec!["trash".to_string(), "restore".to_string()];
-    args.extend(trash_targets(&items)?);
-    args.push("--json".into());
+    let runs = trash_runs("restore", &["--json"], &items)?;
     let result = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        trash_run(&app, &cli_path, &args).await
+        trash_in_runs(&items, runs, |args| trash_run(&app, &cli_path, args)).await
     })
     .await;
     // They're back in their folders.
@@ -6740,25 +7845,83 @@ pub async fn trash_delete(
     service: Service,
 ) -> Result<TrashOutcome, String> {
     let cli_path = state.cli.path_or_err()?;
-    let mut args = vec!["trash".to_string(), "rm".to_string()];
-    args.extend(trash_targets(&items)?);
-    args.extend(["-y".to_string(), "--json".to_string()]);
+    let runs = trash_runs("rm", &["-y", "--json"], &items)?;
     let outcome = for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
-        trash_run(&app, &cli_path, &args).await
+        trash_in_runs(&items, runs, |args| trash_run(&app, &cli_path, args)).await
     })
     .await;
     state.listings.forget_reads();
     outcome
 }
 
-/// `trash restore` or `trash rm`.
+/// The runs of `trash restore` or `trash rm` (`action`, with `options`
+/// after the items) that take `items`: at most `RM_BATCH` in each, as
+/// `rm`'s. A whole selection in one run doesn't fit a command line once it
+/// is of thousands (Windows takes 32,767 characters).
+fn trash_runs(
+    action: &str,
+    options: &[&str],
+    items: &[TrashRef],
+) -> Result<Vec<Vec<String>>, String> {
+    let runs = trash_targets(items)?
+        .chunks(RM_BATCH)
+        .map(|targets| {
+            let mut args = vec!["trash".to_string(), action.to_string()];
+            args.extend(targets.iter().cloned());
+            args.extend(options.iter().map(|option| option.to_string()));
+            args
+        })
+        .collect();
+    Ok(runs)
+}
+
+/// Run `runs` (`trash_runs` of `items`) one after another, adding up what
+/// each did: `run` runs one and reads it (`trash_run`). One that fails
+/// whole (an ended session, an item no longer in the trash) is the last.
+/// The first one's error is the command's, as when all went in one run;
+/// after others, what they did is said, with the items of this one and of
+/// those not run as not done, and why.
+async fn trash_in_runs<R, F>(
+    items: &[TrashRef],
+    runs: Vec<Vec<String>>,
+    run: R,
+) -> Result<TrashOutcome, String>
+where
+    R: Fn(Vec<String>) -> F,
+    F: std::future::Future<Output = Result<TrashOutcome, String>>,
+{
+    let mut outcome = TrashOutcome::default();
+    for (n, args) in runs.into_iter().enumerate() {
+        match run(args).await {
+            Ok(done) => {
+                outcome.done.extend(done.done);
+                outcome.failed.extend(done.failed);
+                outcome.warnings.extend(done.warnings);
+            }
+            Err(error) if n == 0 => return Err(error),
+            Err(error) => {
+                let left = items.iter().skip(n * RM_BATCH);
+                outcome.failed.extend(left.map(|item| TrashFailed {
+                    id: Some(item.id),
+                    kind: item.kind.clone(),
+                    name: String::new(),
+                    error: error.clone(),
+                }));
+                break;
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+/// One run of `trash restore` or `trash rm`.
 async fn trash_run(
     app: &AppHandle,
     cli_path: &Path,
-    args: &[String],
+    args: Vec<String>,
 ) -> Result<TrashOutcome, String> {
-    trash_outcome(cli::run_envelope(app, cli_path, args).await?)
+    trash_outcome(cli::run_envelope(app, cli_path, &args).await?)
 }
 
 /// A partial failure (exit 6): some items failed, and the items say which.
@@ -7039,14 +8202,16 @@ pub async fn check_cli_update(state: State<'_, AppState>) -> Result<CliRelease, 
     cli::check_update(&info.version).await
 }
 
+/// Install the CLI release `check_cli_update` offers (Windows and Linux).
+/// The page gives neither a version nor a URL: what is downloaded and run
+/// is the backend's to find (`cli::download_and_install`).
 #[tauri::command]
 pub async fn install_cli_update(
     app: AppHandle,
     state: State<'_, AppState>,
-    version: String,
-    url: String,
 ) -> Result<CliInfo, String> {
-    let info = cli::download_and_install(&app, &version, &url).await?;
+    let info = cli::download_and_install(&app, &state.cli.version()).await?;
+    let version = &info.version;
     let new_path = PathBuf::from(&info.path);
 
     // Try the new CLI against this account before switching to it: a bad
@@ -7082,6 +8247,29 @@ pub async fn install_cli_update(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_file_in_parts_comes_from_the_window_as_it_lists_it() {
+        let in_parts: RenameInParts = serde_json::from_str(
+            r#"{"name":"a.bin","parts":[{"id":4,"name":"a.bin.o2part.001","size":2}],"manifestId":5,"folderId":null,"cliSplit":false}"#,
+        )
+        .unwrap();
+        assert_eq!(in_parts.manifest_id, Some(5));
+        assert_eq!(in_parts.folder_id, None);
+        assert!(!in_parts.cli_split);
+        assert_eq!(in_parts.parts[0].id, 4);
+    }
+
+    #[test]
+    fn parts_of_a_name_are_found_without_the_characters_o2_drops() {
+        // O2 lists the parts of `IMG_0001😀.mov` as `IMG_0001.mov.001`.
+        let local = "IMG_0001\u{1F600}.mov";
+        assert!(part_of("IMG_0001.mov.o2split.json", local));
+        assert!(part_of("IMG_0001.mov.o2manifest.json", local));
+        assert!(part_of("IMG_0001.mov.001", local));
+        assert!(part_of("IMG_0001.mov.o2part.002", local));
+        assert!(!part_of("IMG_0002.mov.001", local));
+    }
 
     /// The items of a CLI 2.2.0 fixture.
     fn cli2_items<I: serde::de::DeserializeOwned>(name: &str) -> Vec<I> {
@@ -8324,6 +9512,83 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_big_selection_of_the_trash_goes_in_several_runs() {
+        let refs: Vec<TrashRef> = (1..=450)
+            .map(|id| TrashRef {
+                id,
+                kind: if id % 2 == 0 { "folder" } else { "file" }.into(),
+            })
+            .collect();
+        // `RM_BATCH` in each, with the command and its options.
+        let runs = trash_runs("rm", &["-y", "--json"], &refs).unwrap();
+        assert_eq!(
+            runs.iter().map(Vec::len).collect::<Vec<_>>(),
+            [204, 204, 54]
+        );
+        assert_eq!(runs[0][..3], ["trash", "rm", "file:1"]);
+        assert_eq!(runs[2][51..], ["folder:450", "-y", "--json"]);
+        // A few, in one, as before.
+        assert_eq!(
+            trash_runs("restore", &["--json"], &refs[..2]).unwrap(),
+            [["trash", "restore", "file:1", "folder:2", "--json"]]
+        );
+        assert!(trash_runs("restore", &["--json"], &[]).is_err());
+
+        // A fake trash: each run does all it is given, but the run number
+        // `fails` (from 1), which fails whole.
+        let ran = std::cell::Cell::new(0);
+        let run = |fails: usize| {
+            ran.set(0);
+            let ran = &ran;
+            move |args: Vec<String>| {
+                ran.set(ran.get() + 1);
+                let failed = ran.get() == fails;
+                async move {
+                    if failed {
+                        return Err(SESSION_EXPIRED.to_string());
+                    }
+                    Ok(TrashOutcome {
+                        done: args
+                            .iter()
+                            .filter_map(|arg| arg.split_once(':'))
+                            .map(|(kind, id)| TrashDone {
+                                id: id.parse().ok(),
+                                kind: kind.into(),
+                                name: String::new(),
+                            })
+                            .collect(),
+                        warnings: vec!["aviso".into()],
+                        ..TrashOutcome::default()
+                    })
+                }
+            }
+        };
+        // What each run did adds up.
+        let all = trash_in_runs(&refs, runs.clone(), run(0)).await.unwrap();
+        assert_eq!((all.done.len(), all.failed.len()), (450, 0));
+        assert_eq!((ran.get(), all.warnings.len()), (3, 3));
+        // The second fails whole: the third isn't run, and what the first
+        // did is said with the rest as not done, each with why.
+        let partly = trash_in_runs(&refs, runs.clone(), run(2)).await.unwrap();
+        assert_eq!(ran.get(), 2);
+        assert_eq!((partly.done.len(), partly.failed.len()), (200, 250));
+        assert_eq!(
+            partly.failed[0],
+            TrashFailed {
+                id: Some(201),
+                kind: "file".into(),
+                name: String::new(),
+                error: SESSION_EXPIRED.into(),
+            }
+        );
+        assert_eq!(partly.failed[249].id, Some(450));
+        // The first: nothing was done, and its error is the command's.
+        let none = trash_in_runs(&refs, runs, run(1)).await;
+        assert_eq!(none.unwrap_err(), SESSION_EXPIRED);
+        assert_eq!(ran.get(), 1);
+    }
+
     /// The trash with the real CLI and account: `O2CLOUD_LIVE_CLI=… cargo
     /// test live_trash -- --ignored --nocapture`. A small file goes to the
     /// trash, comes back, goes again and is deleted for good.
@@ -8542,6 +9807,16 @@ mod tests {
 
     #[test]
     fn searches_as_cli_2_2_finds() {
+        // The text after `--`: one that starts with `-` is looked for, not
+        // taken for an option of the CLI's.
+        assert_eq!(
+            search_args("2024".into()),
+            ["find", "--json", "--", "2024"]
+        );
+        assert_eq!(
+            search_args("--help".into()),
+            ["find", "--json", "--", "--help"]
+        );
         // `find 2024`: a folder and a file, wherever they are.
         let found = FindOutput::from_envelope(cli2_envelope("find.json"));
         assert_eq!(found.folders.len(), 1);
@@ -8755,8 +10030,8 @@ mod tests {
         assert_eq!(refused, Err(OTHER_SERVICE_NOW.to_string()));
     }
 
-    #[test]
-    fn sends_only_a_link_shares_lists_of_the_kind_shown() {
+    #[tokio::test]
+    async fn sends_only_a_link_shares_lists_of_the_kind_shown() {
         let listed = || Ok(listed_links(cli2_envelope("shares.json")));
         // Listed, of that kind (or of either, not known): sent, as what it is.
         assert_eq!(link_to_unshare(listed(), 401, Some(true)), Ok(true));
@@ -8785,24 +10060,33 @@ mod tests {
             failed().map(|_: Vec<ListedLink>| false)
         );
         assert!(link_to_unshare(failed(), 402, None).is_err());
-        // Nor anything while the session is in the way.
-        for session in [
-            SESSION_EXPIRED.to_string(),
-            session_of_another_service(),
-            crate::cli_schema::CliError {
-                code: "config".into(),
-                message: "the session is kept in the system's keychain, but the keychain \
-                          refused it"
-                    .into(),
-                ..Default::default()
+        // Within the window's service, as `unshare_link` asks: the folder's
+        // link is sent there too, and nothing while the session is in the
+        // way (another service's is said there as an ended one).
+        let (_, other_service) = cli::for_service(Service::O2, async {
+            assert_eq!(link_to_unshare(failed(), 401, Some(true)), Ok(true));
+            for session in [
+                SESSION_EXPIRED.to_string(),
+                OTHER_SERVICE_NOW.to_string(),
+                crate::cli_schema::CliError {
+                    code: "config".into(),
+                    message: "the session is kept in the system's keychain, but the keychain \
+                              refused it"
+                        .into(),
+                    ..Default::default()
+                }
+                .message_for_app(),
+            ] {
+                assert_eq!(
+                    link_to_unshare(Err(session.clone()), 401, Some(true)),
+                    Err(session)
+                );
             }
-            .message_for_app(),
-        ] {
-            assert_eq!(
-                link_to_unshare(Err(session.clone()), 401, Some(true)),
-                Err(session)
-            );
-        }
+        })
+        .await;
+        // None of it took the session for another service's: the work would
+        // end as that, after the link was removed.
+        assert!(!other_service);
     }
 
     #[test]
@@ -8971,6 +10255,135 @@ mod tests {
             ..CliError::default()
         };
         assert_eq!(cli_error_text(&said), "Create folder failed (FOL-1035)");
+    }
+
+    fn area(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// The login window opens over the app window, wherever that is: on a
+    /// screen left of the main one (negative x) too, not in the middle of
+    /// the main screen, where a child of a window on another screen isn't
+    /// drawn.
+    #[test]
+    fn the_login_window_opens_over_the_app_window() {
+        let laptop = area(-1710.0, 0.0, 1710.0, 1107.0);
+        let app = area(-1405.0, 366.0, 1100.0, 720.0);
+        assert_eq!(centred_over(app, Some(laptop), LOGIN_SIZE), (-1095.0, 376.0));
+        let main_screen = area(0.0, 0.0, 3440.0, 1440.0);
+        let app = area(1722.0, 31.0, 1100.0, 720.0);
+        assert_eq!(centred_over(app, Some(main_screen), LOGIN_SIZE), (2032.0, 41.0));
+        // Not knowing the screen: just centred.
+        assert_eq!(centred_over(app, None, LOGIN_SIZE), (2032.0, 41.0));
+    }
+
+    /// It stays on the app window's screen: an app window half off it, or
+    /// smaller than the login window near an edge, leaves it inside.
+    #[test]
+    fn the_login_window_stays_on_the_app_windows_screen() {
+        let screen = area(0.0, 25.0, 1440.0, 875.0);
+        // Pushed down past the bottom and right past the edge.
+        let low = area(1200.0, 700.0, 500.0, 300.0);
+        assert_eq!(centred_over(low, Some(screen), LOGIN_SIZE), (960.0, 200.0));
+        // Above the top: down to the screen's top.
+        let high = area(100.0, -400.0, 600.0, 400.0);
+        assert_eq!(centred_over(high, Some(screen), LOGIN_SIZE), (160.0, 25.0));
+        // A screen shorter than the window: its top.
+        let short = area(0.0, 0.0, 800.0, 600.0);
+        assert_eq!(centred_over(short, Some(short), LOGIN_SIZE), (160.0, 0.0));
+    }
+
+    const FOLDER_CYCLE_ERROR: &str =
+        "API error: Update folder failed: Cycling redundancy using the give parent id (FOL-1010)";
+
+    #[test]
+    fn explains_the_folder_cycle_error_of_o2() {
+        let said = explain_organize_error(FOLDER_CYCLE_ERROR);
+        assert!(
+            said.starts_with(
+                "O2 no deja mover esta carpeta ahí: cree que el destino está dentro de ella \
+                 (FOL-1010), aunque no es así."
+            ),
+            "{said}"
+        );
+        assert!(said.contains("su web falla igual"), "{said}");
+        assert!(said.contains("mover el contenido de la carpeta a una carpeta nueva"), "{said}");
+        assert!(said.contains("No borres la carpeta hasta que O2 lo arregle"), "{said}");
+        // The CLI's words stay below.
+        assert!(said.ends_with(&format!("\n{FOLDER_CYCLE_ERROR}")), "{said}");
+        assert_eq!(
+            named_error(Some("Archivo 2019"), said.clone()),
+            format!("«Archivo 2019»: {said}")
+        );
+    }
+
+    #[test]
+    fn the_folder_cycle_error_is_never_moved_in_parts() {
+        let envelope: Envelope<Item, serde_json::Value> = cli2_envelope("mv-folder-cycle.json");
+        let error = envelope.error.as_ref().expect("an error");
+        assert_eq!(error.code, "api_error");
+        assert_eq!(error.sapi_code.as_deref(), Some("FOL-1010"));
+        // An error, said in Spanish: never `Ok(false)`, the move in parts.
+        let said = folder_move_outcome(envelope.error.as_ref()).unwrap_err();
+        assert!(said.starts_with("O2 no deja mover esta carpeta ahí"), "{said}");
+        // Neither when only the code says it, nor when only the words do.
+        let bare = CliError {
+            code: "api_error".into(),
+            message: "API error: Update folder failed".into(),
+            sapi_code: Some("FOL-1010".into()),
+            ..CliError::default()
+        };
+        assert!(folder_move_outcome(Some(&bare)).is_err());
+        let words = CliError {
+            message: FOLDER_CYCLE_ERROR.into(),
+            ..CliError::default()
+        };
+        assert!(folder_move_outcome(Some(&words)).is_err());
+        // FOL-1036 still goes in parts; nothing at all is a move.
+        let big = CliError {
+            sapi_code: Some("FOL-1036".into()),
+            ..CliError::default()
+        };
+        assert_eq!(folder_move_outcome(Some(&big)), Ok(false));
+        assert_eq!(folder_move_outcome(None), Ok(true));
+    }
+
+    #[tokio::test]
+    async fn moving_folders_goes_on_after_one_fails_and_names_it() {
+        let folders = vec![
+            (1, Some("Viajes".to_string())),
+            (2, Some("Archivo 2019".to_string())),
+            (3, Some("Fotos antiguas".to_string())),
+            (4, None),
+        ];
+        let mut tried = Vec::new();
+        let done = move_folders_each(folders, |id| {
+            tried.push(id);
+            async move {
+                match id {
+                    2 => Err(explain_organize_error(FOLDER_CYCLE_ERROR)),
+                    3 => Ok(false),
+                    4 => Err("sin nombre".to_string()),
+                    _ => Ok(true),
+                }
+            }
+        })
+        .await;
+        assert_eq!(tried, [1, 2, 3, 4]);
+        assert_eq!(done.moved, [1]);
+        assert_eq!(done.too_big, [3]);
+        assert_eq!(done.failed.len(), 2);
+        assert!(
+            done.failed[0].starts_with("«Archivo 2019»: O2 no deja mover esta carpeta ahí"),
+            "{}",
+            done.failed[0]
+        );
+        assert_eq!(done.failed[1], "sin nombre");
     }
 
     #[test]
@@ -9225,6 +10638,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_ended_session_is_said_though_every_file_sent_went() {
+        // The session ends after the last file of each run (exit 4, as
+        // `rm-batch-session-expired.json` with nothing left to go): the
+        // manifest isn't tried, nor would the folders be, so it is said.
+        let files = [to_delete(&[1, 2], Some(3))];
+        let (runs, rm) = fake_rm(|ids, _| {
+            let mut run = rm_output(ids, &[], false)?;
+            run.error = Some(CliError {
+                code: "session_expired".into(),
+                message: "Session expired".into(),
+                exit_code: Some(4),
+                ..Default::default()
+            });
+            Ok(run)
+        });
+        let mut errors = Vec::new();
+        let done = delete_files(&files, rm, &mut errors).await;
+        assert!(done.session_ended && done.failed.is_empty());
+        let runs = runs.lock().unwrap().clone();
+        assert!(!runs.iter().any(|run| run.contains("file:3")), "{runs:?}");
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn a_delete_hears_the_cli_refuse_another_services_session() {
+        // The window shows Movistar Cloud's account and the session is O2
+        // Cloud's by now: the CLI refuses each run (`ls-other-service.json`).
+        let files = [to_delete(&[1, 2], Some(3))];
+        let (_, rm) = fake_rm(|_, _| {
+            // Each run, on a task of its own, is for the work's service.
+            assert_eq!(cli::run_service(), Some(Service::Movistar));
+            Ok(cli2_envelope("ls-other-service.json"))
+        });
+        let mut errors = Vec::new();
+        let (done, other_service) =
+            cli::for_service(Service::Movistar, delete_files(&files, rm, &mut errors)).await;
+        // Read where the work hears it: it ends as another service's
+        // session, not as an ended one.
+        assert!(other_service);
+        assert!(done.session_ended);
+        assert_eq!(errors, [SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
+    async fn stops_trashing_folders_when_the_session_ends() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let rm = |id: u64| {
+            asked.borrow_mut().push(id);
+            std::future::ready(match id {
+                1 => Ok(()),
+                2 => Err("La carpeta 2 sigue donde estaba.".to_string()),
+                _ => Err(SESSION_EXPIRED.to_string()),
+            })
+        };
+        let mut errors = Vec::new();
+        delete_folders(vec![1, 2, 3, 4], rm, &mut errors).await;
+        // One that fails for its own reason doesn't stop the rest; the
+        // session ending does, said once.
+        assert_eq!(*asked.borrow(), [1, 2, 3]);
+        assert_eq!(errors, ["La carpeta 2 sigue donde estaba.", SESSION_EXPIRED]);
+    }
+
+    #[tokio::test]
     async fn a_batch_that_dies_counts_as_failed() {
         let (_, rm) = fake_rm(|ids, _| {
             assert!(!ids.contains(&3), "boom");
@@ -9323,6 +10799,149 @@ mod tests {
             "{:?}",
             done.left
         );
+        // Said, and not for another go: it would be taken again.
+        assert!(!done.pending);
+    }
+
+    #[tokio::test]
+    async fn parts_an_rm_didnt_take_are_for_another_go() {
+        // The session ends with the first of three batches: the others
+        // aren't tried, and every part is still where it was.
+        let ids: Vec<u64> = (1..=450).collect();
+        let (runs, rm) = fake_rm(|ids, _| rm_output(ids, &[], true));
+        let done = trash_parts(&ids, rm).await;
+        assert_eq!(runs.lock().unwrap().len(), 1);
+        assert_eq!((done.trashed, done.pending), (0, true));
+        // One the service didn't take, the other gone.
+        let (_, rm) = fake_rm(|ids, _| rm_output(ids, &[11], false));
+        let done = trash_parts(&[10, 11], rm).await;
+        assert_eq!((done.trashed, done.pending), (1, true));
+        // All gone, or none to take: nothing left of them.
+        let (_, rm) = fake_rm(|ids, _| rm_output(ids, &[], false));
+        assert!(!trash_parts(&[10, 11], rm.clone()).await.pending);
+        assert_eq!(trash_parts(&[], rm).await, PartsTrashed::default());
+        // A folder that couldn't be listed is for another go too; one that
+        // is no more took its parts with it.
+        let listing = |name: &str| {
+            cli2_envelope::<Item, serde_json::Value>(name)
+                .into_result()
+                .map(|_| ())
+                .unwrap_err()
+        };
+        assert!(folder_gone(&listing("ls-folder-id-gone.json")));
+        assert!(!folder_gone(&listing("error-not-found.json")));
+        assert!(!folder_gone(SESSION_EXPIRED));
+        assert!(PartsTrashed::pending().pending);
+    }
+
+    /// A removed job of `service`'s account that had sent `names` in parts.
+    fn removed_job(id: &str, service: Service, names: &[&str]) -> crate::queue::Job {
+        let spec = serde_json::from_str(
+            r#"{"kind":"upload_path","path":"/disk/Videos","folder_id":7,"folder_path":"/F"}"#,
+        )
+        .unwrap();
+        let mut job = crate::queue::Job::new(id.into(), spec, id.into(), 0, Some(service));
+        job.partials = names
+            .iter()
+            .map(|name| crate::queue::PartialUpload {
+                name: name.to_string(),
+                folder_id: Some(7),
+                folder_path: "/F/Videos".into(),
+                before: vec![],
+                size: 10,
+            })
+            .collect();
+        job
+    }
+
+    #[tokio::test]
+    async fn parts_that_cant_go_to_the_trash_yet_are_kept_for_another_go() {
+        let jobs = [
+            removed_job("o2", Service::O2, &["a.bin", "b.bin", "c.bin"]),
+            removed_job("movistar", Service::Movistar, &["d.bin"]),
+        ];
+        let trashed = |trashed: usize| PartsTrashed {
+            trashed,
+            ..PartsTrashed::default()
+        };
+        // No session (O2 Cloud's has ended): nothing can be listed.
+        let mut cleanup = Cleanup::default();
+        let dealt_with = clean_up(
+            &jobs,
+            Some(Service::O2),
+            None,
+            |_, _| false,
+            |_, _| std::future::ready((PartsTrashed::pending(), false)),
+            &mut cleanup,
+        )
+        .await;
+        // None is dealt with, so the queue keeps them all; and the window
+        // is told they are still there, not that there were none.
+        assert!(dealt_with.is_empty());
+        assert_eq!(
+            serde_json::to_value(&cleanup).unwrap(),
+            serde_json::json!({"trashed": 0, "kept": 1, "kept_in": "movistar", "pending": 3})
+        );
+        // A session again. Another job of the queue may carry on from
+        // b.bin; the service fails for c.bin; a.bin's parts go.
+        let mut cleanup = Cleanup::default();
+        let dealt_with = clean_up(
+            &jobs,
+            Some(Service::O2),
+            None,
+            |partial, job| job.id == "o2" && partial.name == "b.bin",
+            |service, partial| {
+                assert_eq!(service, Service::O2, "never another account's");
+                assert_ne!(partial.name, "b.bin", "left for the other job");
+                std::future::ready(match partial.name.as_str() {
+                    "a.bin" => (trashed(2), false),
+                    _ => (PartsTrashed::pending(), false),
+                })
+            },
+            &mut cleanup,
+        )
+        .await;
+        assert_eq!(dealt_with.len(), 1);
+        assert_eq!((dealt_with[0].0.as_str(), dealt_with[0].1.name.as_str()), ("o2", "a.bin"));
+        assert_eq!(
+            (cleanup.trashed, cleanup.kept, cleanup.pending, cleanup.kept_in),
+            (2, 2, 1, Some(Service::Movistar))
+        );
+        // The session not known yet: tried for each service, and the CLI
+        // refuses the one it isn't for. An upload with nothing left to
+        // trash (it went up whole after all) is dealt with as well.
+        let mut cleanup = Cleanup::default();
+        let dealt_with = clean_up(
+            &jobs,
+            None,
+            None,
+            |_, _| false,
+            |service, _| std::future::ready((trashed(0), service == Service::Movistar)),
+            &mut cleanup,
+        )
+        .await;
+        assert_eq!(dealt_with.len(), 3);
+        assert!(dealt_with.iter().all(|(id, _)| id == "o2"));
+        assert_eq!(
+            (cleanup.trashed, cleanup.kept, cleanup.pending, cleanup.kept_in),
+            (0, 1, 0, Some(Service::Movistar))
+        );
+    }
+
+    #[test]
+    fn a_status_retries_the_pending_clean_ups_one_go_at_a_time() {
+        let mut retry = CleanupsRetry::default();
+        let now = Instant::now();
+        assert!(retry.start(now));
+        // The next `status` comes while it runs.
+        assert!(!retry.start(now));
+        // All went: the next one goes through what there is by then.
+        retry.end(now, false);
+        assert!(retry.start(now));
+        // The service failed: not at every `status` until it works.
+        retry.end(now, true);
+        assert!(!retry.start(now + Duration::from_secs(60)));
+        assert!(retry.start(now + CLEANUPS_RETRY_EVERY));
     }
 
     #[test]
@@ -9381,6 +11000,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_name_that_starts_with_a_dash_is_a_name() {
+        // After `--`, whatever it starts with: `-n` and `--help` are
+        // options of the CLI's.
+        assert_eq!(
+            rename_args("file:12".into(), "foto 2.jpg"),
+            ["rename", "--json", "--", "file:12", "foto 2.jpg"]
+        );
+        assert_eq!(
+            rename_args("folder:7".into(), "--help"),
+            ["rename", "--json", "--", "folder:7", "--help"]
+        );
+    }
+
+    #[test]
     fn reads_login_and_logout_as_cli_2_2_writes_them() {
         let login: Envelope<Item, serde_json::Value> = cli2_envelope("login.json");
         let login = login.into_result().unwrap();
@@ -9432,6 +11065,26 @@ mod tests {
         assert_eq!(scan.folders, 7);
         assert_eq!(scan.dirs.len(), 7);
         assert_eq!(scan.with_files, HashSet::from([root.join("a")]));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn counts_the_links_a_folder_upload_passes_over() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("o2-links-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(root.join("a/1.jpg"), "x").unwrap();
+        // To a file, to a folder, to nothing; and a hidden one.
+        symlink(root.join("a/1.jpg"), root.join("2.jpg")).unwrap();
+        symlink(root.join("a"), root.join("b")).unwrap();
+        symlink(root.join("no-esta"), root.join("c")).unwrap();
+        symlink(root.join("a/1.jpg"), root.join(".d")).unwrap();
+        let scan = scan_folder(&root);
+        // None is followed (the file isn't sent twice, nor «b» walked
+        // into), and those in sight are counted.
+        assert_eq!((scan.files, scan.left_out, scan.links), (1, 0, 3), "{scan:?}");
+        assert_eq!(scan.dirs, [root.join("a")]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -9563,6 +11216,23 @@ mod tests {
         assert_eq!(copy_name("backup.tar.gz"), "backup.tar (copia).gz");
         assert_eq!(copy_name("LEEME"), "LEEME (copia)");
         assert_eq!(copy_name(".bashrc"), ".bashrc (copia)");
+        // Said to `cp` in one argument with its option: a name that starts
+        // with `-` isn't taken for another option.
+        let file = |name: &str, same_folder: bool| FileToCopy {
+            id: 101,
+            split_path: None,
+            name: name.into(),
+            same_folder,
+        };
+        assert_eq!(
+            copy_args(&file("-notas.txt", true), "folder:2"),
+            ["cp", "file:101", "folder:2", "--name=-notas (copia).txt", "--json"]
+        );
+        // Into another folder, with its own name.
+        assert_eq!(
+            copy_args(&file("foto.jpg", false), "/"),
+            ["cp", "file:101", "/", "--json"]
+        );
     }
 
     #[test]
@@ -9581,11 +11251,58 @@ mod tests {
     }
 
     #[test]
+    fn folder_room_follows_du_used_and_only_a_clear_overflow_refuses() {
+        let limit = |used, trash, at_least| home::FolderLimit {
+            used,
+            max: 10_000,
+            account: None,
+            trash,
+            at_least,
+        };
+        // A lower bound that fits goes ahead (a non-empty trash must not block).
+        assert_eq!(folder_room_problem_of(&limit(6_001, Some(1), true), 300), None);
+        assert_eq!(folder_room_problem_of(&limit(6_001, Some(1), false), 300), None);
+        let full = folder_room_problem_of(&limit(9_900, Some(100), true), 117).unwrap();
+        assert!(full.starts_with("No cabe: esta subida necesita 117 carpetas nuevas"), "{full}");
+        assert!(full.contains("9.800 carpetas y 100 carpetas en la papelera"), "{full}");
+        // No trash figure: all of it is the account's.
+        assert_eq!(folder_room_problem_of(&limit(100, None, false), 1), None);
+    }
+
+    #[test]
+    fn a_folder_is_made_under_its_parent_as_it_is_now() {
+        // Renamed or moved: the path it has now, not the saved one.
+        assert_eq!(live_parent_path(Ok("/A/Y/".into())), Ok("/A/Y".into()));
+        assert_eq!(live_parent_path(Ok("/".into())), Ok("/".into()));
+        // No path to go by, or a folder that isn't there (trashed, deleted):
+        // nothing is made, so no ancestor comes back.
+        assert!(live_parent_path(Ok(String::new())).is_err());
+        let gone = live_parent_path(Err("Folder not found".into())).unwrap_err();
+        assert!(gone.contains("ya no está en O2") && gone.ends_with("Folder not found"), "{gone}");
+        // The queue still waits for a login.
+        assert_eq!(live_parent_path(Err(SESSION_EXPIRED.into())), Err(SESSION_EXPIRED.into()));
+    }
+
+    #[test]
+    fn a_path_keeps_the_spaces_of_its_names() {
+        assert_eq!(normalize_path(""), "/");
+        assert_eq!(normalize_path("/"), "/");
+        assert_eq!(normalize_path("//"), "/");
+        assert_eq!(normalize_path("A/X"), "/A/X");
+        assert_eq!(normalize_path("/A/X/"), "/A/X");
+        // A folder named «X » is not «X».
+        assert_eq!(normalize_path("/A/X /"), "/A/X ");
+        assert_eq!(normalize_path(" A/X"), "/ A/X");
+        assert_eq!(join_path(&normalize_path("/A/X "), "Vídeos"), "/A/X /Vídeos");
+    }
+
+    #[test]
     fn says_what_a_folder_upload_left_out() {
         let summary = |left_out, failed: Vec<String>| UploadSummary {
             uploaded: 3,
             skipped: 0,
             left_out,
+            links: 0,
             failed,
             conflicts: Vec::new(),
             library_warning: None,
@@ -9608,6 +11325,35 @@ mod tests {
         let failed = upload_outcome(summary(2, vec!["a: boom".into()]));
         assert!(!failed.ok);
         assert_eq!(failed.message, "a: boom");
+        // The links it didn't follow (a folder's, or its .zip's) are said
+        // too, with the rest and on a line of their own.
+        let links = upload_outcome(UploadSummary {
+            links: 2,
+            ..summary(0, Vec::new())
+        });
+        assert!(links.ok);
+        assert_eq!(
+            links.message,
+            "Subido; 2 omitidos\nNo se han seguido 2 enlaces simbólicos: aquello a lo que apuntan \
+             no se ha subido."
+        );
+        let both = upload_outcome(UploadSummary {
+            links: 1,
+            ..summary(2, Vec::new())
+        });
+        assert!(both.message.starts_with("Subido; 3 omitidos\nNo se han subido 2 archivos"), "{}", both.message);
+        assert!(
+            both.message.ends_with(
+                "\nNo se ha seguido 1 enlace simbólico: aquello a lo que apunta no se ha subido."
+            ),
+            "{}",
+            both.message
+        );
+        // All of it up: done, though its file has gone from the disk since.
+        // Only one that failed with its disk away waits for it.
+        assert!(!waits_for_disk(&summary(0, Vec::new()), false));
+        assert!(waits_for_disk(&summary(0, vec!["a: boom".into()]), false));
+        assert!(!waits_for_disk(&summary(0, vec!["a: boom".into()]), true));
     }
 
     #[test]
@@ -9845,6 +11591,35 @@ mod tests {
     }
 
     #[test]
+    fn only_jobs_with_an_id_of_the_pages_are_added() {
+        // As the page sends them (`addJobs`), each with its row's ID.
+        let jobs = |ids: &[&str]| -> Vec<NewJob> {
+            ids.iter()
+                .map(|id| {
+                    serde_json::from_value(serde_json::json!({
+                        "id": id,
+                        "spec": {"kind": "download_folder", "id": 7,
+                                 "name": "Documentos", "dest": "/d"},
+                        "name": "Documentos",
+                    }))
+                    .unwrap()
+                })
+                .collect()
+        };
+        let uuid = "3f2b8c1e-9a4d-4e6f-8b1a-2c3d4e5f6a7b";
+        assert_eq!(
+            check_job_ids(&jobs(&[uuid, "t-1765432100000-k3j5x9abc"])),
+            Ok(())
+        );
+        assert_eq!(check_job_ids(&[]), Ok(()));
+        // One that would name another folder to keep its files in, and to
+        // remove: none of them is added.
+        for id in ["../../Documentos", "a/b", "..", ""] {
+            assert!(check_job_ids(&jobs(&[uuid, id])).is_err(), "{id:?}");
+        }
+    }
+
+    #[test]
     fn a_job_stopped_by_a_session_it_cant_read_waits_and_isnt_failed() {
         // The session's file damaged: the `status` of the job's first step.
         let damaged = cli2_envelope::<AccountItem, StatusSummary>("status-session-damaged.json")
@@ -10073,6 +11848,51 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_exported_original_goes_when_its_task_is_aborted() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-export-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("IMG_0001.HEIC"), b"original").unwrap();
+        let guard = RemoveOnDrop(dir.clone());
+        let task = tokio::spawn(async move {
+            let _guard = guard;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        assert!(dir.exists());
+        task.abort();
+        let _ = task.await;
+        assert!(!dir.exists());
+    }
+
+    #[tokio::test]
+    async fn what_an_upload_sent_is_recorded_however_it_ends() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sent_to = |seen: &Arc<std::sync::Mutex<Vec<(usize, Vec<u64>)>>>| {
+            let seen = seen.clone();
+            SentFiles::recording(move |uploads, ids| seen.lock().unwrap().push((uploads.len(), ids)))
+        };
+        // It returns (an early return, `SESSION_EXPIRED`, is the same).
+        {
+            let mut sent = sent_to(&seen);
+            sent.uploads.push(uploaded("aa", "a.jpg"));
+            sent.photos_ids.push(9);
+        }
+        assert_eq!(*seen.lock().unwrap(), [(1, vec![9])]);
+        // The task is aborted while it waits on the next file.
+        let mut sent = sent_to(&seen);
+        sent.uploads.push(uploaded("bb", "b.jpg"));
+        let task = tokio::spawn(async move {
+            let _sent = sent;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        task.abort();
+        let _ = task.await;
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(seen.lock().unwrap()[1].0, 1);
+    }
+
     #[test]
     fn records_uploads_in_the_library_of_the_jobs_service() {
         let dir = std::env::temp_dir().join(format!("o2cloud-libraries-{}", uuid::Uuid::new_v4()));
@@ -10082,7 +11902,7 @@ mod tests {
         // The session moved to Movistar Cloud while an O2 Cloud job
         // uploaded: the library loaded is Movistar Cloud's.
         let mut current = UploadLibrary::load_from(movistar_file.clone(), Service::Movistar);
-        let into_current = add_uploads_for(&mut current, Service::O2, vec![uploaded("aa", "a.jpg")], || {
+        let into_current = add_uploads_for(&mut current, Service::O2, None, vec![uploaded("aa", "a.jpg")], Vec::new(), || {
             UploadLibrary::load_from(o2_file.clone(), Service::O2)
         })
         .unwrap();
@@ -10094,7 +11914,7 @@ mod tests {
         assert_eq!(o2.lookup_hash("aa").unwrap().copies[0].folder_path, "/Viajes");
         assert!(o2.pending_snapshot());
         // A Movistar Cloud job's go into the library loaded, Movistar's.
-        let into_current = add_uploads_for(&mut current, Service::Movistar, vec![uploaded("bb", "b.jpg")], || {
+        let into_current = add_uploads_for(&mut current, Service::Movistar, None, vec![uploaded("bb", "b.jpg")], Vec::new(), || {
             panic!("the library loaded is this service's")
         })
         .unwrap();
@@ -10110,25 +11930,139 @@ mod tests {
     }
 
     #[test]
+    fn a_sync_without_one_of_the_snapshots_is_not_done() {
+        // Never saved: nothing is written there.
+        let file = std::env::temp_dir().join(format!("o2cloud-sync-{}.json", uuid::Uuid::new_v4()));
+        let mut library = UploadLibrary::load_from(file, Service::O2);
+        let downloaded = |hash: &str| {
+            vec![(
+                format!("library-b-{hash}.json"),
+                library::SnapshotState { id: 1, size: 2 },
+                library::LibrarySnapshot {
+                    version: 1,
+                    device_id: "device-b".into(),
+                    created_at: 1,
+                    entries: vec![library::LibraryEntry {
+                        sha256: hash.into(),
+                        size: 10,
+                        sources: Vec::new(),
+                        copies: Vec::new(),
+                    }],
+                    photos_ids: Vec::new(),
+                },
+            )]
+        };
+        let remote = |names: &[&str]| -> HashSet<String> {
+            names.iter().map(|name| name.to_string()).collect()
+        };
+        let both = remote(&["library-b-aa.json", "library-b-bb.json"]);
+        // One of the two couldn't be downloaded: the other is merged, and
+        // the library isn't taken as synced, so the next sync asks again.
+        merge_synced(&mut library, downloaded("aa"), &both, 9, false);
+        assert!(library.lookup_hash("aa").is_some());
+        assert_eq!(library.folder_id(), Some(9));
+        assert!(library.last_sync().is_none());
+        // It came with the next one.
+        merge_synced(&mut library, downloaded("bb"), &both, 9, true);
+        assert!(library.lookup_hash("bb").is_some());
+        assert!(library.last_sync().is_some());
+        // A snapshot no longer in the account is no longer in the books.
+        merge_synced(&mut library, Vec::new(), &remote(&["library-b-bb.json"]), 9, true);
+        let kept: Vec<&String> = library.snapshots().keys().collect();
+        assert_eq!(kept, ["library-b-bb.json"]);
+    }
+
+    #[test]
     fn parts_of_another_services_upload_stay_in_its_account() {
         // A job from before 1.1 is O2 Cloud's: with a Movistar Cloud session
         // its parts can't go to the trash (their IDs are O2 Cloud's).
-        assert!(!parts_reachable(Service::O2, Some(Service::Movistar)));
-        assert!(!parts_reachable(Service::Movistar, Some(Service::O2)));
-        assert!(parts_reachable(Service::O2, Some(Service::O2)));
+        assert!(!parts_reachable(Service::O2, None, Some(Service::Movistar), None));
+        assert!(!parts_reachable(Service::Movistar, None, Some(Service::O2), None));
+        assert!(parts_reachable(Service::O2, None, Some(Service::O2), None));
         // Not known yet: tried, for its service (the CLI refuses another's).
-        assert!(parts_reachable(Service::Movistar, None));
+        assert!(parts_reachable(Service::Movistar, None, None, None));
+        // The same service, another phone: that is another account too.
+        let (a, b) = (Some("600000001"), Some("600000002"));
+        assert!(!parts_reachable(Service::O2, a, Some(Service::O2), b));
+        assert!(parts_reachable(Service::O2, a, Some(Service::O2), a));
+        assert!(parts_reachable(Service::O2, None, Some(Service::O2), b));
+        assert!(parts_reachable(Service::O2, a, Some(Service::O2), None));
         // Said to the front with the account that keeps them.
         let mut cleanup = Cleanup::default();
         cleanup.kept_in(Service::O2, 2);
         assert_eq!(
             serde_json::to_value(&cleanup).unwrap(),
-            serde_json::json!({"trashed": 0, "kept": 2, "kept_in": "o2"})
+            serde_json::json!({"trashed": 0, "kept": 2, "kept_in": "o2", "pending": 0})
         );
         assert_eq!(
             serde_json::to_value(Cleanup::default()).unwrap(),
-            serde_json::json!({"trashed": 0, "kept": 0})
+            serde_json::json!({"trashed": 0, "kept": 0, "pending": 0})
         );
+    }
+
+    #[test]
+    fn a_removed_job_leaves_what_another_job_has_on_the_disk() {
+        use crate::queue::{Job, JobSpec, JobState};
+        let job = |id: &str, spec: &str, state: JobState| {
+            let spec: JobSpec = serde_json::from_str(spec).unwrap();
+            let mut job = Job::new(id.into(), spec, id.into(), 0, None);
+            job.state = state;
+            job
+        };
+        let zip = |id: &str, path: &str, to: u64, state: JobState| {
+            job(
+                id,
+                &format!(
+                    r#"{{"kind":"upload_path","path":"{path}","folder_id":{to},"folder_path":"/F","zip":true}}"#
+                ),
+                state,
+            )
+        };
+        // A folder's zip is one, wherever it goes: removing (or clearing)
+        // one of its jobs leaves it while another is making or sending it,
+        // or may be retried.
+        let gone = zip("a", "/disk/Documentos", 1, JobState::Done);
+        for state in [JobState::Running, JobState::Queued, JobState::Waiting, JobState::Failed] {
+            let other = zip("b", "/disk/Documentos", 2, state);
+            assert!(local_work_shared(&[other], &gone), "{state:?}");
+        }
+        // Not for one that is done, for another folder's, for a plain
+        // upload of that folder, nor for itself.
+        assert!(!local_work_shared(
+            &[
+                zip("b", "/disk/Documentos", 2, JobState::Done),
+                zip("c", "/disk/Fotos", 1, JobState::Queued),
+                job(
+                    "d",
+                    r#"{"kind":"upload_path","path":"/disk/Documentos","folder_id":1,"folder_path":"/F"}"#,
+                    JobState::Queued,
+                ),
+                gone.clone(),
+            ],
+            &gone
+        ));
+        // A download to the same file: what it has received is its own.
+        let download = |id: &str, dest: &str, state: JobState| {
+            job(
+                id,
+                &format!(
+                    r#"{{"kind":"download","args":{{"id":1,"name":"a.bin","dest":"{dest}","chunked":false}}}}"#
+                ),
+                state,
+            )
+        };
+        let gone = download("a", "/disk/a.bin", JobState::Failed);
+        assert!(local_work_shared(
+            &[download("b", "/disk/a.bin", JobState::Running)],
+            &gone
+        ));
+        assert!(!local_work_shared(
+            &[
+                download("b", "/disk/a.bin", JobState::Done),
+                download("c", "/disk/b.bin", JobState::Running),
+            ],
+            &gone
+        ));
     }
 
     #[test]
