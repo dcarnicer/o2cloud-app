@@ -1097,9 +1097,10 @@ pub async fn run_lines(
     run_inner(app, path, args, &[], None, Some(events), watch).await
 }
 
-/// How long a CLI asked to stop (SIGTERM) has to end before it is killed.
-/// A 2.x CLI ends its output with `cancelled` and exits (130) within 2 s;
-/// a killed one (SIGKILL) leaves no `end` and no exit code.
+/// How long a CLI asked to stop (SIGTERM; Ctrl+C on Windows, see `ctrl_c`)
+/// has to end before it is killed. A 2.x CLI ends its output with
+/// `cancelled` and exits (130) within 2 s; a killed one (SIGKILL) leaves no
+/// `end` and no exit code.
 pub const STOP_GRACE: Duration = Duration::from_secs(3);
 
 /// The CLI processes not ended yet, by PID. Quitting the app stops them
@@ -1143,6 +1144,169 @@ fn signal(pid: u32, signal: libc::c_int) {
     unsafe {
         libc::kill(pid as libc::pid_t, signal);
     }
+}
+
+/// Windows: the app's exe started only to send a CLI Ctrl+C, Windows' way to
+/// ask a console program to stop as SIGTERM does elsewhere: a 2.x CLI then
+/// ends its output with `cancelled` and exits 130 (Ctrl+Break kills it
+/// outright, with no `end`). Each CLI has a console of its own, without a
+/// window (CREATE_NO_WINDOW), and the event can only be sent from a process
+/// attached to it. Not the app: attaching would drop its Ctrl handlers, the
+/// "ignore Ctrl+C" it would need meanwhile passes to any CLI started then,
+/// and a process has one console at a time. So a copy of the app's exe run
+/// as `<exe> --cumulo-ctrl-c <pid>` does it and ends (`main` checks first of
+/// all, before anything of the app starts), see `ctrl_c`.
+#[cfg(windows)]
+pub(crate) mod signaler {
+    use std::ffi::OsString;
+    use std::time::Duration;
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
+    };
+
+    /// The argument that makes the app's exe the signaler; no other program
+    /// would pass it.
+    pub const FLAG: &str = "--cumulo-ctrl-c";
+
+    /// The signaler's exit codes: the event was sent, or the step that
+    /// failed.
+    pub const SENT: i32 = 0;
+    pub const NOT_ATTACHED: i32 = 2;
+    pub const NOT_IGNORED: i32 = 3;
+    pub const NOT_SENT: i32 = 4;
+
+    /// How long the signaler stays on the CLI's console after sending: the
+    /// console runs each process's handler on a thread of its own, this
+    /// one's too (which ignores it). The CLI's ends long before.
+    const LINGER: Duration = Duration::from_millis(300);
+
+    /// The CLI's PID if the program's arguments (its own path first) are
+    /// exactly `<exe> --cumulo-ctrl-c <pid>`, the PID in digits and not 0.
+    /// Anything else is the app's.
+    pub fn pid(args: impl IntoIterator<Item = OsString>) -> Option<u32> {
+        let mut args = args.into_iter().skip(1);
+        let (Some(flag), Some(number), None) = (args.next(), args.next(), args.next()) else {
+            return None;
+        };
+        let number = number.to_str()?;
+        if flag.to_str() != Some(FLAG)
+            || number.is_empty()
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        number.parse().ok().filter(|pid| *pid != 0)
+    }
+
+    /// If this process is the signaler, send the Ctrl+C: its exit code.
+    pub fn run() -> Option<i32> {
+        pid(std::env::args_os()).map(send)
+    }
+
+    /// Send Ctrl+C to the console of the process `pid`: `SENT`, or the step
+    /// that failed.
+    fn send(pid: u32) -> i32 {
+        // SAFETY: plain Win32 calls on this process's own console, in a
+        // process that does nothing else.
+        unsafe {
+            // A debug build's own console, or one it was started with; a
+            // release build (a GUI app) has none, and this does nothing.
+            FreeConsole();
+            if AttachConsole(pid) == 0 {
+                return NOT_ATTACHED;
+            }
+            // The event reaches every process on the console, this one too.
+            if SetConsoleCtrlHandler(None, 1) == 0 {
+                FreeConsole();
+                return NOT_IGNORED;
+            }
+            if GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) == 0 {
+                FreeConsole();
+                return NOT_SENT;
+            }
+            std::thread::sleep(LINGER);
+            FreeConsole();
+        }
+        SENT
+    }
+
+    /// Heed Ctrl+C, should the app have been started ignoring it (by a
+    /// process that made it a group of its own, say): its CLIs would inherit
+    /// that, and ignore the signaler's.
+    pub fn heed_ctrl_c() {
+        // SAFETY: a plain Win32 call; it needs no console.
+        unsafe {
+            SetConsoleCtrlHandler(None, 0);
+        }
+    }
+}
+
+/// How long the signaler may take before it is given up on (and killed):
+/// it is done in about 0.3 s.
+#[cfg(windows)]
+const SIGNALER_LIMIT: Duration = Duration::from_secs(2);
+
+/// Ask the CLI `pid` to stop with Ctrl+C, sent by the app's exe as the
+/// `signaler`: whether it was sent. Blocks while the signaler runs.
+#[cfg(windows)]
+fn ctrl_c(pid: u32) -> bool {
+    use std::os::windows::process::CommandExt;
+    let Some(exe) = signaler_exe() else {
+        return false;
+    };
+    let Ok(mut signaler) = std::process::Command::new(exe)
+        .args([signaler::FLAG, &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + SIGNALER_LIMIT;
+    loop {
+        match signaler.try_wait() {
+            Ok(Some(status)) => return status.code() == Some(signaler::SENT),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = signaler.kill();
+                let _ = signaler.wait();
+                return false;
+            }
+        }
+    }
+}
+
+/// `ctrl_c`, from async code: off the runtime's threads.
+#[cfg(windows)]
+async fn ask_to_stop(pid: u32) -> bool {
+    tokio::task::spawn_blocking(move || ctrl_c(pid))
+        .await
+        .unwrap_or(false)
+}
+
+/// The signaler's exe: the app's own. A unit test runs in the test binary,
+/// so there it is the app's, which cargo builds next to it for the
+/// integration tests (`target/<profile>/`).
+#[cfg(windows)]
+fn signaler_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    #[cfg(test)]
+    let exe = exe.parent()?.parent()?.join("o2cloud-app.exe");
+    Some(exe)
+}
+
+/// Kill the process `pid` and the ones it started: Windows' SIGKILL.
+#[cfg(windows)]
+fn taskkill(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .status();
 }
 
 /// Windows: every CLI process goes into one job that kills its members
@@ -1259,13 +1423,27 @@ impl Running {
         self.ended();
     }
 
-    /// Ask it to stop (SIGTERM), kill it if it hasn't ended within
-    /// `STOP_GRACE`, and wait for it.
+    /// Ask it to stop (SIGTERM; Ctrl+C on Windows), kill it if it hasn't
+    /// ended within `STOP_GRACE`, and wait for it.
     async fn stop(&mut self) {
         #[cfg(unix)]
         if let (Some(child), Some(pid)) = (self.child.as_mut(), self.pid) {
             signal(pid, libc::SIGTERM);
             if tokio::time::timeout(STOP_GRACE, child.wait()).await.is_ok() {
+                self.ended();
+                return;
+            }
+        }
+        // The grace counts from the asking, as on Unix: the signaler's own
+        // time is part of it. Killed at once if it couldn't be asked.
+        #[cfg(windows)]
+        if let (Some(child), Some(pid)) = (self.child.as_mut(), self.pid) {
+            let deadline = tokio::time::Instant::now() + STOP_GRACE;
+            if ask_to_stop(pid).await
+                && tokio::time::timeout_at(deadline, child.wait())
+                    .await
+                    .is_ok()
+            {
                 self.ended();
                 return;
             }
@@ -1297,8 +1475,31 @@ impl Drop for Running {
             });
             return;
         }
-        // Windows (no SIGTERM to a process without a console), or no
-        // runtime to wait on: killed at once.
+        // The same with Ctrl+C, which the signaler sends off the runtime's
+        // threads (it takes a moment): the kill comes `STOP_GRACE` after the
+        // asking, as `stopped_runs_ended` expects, or at once if it couldn't
+        // be asked.
+        #[cfg(windows)]
+        if let (Some(pid), Ok(runtime)) = (self.pid, tokio::runtime::Handle::try_current()) {
+            let asked = std::time::Instant::now();
+            STOPPING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((pid, asked));
+            runtime.spawn(async move {
+                let deadline = tokio::time::Instant::from_std(asked) + STOP_GRACE;
+                if !ask_to_stop(pid).await
+                    || tokio::time::timeout_at(deadline, child.wait())
+                        .await
+                        .is_err()
+                {
+                    let _ = child.kill().await;
+                }
+                forget_child(pid);
+            });
+            return;
+        }
+        // No runtime to wait on: killed at once.
         let _ = child.start_kill();
         if let Some(pid) = self.pid {
             forget_child(pid);
@@ -1326,42 +1527,43 @@ pub async fn stopped_runs_ended() {
 }
 
 /// Stop every CLI process still running: the app is quitting. Each is
-/// asked to stop (SIGTERM: a 2.x CLI ends its output with `cancelled`,
-/// exit 130) and killed if it hasn't ended within `STOP_GRACE`; no new run
-/// starts from now on.
+/// asked to stop (SIGTERM; Ctrl+C on Windows: a 2.x CLI ends its output
+/// with `cancelled`, exit 130) and killed if it hasn't ended within
+/// `STOP_GRACE`; no new run starts from now on.
 pub fn stop_children() {
     QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
     let pids = CHILDREN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     #[cfg(unix)]
-    {
-        for &pid in &pids {
-            signal(pid, libc::SIGTERM);
-        }
-        // Their runs note each one that ends (the async runtime still runs).
-        let alive = || -> Vec<u32> {
-            CHILDREN
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .iter()
-                .copied()
-                .filter(|pid| pids.contains(pid))
-                .collect()
-        };
-        let deadline = std::time::Instant::now() + STOP_GRACE;
-        while !alive().is_empty() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        for pid in alive() {
-            signal(pid, libc::SIGKILL);
-        }
+    for &pid in &pids {
+        signal(pid, libc::SIGTERM);
     }
+    // All at once: each signaler takes a moment, and one CLI may run per
+    // lane.
     #[cfg(windows)]
-    for pid in pids {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .status();
+    std::thread::scope(|scope| {
+        for &pid in &pids {
+            scope.spawn(move || ctrl_c(pid));
+        }
+    });
+    // Their runs note each one that ends (the async runtime still runs).
+    let alive = || -> Vec<u32> {
+        CHILDREN
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .copied()
+            .filter(|pid| pids.contains(pid))
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + STOP_GRACE;
+    while !alive().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for pid in alive() {
+        #[cfg(unix)]
+        signal(pid, libc::SIGKILL);
+        #[cfg(windows)]
+        taskkill(pid);
     }
 }
 
@@ -2361,7 +2563,7 @@ mod tests {
 
     /// The tests that start a shell in the CLI's place, one at a time: they
     /// share `CHILDREN` and `STOPPING`, and time how long stopping takes.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     static SHELLS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     /// As the CLI does: SIGTERM ends it (exit 130).
@@ -2388,7 +2590,7 @@ mod tests {
         running
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn noted(pid: u32) -> bool {
         CHILDREN.lock().unwrap().contains(&pid)
     }
@@ -2422,6 +2624,214 @@ mod tests {
         stopped_runs_ended().await;
         assert!(!noted(pid));
         assert!(started.elapsed() >= STOP_GRACE, "{:?}", started.elapsed());
+    }
+
+    /// Windows: `ping` in the CLI's place, started as a run's CLI is
+    /// (CREATE_NO_WINDOW): Ctrl+C ends it, as it ends the CLI. `deaf`, in a
+    /// process group of its own, which has Ctrl+C off: only a kill ends it.
+    #[cfg(windows)]
+    async fn console(deaf: bool) -> Running {
+        // As the app does as it starts (`run`): the test may have been
+        // started ignoring Ctrl+C, and `ping` would inherit that.
+        signaler::heed_ctrl_c();
+        let mut flags = 0x0800_0000; // CREATE_NO_WINDOW
+        if deaf {
+            flags |= 0x0000_0200; // CREATE_NEW_PROCESS_GROUP
+        }
+        let running = Running::spawn(
+            tokio::process::Command::new("ping")
+                .args(["-n", "60", "127.0.0.1"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .creation_flags(flags)
+                .kill_on_drop(true),
+            Path::new("ping"),
+        )
+        .unwrap();
+        // Time for it to start.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        running
+    }
+
+    /// Windows: a stopped run's CLI is asked to stop with Ctrl+C, which the
+    /// app's binary sends as the signaler, and killed if it doesn't end
+    /// within `STOP_GRACE`; its PID is forgotten once it's reaped.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_stopped_run_ends_its_process_with_ctrl_c() {
+        let _one_at_a_time = SHELLS.lock().await;
+        // Ctrl+C ends it by itself.
+        let mut running = console(false).await;
+        let pid = running.pid.unwrap();
+        assert!(ask_to_stop(pid).await, "the signaler didn't send Ctrl+C");
+        let ended = tokio::time::timeout(STOP_GRACE, running.child().wait()).await;
+        assert!(ended.is_ok(), "Ctrl+C didn't end it");
+        running.ended();
+        assert!(!noted(pid));
+        // A run dropped (a queue job paused or removed).
+        let running = console(false).await;
+        let pid = running.pid.unwrap();
+        assert!(noted(pid));
+        let started = std::time::Instant::now();
+        drop(running);
+        stopped_runs_ended().await;
+        assert!(!noted(pid));
+        assert!(started.elapsed() < STOP_GRACE, "{:?}", started.elapsed());
+        // The watchdog's stop, the same way.
+        let mut running = console(false).await;
+        let pid = running.pid.unwrap();
+        let started = std::time::Instant::now();
+        running.stop().await;
+        assert!(running.child.is_none() && !noted(pid));
+        assert!(started.elapsed() < STOP_GRACE, "{:?}", started.elapsed());
+        // Deaf to Ctrl+C: killed once the grace is over (so the Ctrl+C was
+        // sent: had it not been, the kill would have come at once).
+        let running = console(true).await;
+        let pid = running.pid.unwrap();
+        let started = std::time::Instant::now();
+        drop(running);
+        stopped_runs_ended().await;
+        assert!(!noted(pid));
+        assert!(started.elapsed() >= STOP_GRACE, "{:?}", started.elapsed());
+    }
+
+    #[cfg(windows)]
+    fn signaler_pid(args: &[&str]) -> Option<u32> {
+        signaler::pid(args.iter().map(std::ffi::OsString::from))
+    }
+
+    /// Only `<exe> --cumulo-ctrl-c <pid>` makes the app's exe the signaler.
+    #[cfg(windows)]
+    #[test]
+    fn the_signaler_takes_only_its_own_arguments() {
+        let exe = r"C:\Program Files\Cúmulo\o2cloud-app.exe";
+        assert_eq!(signaler_pid(&[exe, "--cumulo-ctrl-c", "1234"]), Some(1234));
+        assert_eq!(
+            signaler_pid(&[exe, "--cumulo-ctrl-c", "4294967295"]),
+            Some(u32::MAX)
+        );
+    }
+
+    /// Anything else is the app's: more arguments, no PID, one that isn't
+    /// digits or doesn't fit, PID 0, another flag, or not Unicode.
+    #[cfg(windows)]
+    #[test]
+    fn the_app_starts_for_any_other_arguments() {
+        let exe = "o2cloud-app.exe";
+        for args in [
+            &[][..],
+            &[exe],
+            &[exe, "--cumulo-ctrl-c"],
+            &[exe, "--cumulo-ctrl-c", "1234", "5678"],
+            &[exe, "--cumulo-ctrl-c", "1234", ""],
+            &[exe, "--cumulo-ctrl-c", "0"],
+            &[exe, "--cumulo-ctrl-c", "12a"],
+            &[exe, "--cumulo-ctrl-c", "-5"],
+            &[exe, "--cumulo-ctrl-c", "+5"],
+            &[exe, "--cumulo-ctrl-c", " 5"],
+            &[exe, "--cumulo-ctrl-c", ""],
+            &[exe, "--cumulo-ctrl-c", "4294967296"],
+            &[exe, "--ctrl-c", "1234"],
+            &[exe, "--CUMULO-CTRL-C", "1234"],
+            &[exe, "1234", "--cumulo-ctrl-c"],
+        ] {
+            assert_eq!(signaler_pid(args), None, "{args:?}");
+        }
+        use std::os::windows::ffi::OsStringExt;
+        let odd = std::ffi::OsString::from_wide(&[0xD800]);
+        let flag = std::ffi::OsString::from("--cumulo-ctrl-c");
+        assert_eq!(signaler::pid([exe.into(), flag, odd.clone()]), None);
+        assert_eq!(signaler::pid([exe.into(), odd, "1234".into()]), None);
+    }
+
+    /// A real upload asked to stop as the app asks on Windows (`ctrl_c`, the
+    /// app's binary as the signaler): the CLI ends its output with
+    /// `cancelled` and exits 130. It starts uploading the file, so give it a
+    /// folder for tests, and remove that after. Run with
+    /// `O2CLOUD_LIVE_CLI=<o2cloud.exe> O2CLOUD_LIVE_UPLOAD=<a file of 1 GB or
+    /// so> O2CLOUD_LIVE_FOLDER=<folder ID> cargo test live_ctrl_c -- --ignored
+    /// --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn live_ctrl_c_cancels_an_upload() {
+        use std::io::BufRead;
+        use std::os::windows::process::CommandExt;
+        let cli = std::env::var("O2CLOUD_LIVE_CLI").expect("O2CLOUD_LIVE_CLI");
+        let file = std::env::var("O2CLOUD_LIVE_UPLOAD").expect("O2CLOUD_LIVE_UPLOAD");
+        let folder = std::env::var("O2CLOUD_LIVE_FOLDER").expect("O2CLOUD_LIVE_FOLDER");
+        let folder = crate::target::folder(folder.parse().expect("a folder ID"));
+        // As the app does as it starts (`run`).
+        signaler::heed_ctrl_c();
+        // As `run_inner` runs an upload (`transfer::upload_args`).
+        let args = strings(&[
+            "upload",
+            &file,
+            "--json-lines",
+            "--on-conflict",
+            "fail",
+            "--folder",
+            &folder,
+        ]);
+        let mut child = command(&cli)
+            .args(with_service(
+                with_speed_limit(&args, (0, 0)),
+                Some(Service::O2),
+            ))
+            .env_remove("O2CLOUD_LOGIN_WINDOW")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (sender, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                let _ = sender.send(line);
+            }
+        });
+        // Well under way.
+        let mut progress = 0;
+        while progress < 20 {
+            match lines.recv_timeout(Duration::from_secs(60)) {
+                Ok(line) if line.contains(r#""event":"progress""#) => progress += 1,
+                Ok(_) => {}
+                Err(_) => {
+                    let _ = child.kill();
+                    panic!("the upload didn't get under way");
+                }
+            }
+        }
+        let asked = std::time::Instant::now();
+        let sent = ctrl_c(child.id());
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if asked.elapsed() >= STOP_GRACE {
+                let _ = child.kill();
+                panic!("still running {STOP_GRACE:?} after Ctrl+C (sent: {sent})");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let took = asked.elapsed();
+        let end = lines
+            .iter()
+            .filter(|line| line.contains(r#""event":"end""#))
+            .last();
+        println!(
+            "sent: {sent}; ended {took:?} after; exit {:?}; {end:?}",
+            status.code()
+        );
+        assert!(sent, "the signaler didn't send Ctrl+C");
+        assert_eq!(status.code(), Some(130));
+        let end = end.expect("no end event");
+        assert!(end.contains(r#""code":"cancelled""#), "{end}");
     }
 
     /// Waiting for the stopped runs doesn't end before a CLI deaf to

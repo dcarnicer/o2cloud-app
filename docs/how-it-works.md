@@ -214,7 +214,8 @@ movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
   of the other service it waits, and carries on when its service's session is
   back ([O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud)).
 - Pausing, removing a job or quitting asks the CLI to stop and only kills it
-  after 3 seconds.
+  after 3 seconds: SIGTERM, or on Windows a Ctrl+C that a short-lived copy of
+  the app's exe sends to the CLI's console (`--cumulo-ctrl-c <pid>`).
 - Uploads run with `--json-lines`: progress and the SHA-256 come from the CLI's
   events, and a same-name file of another size is a conflict the app asks about
   (overwrite or skip) instead of a silent `name (1)`. A `waiting` event (O2

@@ -41,3 +41,8 @@ auth.json
 # captures and comparisons of each check (the baseline is in design/)
 scripts/ui-harness/node_modules/
 scripts/ui-harness/out/
+
+# The Windows and Linux CLIs, downloaded for a local build (CI fetches its
+# own); only the universal macOS one (src-tauri/bin/macos/) is tracked
+src-tauri/bin/windows-x86_64/
+src-tauri/bin/linux-x86_64/
