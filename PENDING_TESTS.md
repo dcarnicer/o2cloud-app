@@ -2153,8 +2153,12 @@ el error del CLI en inglés («Not found: there is no folder with the ID …»).
 
 **Publicación**
 
-- [ ] Publicada: el `latest.json` público da la 1.3.0; borrador verificado (13 archivos
-      con sus sumas, CLI 2.7.0 universal firmado con el certificado de la app, `.deb`).
+- [x] Publicada el 13 dic: el `latest.json` público da la 1.3.0; borrador verificado (13
+      archivos con sus sumas, CLI 2.7.0 universal firmado con el certificado de la app y
+      los mismos requisitos de firma que la 1.2.0, `.deb` `cumulo` que reemplaza a
+      `o2-cloud`). El primer intento falló en Windows por un test: buscaba el `.exe` de la
+      app donde lo dejaba el Cargo anterior; en el runner, el Ctrl+C sí paraba el proceso.
+      Arreglado el test (`56f033c`), se borró el borrador y se volvió a etiquetar.
 - [ ] Con la release: actualizar desde la app (en el Mac del dueño, desde la 1.2.0) con
       «Actualizar y reiniciar»: vuelve a abrirse una sola Cúmulo, la nueva, con la
       sesión; anotar si macOS pide la contraseña del llavero por el CLI nuevo.
