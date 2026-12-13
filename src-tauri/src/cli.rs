@@ -1292,13 +1292,19 @@ async fn ask_to_stop(pid: u32) -> bool {
 }
 
 /// The signaler's exe: the app's own. A unit test runs in the test binary,
-/// so there it is the app's, which cargo builds next to it for the
-/// integration tests (`target/<profile>/`).
+/// so there it is the app's, which cargo builds for the integration tests
+/// into the profile's directory (`target/<profile>/`), some levels above
+/// the test binary: `deps/` in Cargo's old layout, `build/<package>/<hash>/…`
+/// in the newer one.
 #[cfg(windows)]
 fn signaler_exe() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     #[cfg(test)]
-    let exe = exe.parent()?.parent()?.join("o2cloud-app.exe");
+    let exe = exe
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("o2cloud-app.exe"))
+        .find(|app| app.is_file())?;
     Some(exe)
 }
 
