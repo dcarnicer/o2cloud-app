@@ -30,6 +30,20 @@
   border-color: var(--ui-danger-fg);
 }
 
+/* Un campo de texto con su etiqueta encima: el login de app, en el diálogo
+   de entrar y en Ajustes › Sesión. */
+.app-login-field {
+  margin-bottom: var(--ui-space-2);
+}
+
+.app-login-field:last-child {
+  margin-bottom: 0;
+}
+
+.login-app-fields {
+  margin-bottom: var(--ui-space-2);
+}
+
 .login-status {
   min-height: 18px;
   margin-top: var(--ui-space-1-5);

@@ -10,8 +10,10 @@
 //! Telefónica), where a refused login ends (`login_error_url`), and the two
 //! cookies its `/sapi/login/oauth` sets at the end, `JSESSIONID` and
 //! `validationKey`, on its own host. The web login has no client ID of its
-//! own (the mobile-app login, `--oauth-client-id`, O2 Cloud's only until
-//! CLI 2.6.0, is set up with the CLI; the app doesn't use it).
+//! own. The mobile-app login (`login_app`, the session that renews itself
+//! without SMS; O2 Cloud's only until CLI 2.6.0) uses the OAuth client id
+//! and secret the user writes in the app, passed to the CLI in its
+//! environment (see `commands::login`).
 //!
 //! The CLI is told the service at the login (`--service`); the session
 //! remembers it, and the runs the window asks for use it with no flag (the

@@ -54,6 +54,13 @@ import {
 import { forgetMoved, forgetRemoved, forgetRestored, partialMoveMessage, rememberRemoved, removedNow, type Removals } from "./removals";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
+import {
+  checkAppCredentials,
+  loginRequest,
+  redactSecret,
+  type AppCredentials,
+  type LoginMethod,
+} from "./app-login";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
 import {
   lastfmNowPlaying,
@@ -381,6 +388,9 @@ interface SessionStatus {
   service?: ServiceId | null;
   /** The services the CLI can log in to: Movistar Cloud too with CLI 2.3. */
   services?: ServiceId[];
+  /** Whether the CLI can do the app login (the session that renews itself
+   * without SMS). */
+  app_login: boolean;
 }
 
 /** Face recognition (`FacesState`, types.rs; `o2cloud faces --json`): `on`,
@@ -1199,17 +1209,62 @@ function loginChoice(): ServiceId {
   return value && SERVICES.includes(value) && !$("#login-service").classList.contains("hidden") ? value : "o2";
 }
 
-/** The login dialog's title and help, for the service chosen. The login
- * makes a web session, which the service ends after a while unused; the
- * backend keeps it alive while the app is open (keep_alive.rs). As
- * index.html has it for O2. */
+/** The form of login chosen in the login dialog: the service's web page
+ * (phone and SMS, kept alive while the app is open) or the CLI's app login
+ * (the session that renews itself without SMS, with the user's OAuth
+ * client). */
+function loginMethod(): LoginMethod {
+  const fieldset = $("#login-method");
+  if (fieldset.classList.contains("hidden")) return "web";
+  const checked = fieldset.querySelector<HTMLInputElement>('input[name="login-method"]:checked');
+  return checked?.value === "app" ? "app" : "web";
+}
+
+/** The login dialog's help, for the service and form chosen. The web login
+ * makes a session the service ends after a while unused; the backend keeps
+ * it alive while the app is open (keep_alive.rs). The app login opens the
+ * CLI's window once (phone and SMS) and then renews itself for about 60
+ * days; the user supplies the OAuth client, which the app doesn't carry
+ * and doesn't say where to get. */
+function loginHelp(service: ServiceId, method: LoginMethod): string {
+  if (method === "app") {
+    const experimental =
+      service === "movistar"
+        ? " Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
+        : "";
+    return (
+      `Se abrirá la ventana de inicio de sesión de app de ${serviceName(service)} para que introduzcas tu número de teléfono y el código SMS una vez. ` +
+      "Después la sesión se renueva sola unos 60 días sin volver a pedir SMS. " +
+      "Necesita el client id y el client secret que escribas tú: Cúmulo no trae ninguno. " +
+      `El CLI los guarda con la sesión en el llavero del sistema.${experimental}`
+    );
+  }
+  return service === "movistar"
+    ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
+    : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. O2 cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.";
+}
+
+function renderLoginMethod() {
+  const method = loginMethod();
+  $("#login-app-fields").classList.toggle("hidden", method !== "app");
+  $("#login-btn").textContent = method === "app" ? "Iniciar sesión de app" : "Iniciar sesión";
+  $("#login-help").textContent = loginHelp(loginChoice(), method);
+}
+
 function renderLoginChoice() {
   const service = loginChoice();
   setText($("#login-service-name"), serviceName(service));
-  $("#login-help").textContent =
-    service === "movistar"
-      ? "Se abrirá la página de inicio de sesión de Movistar: entra como en su web. Movistar cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa. Movistar Cloud es experimental en Cúmulo: el autor del CLI lo ha probado con una cuenta real, pero con esta app aún no se ha probado."
-      : "Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y el código SMS. O2 cierra la sesión si pasa un rato sin usarse; mientras Cúmulo está abierto, la mantiene activa.";
+  renderLoginMethod();
+}
+
+function clearLoginAppFields() {
+  ($("#login-client-id") as HTMLInputElement).value = "";
+  ($("#login-client-secret") as HTMLInputElement).value = "";
+}
+
+function clearSettingsAppFields() {
+  ($("#settings-app-client-id") as HTMLInputElement).value = "";
+  ($("#settings-app-client-secret") as HTMLInputElement).value = "";
 }
 
 function showLoginModal() {
@@ -1225,6 +1280,13 @@ function showLoginModal() {
     for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="login-service"]')) {
       radio.checked = radio.value === chosen;
     }
+    // The app login only with a CLI that has it (`login_app` in its
+    // capabilities). Web is the default; the user chooses app on purpose.
+    const appOffered = state.session?.app_login === true;
+    $("#login-method").classList.toggle("hidden", !appOffered);
+    for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="login-method"]')) {
+      radio.checked = radio.value === "web";
+    }
     renderLoginChoice();
   }
   modal.classList.remove("hidden");
@@ -1233,6 +1295,13 @@ function showLoginModal() {
 
 function hideLoginModal() {
   $("#login-modal").classList.add("hidden");
+  clearLoginAppFields();
+}
+
+function setSettingsAppStatus(message: string, type: "info" | "error" = "info") {
+  const el = $("#settings-app-status");
+  el.textContent = message;
+  el.className = `login-status ${type === "error" ? "error" : ""}`;
 }
 
 function showSettings() {
@@ -1313,6 +1382,8 @@ async function clearCache() {
 function hideSettings() {
   $("#settings-modal").classList.add("hidden");
   stopMusicPreview();
+  clearSettingsAppFields();
+  setSettingsAppStatus("");
 }
 
 // ---------- Ajustes: listening to the slideshow's music ----------
@@ -10779,6 +10850,8 @@ async function refreshSession(prompt = true) {
     session: null,
     renews_silently: false,
     storage: null,
+    services: state.session?.services,
+    app_login: state.session?.app_login ?? false,
   });
   let status: SessionStatus;
   try {
@@ -10823,7 +10896,14 @@ function showSession(status: SessionStatus, prompt: boolean) {
  * as for any ended session. The services the CLI logs in to stay as known
  * if the backend couldn't say them. */
 function sessionEnded(status: SessionStatus) {
-  showSession({ ...status, services: status.services?.length ? status.services : state.session?.services }, false);
+  showSession(
+    {
+      ...status,
+      services: status.services?.length ? status.services : state.session?.services,
+      app_login: status.app_login || state.session?.app_login === true,
+    },
+    false,
+  );
 }
 
 // ---------- Actions ----------
@@ -13654,30 +13734,64 @@ async function submitFolder(event: SubmitEvent) {
   }
 }
 
+/** Take what a `login` run said: remember the service, reload the window
+ * if it is another account's, or show the session. `"reloaded"` and
+ * `"pending"` mean the caller shouldn't celebrate: the window is loading
+ * again, or the CLI didn't confirm the session. */
+function applyLoginStatus(status: SessionStatus, service: ServiceId): "reloaded" | "pending" | "ok" {
+  state.session = status;
+  // Remembered, and offered first next time, once it worked.
+  if (status.logged_in) saveChoice(SERVICE_STORAGE, status.service ?? service);
+  // Another service's account than the one on screen: the window starts
+  // again, with this one.
+  if (noteService(status)) return "reloaded";
+  // So it does for another account of the same service (a login after
+  // the session expired, with another phone).
+  if (status.logged_in && accountShown && shownPhone && status.phone && status.phone !== shownPhone) {
+    reloadSaying("Sesión iniciada");
+    return "reloaded";
+  }
+  renderSession();
+  return status.logged_in ? "ok" : "pending";
+}
+
 async function startLogin() {
   const service = loginChoice();
+  const method = loginMethod();
+  let credentials: AppCredentials | undefined;
+  if (method === "app") {
+    const check = checkAppCredentials(
+      ($("#login-client-id") as HTMLInputElement).value,
+      ($("#login-client-secret") as HTMLInputElement).value,
+    );
+    if (!check.ok) {
+      setLoginStatus(check.error, "error");
+      if (check.missing) {
+        ($(check.missing === "secret" ? "#login-client-secret" : "#login-client-id") as HTMLInputElement).focus();
+      }
+      return;
+    }
+    credentials = check.credentials;
+  }
   $("#login-btn").setAttribute("disabled", "true");
-  setLoginStatus(`Abriendo la ventana de login de ${service === "o2" ? "O2" : serviceName(service)}…`);
+  setLoginStatus(
+    method === "app"
+      ? "Abriendo la ventana de inicio de sesión de app…"
+      : `Abriendo la ventana de login de ${service === "o2" ? "O2" : serviceName(service)}…`,
+  );
   try {
     // The backend carries on with the queue if it stopped for the session
     // (not while the app updates itself): a login to the other service
     // loads the window again before this could. The jobs of the other
     // service's account wait for a session of theirs.
-    const status = await invoke<SessionStatus>("login", { service, resumeQueue: !updatingApp });
-    state.session = status;
-    // Remembered, and offered first next time, once it worked.
-    if (status.logged_in) saveChoice(SERVICE_STORAGE, status.service ?? service);
-    // Another service's account than the one on screen: the window starts
-    // again, with this one.
-    if (noteService(status)) return;
-    // So it does for another account of the same service (a login after
-    // the session expired, with another phone).
-    if (status.logged_in && accountShown && shownPhone && status.phone && status.phone !== shownPhone) {
-      reloadSaying("Sesión iniciada");
-      return;
-    }
-    renderSession();
-    if (!status.logged_in) {
+    const status = await invoke<SessionStatus>(
+      "login",
+      loginRequest(method, service, !updatingApp, credentials),
+    );
+    if (method === "app") clearLoginAppFields();
+    const outcome = applyLoginStatus(status, service);
+    if (outcome === "reloaded") return;
+    if (outcome === "pending") {
       setLoginStatus(
         "El CLI no ha confirmado la sesión. Vuelve a intentarlo.",
         "error",
@@ -13689,7 +13803,7 @@ async function startLogin() {
     await refresh({ fresh: true });
     void refreshTrashCount();
   } catch (error) {
-    setLoginStatus(String(error), "error");
+    setLoginStatus(redactSecret(String(error), credentials?.clientSecret), "error");
   } finally {
     $("#login-btn").removeAttribute("disabled");
   }
@@ -14581,6 +14695,54 @@ function renderSettingsSession() {
   // «Cerrar sesión» first.
   $("#settings-login").classList.toggle("hidden", !!state.session?.logged_in);
   $("#settings-logout").classList.toggle("hidden", !state.session?.logged_in);
+  // With a session, the app login (the one that renews itself) is offered
+  // here too, if the CLI has it.
+  $("#settings-app-login").classList.toggle(
+    "hidden",
+    !(state.session?.logged_in && state.session?.app_login === true),
+  );
+}
+
+/** Ajustes › Sesión › login de app: re-login to the session's service with
+ * the CLI's app login and the client id and secret written here. Keeps
+ * Ajustes open so the session's new lines show; the secret is cleared once
+ * the run ends and never goes into a message. */
+async function startSettingsAppLogin() {
+  if (!state.session?.logged_in) return;
+  const idInput = $("#settings-app-client-id") as HTMLInputElement;
+  const secretInput = $("#settings-app-client-secret") as HTMLInputElement;
+  const check = checkAppCredentials(idInput.value, secretInput.value);
+  if (!check.ok) {
+    setSettingsAppStatus(check.error, "error");
+    if (check.missing === "secret") secretInput.focus();
+    else if (check.missing === "id") idInput.focus();
+    return;
+  }
+  const service = state.session.service ?? currentService;
+  const button = $("#settings-app-login-btn") as HTMLButtonElement;
+  button.disabled = true;
+  setSettingsAppStatus("Abriendo la ventana de inicio de sesión de app…");
+  try {
+    const status = await invoke<SessionStatus>(
+      "login",
+      loginRequest("app", service, !updatingApp, check.credentials),
+    );
+    clearSettingsAppFields();
+    const outcome = applyLoginStatus(status, service);
+    if (outcome === "reloaded") return;
+    if (outcome === "pending") {
+      setSettingsAppStatus("El CLI no ha confirmado la sesión. Vuelve a intentarlo.", "error");
+      return;
+    }
+    setSettingsAppStatus("Sesión iniciada: se renueva sola, sin volver a pedir el SMS.");
+    toast("Sesión iniciada", "success");
+    await refresh({ fresh: true });
+    void refreshTrashCount();
+  } catch (error) {
+    setSettingsAppStatus(redactSecret(String(error), check.credentials.clientSecret), "error");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 /** A speed limit (bytes a second) as Settings shows it, in MB/s. */
@@ -15868,6 +16030,25 @@ async function bootstrap() {
   $("#settings-lastfm-disconnect").addEventListener("click", () => void disconnectLastfm());
   $("#login-btn").addEventListener("click", () => void startLogin());
   $("#login-service").addEventListener("change", renderLoginChoice);
+  $("#login-method").addEventListener("change", () => {
+    renderLoginChoice();
+    setLoginStatus("");
+  });
+  for (const id of ["#login-client-id", "#login-client-secret"]) {
+    $(id).addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key !== "Enter") return;
+      event.preventDefault();
+      void startLogin();
+    });
+  }
+  $("#settings-app-login-btn").addEventListener("click", () => void startSettingsAppLogin());
+  for (const id of ["#settings-app-client-id", "#settings-app-client-secret"]) {
+    $(id).addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key !== "Enter") return;
+      event.preventDefault();
+      void startSettingsAppLogin();
+    });
+  }
   $("#faces-switch").addEventListener("change", (event) => {
     void switchFaces((event.target as HTMLInputElement).checked);
   });

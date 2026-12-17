@@ -671,6 +671,9 @@ pub struct SessionStatus {
     /// when its `capabilities` has the `services` feature (2.3). Empty
     /// where the front isn't told (the session checks before a command).
     pub services: Vec<crate::service::Service>,
+    /// Whether the CLI can do its app login (the session that renews
+    /// itself without SMS, `login_app` in its `capabilities`).
+    pub app_login: bool,
 }
 
 impl SessionStatus {
@@ -690,6 +693,7 @@ impl SessionStatus {
             storage: None,
             service: None,
             services: Vec::new(),
+            app_login: false,
         }
     }
 }
