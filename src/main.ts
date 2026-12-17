@@ -3171,6 +3171,42 @@ function renderSortHeaders() {
     if (active) th?.setAttribute("aria-sort", sort.dir === 1 ? "ascending" : "descending");
     else th?.removeAttribute("aria-sort");
   }
+  syncSortStop();
+}
+
+/** The header's sort buttons on show (a view's own, not hidden by the
+ * width or by having nothing to say), left to right. */
+function shownSortButtons(): HTMLButtonElement[] {
+  return [...document.querySelectorAll<HTMLButtonElement>(".file-table thead .sort")].filter(
+    (button) => button.getClientRects().length > 0,
+  );
+}
+
+/** The header is one Tab stop, as the list (accesibilidad.md §3.3): the
+ * focused sort button while the focus is in it; else the sorted column's,
+ * or Nombre's (always shown). ← → go from one to the next (onKeyDown). */
+function syncSortStop() {
+  const all = [...document.querySelectorAll<HTMLButtonElement>(".file-table thead .sort")];
+  const shown = shownSortButtons();
+  const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+  const sorted = all.find((button) => button.classList.contains("asc") || button.classList.contains("desc"));
+  const name = all.find((button) => button.dataset.sort === "name");
+  const stop =
+    (focused && shown.includes(focused) ? focused : null) ??
+    (sorted && shown.includes(sorted) ? sorted : null) ??
+    (name && (shown.includes(name) || !shown.length) ? name : null) ??
+    shown[0] ??
+    null;
+  for (const button of all) button.tabIndex = button === stop ? 0 : -1;
+}
+
+/** ← → on a sort button: the next one on show (no wrapping round). */
+function moveSortFocus(from: HTMLButtonElement, step: number) {
+  const shown = shownSortButtons();
+  const next = shown[shown.indexOf(from) + step];
+  if (!next) return;
+  next.focus();
+  syncSortStop();
 }
 
 /** The columns that may have nothing to say in a view: the name, the
@@ -3228,6 +3264,8 @@ function renderListing() {
     }
   }
   markEmptyColumns(grid ? [] : [...(tbody as HTMLTableSectionElement).rows]);
+  // Hiding empty columns may hide the header's Tab stop.
+  syncSortStop();
   renderGrid(listing ? grid : null, entries);
   document.querySelector(".file-table")?.classList.toggle("in-grid", !!grid);
   renderAlbumHeader(entries);
@@ -13912,12 +13950,14 @@ function closeDrawer({ restoreFocus = true }: { restoreFocus?: boolean } = {}) {
  * zoom (⌘+) those read the container as wide as at 100 % and nothing
  * narrowed. `clientWidth` is in CSS px whatever the zoom.
  */
-function observeWidthSteps(element: HTMLElement, steps: readonly number[]) {
+function observeWidthSteps(element: HTMLElement, steps: readonly number[], changed?: () => void) {
   const measure = () => {
     const style = getComputedStyle(element);
     const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const below = steps.filter((step) => width < step).join(" ");
-    if (element.dataset.below !== below) element.dataset.below = below;
+    if (element.dataset.below === below) return;
+    element.dataset.below = below;
+    changed?.();
   };
   new ResizeObserver(measure).observe(element);
   measure();
@@ -14215,6 +14255,16 @@ function onKeyDown(event: KeyboardEvent) {
     if (viewKind() === "files") void trashEntries(selectedEntries());
   } else if (
     !mod &&
+    !event.altKey &&
+    (key === "ArrowLeft" || key === "ArrowRight") &&
+    target instanceof HTMLButtonElement &&
+    target.matches(".file-table thead .sort")
+  ) {
+    // The header's sort buttons: one Tab stop, ← → between them.
+    event.preventDefault();
+    moveSortFocus(target, key === "ArrowRight" ? 1 : -1);
+  } else if (
+    !mod &&
     ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(key) &&
     gridHasKeys(target)
   ) {
@@ -14289,7 +14339,7 @@ function applyPlatformLabels() {
     if (key && shortcuts[key]) element.textContent = shortcuts[key];
   }
   const arrows = document.querySelector<HTMLElement>("[data-shortcut-help='arrows']");
-  if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección)";
+  if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección); en su cabecera, ← → de una columna a otra";
   const regions = document.querySelector<HTMLElement>("[data-shortcut-help='regions']");
   if (regions) regions.textContent = "Pasar a la barra lateral, a la lista o a Actividad (con Mayús, al revés)";
   $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+L");
@@ -14313,7 +14363,8 @@ async function bootstrap() {
   syncSidebarMode();
   // The column priority (Añadido, then Fecha…) and the toolbar's steps
   // (patterns/file-list.css, toolbar.css, statusbar.css).
-  observeWidthSteps($("#table-wrap"), [880, 720, 520, 400]);
+  // A narrower list hides columns: maybe the header's Tab stop.
+  observeWidthSteps($("#table-wrap"), [880, 720, 520, 400], syncSortStop);
   observeWidthSteps($("#content"), [700, 640, 600, 560, 520, 480]);
   applyPlatformLabels();
   hydrateIcons();
@@ -14495,6 +14546,13 @@ async function bootstrap() {
   $("#select-all").addEventListener("change", (event) => {
     if ((event.target as HTMLInputElement).checked) selectAll();
     else clearSelection();
+  });
+  // The header's Tab stop follows the focus in it, and goes back to the
+  // sorted column (or Nombre) when the focus leaves.
+  const head = $(".file-table thead");
+  head.addEventListener("focusin", () => syncSortStop());
+  head.addEventListener("focusout", (event) => {
+    if (!head.contains(event.relatedTarget as Node | null)) window.setTimeout(syncSortStop);
   });
   for (const button of document.querySelectorAll<HTMLButtonElement>(".sort")) {
     button.addEventListener("click", () => {

@@ -545,8 +545,24 @@ const checks = [
         }
       }
       const rows = await t.page.locator("#file-list tr").count();
-      t.expect("lista-una-parada", inside <= 3, `recorrer la lista de ${rows} filas pide ${inside} pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro`);
+      t.expect("lista-una-parada", inside <= 3, `recorrer la lista de ${rows} filas pide ${inside} pulsaciones de Tab (${sample.map((s) => `${s.role ?? s.tag} «${(s.name ?? "").slice(0, 24)}»`).join(", ")}); el modelo esperado es una sola parada con flechas dentro`);
       t.info("muestra", "primeras paradas dentro de la lista", sample.map((s) => `${brief(s)}${s.indicator ? ` · cambio ${s.indicator.changed}px, ≥3:1 ${s.indicator.strong}/${s.indicator.perimeter}` : ""}`));
+      // La cabecera, una parada: → y ← entre los botones de orden.
+      const header = sample.find((s) => /\.sort/.test(s.selector));
+      if (header) {
+        await t.page.focus(".file-table thead .sort[tabindex='0']");
+        const start = await t.page.evaluate(() => document.activeElement.textContent);
+        await t.press("ArrowRight");
+        const right = await t.page.evaluate(() => document.activeElement.textContent);
+        await t.press("ArrowLeft");
+        const left = await t.page.evaluate(() => document.activeElement.textContent);
+        const stops = await t.page.evaluate(() => document.querySelectorAll(".file-table thead .sort[tabindex='0']").length);
+        t.expect(
+          "cabecera-flechas",
+          right !== start && left === start && stops === 1,
+          `en la cabecera, → pasa de «${start}» a «${right}» y ← vuelve a «${left}»; ${stops} botón(es) de orden con tabindex 0`,
+        );
+      }
       const rowAx = await t.axOf("document.querySelector('#file-list tr')");
       t.info("fila", "la fila en el árbol de accesibilidad", rowAx);
     },
