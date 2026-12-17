@@ -26,8 +26,9 @@
 - **Accesibilidad:** resueltos los 12 fallos de `a11y.mjs` (cabecera y lista
   como paradas únicas con flechas, etiquetas y errores anunciados, «Mover a…»
   como listbox, avisos más duraderos con pausa y F6, contraste ≥ 3:1 en
-  segmentados y barras). Pasada manual con VoiceOver hecha (17 dic); queda
-  revisar el punto de la cuadrícula de Cámara (`PENDING_TESTS.md` §43).
+  segmentados y barras). Pasada manual con VoiceOver hecha (17 dic) y corregido
+  el punto de la cuadrícula de Cámara (las celdas llevan su texto, no solo
+  `aria-label`; `PENDING_TESTS.md` §43).
 
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 

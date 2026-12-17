@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-17 10:59",
-  "chrome": "158.0.8127.38",
+  "generated": "2026-12-17 17:51",
+  "chrome": "159.0.8154.59",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
     "tab-raiz": {
@@ -24,7 +24,7 @@
       "error": null
     },
     "cuadricula-fotos": {
-      "ok": 9,
+      "ok": 10,
       "fallos": 0,
       "error": null
     },
@@ -384,6 +384,11 @@
           "id": "cuadricula-rol-y-nombre",
           "ok": true,
           "text": "Cámara: grid «Cámara», 137 filas × 8 columnas (en la página, 23 celdas), multiselección true"
+        },
+        {
+          "id": "cuadricula-texto-en-celdas",
+          "ok": true,
+          "text": "23/23 celdas con texto propio (no solo aria-label; VoiceOver lee el contenido al recorrer la tabla), p. ej. «IMG_260134.jpg, foto, 24 nov 2026»"
         },
         {
           "id": "cuadricula-flechas",
@@ -833,7 +838,7 @@
         {
           "id": "tiempo-suficiente",
           "ok": true,
-          "text": "un aviso de éxito dura 10.3 s y uno de error 20.3 s; a los 12.3 s siguen el que tiene el ratón encima (true) y el que tiene el foco (true); al dejarlos, se van"
+          "text": "un aviso de éxito dura 10.3 s y uno de error 20.2 s; a los 12.3 s siguen el que tiene el ratón encima (true) y el que tiene el foco (true); al dejarlos, se van"
         }
       ],
       "shots": [],
@@ -1018,7 +1023,7 @@
         {
           "id": "objetivos-reproductor",
           "ok": true,
-          "text": "reproductor: 5 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
+          "text": "reproductor: 10 objetivos, 0 de menos de 24 px, 0 sin el espacio de la excepción",
           "data": []
         },
         {
@@ -1109,7 +1114,7 @@
             },
             {
               "name": "reproductor",
-              "total": 5,
+              "total": 10,
               "undersized": 0,
               "failing": 0,
               "small": []
@@ -1431,11 +1436,11 @@
           "ok": null,
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
-            "13px": 120,
+            "13px": 121,
             "11px": 4,
-            "12px": 121,
+            "12px": 123,
             "20px": 1,
-            "15px": 18
+            "15px": 19
           }
         },
         {

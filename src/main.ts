@@ -4490,6 +4490,21 @@ function photoBadge(video: boolean, duration: number | undefined): HTMLElement |
   return badge;
 }
 
+/** A grid cell's words, as a child for screen readers (`.sr-only`), not
+ * only in aria-label: VoiceOver reads a table cell's content when moving
+ * with VO+arrows, and a gridcell with no text of its own is announced as
+ * «vacío» there. The visible caption, if any, is decoration for the eye:
+ * this is the one spoken name. */
+function setCellSpeech(cell: HTMLElement, text: string) {
+  let spoken = cell.querySelector<HTMLElement>(":scope > .sr-only");
+  if (!spoken) {
+    spoken = document.createElement("span");
+    spoken.className = "sr-only";
+    cell.appendChild(spoken);
+  }
+  spoken.textContent = text;
+}
+
 function renderPhotoCell(cell: HTMLElement, entry: FileEntry) {
   const file = entry.file;
   const video = VIDEO_NAME.test(file.name);
@@ -4498,7 +4513,7 @@ function renderPhotoCell(cell: HTMLElement, entry: FileEntry) {
   cell.classList.add("photo-cell");
   cell.classList.toggle("is-video", video);
   const spokenDuration = duration ? ` de ${formatClipTime(duration)}` : "";
-  cell.setAttribute("aria-label", `${file.name}, ${kind}${spokenDuration}, ${photoDay(file.date)}`);
+  setCellSpeech(cell, `${file.name}, ${kind}${spokenDuration}, ${photoDay(file.date)}`);
   const placeholder = document.createElement("span");
   placeholder.className = "photo-cell__icon";
   placeholder.appendChild(icon(glyph, "lg"));
@@ -4548,9 +4563,10 @@ function renderFileCell(cell: HTMLElement, entry: Entry) {
       : sizeOf(entry)
         ? formatSize(sizeOf(entry))
         : "";
-  cell.setAttribute("aria-label", [entry.name, kind.kind, meta].filter(Boolean).join(", "));
+  setCellSpeech(cell, [entry.name, kind.kind, meta].filter(Boolean).join(", "));
   const tile = document.createElement("span");
   tile.className = "file-cell__tile";
+  tile.setAttribute("aria-hidden", "true");
   tile.appendChild(icon(kind.icon, "lg"));
   if (entry.kind === "file" && previewable(entry.file)) {
     const id = entry.file.normal_id!;
@@ -4581,9 +4597,11 @@ function renderFileCell(cell: HTMLElement, entry: Entry) {
   title.className = "grid-caption__title";
   title.textContent = entry.name;
   title.title = entry.name;
+  title.setAttribute("aria-hidden", "true");
   const size = document.createElement("span");
   size.className = "grid-caption__meta";
   size.textContent = meta;
+  size.setAttribute("aria-hidden", "true");
   cell.append(tile, title, size);
 }
 
@@ -4646,7 +4664,7 @@ function renderUploadCell(cell: HTMLElement, upload: UploadCell) {
 
 function updateUploadCell(cell: HTMLElement, job: QueueJob, kind = fileKind(job.name)[1]) {
   const { text, ratio } = uploadState(job);
-  cell.setAttribute("aria-label", `${job.name}, ${kind}, ${text.replace("…", "").toLowerCase()}`);
+  setCellSpeech(cell, `${job.name}, ${kind}, ${text.replace("…", "").toLowerCase()}`);
   const overlay = cell.querySelector(".photo-cell__upload");
   const label = overlay?.firstElementChild as HTMLElement | null;
   if (label && label.textContent !== text) label.textContent = text;
@@ -4730,14 +4748,16 @@ function renderPersonCell(cell: HTMLElement, entry: VirtualEntry) {
   const folder = entry.folder;
   const name = personName(folder);
   cell.classList.add("person-cell");
-  cell.setAttribute("aria-label", `${name}, ${plural(folder.files, "foto", "fotos")}`);
+  setCellSpeech(cell, `${name}, ${plural(folder.files, "foto", "fotos")}`);
   const face = personFace(folder, "person-cell__face");
   const title = document.createElement("strong");
   title.className = "grid-caption__title";
   title.textContent = name;
+  title.setAttribute("aria-hidden", "true");
   const meta = document.createElement("span");
   meta.className = "grid-caption__meta";
   meta.textContent = plural(folder.files, "foto", "fotos");
+  meta.setAttribute("aria-hidden", "true");
   cell.append(face, title, meta);
 }
 
@@ -4777,13 +4797,15 @@ function renderAlbumCell(cell: HTMLElement, entry: VirtualEntry) {
   const folder = entry.folder;
   const songs = plural(folder.files, "canción", "canciones");
   cell.classList.add("album-cell");
-  cell.setAttribute("aria-label", [folder.name, folder.artist, songs].filter(Boolean).join(", "));
+  setCellSpeech(cell, [folder.name, folder.artist, songs].filter(Boolean).join(", "));
   const title = document.createElement("strong");
   title.className = "grid-caption__title";
   title.textContent = folder.name;
+  title.setAttribute("aria-hidden", "true");
   const meta = document.createElement("span");
   meta.className = "grid-caption__meta";
   meta.textContent = folder.artist ?? songs;
+  meta.setAttribute("aria-hidden", "true");
   cell.append(albumCover(folder.name, folder.key, folder.thumbnail), title, meta);
 }
 

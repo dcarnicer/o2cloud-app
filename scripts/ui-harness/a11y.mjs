@@ -768,6 +768,19 @@ const checks = [
         grid?.role === "grid" && !!grid.name && meta.multi === "true" && !!meta.rows,
         `Cámara: ${grid?.role} «${grid?.name}», ${meta.rows} filas × ${meta.cols} columnas (en la página, ${meta.cells} celdas), multiselección ${meta.multi}`,
       );
+      const cellWords = await page.evaluate(() => {
+        const cells = [...document.querySelectorAll("#photo-grid [role=gridcell]")];
+        return {
+          n: cells.length,
+          withText: cells.filter((c) => (c.textContent ?? "").trim().length > 0).length,
+          example: (cells[0]?.textContent ?? "").trim().slice(0, 60),
+        };
+      });
+      t.expect(
+        "cuadricula-texto-en-celdas",
+        cellWords.n > 0 && cellWords.withText === cellWords.n,
+        `${cellWords.withText}/${cellWords.n} celdas con texto propio (no solo aria-label; VoiceOver lee el contenido al recorrer la tabla), p. ej. «${cellWords.example}»`,
+      );
       // Into the grid with the keyboard: one Tab stop, the arrows inside.
       await page.focus("#table-wrap");
       await t.press("ArrowRight");

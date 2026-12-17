@@ -2222,10 +2222,12 @@ En la app real (macOS, `tauri dev`, cuenta real; archivos y cola de prueba borra
       VO+Espacio lo cierra volviendo al contenido) y controles del reproductor
       (Aleatorio, Repetir: no, Canción anterior/siguiente, Reproducir/Pausar, Posición
       en la canción, A continuación: 2 canciones, Volumen, Silenciar, Cerrar el
-      reproductor). En la cuadrícula de Cámara el árbol AX expone los nombres
-      («IMG_0647…MOV, vídeo de 0:03, 12 dic 2026»), pero al recorrerla con la navegación
-      de tablas de VoiceOver (VO+flechas) las celdas se oyeron como «vacío»; queda por
-      revisar si es de VoiceOver/WebKit.
+      reproductor). En la cuadrícula de Cámara el árbol AX ya exponía los nombres,
+      pero al recorrerla con la navegación de tablas de VoiceOver (VO+flechas) las
+      celdas se oían como «vacío»; corregido: el texto de la celda va ahora en un
+      hijo `.sr-only` (y la cabecera visible queda aria-hidden), así que VoiceOver lee
+      nombre, tipo, duración y fecha también con VO+flechas; comprobado en Cámara, en
+      Iconos de O2 Cloud y en Álbumes de Música (Personas está desactivado en la cuenta).
 - [ ] Windows/Linux: mismas comprobaciones de VoiceOver y reproductor.
 
 ## Cómo limpiar después de una prueba
