@@ -59,13 +59,20 @@
   border-bottom: 0;
 }
 
-.move-item:hover:not(:disabled) {
+.move-item:hover:not([aria-disabled="true"]) {
   background: var(--ui-hover-bg);
 }
 
-.move-item:disabled {
+/* What is moved (or copied), or inside it: there, but not a destination
+   (aria-disabled, so the arrows still reach it and say why: its title). */
+.move-item[aria-disabled="true"] {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Inside the list's scrolling box: the ring inside, not cut. */
+.move-item:focus-visible {
+  outline-offset: calc(-1 * var(--ui-focus-width));
 }
 
 .share-url-row {

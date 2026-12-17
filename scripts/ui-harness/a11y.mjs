@@ -1021,6 +1021,18 @@ const checks = [
       await t.settle();
       focus = await t.focused();
       t.expect("mover-foco-tras-entrar", focus.selector !== "body", `tras entrar en «Casa» con Intro el foco queda en ${focus.selector}`);
+      // Las flechas: ← sube con el foco en la carpeta de la que sale; ↓ pasa a la siguiente.
+      await t.press("ArrowLeft", 400);
+      await t.settle();
+      const backOn = await page.evaluate(() => document.activeElement?.closest?.(".move-item")?.textContent ?? document.activeElement?.id ?? "");
+      await t.press("ArrowDown", 150);
+      const downOn = await page.evaluate(() => document.activeElement?.closest?.(".move-item")?.textContent ?? "");
+      const moveStops = await page.evaluate(() => document.querySelectorAll("#move-list .move-item[tabindex='0']").length);
+      t.expect(
+        "mover-flechas",
+        backOn === "Casa" && !!downOn && downOn !== backOn && moveStops === 1,
+        `← sube con el foco en «${backOn}», ↓ pasa a «${downOn}»; ${moveStops} carpeta(s) con tabindex 0`,
+      );
       await t.press("Escape", 300);
 
       // Ajustes: con el teclado desde ⚙.
