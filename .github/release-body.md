@@ -2,6 +2,86 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.4.0
+
+This release adds search filters, folder sizes, downloads that mirror O2,
+whole PDFs in the viewer, a fuller music player, Música by artist and genre,
+Last.fm scrobbling, the CLI's self-renewing app login, a faster Fotos list and
+a tidier upload library, plus accessibility fixes and the VoiceOver pass.
+
+- **Search with filters.** The whole-account search (`find`) now takes a name
+  pattern (`*` and `?`), kind (folders, photos, videos, music, documents),
+  minimum and maximum size, taken/created and added dates, and a folder to
+  search under. A filter alone searches without text; typing still filters the
+  folder on show.
+- **Folder sizes in Inicio.** A new card lists what each top-level folder
+  takes, with its files and subfolders, biggest first (`du`); pressing one
+  opens it.
+- **Downloads that update or mirror.** «Descargar» offers updating changed
+  files (`download-dir --update`) and mirroring a folder into O2, moving local
+  extras to `.o2cloud-trash` inside it (`--update --delete`). «Ver antes qué
+  se descargaría» previews it with `--dry-run`. Moments, places, people and
+  albums download whole with «Descargar todo…» (`download-dir --label`).
+- **Copy folders** on O2's side with «Copiar a…» (`cp -r`), without
+  downloading anything; into its own folder the copy is called «nombre
+  (copia)».
+- **Saved listings refresh on their own:** a listing older than 5 minutes (or
+  made stale by an upload, move, copy or rename) is shown at once and asked
+  for again in the background after 1.5 s. If it fails, the rows on show stay
+  with a quiet notice and it retries later. «Recargar» still asks at once.
+- **Whole PDFs in the viewer.** Photos and videos still open in the viewer;
+  a PDF shows its first page and then the whole document with the system PDF
+  reader (up to 64 MB; Linux keeps the first page and tells you to download).
+  ← → between PDFs already read does not download them again, and nothing
+  stays on disk after closing. Videos of a second or less show `0:01`, and
+  Cámara remembers video lengths between launches.
+- **A fuller music player.** Volume and mute, shuffle, repeat (off / list /
+  this song), «A continuación» with menus and a panel (move up, down, remove,
+  clear), preloading the next song in the last 30 seconds, restoring what was
+  playing paused when the app opens again, and Space to play/pause whenever it
+  does nothing else in the view.
+- **Música by artist and genre.** New Artistas and Géneros tabs with cover
+  cards, «Sin artista»/«Sin género» at the end, an artist header with albums,
+  songs, total length and genres, and a sortable Género column in Canciones.
+  Playing, queuing, searching (also by genre) and restoring work with these
+  views.
+- **Login de app del CLI.** The login dialog and Ajustes › Sesión can also
+  sign in with the CLI's app login: the session renews itself for about 60
+  days without SMS, using the OAuth client id and secret you supply. They go
+  to the CLI in its environment, never in the command line, are redacted from
+  logs and errors, and are cleared when you close the dialog or finish.
+  Cúmulo does not include any credentials, and the default web login remains.
+- **Last.fm.** «Escuchando ahora» when a song starts and a scrobble when it
+  passes half its length or 4 minutes (only songs over 30 seconds), sent in
+  the background. Scrobbles wait in a persistent offline queue when the
+  network is down and go out when it returns. Connect or disconnect in
+  Ajustes with Last.fm's web authorization; the session key is kept in the
+  system keychain (never your password). The Last.fm API key is not bundled:
+  configure `LASTFM_API_KEY`/`LASTFM_API_SECRET` at build time or
+  `CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET` at run time. «Me gusta»
+  and Last.fm artwork for albums without a cover are not in this release yet.
+- **Fotos (macOS) opens faster.** The first «Fotos y vídeos» page counts the
+  library with `PHFetchResult.count`, filters with `PHFetchOptions`
+  predicates and only reads the requested page, instead of walking all 52,000
+  items first. The summary and the page keep the same order and filters.
+- **A tidier upload library.** When old snapshots are compacted, their files
+  are now also deleted for good from O2's trash (in batches, only this
+  device's snapshots with the exact `library-…json` name, never anything
+  else). Forgetting the library does the same. A failed cleanup never breaks
+  compaction; what remains is tried again next time.
+- **Accessibility.** Fixed the 12 issues in the accessibility harness:
+  header and list as single Tab stops with arrow keys, labelled dialogs and
+  announced errors, «Mover a…» as a listbox, longer notices with pause and F6,
+  and ≥ 3:1 contrast in segmented controls and progress tracks. The manual
+  VoiceOver pass was done on macOS, including fixing grid cells announcing
+  «vacío» when navigating tables; the cell text is now read with name, type,
+  duration and date.
+- **CLI 2.7.0** remains bundled and required. Nothing the app reads changed
+  in it, and `cp -r` is now used for copying folders.
+
+Coming from 1.3.0? That's all. Coming from 1.2.0 or older? The sections below
+apply too, down to your version.
+
 ## 1.3.0
 
 This release comes from a review of the whole app. Its fixes were tried in

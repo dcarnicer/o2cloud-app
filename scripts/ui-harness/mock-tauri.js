@@ -1077,6 +1077,12 @@
 
   // ---------- Comandos ----------
 
+  let lastfmState = Object.assign(
+    { configured: true, connected: false, username: null, pending: 0, error: null },
+    C.lastfm ?? {},
+  );
+  const lastfmStatus = () => clone(lastfmState);
+
   const handlers = {
     // Tauri y sus plugins
     "plugin:event|listen": ({ event, handler }) => {
@@ -1168,6 +1174,17 @@
       if (queue.paused === "session_unreadable") resumeQueue();
       return null;
     },
+    lastfm_status: () => lastfmStatus(),
+    lastfm_begin_auth: () => "https://www.last.fm/api/auth/?api_key=prueba&token=prueba",
+    lastfm_complete_auth: () => null,
+    lastfm_cancel_auth: () => null,
+    lastfm_disconnect: () => {
+      lastfmState = { ...lastfmState, connected: false, username: null, pending: 0, error: null };
+      return lastfmStatus();
+    },
+    lastfm_now_playing: () => null,
+    lastfm_scrobble: () => false,
+    lastfm_flush: () => null,
     get_faces: () => facesState(),
     set_faces: setFaces,
     check_cli_update: () =>

@@ -90,6 +90,12 @@ design; each of those commits credits him.
   back. Movistar Cloud has been tried by the CLI's author with a real
   account, not yet with Cúmulo
   ([O2 Cloud and Movistar Cloud](how-it-works.md#o2-cloud-and-movistar-cloud)).
+- **Login de app del CLI (1.4):** the login dialog and Ajustes › Sesión also
+  offer the CLI's app login, whose session renews itself for about 60 days
+  without SMS. It asks for the OAuth client id and secret the user supplies;
+  they travel to the CLI in its environment (never in argv), are redacted from
+  logs and errors, and are cleared when the dialog closes. Cúmulo carries no
+  credentials and the default web login remains.
 - A session that ends (O2 ends web sessions after a while without use) is
   noticed and the app asks to log in again; the transfer queue pauses until
   then and carries on afterwards. A session of the CLI's app login, which
@@ -439,6 +445,22 @@ and folders onto the window.
   waits for its link. What was playing, where it was, the list and «A
   continuación» come back paused when the app opens again (for the same
   account), with fresh links.
+- **«Artistas» y «Géneros» (1.4):** Música groups songs by artist or genre
+  as cover cards (with counts, «Sin artista»/«Sin género» at the end). An
+  artist opens a header with its cover, albums, songs, total length and genres;
+  a genre opens its songs. A sortable **Género** column appears in Canciones
+  when songs have tags, and the search also finds by genre. Playing, «A
+  continuación», searching and restoring work with these sources.
+- **Last.fm (1.4):** «Escuchando ahora» when a song starts and a scrobble
+  when it passes half its length or 4 minutes (only songs over 30 seconds),
+  sent in the background. Scrobbles wait in a persistent offline queue and go
+  out when the network returns. Ajustes connects or disconnects the account
+  through Last.fm's web authorization; the session key goes to the system
+  keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service
+  through `secret-tool`), never the password. The Last.fm API key is not
+  bundled: set `LASTFM_API_KEY`/`LASTFM_API_SECRET` at build time or
+  `CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET` at run time. «Me gusta»
+  and Last.fm artwork for albums without a cover are not implemented yet.
 - **Documentos** lists O2's documents wherever they are, with «Ubicación», the
   folder of each; they open and download like any file.
 - Uploads from these views go to the root, where O2 files them by kind.
@@ -495,9 +517,10 @@ How it matches files, and its limits:
   and attach it to an issue.
 - **Biblioteca de subidas**, **Personas** (face recognition, above),
   **Sesión** (active, or expired and renewing itself; the service; the phone
-  and the space; «Iniciar sesión» or «Cerrar sesión», one at a time) and
-  **Atajos de teclado**. Logging out reloads the window, with nothing of the
-  account left.
+  and the space; «Iniciar sesión» or «Cerrar sesión», one at a time; and the
+  login de app block with client id and secret), **Last.fm** (connect,
+  disconnect, status and pending scrobbles) and **Atajos de teclado**.
+  Logging out reloads the window, with nothing of the account left.
 
 ## Updates
 
@@ -530,8 +553,8 @@ How it matches files, and its limits:
 - The window zooms (⌘+ ⌘− ⌘0) and stays usable at 200 %; forced colours
   (Windows high contrast) and reduced motion are respected.
 - axe-core finds no WCAG 2.1 AA violations in the main screens and dialogs, in
-  light or dark, and 185 of the 197 checks of
-  `scripts/ui-harness/a11y.mjs` pass. It doesn't claim WCAG 2.1 AA yet: 12
-  checks still fail and it hasn't had a pass with VoiceOver
-  ([ROADMAP](../ROADMAP.md)). The audit before the redesign is in
+  light or dark, and all checks of `scripts/ui-harness/a11y.mjs` pass (0
+  failures against the baseline). The manual VoiceOver pass was done on macOS;
+  grid cells announce their file name, kind, length and date also when moving
+  through the table with VO+arrows. The audit before the redesign is in
   [`design/diagnostico/accesibilidad.md`](../design/diagnostico/accesibilidad.md).

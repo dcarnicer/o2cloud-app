@@ -42,7 +42,11 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
 
 - **Inicio y Recientes.** La app se abre en Inicio: el espacio usado, las
   carpetas frente al límite de 10.000 de O2, la papelera, lo último y qué ocupa
-  espacio. Recientes muestra lo último que se ha añadido en toda la cuenta.
+  espacio (por tipo y por carpeta de primer nivel). Recientes muestra lo último
+  que se ha añadido en toda la cuenta.
+- **Inicio de sesión.** La ventana de O2 (teléfono y SMS), o el login de app
+  del CLI desde el diálogo o Ajustes con el client id y el secret OAuth que
+  escribas: su sesión se renueva sola unos 60 días sin SMS.
 - **Archivos y carpetas.** Recorre la cuenta en lista o en iconos, con
   miniaturas; ordena por nombre, tamaño, fecha o cuándo se añadió cada archivo,
   y previsualiza fotos, PDF y vídeos (en streaming desde O2). Busca en una carpeta o en toda la cuenta. Descarga archivos o carpetas
@@ -56,9 +60,11 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
   de O2, y pases de fotos. En macOS, sube
   directamente desde la fototeca, también los originales que solo están en
   iCloud, sin repetir lo que ya está en O2.
-- **Música y documentos.** Música por título, artista y álbum, con portadas y un
-  reproductor a lo ancho de la ventana (también con las teclas multimedia).
-  Documentos lista todos los documentos y la carpeta en la que está cada uno.
+- **Música y documentos.** Música por título, artista, álbum, artista o género,
+  con portadas y un reproductor a lo ancho de la ventana (volumen y silencio,
+  aleatorio, repetir, cola «A continuación», teclas multimedia). Last.fm
+  opcional con cola offline. Documentos lista todos los documentos y la carpeta
+  en la que está cada uno.
 - **Transferencias y el panel Actividad.** Cada subida y cada descarga es un
   trabajo de una cola que sobrevive al cierre de la app: sigue donde se quedó,
   espera a un disco que no está conectado o a que vuelvas a iniciar sesión, se

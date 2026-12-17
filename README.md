@@ -41,7 +41,11 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
 
 - **Inicio and Recientes.** The app opens on Inicio: the space used, folders
   against O2's limit of 10,000, the trash, the latest files and what takes up
-  space. Recientes lists what was added last across the account.
+  space (by kind and by top-level folder). Recientes lists what was added last
+  across the account.
+- **Signing in.** O2's login window (phone and SMS), or the CLI's app login
+  from the dialog or Ajustes with the OAuth client id and secret you supply:
+  its session renews itself for about 60 days without SMS.
 - **Files and folders.** Browse the account as a list or as icons, with
   thumbnails; sort by name, size, date or when a file was added, and preview
   photos, PDFs and videos (streamed from O2). Search a
@@ -54,9 +58,10 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
   warning before it deletes the people), and slideshows. On
   macOS, upload straight from
   the Photos library, iCloud originals included, skipping what is already in O2.
-- **Music and documents.** Música by title, artist and album, with covers and a
-  player across the window (media keys too). Documentos lists every document
-  and the folder it is in.
+- **Music and documents.** Música by title, artist, album, artist or genre,
+  with covers and a player across the window (volume and mute, shuffle, repeat,
+  «A continuación» queue, media keys). Optional Last.fm scrobbling with an
+  offline queue. Documentos lists every document and the folder it is in.
 - **Transfers and the Actividad panel.** Every upload and download is a job in a
   queue that survives closing the app: it carries on where it was, waits for a
   disk that isn't connected or for a new login, pauses and retries. Actividad
