@@ -2606,6 +2606,26 @@ pub async fn home_folders(
     Ok(du.summary.folder_limit)
 }
 
+/// Inicio's folders by size: what each top-level folder holds, biggest
+/// first (`du --json`, depth 1), with the account's totals. The hidden
+/// folders of the CLI's own (the library) are left out by `folder_usage`.
+#[tauri::command]
+pub async fn home_du(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<home::FolderUsage, String> {
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(&app, &cli_path).await?;
+    let args: Vec<String> = ["du", "-d", "1", "--json"].map(String::from).into();
+    let du: Envelope<home::DuItem, home::DuSummary> = tokio::time::timeout(
+        LISTING_TIMEOUT,
+        cli::run_envelope_ok(&app, &cli_path, &args),
+    )
+    .await
+    .map_err(|_| ACCOUNT_TIMEOUT.to_string())??;
+    Ok(home::folder_usage(du.items, du.summary))
+}
+
 /// The media files to show: not those in hidden folders.
 fn shown_media(files: Vec<RemoteFile>) -> Vec<RemoteFile> {
     files.into_iter().filter(is_shown).collect()
@@ -5856,12 +5876,44 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                     ..Outcome::default()
                 })
             }
-            JobSpec::DownloadFolder { id, name, dest } => {
+            JobSpec::DownloadFolder {
+                id,
+                name,
+                dest,
+                update,
+                delete,
+            } => {
                 ensure_session(app, &cli_path).await?;
                 let result = crate::download_dir::download_folder(
                     app,
                     &cli_path,
                     &crate::target::folder(*id),
+                    name,
+                    Path::new(dest),
+                    &job.id,
+                    crate::download_dir::DownloadOptions {
+                        update: *update,
+                        delete: *delete,
+                    },
+                )
+                .await?;
+                Ok(Outcome {
+                    ok: result.failed.is_empty(),
+                    message: result
+                        .failed
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "Descargada".into()),
+                    detail: serde_json::to_value(&result).ok(),
+                    ..Outcome::default()
+                })
+            }
+            JobSpec::DownloadLabel { label, name, dest } => {
+                ensure_session(app, &cli_path).await?;
+                let result = crate::download_dir::download_label(
+                    app,
+                    &cli_path,
+                    label,
                     name,
                     Path::new(dest),
                     &job.id,
@@ -7092,11 +7144,14 @@ pub async fn move_entries(
     Ok(moved)
 }
 
-/// A file to copy: its ID, or for a file the CLI uploaded in parts its path
-/// (the CLI copies every part).
+/// Something to copy: a file by its ID, or for a file the CLI uploaded in
+/// parts its path (the CLI copies every part), or a folder (`folder`):
+/// `cp -r` copies it with everything in it.
 #[derive(Deserialize)]
-pub struct FileToCopy {
+pub struct CopyEntry {
     id: u64,
+    #[serde(default)]
+    pub folder: bool,
     split_path: Option<String>,
     name: String,
     /// Copied into its own folder, where its name is taken: the copy is
@@ -7114,37 +7169,54 @@ fn copy_name(name: &str) -> String {
     }
 }
 
-/// `cp <file> <to> --json`, the copy named `copy_name` in the file's own
-/// folder: as `--name=<name>`, one argument, so a name that starts with `-`
-/// is its value, not another option.
-fn copy_args(file: &FileToCopy, to: &str) -> Vec<String> {
-    let mut args = vec![
-        "cp".to_string(),
-        entry_target(file.id, false, file.split_path.as_deref()),
-        to.to_string(),
-    ];
-    if file.same_folder {
-        args.push(format!("--name={}", copy_name(&file.name)));
+/// The name of a folder copied into its own folder: «Viajes (copia)» (a
+/// folder's name has no extension to keep out of the way).
+fn folder_copy_name(name: &str) -> String {
+    format!("{name} (copia)")
+}
+
+/// `cp [-r] <entry> <to> --json`, the copy named `copy_name` (or
+/// `folder_copy_name`) in its own folder: as `--name=<name>`, one argument,
+/// so a name that starts with `-` is its value, not another option.
+fn copy_args(entry: &CopyEntry, to: &str) -> Vec<String> {
+    let mut args = vec!["cp".to_string()];
+    if entry.folder {
+        args.push("-r".to_string());
+    }
+    args.push(entry_target(
+        entry.id,
+        entry.folder,
+        entry.split_path.as_deref(),
+    ));
+    args.push(to.to_string());
+    if entry.same_folder {
+        let name = if entry.folder {
+            folder_copy_name(&entry.name)
+        } else {
+            copy_name(&entry.name)
+        };
+        args.push(format!("--name={name}"));
     }
     args.push("--json".to_string());
     args
 }
 
-/// Copy files into the folder `to` (its ID; `None`, the root) on O2's side,
-/// with nothing downloaded (`o2cloud cp`), a few at a time. Into their own
-/// folder the copies are named «nombre (copia)». Folders
-/// can't be copied, nor files in parts in the app's old format (their
-/// manifest holds the parts' IDs).
+/// Copy files and folders into the folder `to` (its ID; `None`, the root)
+/// on O2's side, with nothing downloaded (`o2cloud cp`, `cp -r` for a
+/// folder), a few at a time. Into their own folder the copies are named
+/// «nombre (copia)». A file in parts with the app's old format can't be
+/// copied (its manifest holds the parts' IDs); files in parts in the CLI's
+/// format are copied by their path.
 #[tauri::command]
 pub async fn copy_entries(
     app: AppHandle,
     state: State<'_, AppState>,
-    files: Vec<FileToCopy>,
+    entries: Vec<CopyEntry>,
     to: Option<u64>,
     service: Service,
 ) -> Result<(), String> {
     let cli_path = state.cli.path_or_err()?;
-    let result = for_window_service(&state, service, copy_files(&app, &cli_path, files, to)).await;
+    let result = for_window_service(&state, service, copy_items(&app, &cli_path, entries, to)).await;
     // The copies have IDs no listing kept has: a folder they went to is
     // listed again when opened (the root, whose `ls` is the whole account's,
     // after «Recargar», as after an upload).
@@ -7157,10 +7229,10 @@ pub async fn copy_entries(
 
 /// `copy_entries`' copies, a few at a time, each on a task of its own for
 /// the service of the work running now.
-async fn copy_files(
+async fn copy_items(
     app: &AppHandle,
     cli_path: &Path,
-    files: Vec<FileToCopy>,
+    entries: Vec<CopyEntry>,
     to: Option<u64>,
 ) -> Result<(), String> {
     ensure_session(app, cli_path).await?;
@@ -7168,13 +7240,13 @@ async fn copy_files(
     let semaphore = Arc::new(Semaphore::new(PARALLEL_DELETES));
     let mut tasks = JoinSet::new();
     let service = cli::run_service();
-    for file in files {
+    for entry in entries {
         let Ok(permit) = semaphore.clone().acquire_owned().await else {
             break;
         };
         let app = app.clone();
         let cli_path = cli_path.to_path_buf();
-        let args = copy_args(&file, &to);
+        let args = copy_args(&entry, &to);
         tasks.spawn(async move {
             let _permit = permit;
             let (copied, other_service) = cli::spawned_for(
@@ -7184,7 +7256,7 @@ async fn copy_files(
             .await;
             let copied = copied
                 .map(|_| ())
-                .map_err(|err| format!("{}: {}", file.name, explain_organize_error(&err)));
+                .map_err(|err| format!("{}: {}", entry.name, explain_organize_error(&err)));
             (copied, other_service)
         });
     }
@@ -7268,33 +7340,223 @@ pub struct SearchResult {
 /// the view with the whole account.
 const SEARCH_LIMIT: usize = 2_000;
 
-/// `find --json -- <query>`: after `--`, so text that starts with `-` is
-/// looked for, not taken for an option (as `rename_args`).
-fn search_args(query: String) -> Vec<String> {
-    vec![
-        "find".to_string(),
-        "--json".to_string(),
-        "--".to_string(),
-        query,
-    ]
+/// What a whole-account search asks the CLI's `find`: text and the filters
+/// `find` takes (names, kinds, sizes, dates, folder, order). All are
+/// optional but some text or a filter.
+#[derive(Deserialize, Debug, Default, Clone, PartialEq)]
+pub struct SearchFilters {
+    /// Text the name contains, any case.
+    #[serde(default)]
+    pub query: String,
+    /// A `*`/`?` pattern the whole name matches, any case.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `folder`, `photo`, `video`, `music` or `document`.
+    #[serde(default)]
+    pub types: Vec<String>,
+    /// Bytes with an optional K/M/G/T suffix, as `find --min-size` takes.
+    #[serde(default)]
+    pub min_size: Option<String>,
+    #[serde(default)]
+    pub max_size: Option<String>,
+    /// `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
+    #[serde(default)]
+    pub after: Option<String>,
+    #[serde(default)]
+    pub before: Option<String>,
+    #[serde(default)]
+    pub added_after: Option<String>,
+    #[serde(default)]
+    pub added_before: Option<String>,
+    /// Path or ID of a folder to search under.
+    #[serde(default)]
+    pub within: Option<String>,
+    /// `name`, `size`, `date` or `added`.
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub reverse: bool,
 }
 
-/// Files and folders in the whole account whose name has `query`
-/// (`o2cloud find`, case-insensitive). The app's hidden folder is left out,
-/// and files in parts are grouped as in a folder view.
+const FIND_TYPES: [&str; 5] = ["folder", "photo", "video", "music", "document"];
+const FIND_SORTS: [&str; 4] = ["name", "size", "date", "added"];
+
+fn clean_search_value(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// A size as `find --min-size`/`--max-size` takes it, turned into bytes
+/// (`500K`, `10M`, `1.5G`, or plain bytes). The CLI's own grammar, checked
+/// here so the error is in Spanish and before a CLI run.
+fn parse_find_size(text: &str) -> Option<u64> {
+    let t = text.trim();
+    let split = t
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(t.len());
+    let (number, unit) = t.split_at(split);
+    let value: f64 = number.parse().ok()?;
+    let unit = unit.trim().to_ascii_lowercase();
+    let factor = match unit.strip_suffix('b').unwrap_or(&unit) {
+        "" => 1.0,
+        "k" | "ki" => 1024.0,
+        "m" | "mi" => 1024.0 * 1024.0,
+        "g" | "gi" => 1024.0 * 1024.0 * 1024.0,
+        "t" | "ti" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+        _ => return None,
+    };
+    let bytes = (value * factor).round();
+    (bytes.is_finite() && bytes >= 0.0 && bytes < u64::MAX as f64).then_some(bytes as u64)
+}
+
+fn size_filter(value: Option<String>, what: &str) -> Result<Option<String>, String> {
+    let Some(text) = clean_search_value(value) else {
+        return Ok(None);
+    };
+    parse_find_size(&text)
+        .map(|bytes| Some(bytes.to_string()))
+        .ok_or_else(|| format!("El tamaño {what} «{text}» no es válido: usa, por ejemplo, 500K o 10M."))
+}
+
+/// Whether `text` is a date as `find --after`/`--before` takes it:
+/// `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, a real day of the calendar.
+fn valid_find_date(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    let (y, m, d) = match parts.as_slice() {
+        [y] => (*y, "01", "01"),
+        [y, m] => (*y, *m, "01"),
+        [y, m, d] => (*y, *m, *d),
+        _ => return false,
+    };
+    if !digits(y, 4) || !digits(m, 2) || !digits(d, 2) {
+        return false;
+    }
+    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i64>(), m.parse::<i64>(), d.parse::<i64>()) else {
+        return false;
+    };
+    if y < 1970 || !(1..=12).contains(&m) || d < 1 {
+        return false;
+    }
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    d <= days
+}
+
+fn date_filter(value: Option<String>, what: &str) -> Result<Option<String>, String> {
+    let Some(text) = clean_search_value(value) else {
+        return Ok(None);
+    };
+    if valid_find_date(&text) {
+        Ok(Some(text))
+    } else {
+        Err(format!(
+            "La fecha {what} «{text}» no es válida: usa 2024, 2024-05 o 2024-05-31."
+        ))
+    }
+}
+
+/// `find`'s arguments for `filters`: options first, then `--` and the
+/// text, so text that starts with `-` is looked for, not taken for an
+/// option (as `rename_args`). Without text, only the filters go.
+fn search_args(filters: &SearchFilters) -> Result<Vec<String>, String> {
+    let query = filters.query.trim();
+    let name = clean_search_value(filters.name.clone());
+    let types: Vec<String> = filters
+        .types
+        .iter()
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if let Some(bad) = types.iter().find(|t| !FIND_TYPES.contains(&t.as_str())) {
+        return Err(format!(
+            "El tipo de archivo «{bad}» no es válido: usa folder, photo, video, music o document."
+        ));
+    }
+    let min_size = size_filter(filters.min_size.clone(), "mínimo")?;
+    let max_size = size_filter(filters.max_size.clone(), "máximo")?;
+    let after = date_filter(filters.after.clone(), "desde")?;
+    let before = date_filter(filters.before.clone(), "hasta")?;
+    let added_after = date_filter(filters.added_after.clone(), "de añadido desde")?;
+    let added_before = date_filter(filters.added_before.clone(), "de añadido hasta")?;
+    let within = clean_search_value(filters.within.clone());
+    let sort = clean_search_value(filters.sort.clone()).map(|s| s.to_ascii_lowercase());
+    if let Some(bad) = sort.as_deref().filter(|s| !FIND_SORTS.contains(s)) {
+        return Err(format!(
+            "El orden «{bad}» no es válido: usa name, size, date o added."
+        ));
+    }
+    let has_filter = name.is_some()
+        || !types.is_empty()
+        || min_size.is_some()
+        || max_size.is_some()
+        || after.is_some()
+        || before.is_some()
+        || added_after.is_some()
+        || added_before.is_some()
+        || within.is_some();
+    if query.is_empty() && !has_filter {
+        return Err("Escribe al menos 2 letras o elige algún filtro para buscar en toda la cuenta.".into());
+    }
+    if query.chars().count() < 2 && !has_filter {
+        return Err("Escribe al menos 2 letras para buscar en toda la cuenta.".into());
+    }
+    let mut args: Vec<String> = vec!["find".into(), "--json".into()];
+    if let Some(name) = name {
+        args.push(format!("--name={name}"));
+    }
+    for kind in &types {
+        args.push("--type".into());
+        args.push(kind.clone());
+    }
+    for (flag, value) in [
+        ("--min-size", min_size),
+        ("--max-size", max_size),
+        ("--after", after),
+        ("--before", before),
+        ("--added-after", added_after),
+        ("--added-before", added_before),
+    ] {
+        if let Some(value) = value {
+            args.push(flag.into());
+            args.push(value);
+        }
+    }
+    if let Some(within) = within {
+        args.push(format!("--in={within}"));
+    }
+    if let Some(sort) = sort {
+        args.push("-s".into());
+        args.push(sort);
+    }
+    if filters.reverse {
+        args.push("-r".into());
+    }
+    if !query.is_empty() {
+        args.push("--".into());
+        args.push(query.to_string());
+    }
+    Ok(args)
+}
+
+/// Files and folders in the whole account `filters` asks for (`o2cloud
+/// find`, case-insensitive). The app's hidden folder is left out, and files
+/// in parts are grouped as in a folder view.
 #[tauri::command]
 pub async fn search_account(
     app: AppHandle,
     state: State<'_, AppState>,
-    query: String,
+    filters: SearchFilters,
 ) -> Result<SearchResult, String> {
-    let query = query.trim().to_string();
-    if query.chars().count() < 2 {
-        return Err("Escribe al menos 2 letras para buscar en toda la cuenta.".into());
-    }
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    let args = search_args(query);
+    let args = search_args(&filters)?;
     let found = cli::run_envelope_ok(&app, &cli_path, &args).await?;
     Ok(search_result(FindOutput::from_envelope(found)))
 }
@@ -8160,6 +8422,52 @@ pub async fn sync_plan(
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     crate::sync_dir::plan(&app, &cli_path, Path::new(&path), folder_id, delete).await
+}
+
+/// What downloading a folder or a label into `dest` would do, without
+/// changing anything (`download-dir --dry-run --json`): what would be
+/// downloaded, updated and (with `delete`) moved aside. `folder_id` for a
+/// folder, `label_id` for a label (its ID from `labels --json`).
+#[tauri::command]
+pub async fn download_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder_id: Option<u64>,
+    label_id: Option<String>,
+    dest: String,
+    update: Option<bool>,
+    delete: Option<bool>,
+    service: Service,
+) -> Result<crate::download_dir::DownloadPlan, String> {
+    let cli_path = state.cli.path_or_err()?;
+    let dest = PathBuf::from(dest);
+    let options = crate::download_dir::DownloadOptions {
+        update: update.unwrap_or(false),
+        delete: delete.unwrap_or(false),
+    };
+    for_window_service(&state, service, async {
+        ensure_session(&app, &cli_path).await?;
+        match (folder_id, label_id) {
+            (Some(id), None) => {
+                crate::download_dir::plan_folder(
+                    &app,
+                    &cli_path,
+                    &crate::target::folder(id),
+                    &dest,
+                    options,
+                )
+                .await
+            }
+            (None, Some(label)) => {
+                if label.is_empty() || !label.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err("Etiqueta no válida".into());
+                }
+                crate::download_dir::plan_label(&app, &cli_path, &label, &dest).await
+            }
+            _ => Err("Indica una carpeta o una etiqueta para descargar.".into()),
+        }
+    })
+    .await
 }
 
 /// The CLI's report for a bug report (`o2cloud debug-report`), written to
@@ -9809,14 +10117,88 @@ mod tests {
     fn searches_as_cli_2_2_finds() {
         // The text after `--`: one that starts with `-` is looked for, not
         // taken for an option of the CLI's.
+        let plain = |query: &str| SearchFilters {
+            query: query.into(),
+            ..Default::default()
+        };
         assert_eq!(
-            search_args("2024".into()),
-            ["find", "--json", "--", "2024"]
+            search_args(&plain("2024")),
+            Ok(["find", "--json", "--", "2024"].map(String::from).to_vec())
         );
         assert_eq!(
-            search_args("--help".into()),
-            ["find", "--json", "--", "--help"]
+            search_args(&plain("--help")),
+            Ok(["find", "--json", "--", "--help"].map(String::from).to_vec())
         );
+        // Every filter `find` takes, and the order: text at the end.
+        let filters = SearchFilters {
+            query: "IMG".into(),
+            name: Some("*.heic".into()),
+            types: vec!["photo".into(), "video".into()],
+            min_size: Some("500K".into()),
+            max_size: Some("2M".into()),
+            after: Some("2024".into()),
+            before: Some("2024-05-31".into()),
+            added_after: Some("2026-01-01".into()),
+            added_before: Some("2026-12".into()),
+            within: Some("/Fotos".into()),
+            sort: Some("size".into()),
+            reverse: true,
+        };
+        assert_eq!(
+            search_args(&filters),
+            Ok([
+                "find",
+                "--json",
+                "--name=*.heic",
+                "--type",
+                "photo",
+                "--type",
+                "video",
+                "--min-size",
+                "512000",
+                "--max-size",
+                "2097152",
+                "--after",
+                "2024",
+                "--before",
+                "2024-05-31",
+                "--added-after",
+                "2026-01-01",
+                "--added-before",
+                "2026-12",
+                "--in=/Fotos",
+                "-s",
+                "size",
+                "-r",
+                "--",
+                "IMG",
+            ]
+            .map(String::from)
+            .to_vec())
+        );
+        // Filters without text are a search too; nothing at all isn't.
+        let typed = SearchFilters {
+            types: vec!["photo".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            search_args(&typed),
+            Ok(["find", "--json", "--type", "photo"].map(String::from).to_vec())
+        );
+        assert_eq!(
+            search_args(&SearchFilters::default()),
+            Err("Escribe al menos 2 letras o elige algún filtro para buscar en toda la cuenta.".into())
+        );
+        assert_eq!(
+            search_args(&plain("a")),
+            Err("Escribe al menos 2 letras para buscar en toda la cuenta.".into())
+        );
+        // Bad sizes, dates, kinds and orders are said in Spanish before the CLI.
+        let bad = |filters: SearchFilters| search_args(&filters).unwrap_err();
+        assert!(bad(SearchFilters { query: "a".into(), min_size: Some("big".into()), ..Default::default() }).contains("«big» no es válido"));
+        assert!(bad(SearchFilters { query: "a".into(), after: Some("2024-13".into()), ..Default::default() }).contains("«2024-13» no es válida"));
+        assert!(bad(SearchFilters { query: "a".into(), types: vec!["zip".into()], ..Default::default() }).contains("«zip»"));
+        assert!(bad(SearchFilters { query: "a".into(), sort: Some("owner".into()), ..Default::default() }).contains("«owner»"));
         // `find 2024`: a folder and a file, wherever they are.
         let found = FindOutput::from_envelope(cli2_envelope("find.json"));
         assert_eq!(found.folders.len(), 1);
@@ -11218,20 +11600,44 @@ mod tests {
         assert_eq!(copy_name(".bashrc"), ".bashrc (copia)");
         // Said to `cp` in one argument with its option: a name that starts
         // with `-` isn't taken for another option.
-        let file = |name: &str, same_folder: bool| FileToCopy {
+        let entry = |name: &str, same_folder: bool| CopyEntry {
             id: 101,
+            folder: false,
             split_path: None,
             name: name.into(),
             same_folder,
         };
         assert_eq!(
-            copy_args(&file("-notas.txt", true), "folder:2"),
+            copy_args(&entry("-notas.txt", true), "folder:2"),
             ["cp", "file:101", "folder:2", "--name=-notas (copia).txt", "--json"]
         );
         // Into another folder, with its own name.
         assert_eq!(
-            copy_args(&file("foto.jpg", false), "/"),
+            copy_args(&entry("foto.jpg", false), "/"),
             ["cp", "file:101", "/", "--json"]
+        );
+        // A folder: `cp -r` with its typed ID, and «(copia)» into its own.
+        let folder = |name: &str, same_folder: bool| CopyEntry {
+            id: 3,
+            folder: true,
+            split_path: None,
+            name: name.into(),
+            same_folder,
+        };
+        assert_eq!(
+            copy_args(&folder("Viajes", false), "folder:5"),
+            ["cp", "-r", "folder:3", "folder:5", "--json"]
+        );
+        assert_eq!(
+            copy_args(&folder("Viajes.2024", true), "folder:2"),
+            [
+                "cp",
+                "-r",
+                "folder:3",
+                "folder:2",
+                "--name=Viajes.2024 (copia)",
+                "--json"
+            ]
         );
     }
 

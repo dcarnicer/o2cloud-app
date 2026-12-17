@@ -87,12 +87,45 @@ interface LogicalFile {
   folder_path?: string;
 }
 
-/** What `search_account` gives: everything whose name has the text. */
+/** What `search_account` gives: everything whose name has the text and
+ * matches the filters. */
 interface SearchResult {
   folders: { id: number; name: string; path: string }[];
   files: LogicalFile[];
   truncated: boolean;
 }
+
+/** What the CLI's `find` takes besides the text: each filter is optional;
+ * a filter alone searches too. */
+interface SearchFilters {
+  query: string;
+  name: string;
+  types: string[];
+  min_size: string;
+  max_size: string;
+  after: string;
+  before: string;
+  added_after: string;
+  added_before: string;
+  within: string;
+  sort: "name" | "size" | "date" | "added";
+  reverse: boolean;
+}
+
+const EMPTY_SEARCH_FILTERS: SearchFilters = {
+  query: "",
+  name: "",
+  types: [],
+  min_size: "",
+  max_size: "",
+  after: "",
+  before: "",
+  added_after: "",
+  added_before: "",
+  within: "",
+  sort: "name",
+  reverse: false,
+};
 
 /** A public link (`o2cloud share`). */
 interface SharedLink {
@@ -257,6 +290,27 @@ interface FolderLimit {
   trash: number | null;
   /** The trash's folders hold others that count too: at least `used`. */
   at_least: boolean;
+}
+
+/** A folder in `du`'s breakdown (`home_du`, home.rs). */
+interface FolderSize {
+  id: number;
+  name: string;
+  path: string;
+  folderid: number | null;
+  size: number;
+  files: number;
+  folders: number;
+  depth: number;
+}
+
+/** Inicio's folders by size: what each top-level folder holds. */
+interface FolderUsage {
+  path: string;
+  bytes: number;
+  files: number;
+  folders: number;
+  rows: FolderSize[];
 }
 
 interface CliInfo {
@@ -473,6 +527,11 @@ interface Crumb {
   /** What a virtual folder opened is (`VirtualFolder.kind`: «label-people»,
    * «year»…): its Lista/Galería is remembered by that. */
   group?: string;
+  /** A whole-account search's filters (`find`): kept in the crumb so a
+   * history step brings them back and each search has its own view key. */
+  filters?: SearchFilters;
+  /** A virtual folder's own name before its title added a moment's date. */
+  sourceName?: string;
 }
 
 type SortKey = "name" | "size" | "date" | "added" | "artist" | "album" | "duration";
@@ -776,7 +835,8 @@ function currentCrumb(): Crumb {
 }
 
 function crumbKey(crumb: Crumb): string {
-  return `${crumb.id ?? ""}|${crumb.path}|${crumb.virtual ?? ""}`;
+  const filters = crumb.filters ? `|${JSON.stringify(crumb.filters)}` : "";
+  return `${crumb.id ?? ""}|${crumb.path}|${crumb.virtual ?? ""}${filters}`;
 }
 
 function joinPath(parent: string, name: string): string {
@@ -2137,7 +2197,14 @@ function openFolder(folder: RemoteFolder) {
 function openVirtualFolder(folder: VirtualFolder) {
   navigate([
     ...state.stack,
-    { id: null, name: folderTitle(folder), path: currentCrumb().path, virtual: folder.key, group: folder.kind },
+    {
+      id: null,
+      name: folderTitle(folder),
+      path: currentCrumb().path,
+      virtual: folder.key,
+      group: folder.kind,
+      sourceName: folder.name,
+    },
   ]);
 }
 
@@ -3222,7 +3289,18 @@ function renderAlbumHeader(entries: Entry[]) {
 /** What an empty view says: its title, a hint and its icon. */
 function emptyTexts(view: string): [string, string, IconName] {
   if (view.startsWith(SEARCH)) {
-    return [`Nada en ${serviceName()} se llama como «${view.slice(SEARCH.length)}».`, "Prueba con otra parte del nombre.", "search"];
+    const query = view.slice(SEARCH.length);
+    const active = hasActiveSearchFilters(searchFiltersOf(currentCrumb()));
+    if (active) {
+      return [
+        query
+          ? `Nada en ${serviceName()} coincide con «${query}» y esos filtros.`
+          : `Nada en ${serviceName()} coincide con esos filtros.`,
+        "Prueba con otras palabras o quita algún filtro.",
+        "search",
+      ];
+    }
+    return [`Nada en ${serviceName()} se llama como «${query}».`, "Prueba con otra parte del nombre.", "search"];
   }
   // Cámara gathers what a photo sync uploads (the phone app's, and Fotos'
   // from a Mac), not every photo of the root.
@@ -3294,7 +3372,9 @@ function renderEmptyAction(empty: boolean) {
   let action: { label: string; glyph: IconName; run: () => void } | null = null;
   if (!empty) action = null;
   else if (state.filter.trim()) action = { label: "Quitar el filtro", glyph: "x", run: clearFilter };
-  else if (groupedView() === "labels" || view === HOME.virtual) action = null;
+  else if (view.startsWith(SEARCH) && hasActiveSearchFilters(searchFiltersOf(currentCrumb()))) {
+    action = { label: "Quitar filtros", glyph: "x", run: stripSearchFilters };
+  } else if (groupedView() === "labels" || view === HOME.virtual) action = null;
   else if (view === CAMERA.virtual || view.startsWith("camera/")) {
     action = state.photos.available ? { label: "Subir desde Fotos…", glyph: "image", run: () => void openPhotos() } : null;
   } else action = { label: "Subir archivos…", glyph: "file-up", run: () => void chooseFiles(false) };
@@ -4582,7 +4662,13 @@ function renderLabelViews() {
   // (a «Un día como hoy» can be just that).
   const files = state.listing?.files ?? [];
   const onlyVideos = files.length > 0 && files.every((f) => VIDEO_NAME.test(f.name));
-  $("#slideshow-btn").classList.toggle("hidden", !view.startsWith("label:") || onlyVideos);
+  const labelView = view.startsWith("label:");
+  $("#slideshow-btn").classList.toggle("hidden", !labelView || onlyVideos);
+  const downloadLabel = $("#download-label-btn") as HTMLButtonElement;
+  downloadLabel.classList.toggle("hidden", !labelView);
+  downloadLabel.disabled = !state.listing || files.length === 0;
+  // The filters of a whole-account search stay reachable in its view.
+  $("#search-filters-btn").classList.toggle("hidden", !view.startsWith(SEARCH));
   $("#music-toggle").classList.toggle("hidden", view !== "media:music");
   for (const button of document.querySelectorAll<HTMLButtonElement>("#music-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.view === musicView));
@@ -4698,6 +4784,11 @@ const homeState = {
   folders: undefined as FolderLimit | null | undefined,
   foldersError: "",
   foldersSeq: 0,
+  /** What `du` said of each top-level folder's size: undefined until it
+   * does; null if it couldn't (`sizesError`). */
+  sizes: undefined as FolderUsage | null | undefined,
+  sizesError: "",
+  sizesSeq: 0,
 };
 
 /** Each kind's name and icon. */
@@ -4732,6 +4823,22 @@ async function refreshHomeFolders() {
   if (currentCrumb().virtual === HOME.virtual) renderHome();
 }
 
+/** Ask `du` for what each top-level folder holds, for Inicio's panel. */
+async function refreshHomeSizes() {
+  const seq = ++homeState.sizesSeq;
+  try {
+    const sizes = await invoke<FolderUsage>("home_du");
+    if (seq !== homeState.sizesSeq) return;
+    homeState.sizes = sizes;
+    homeState.sizesError = "";
+  } catch (error) {
+    if (seq !== homeState.sizesSeq) return;
+    homeState.sizes = null;
+    homeState.sizesError = String(error);
+  }
+  if (currentCrumb().virtual === HOME.virtual) renderHome();
+}
+
 function renderHome() {
   const overview = state.listing?.home ?? null;
   // Its files are on their way: grey shapes in their place.
@@ -4742,6 +4849,7 @@ function renderHome() {
   renderHomeCards();
   renderHomeRecent(overview, waiting);
   renderHomeKinds(overview, waiting);
+  renderHomeSizes();
 }
 
 /** A card's value, note and bar (in percent; none: no bar). Without a
@@ -4949,6 +5057,65 @@ function homeKindRow(kind: HomeOverview["kinds"][number], total: number): HTMLLI
   item.appendChild(row);
   return item;
 }
+/** What each top-level folder holds, from `du` (`home_du`), biggest first:
+ * its size, its files and subfolders, and its share of the account. */
+function renderHomeSizes() {
+  const usage = homeState.sizes;
+  const rows = usage?.rows ?? [];
+  const loading = usage === undefined;
+  $("#home-sizes").replaceChildren(...(loading ? homeSkeletons(4) : rows.map((row) => homeSizeRow(row, usage!))));
+  const empty = $("#home-sizes-empty");
+  const message =
+    usage === null
+      ? "No se han podido leer los tamaños de las carpetas."
+      : usage && !rows.length
+        ? "No hay carpetas."
+        : "";
+  empty.classList.toggle("hidden", loading || !message);
+  setText(empty, message);
+  empty.title = homeState.sizesError;
+}
+
+function homeSizeRow(folder: FolderSize, usage: FolderUsage): HTMLLIElement {
+  const item = document.createElement("li");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "home-row home-size-row";
+  button.title = `Abrir ${folder.path}`;
+  const glyph = document.createElement("span");
+  glyph.className = "row-icon";
+  glyph.appendChild(icon("folder"));
+  const text = document.createElement("span");
+  text.className = "home-row-text";
+  const name = document.createElement("span");
+  name.className = "home-row-name";
+  name.textContent = folder.name;
+  const meta = document.createElement("span");
+  meta.className = "home-row-meta";
+  meta.textContent = [
+    plural(folder.files, "archivo", "archivos"),
+    folder.folders ? plural(folder.folders, "subcarpeta", "subcarpetas") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  text.append(name, meta);
+  const size = document.createElement("span");
+  size.className = "home-row-size";
+  size.textContent = formatSize(folder.size);
+  const bar = document.createElement("span");
+  bar.className = "progress home-kind-bar";
+  bar.setAttribute("aria-hidden", "true");
+  const fill = document.createElement("span");
+  fill.className = "progress-fill";
+  const total = usage.bytes || usage.rows.reduce((sum, row) => sum + row.size, 0);
+  fill.style.width = `${total ? Math.max(folder.size ? 1 : 0, (folder.size / total) * 100) : 0}%`;
+  bar.appendChild(fill);
+  button.append(glyph, text, size, bar);
+  button.addEventListener("click", () => navigate(stackForPath(folder.path, folder.id)));
+  item.appendChild(button);
+  return item;
+}
+
 // The map of places (from danielperez9430's PR #4, on main's markers):
 // places close together on screen are one marker, with the cover of the one
 // with most photos and the photos of all; a place opens a card with «Ver
@@ -6277,16 +6444,14 @@ function selectionMenu(): MenuEntry[] {
   }
   if (entries.length) {
     items.push({ label: "Mover a…", icon: "folder-input", inBar: true, run: () => void openMove(entries) });
-    // `cp` copies files on O2's side; not folders.
-    if (!folders) {
-      const why = entries.map(cantAddress).find((reason) => reason != null);
-      items.push({
-        label: "Copiar a…",
-        icon: "copy",
-        disabled: !!why,
-        run: () => void openMove(entries, "copy"),
-      });
-    }
+    // Files and folders copy on O2's side (`cp`, `cp -r` for a folder).
+    const why = entries.map(cantAddress).find((reason) => reason != null);
+    items.push({
+      label: "Copiar a…",
+      icon: "copy",
+      disabled: !!why,
+      run: () => void openMove(entries, "copy"),
+    });
     items.push("separator");
   }
   items.push({
@@ -7305,6 +7470,7 @@ function doneVerb(item: TransferProgress): string {
   const spec = queueJobs.get(item.id)?.spec;
   if (!spec) return "";
   if (spec.kind === "download_folder") return "Descargada";
+  if (spec.kind === "download_label") return "Descargado";
   if (spec.kind === "move_folder") return "Movida";
   return isUploadSpec(spec) ? "Subido" : "Descargado";
 }
@@ -8191,7 +8357,17 @@ type JobSpec =
     }
   | { kind: "upload_photo"; asset_id: string; folder_id: number | null; folder_path: string }
   | { kind: "download"; args: Record<string, unknown> }
-  | { kind: "download_folder"; id: number; name: string; dest: string }
+  | {
+      kind: "download_folder";
+      id: number;
+      name: string;
+      dest: string;
+      /** `--update`: replace what changed in O2. */
+      update?: boolean;
+      /** `--delete` (with `update`): move local extras aside. */
+      delete?: boolean;
+    }
+  | { kind: "download_label"; label: string; name: string; dest: string }
   /** A folder O2 won't move whole (more than 1.000 items), moved in parts
    * by the backend (`move_parts.rs`); `to_id` null is the root. */
   | { kind: "move_folder"; id: number; name: string; path: string; to_id: number | null; to_path: string };
@@ -8697,11 +8873,13 @@ function jobFinished(event: JobFinished) {
     return;
   }
   const folder = spec.kind === "download_folder";
-  const incomplete = folder && !event.ok && ((event.detail as FolderDownload | null)?.downloaded ?? 0) > 0;
+  const label = spec.kind === "download_label";
+  const incomplete =
+    (folder || label) && !event.ok && ((event.detail as FolderDownload | null)?.downloaded ?? 0) > 0;
   if (event.ok) downloadTally.done++;
   else if (incomplete) downloadTally.incomplete++;
   else downloadTally.failed++;
-  if (folder) downloadTally.folders++;
+  if (folder || label) downloadTally.folders++;
   downloadTally.first ||= spec.kind === "download" ? String(spec.args.name ?? "") : spec.name;
   if (!event.ok) downloadTally.error ||= event.message;
   reportTallies(event.id);
@@ -8766,7 +8944,7 @@ function reportDownloads(tally: typeof downloadTally) {
   if (!count) return;
   if (count === 1) {
     if (tally.done) {
-      toast(tally.folders ? `Carpeta descargada: ${tally.first}` : `Descarga completada: ${tally.first}`, "success");
+      toast(tally.folders ? `Descargado: ${tally.first}` : `Descarga completada: ${tally.first}`, "success");
     } else if (tally.incomplete) {
       toast(
         `«${tally.first}» no se ha descargado entera: «Reintentar», en Actividad, sigue donde se quedó.`,
@@ -9039,6 +9217,7 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
     // `du` lists the whole account too: once `ls -a` has, with the CLI's
     // own cache of it fresh.
     void refreshHomeFolders();
+    void refreshHomeSizes();
     return { ...own, home };
   }
   if (!view.startsWith(SEARCH)) {
@@ -9049,13 +9228,13 @@ async function loadListing(crumb: Crumb, fresh: boolean): Promise<LogicalListing
       fresh,
     });
   }
-  const result = await invoke<SearchResult>("search_account", { query: view.slice(SEARCH.length) });
+  const result = await invoke<SearchResult>("search_account", { filters: searchFiltersOf(crumb) });
   return {
     path: "/",
     folders: result.folders.map((folder) => ({ ...folder, files: 0, size: 0 })),
     files: result.files,
     warnings: result.truncated
-      ? ["Hay más resultados de los que se muestran: afina la búsqueda con más letras."]
+      ? ["Hay más resultados de los que se muestran: afina la búsqueda o los filtros."]
       : [],
     virtual_folders: [],
     stale: false,
@@ -9114,6 +9293,46 @@ function cancelFilter() {
   filterTimer = undefined;
 }
 
+/** Whether `filters` has anything besides the text (and its order):
+ * a property of the files or a folder to search under. */
+function hasActiveSearchFilters(filters: SearchFilters): boolean {
+  return (
+    !!filters.name.trim() ||
+    filters.types.length > 0 ||
+    !!filters.min_size.trim() ||
+    !!filters.max_size.trim() ||
+    !!filters.after.trim() ||
+    !!filters.before.trim() ||
+    !!filters.added_after.trim() ||
+    !!filters.added_before.trim() ||
+    !!filters.within.trim()
+  );
+}
+
+/** The filters of a search view: kept in its crumb, or (before filters
+ * existed) just the text in `search:<text>`. */
+function searchFiltersOf(crumb: Crumb): SearchFilters {
+  if (crumb.filters) return { ...EMPTY_SEARCH_FILTERS, ...crumb.filters };
+  const query = (crumb.virtual ?? "").startsWith(SEARCH)
+    ? (crumb.virtual ?? "").slice(SEARCH.length)
+    : "";
+  return { ...EMPTY_SEARCH_FILTERS, query };
+}
+
+/** The crumb of a whole-account search with these filters: its text in
+ * `search:<text>`, so the view's own texts still know it, and the filters
+ * in `filters` (its key includes them). */
+function searchCrumb(filters: SearchFilters): Crumb {
+  const query = filters.query.trim();
+  return {
+    id: null,
+    name: query ? `Buscar «${query}»` : "Buscar con filtros",
+    path: "/",
+    virtual: `${SEARCH}${query}`,
+    filters: { ...filters, query },
+  };
+}
+
 /** Search the whole account for names with `text` (`o2cloud find`). */
 function searchAccount(text: string) {
   const query = text.trim();
@@ -9121,7 +9340,99 @@ function searchAccount(text: string) {
     toast("Escribe al menos 2 letras para buscar en toda la cuenta.", "error");
     return;
   }
-  navigate([ROOT, { id: null, name: `Buscar «${query}»`, path: "/", virtual: `${SEARCH}${query}` }]);
+  navigate([ROOT, searchCrumb({ ...EMPTY_SEARCH_FILTERS, query })]);
+}
+
+/** Open the filters of the search on show in their dialog. */
+function openSearchFilters() {
+  const crumb = currentCrumb();
+  if (!(crumb.virtual ?? "").startsWith(SEARCH)) return;
+  const filters = searchFiltersOf(crumb);
+  ($("#search-filter-query") as HTMLInputElement).value = filters.query;
+  ($("#search-filter-name") as HTMLInputElement).value = filters.name;
+  ($("#search-filter-type") as HTMLSelectElement).value = filters.types[0] ?? "";
+  ($("#search-filter-min-size") as HTMLInputElement).value = filters.min_size;
+  ($("#search-filter-max-size") as HTMLInputElement).value = filters.max_size;
+  ($("#search-filter-after") as HTMLInputElement).value = filters.after;
+  ($("#search-filter-before") as HTMLInputElement).value = filters.before;
+  ($("#search-filter-added-after") as HTMLInputElement).value = filters.added_after;
+  ($("#search-filter-added-before") as HTMLInputElement).value = filters.added_before;
+  ($("#search-filter-within") as HTMLInputElement).value = filters.within;
+  $("#search-filters-what").textContent = filters.query.trim()
+    ? `Búsqueda de «${filters.query.trim()}» en todo ${serviceName()}: afina con lo que quieras.`
+    : `Sin texto: se buscarán todos los archivos y carpetas de ${serviceName()} que cumplan los filtros.`;
+  $("#search-filters-error").textContent = "";
+  $("#search-filters-modal").classList.remove("hidden");
+}
+
+function hideSearchFilters() {
+  $("#search-filters-modal").classList.add("hidden");
+}
+
+const SIZE_FILTER_INPUT = /^\d+(?:\.\d+)?\s*(?:[kmgt]i?b?|b)?$/i;
+const DATE_FILTER_INPUT = /^\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$/;
+
+async function submitSearchFilters(event: SubmitEvent) {
+  event.preventDefault();
+  const field = (id: string) => ($(id) as HTMLInputElement).value.trim();
+  const error = $("#search-filters-error");
+  const query = field("#search-filter-query");
+  const filters: SearchFilters = {
+    query,
+    name: field("#search-filter-name"),
+    types: (($("#search-filter-type") as HTMLSelectElement).value || "")
+      .split(",")
+      .filter(Boolean),
+    min_size: field("#search-filter-min-size"),
+    max_size: field("#search-filter-max-size"),
+    after: field("#search-filter-after"),
+    before: field("#search-filter-before"),
+    added_after: field("#search-filter-added-after"),
+    added_before: field("#search-filter-added-before"),
+    within: field("#search-filter-within"),
+    sort: "name",
+    reverse: false,
+  };
+  const active = hasActiveSearchFilters(filters);
+  if (!query && !active) {
+    error.textContent = "Escribe un nombre o elige algún filtro para buscar.";
+    return;
+  }
+  if (query && query.length < 2 && !active) {
+    error.textContent = "Escribe al menos 2 letras para buscar, o elige algún filtro.";
+    return;
+  }
+  for (const [label, value] of [
+    ["mínimo", filters.min_size],
+    ["máximo", filters.max_size],
+  ]) {
+    if (value && !SIZE_FILTER_INPUT.test(value)) {
+      error.textContent = `El tamaño ${label} «${value}» no es válido: usa, por ejemplo, 500K o 10M.`;
+      return;
+    }
+  }
+  for (const [label, value] of [
+    ["desde", filters.after],
+    ["hasta", filters.before],
+    ["de añadido desde", filters.added_after],
+    ["de añadido hasta", filters.added_before],
+  ]) {
+    if (value && !DATE_FILTER_INPUT.test(value)) {
+      error.textContent = `La fecha ${label} «${value}» no es válida: usa 2024, 2024-05 o 2024-05-31.`;
+      return;
+    }
+  }
+  hideSearchFilters();
+  navigate([ROOT, searchCrumb(filters)]);
+}
+
+/** Back to the search's text without its filters, or to the root without
+ * even text (one with less than 2 letters couldn't search). */
+function stripSearchFilters() {
+  const filters = searchFiltersOf(currentCrumb());
+  const query = filters.query.trim();
+  if (query.length >= 2) navigate([ROOT, searchCrumb({ ...EMPTY_SEARCH_FILTERS, query })]);
+  else navigate([ROOT]);
 }
 
 /** Set after restoring from the trash: the next folder shown is listed
@@ -10818,9 +11129,30 @@ async function downloadFiles(files: LogicalFile[], into?: string) {
 interface FolderDownload {
   files: number;
   downloaded: number;
+  updated?: number;
   skipped: number;
   joined: number;
+  deleted?: number;
+  deleted_folders?: number;
   failed: string[];
+  delete_withheld?: string[];
+  trash?: string | null;
+}
+
+/** What `download_plan` says a dry run would do: nothing has changed. */
+interface DownloadPlan {
+  files: number;
+  download: number;
+  resume: number;
+  update: number;
+  skipped: number;
+  delete_files: number;
+  delete_folders: number;
+  bytes: number;
+  examples: string[];
+  delete_examples: string[];
+  failed: string[];
+  delete_withheld: string[];
 }
 
 /**
@@ -10828,23 +11160,348 @@ interface FolderDownload {
  * them, into a local folder chosen once. Each folder lands as a folder of
  * its name; files already there with the same size are skipped and cut
  * downloads resumed, so downloading again (or «Reintentar») carries on.
+ * `update` replaces changed files, and `delete` (with it) moves aside local
+ * extras so the folder mirrors the cloud; `preview` shows the dry run first.
  */
 async function downloadFolders(folders: RemoteFolder[], files: LogicalFile[] = []) {
-  const count = folders.length + files.length;
-  const dir = await open({
-    directory: true,
-    title: count === 1 ? `Elige dónde guardar «${folders[0].name}»` : `Elige dónde guardar ${count} elementos`,
-  });
-  if (!dir || Array.isArray(dir)) return;
+  if (!folders.length) return;
+  openDownloadModal({ kind: "folders", folders, files });
+}
 
+/** A folder or label download being asked about in `#download-modal`. */
+type DownloadRequest =
+  | { kind: "folders"; folders: RemoteFolder[]; files: LogicalFile[] }
+  | { kind: "label"; label: string; name: string };
+
+let downloading:
+  | {
+      request: DownloadRequest;
+      destination: string | null;
+      plan: DownloadPlan | null;
+      busy: boolean;
+    }
+  | null = null;
+
+function openDownloadModal(request: DownloadRequest) {
+  downloading = { request, destination: null, plan: null, busy: false };
+  const folders = request.kind === "folders";
+  $("#download-title").textContent = folders
+    ? request.folders.length === 1 && !request.files.length
+      ? "Descargar carpeta"
+      : "Descargar carpetas"
+    : "Descargar grupo";
+  const what =
+    request.kind === "folders"
+      ? request.folders.length === 1 && !request.files.length
+        ? `Se descargará «${request.folders[0].name}» con todo lo que tiene dentro, como una carpeta de su nombre.`
+        : `Se descargarán ${plural(request.folders.length, "carpeta", "carpetas")}${
+            request.files.length ? ` y ${plural(request.files.length, "archivo", "archivos")}` : ""
+          }, cada uno como carpeta de su nombre.`
+      : `Se descargarán todas las fotos y vídeos de «${request.name}» en una carpeta con su nombre.`;
+  $("#download-what").textContent = what;
+  $("#download-modes").classList.toggle("hidden", !folders);
+  ($("#download-preview") as HTMLInputElement).checked = true;
+  for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="download-mode"]')) {
+    radio.checked = radio.value === "missing";
+    radio.disabled = false;
+  }
+  $("#download-plan").replaceChildren();
+  $("#download-plan").classList.add("hidden");
+  $("#download-error").textContent = "";
+  const submit = $("#download-submit") as HTMLButtonElement;
+  submit.textContent = "Elegir carpeta…";
+  submit.disabled = false;
+  submit.removeAttribute("aria-busy");
+  $("#download-modal").classList.remove("hidden");
+}
+
+function hideDownloadModal() {
+  $("#download-modal").classList.add("hidden");
+  downloading = null;
+}
+
+/** The chosen option for what to do with local files: missing (default),
+ * update (`--update`) or mirror (`--update --delete`). */
+function chosenDownloadOptions(): { update: boolean; delete: boolean } {
+  const mode = document.querySelector<HTMLInputElement>('input[name="download-mode"]:checked')?.value ?? "missing";
+  return { update: mode !== "missing", delete: mode === "mirror" };
+}
+
+/** Forget a preview when the strategy changes: the next try asks for a
+ * folder and plans afresh. */
+function resetDownloadPlan() {
+  if (!downloading) return;
+  downloading.plan = null;
+  downloading.destination = null;
+  const plan = $("#download-plan");
+  plan.replaceChildren();
+  plan.classList.add("hidden");
+  $("#download-error").textContent = "";
+  const submit = $("#download-submit") as HTMLButtonElement;
+  submit.textContent = "Elegir carpeta…";
+  submit.disabled = false;
+}
+
+function chooseDownloadFolder(request: DownloadRequest): Promise<string | null> {
+  const count =
+    request.kind === "folders" ? request.folders.length + request.files.length : 1;
+  return open({
+    directory: true,
+    title:
+      count === 1
+        ? `Elige dónde guardar «${request.kind === "folders" ? request.folders[0].name : request.name}»`
+        : `Elige dónde guardar ${count} elementos`,
+  }).then((dir) => (typeof dir === "string" && dir ? dir : null));
+}
+
+async function addDownloadJobs(request: DownloadRequest, dest: string) {
+  if (request.kind === "label") {
+    await addJobs([
+      {
+        spec: {
+          kind: "download_label" as const,
+          label: request.label,
+          name: request.name,
+          dest,
+        },
+        name: request.name,
+        size: 0,
+      },
+    ]);
+    return;
+  }
+  const { update, delete: remove } = chosenDownloadOptions();
   await addJobs(
-    folders.map((folder) => ({
-      spec: { kind: "download_folder" as const, id: folder.id, name: folder.name, dest: dir },
+    request.folders.map((folder) => ({
+      spec: {
+        kind: "download_folder" as const,
+        id: folder.id,
+        name: folder.name,
+        dest,
+        update,
+        delete: remove,
+      },
       name: folder.name,
       size: folder.size,
     })),
   );
-  if (files.length) await downloadFiles(files, dir);
+  if (request.files.length) await downloadFiles(request.files, dest);
+}
+
+/** The preview is over and its «Descargar» pressed, or there was no preview:
+ * queue the downloads for the chosen folder and close the dialog. */
+async function startDownload(request: DownloadRequest, dest: string) {
+  hideDownloadModal();
+  await addDownloadJobs(request, dest);
+}
+
+async function submitDownloadForm(event: SubmitEvent) {
+  event.preventDefault();
+  const flow = downloading;
+  if (!flow || flow.busy) return;
+  const error = $("#download-error");
+  const submit = $("#download-submit") as HTMLButtonElement;
+
+  if (flow.destination && flow.plan) {
+    // The preview was shown: download what it said (or close if nothing).
+    const empty =
+      downloadPlanEmpty(flow.plan) &&
+      !(flow.request.kind === "folders" && flow.request.files.length > 0);
+    if (empty) {
+      hideDownloadModal();
+      return;
+    }
+    await startDownload(flow.request, flow.destination);
+    return;
+  }
+
+  const dest = await chooseDownloadFolder(flow.request);
+  if (!dest || downloading !== flow) return;
+  const preview = ($("#download-preview") as HTMLInputElement).checked;
+  if (!preview) {
+    await startDownload(flow.request, dest);
+    return;
+  }
+  flow.destination = dest;
+  flow.busy = true;
+  submit.disabled = true;
+  submit.textContent = "Comprobando…";
+  submit.setAttribute("aria-busy", "true");
+  error.textContent = "";
+  const { update, delete: remove } = chosenDownloadOptions();
+  try {
+    let plan: DownloadPlan;
+    if (flow.request.kind === "label") {
+      plan = await invoke<DownloadPlan>("download_plan", {
+        folderId: null,
+        labelId: flow.request.label,
+        dest,
+        update: false,
+        delete: false,
+        service: currentService,
+      });
+    } else {
+      const plans = await Promise.all(
+        flow.request.folders.map((folder) =>
+          invoke<DownloadPlan>("download_plan", {
+            folderId: folder.id,
+            labelId: null,
+            dest,
+            update,
+            delete: remove,
+            service: currentService,
+          }),
+        ),
+      );
+      plan = mergeDownloadPlans(plans);
+    }
+    if (downloading !== flow) return;
+    flow.plan = plan;
+    flow.busy = false;
+    submit.removeAttribute("aria-busy");
+    renderDownloadPlan(plan, flow.request.kind === "folders" ? flow.request.files.length : 0);
+    const empty =
+      downloadPlanEmpty(plan) &&
+      !(flow.request.kind === "folders" && flow.request.files.length > 0);
+    submit.textContent = empty ? "Cerrar" : "Descargar";
+    submit.disabled = false;
+    submit.focus();
+  } catch (err) {
+    if (downloading !== flow) return;
+    flow.destination = null;
+    flow.busy = false;
+    submit.removeAttribute("aria-busy");
+    submit.disabled = false;
+    submit.textContent = "Elegir carpeta…";
+    error.textContent = String(err);
+  }
+}
+
+function mergeDownloadPlans(plans: DownloadPlan[]): DownloadPlan {
+  const merged: DownloadPlan = {
+    files: 0,
+    download: 0,
+    resume: 0,
+    update: 0,
+    skipped: 0,
+    delete_files: 0,
+    delete_folders: 0,
+    bytes: 0,
+    examples: [],
+    delete_examples: [],
+    failed: [],
+    delete_withheld: [],
+  };
+  for (const plan of plans) {
+    merged.files += plan.files;
+    merged.download += plan.download;
+    merged.resume += plan.resume;
+    merged.update += plan.update;
+    merged.skipped += plan.skipped;
+    merged.delete_files += plan.delete_files;
+    merged.delete_folders += plan.delete_folders;
+    merged.bytes += plan.bytes;
+    for (const name of plan.examples) {
+      if (merged.examples.length < 12) merged.examples.push(name);
+    }
+    for (const name of plan.delete_examples) {
+      if (merged.delete_examples.length < 12) merged.delete_examples.push(name);
+    }
+    merged.failed.push(...plan.failed);
+    merged.delete_withheld.push(...plan.delete_withheld);
+  }
+  return merged;
+}
+
+function downloadPlanEmpty(plan: DownloadPlan): boolean {
+  return plan.download + plan.update + plan.delete_files + plan.delete_folders === 0;
+}
+
+function renderDownloadPlan(plan: DownloadPlan, extraFiles = 0) {
+  const box = $("#download-plan");
+  box.replaceChildren();
+  box.classList.remove("hidden");
+  const p = (text: string, className?: string) => {
+    const line = document.createElement("p");
+    if (className) line.className = className;
+    line.textContent = text;
+    box.appendChild(line);
+    return line;
+  };
+  const list = (items: string[]) => {
+    if (!items.length) return;
+    const ul = document.createElement("ul");
+    ul.className = "download-plan-list";
+    for (const item of items) {
+      const li = document.createElement("li");
+      li.textContent = item;
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+  };
+  const total = plan.download + plan.update;
+  if (plan.download > 0) {
+    const resumed =
+      plan.resume > 0
+        ? ` (${plan.resume} ${plan.resume === 1 ? "se reanudará" : "se reanudarán"} desde donde se quedó)`
+        : "";
+    p(
+      plan.download === 1
+        ? `Se descargará 1 archivo${resumed}.`
+        : `Se descargarán ${plan.download} archivos${resumed}.`,
+    );
+  }
+  if (plan.update > 0) {
+    p(
+      plan.update === 1
+        ? "Se actualizará 1 archivo con la copia nueva de O2."
+        : `Se actualizarán ${plan.update} archivos con la copia nueva de O2.`,
+    );
+  }
+  if (total > 0) {
+    if (total > 1 || plan.bytes > 0) p(`En total, ${formatSize(plan.bytes)}.`);
+    list(plan.examples);
+    if (total > plan.examples.length) {
+      p(`…y ${total - plan.examples.length} ${total - plan.examples.length === 1 ? "archivo más" : "archivos más"}.`);
+    }
+  }
+  if (plan.skipped > 0) {
+    p(`${plan.skipped} ${plan.skipped === 1 ? "ya está" : "ya están"} al día y no se ${plan.skipped === 1 ? "toca" : "tocan"}.`);
+  }
+  if (plan.delete_files + plan.delete_folders > 0) {
+    const moved = [
+      plan.delete_files ? `${plan.delete_files} ${plan.delete_files === 1 ? "archivo" : "archivos"}` : "",
+      plan.delete_folders ? `${plan.delete_folders} ${plan.delete_folders === 1 ? "carpeta" : "carpetas"}` : "",
+    ]
+      .filter(Boolean)
+      .join(" y ");
+    p(`Se apartarán del disco ${moved}; se guardan en .o2cloud-trash dentro de la carpeta.`, "download-plan-warn");
+    list(plan.delete_examples);
+  }
+  for (const why of plan.delete_withheld) p(why, "download-plan-warn");
+  if (plan.failed.length) {
+    p(`No se ${plan.failed.length === 1 ? "ha podido comprobar 1 archivo" : `han podido comprobar ${plan.failed.length} archivos`}.`, "download-plan-warn");
+    list(plan.failed);
+  }
+  if (extraFiles > 0) {
+    p(`Además se ${extraFiles === 1 ? "descargará 1 archivo seleccionado" : `descargarán ${extraFiles} archivos seleccionados`}.`);
+  }
+  if (downloadPlanEmpty(plan) && !plan.failed.length && extraFiles === 0) {
+    p("Todo está al día: no hay nada que descargar.");
+  }
+}
+
+/** In a label's view (`label:<id>`: a moment, place, person or album), its
+ * «Descargar todo…» asks for the whole label through `download-dir --label`. */
+function openLabelDownload() {
+  const crumb = currentCrumb();
+  const view = crumb.virtual ?? "";
+  if (!view.startsWith("label:")) return;
+  openDownloadModal({
+    kind: "label",
+    label: view.slice("label:".length),
+    name: crumb.sourceName ?? crumb.name,
+  });
 }
 
 async function trashEntries(entries: (FolderEntry | FileEntry)[]) {
@@ -11151,8 +11808,10 @@ function openMove(entries: (FolderEntry | FileEntry)[], mode: "move" | "copy" = 
     mode,
     entries,
     stack,
-    blockedIds: new Set(mode === "move" ? folders.map((entry) => entry.folder.id) : []),
-    blocked: mode === "move" ? blocked : [],
+    // Neither moving nor copying can go inside a folder that goes (or is
+    // copied): it would move into itself or be made inside itself.
+    blockedIds: new Set(folders.map((entry) => entry.folder.id)),
+    blocked,
     from: sources.size === 1 ? [...sources][0] : null,
     seq: 0,
   };
@@ -11266,7 +11925,7 @@ async function renderMoveTarget() {
       label.textContent = folder.name;
       button.append(icon("folder"), label);
       button.disabled = insideMoved(moving, folder.id, normalPath(path));
-      if (button.disabled) button.title = "Es lo que se mueve";
+      if (button.disabled) button.title = moving.mode === "move" ? "Es lo que se mueve" : "Es lo que se copia";
       button.addEventListener("click", () => {
         if (!moving) return;
         moving.stack = [...moving.stack, { id: folder.id, name: folder.name, path }];
@@ -11372,31 +12031,51 @@ async function submitMove() {
   }
 }
 
-/** Copy files into `target` on O2's side (`o2cloud cp`). One copied into
- * its own folder is named «nombre (copia)». */
+/** Copy files and folders into `target` on O2's side (`o2cloud cp`, and
+ * `cp -r` for a folder). One copied into its own folder is named
+ * «nombre (copia)». */
 async function submitCopy(entries: (FolderEntry | FileEntry)[], target: Crumb) {
+  if (!entries.length) return;
   const files = entries.filter((entry): entry is FileEntry => entry.kind === "file");
-  if (!files.length) return;
-  const what = files.length === 1 ? `«${files[0].name}»` : `${files.length} archivos`;
+  const folders = entries.filter((entry): entry is FolderEntry => entry.kind === "folder");
+  const what = entries.length === 1 ? `«${entries[0].name}»` : `${entries.length} elementos`;
   const where = target.id == null ? serviceName() : target.path;
   const operation = queueOperation("copy", `${what} → ${where}`, "Copiando…", true);
   if (target.id != null) knownEmptyFolders.delete(target.id);
+  const crumb = currentCrumb();
+  const here = crumb.virtual ? null : normalPath(crumb.path);
   try {
     await invoke("copy_entries", {
-      files: files.map((entry) => {
-        const { id, splitPath } = addressOf(entry);
-        return {
-          id,
-          split_path: splitPath,
-          name: entry.file.name,
-          same_folder: folderPathOf(entry.file) === target.path,
-        };
-      }),
+      entries: [
+        ...files.map((entry) => {
+          const { id, splitPath } = addressOf(entry);
+          const parent = folderPathOf(entry.file);
+          return {
+            id,
+            folder: false,
+            split_path: splitPath,
+            name: entry.file.name,
+            same_folder: parent != null && normalPath(parent) === normalPath(target.path),
+          };
+        }),
+        ...folders.map((entry) => {
+          const parent = entry.folder.path ? parentPath(entry.folder.path) : here;
+          return {
+            id: entry.folder.id,
+            folder: true,
+            split_path: null,
+            name: entry.folder.name,
+            same_folder:
+              parent != null && normalPath(parent) === normalPath(target.path),
+          };
+        }),
+      ],
       to: target.id,
       service: currentService,
     });
-    finishOperation(operation, files.length === 1 ? "Copiado" : "Copiados");
-    toast(`${what} ${files.length === 1 ? "copiado" : "copiados"} a ${where}`, "success");
+    finishOperation(operation, entries.length === 1 ? "Copiado" : "Copiados");
+    const done = entries.length === 1 ? (entries[0].kind === "folder" ? "copiada" : "copiado") : "copiados";
+    toast(`${what} ${done} a ${where}`, "success");
     // The copy shows in the folder being looked at.
     if (!currentCrumb().virtual && currentCrumb().path === target.path) void refresh({ fresh: true });
   } catch (error) {
@@ -13268,6 +13947,8 @@ function closeDialogs() {
     hideFolderModal();
     hideRename();
     hideMove();
+    hideSearchFilters();
+    hideDownloadModal();
     hidePersonPicker();
     hideShare();
     hidePhotos();
@@ -13875,6 +14556,19 @@ async function bootstrap() {
   $("#rename-form").addEventListener("submit", (event) => void submitRename(event as SubmitEvent));
   $("#rename-cancel").addEventListener("click", hideRename);
   $("#move-cancel").addEventListener("click", hideMove);
+  $("#search-filters-form").addEventListener("submit", (event) => void submitSearchFilters(event as SubmitEvent));
+  $("#search-filters-cancel").addEventListener("click", hideSearchFilters);
+  $("#search-filters-btn").addEventListener("click", openSearchFilters);
+  $("#download-form").addEventListener("submit", (event) => void submitDownloadForm(event as SubmitEvent));
+  $("#download-cancel").addEventListener("click", hideDownloadModal);
+  $("#download-label-btn").addEventListener("click", openLabelDownload);
+  // Changing how to download sends the preview back to choosing a folder.
+  $("#download-form").addEventListener("change", (event) => {
+    const target = event.target as HTMLElement;
+    if (target.id === "download-preview" || target.matches('input[name="download-mode"]')) {
+      resetDownloadPlan();
+    }
+  });
   $("#person-cancel").addEventListener("click", hidePersonPicker);
   $("#person-ok").addEventListener("click", () => void submitPersonPick());
   $("#person-filter").addEventListener("input", renderPersonOptions);

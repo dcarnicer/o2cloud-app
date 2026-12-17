@@ -23,9 +23,9 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 2.7.0 copies a folder with everything in it (`cp -r`,
-/// on the server), which the app doesn't use yet; it changes nothing the
-/// app reads.
+/// with the app. 2.7.0 copies a folder with everything in it (`cp -r`, on
+/// the server, which «Copiar a…» uses for folders) and downloads a label
+/// (`download-dir --label`).
 /// 2.6.0 lets the mobile-app login (set up with the CLI: the
 /// session that renews itself) sign in to Movistar Cloud too, so a
 /// Movistar session can renew itself as O2's does; and the CLI's own login

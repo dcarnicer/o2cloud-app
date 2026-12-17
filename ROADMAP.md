@@ -1,5 +1,20 @@
 # Roadmap
 
+## En main, sin publicar (16 dic 2026)
+
+- **Filtros de `find`** en la búsqueda de toda la cuenta: patrón de nombre
+  (`*`/`?`), tipo, tamaño mínimo y máximo, fechas de captura y de añadido, y
+  carpeta bajo la que buscar; un filtro solo ya busca, sin texto.
+- **`du` por carpeta en Inicio:** una tarjeta con lo que ocupa cada carpeta de
+  primer nivel, con sus archivos y subcarpetas, de mayor a menor.
+- **Espejo O2 → disco:** «Descargar» ofrece actualizar lo cambiado
+  (`download-dir --update`) y espejar la carpeta quitando del disco lo que ya
+  no está (`--delete`, a `.o2cloud-trash`), con vista previa `--dry-run` antes.
+- **Descargar grupos:** «Descargar todo…» en momentos, lugares, personas y
+  álbumes (`download-dir --label`).
+- **Copiar carpetas:** «Copiar a…» copia carpetas enteras con `cp -r`; en su
+  propia carpeta la copia se llama «nombre (copia)».
+
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 
 Sale de una revisión de toda la app; sus arreglos se probaron en la app de
@@ -157,10 +172,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de dónde sacarlo). Cambia lo decidido en la 1.1.0, cuando la app no los pedía.
   Hoy solo se puede hacer en una terminal, y la app ya acepta esa sesión.
 
-- Mejoras que abre la 2.x y aún no usa la app: filtros de `find`, `du` por
-  carpeta (Inicio ya lo usa para el límite de carpetas), espejo O2 → disco
-  (`download-dir --update/--delete`) y copiar carpetas enteras con «Copiar a…»
-  (`cp -r`, CLI 2.7.0).
 - Los 12 controles de accesibilidad que aún fallan
   (`scripts/ui-harness/a11y.mjs --strict`) y una pasada con VoiceOver.
 - **Listados al día solos:** tras subir, mover, copiar o renombrar, las otras
@@ -170,9 +181,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   segundo marca 00:00/00:00; en Cámara › Meses, las duraciones tardan en salir.
 - **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
   archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
-- **Descargar carpetas:** un paso «qué se descargaría» con `--dry-run` antes de
-  una carpeta grande, y descargar un momento o un lugar con
-  `download-dir --label`.
 - **Música:** una vista por artista, y el género.
 - **Last.fm** (pedido el 12 dic 2026): registrar en Last.fm lo que suena en
   Cúmulo. Al empezar una canción, «Escuchando ahora»; el scrobble, cuando

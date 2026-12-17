@@ -73,3 +73,112 @@
   gap: var(--ui-space-2);
   margin-bottom: var(--ui-space-2);
 }
+
+/* Search filters and download options: compact forms inside a dialog. */
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-space-2) var(--ui-space-3);
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.filter-field--wide {
+  grid-column: 1 / -1;
+}
+
+.filter-field .text-input,
+.filter-field select {
+  width: 100%;
+}
+
+.filter-check {
+  flex-direction: row;
+  align-items: center;
+  align-self: end;
+  min-height: var(--ui-control-height-md);
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+}
+
+@media (max-width: 560px) {
+  .filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.download-modes {
+  margin: 0 0 var(--ui-space-2);
+  padding: 0;
+  border: 0;
+}
+
+.download-modes legend {
+  margin-bottom: var(--ui-space-1-5);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+.download-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  margin-bottom: var(--ui-space-1-5);
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  cursor: pointer;
+}
+
+.download-mode:has(input:checked) {
+  border-color: var(--ui-accent-solid);
+  background: var(--ui-accent-subtle-bg);
+}
+
+.download-mode input {
+  margin-top: 0.2em;
+}
+
+.download-preview-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: var(--ui-space-2) 0;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-font-size-md);
+}
+
+.download-plan {
+  margin: var(--ui-space-2) 0 var(--ui-space-1);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-sunken);
+  font-size: var(--ui-font-size-sm);
+}
+
+.download-plan p {
+  margin: 0 0 var(--ui-space-1);
+}
+
+.download-plan p:last-child {
+  margin-bottom: 0;
+}
+
+.download-plan .download-plan-list {
+  margin: 0 0 var(--ui-space-2);
+  padding-left: 1.2em;
+  color: var(--ui-text-secondary);
+}
+
+.download-plan .download-plan-warn {
+  color: var(--ui-warning-fg);
+}

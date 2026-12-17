@@ -12,15 +12,56 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::cli;
-use crate::cli_schema::{self, Action, CliError, Event, Item};
+use crate::cli_schema::{self, Action, CliError, Event, Item, Kind};
 use crate::transfer::{self, Watchdog};
 use crate::types::{ChunkManifest, CliSplitManifest, TransferProgress};
+
+/// What a folder download does with what is already on the disk:
+/// `--update` replaces changed files; with `--delete` too, what the cloud
+/// folder no longer has is moved aside into `.o2cloud-trash` inside it, so
+/// the local folder mirrors the cloud folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DownloadOptions {
+    pub update: bool,
+    pub delete: bool,
+}
+
+/// The `summary` of a `download-dir` run's `end` event (schema 2). The
+/// counts of what was downloaded, updated, skipped and deleted; its trash
+/// folder when something was moved aside; and why deletions were withheld.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct DownloadSummary {
+    #[serde(default)]
+    pub files: u64,
+    #[serde(default)]
+    pub downloaded: u64,
+    #[serde(default)]
+    pub updated: u64,
+    #[serde(default)]
+    pub resumed: u64,
+    #[serde(default)]
+    pub skipped: u64,
+    #[serde(default)]
+    pub failed: u64,
+    #[serde(default)]
+    pub bytes: Option<u64>,
+    #[serde(default)]
+    pub deleted: u64,
+    #[serde(default)]
+    pub deleted_folders: u64,
+    #[serde(default)]
+    pub delete_failed: u64,
+    #[serde(default)]
+    pub delete_withheld: Vec<String>,
+    #[serde(default)]
+    pub trash: Option<String>,
+}
 
 /// What a `download-dir --json-lines` run has done so far.
 #[derive(Debug, Default)]
@@ -29,10 +70,16 @@ pub struct Progress {
     pub started: bool,
     pub files_total: u64,
     pub bytes_total: u64,
-    /// Files downloaded, already there or failed.
+    /// Files downloaded, updated, already there or failed.
     pub files_done: u64,
     pub downloaded: u64,
+    pub updated: u64,
     pub skipped: u64,
+    /// Files `--dry-run` would resume from parts already received.
+    pub resumed: u64,
+    /// Files and folders `--delete` moved aside (or would, in a dry run).
+    pub deleted: u64,
+    pub deleted_folders: u64,
     /// Files the run didn't get to: the session ended first (`not_done`).
     /// Not failures: they come down when it carries on.
     pub not_done: u64,
@@ -47,6 +94,8 @@ pub struct Progress {
     pub manifests: BTreeSet<PathBuf>,
     /// The app's manifests of files the CLI split (and joined).
     pub split_manifests: BTreeSet<PathBuf>,
+    /// The `end` event's summary, with what was deleted and withheld.
+    pub summary: DownloadSummary,
     /// The error the run ended with (`end`).
     pub error: Option<CliError>,
 }
@@ -54,7 +103,7 @@ pub struct Progress {
 impl Progress {
     /// Take one line of the CLI's stdout. Whether it was an event.
     pub fn take(&mut self, line: &str) -> bool {
-        let Ok(event) = cli_schema::parse_event::<Item, serde_json::Value>(line) else {
+        let Ok(event) = cli_schema::parse_event::<Item, DownloadSummary>(line) else {
             return false;
         };
         match event {
@@ -69,7 +118,10 @@ impl Progress {
                 }
             }
             Event::Item(item) => self.take_item(item),
-            Event::End(end) => self.error = end.error,
+            Event::End(end) => {
+                self.summary = end.summary;
+                self.error = end.error;
+            }
             // A retry, a wait: it's alive.
             Event::Retry(_) | Event::Waiting(_) | Event::Phase(_) | Event::Unknown => {}
         }
@@ -81,11 +133,21 @@ impl Progress {
             self.in_flight.remove(rel);
         }
         match item.action {
-            // `--delete`'s local extras (the app doesn't mirror): not files
-            // of the folder.
-            Some(Action::Deleted) => {}
-            Some(Action::Downloaded | Action::Updated) => {
+            // `--delete`'s local extras moved aside: files and folders.
+            Some(Action::Deleted) => match item.kind {
+                Some(Kind::Folder) => self.deleted_folders += 1,
+                _ => self.deleted += 1,
+            },
+            Some(Action::Downloaded) => {
                 self.downloaded += 1;
+                self.finished(&item);
+            }
+            Some(Action::Updated) => {
+                self.updated += 1;
+                self.finished(&item);
+            }
+            Some(Action::Resumed) => {
+                self.resumed += 1;
                 self.finished(&item);
             }
             Some(Action::Skipped) => {
@@ -170,43 +232,262 @@ impl Progress {
     }
 }
 
-/// How a folder download ended, for the frontend's notice.
-#[derive(Debug, Serialize)]
+/// How a folder or label download ended, for the frontend's notice.
+#[derive(Debug, Serialize, Default)]
 pub struct FolderDownload {
     pub files: u64,
     pub downloaded: u64,
+    pub updated: u64,
     pub skipped: u64,
     /// Files the app had uploaded in its own parts, joined again.
     pub joined: u64,
+    /// Files and folders `--delete` moved aside (or deleted for good).
+    pub deleted: u64,
+    pub deleted_folders: u64,
     /// One line per file that failed (or couldn't be joined).
     pub failed: Vec<String>,
+    /// Why `--delete` moved nothing aside, as the CLI said.
+    #[serde(default)]
+    pub delete_withheld: Vec<String>,
+    /// Where the replaced and deleted things went, inside the folder.
+    #[serde(default)]
+    pub trash: Option<String>,
 }
 
 /// The CLI's arguments to download the cloud folder `target` into `dest`.
 /// `-j` always goes (`transfer::DIR_JOBS`), whatever the user's config.toml
-/// of the CLI says.
-fn download_args(target: &str, dest: &Path) -> Vec<String> {
-    vec![
+/// of the CLI says. `lines`: `--json-lines` for a job; else `--dry-run
+/// --json` for a plan.
+fn download_args(
+    target: &str,
+    dest: &Path,
+    options: DownloadOptions,
+    dry_run: bool,
+) -> Vec<String> {
+    let mut args = vec![
         "download-dir".to_string(),
         target.to_string(),
         "-o".to_string(),
         dest.to_string_lossy().into_owned(),
         "-j".to_string(),
         transfer::DIR_JOBS.to_string(),
-        "--json-lines".to_string(),
-    ]
+    ];
+    if options.delete {
+        // `--delete` needs `--update`: a mirror updates what changed too.
+        args.push("--update".into());
+        args.push("--delete".into());
+    } else if options.update {
+        args.push("--update".into());
+    }
+    if dry_run {
+        args.push("--dry-run".into());
+        args.push("--json".into());
+    } else {
+        args.push("--json-lines".into());
+    }
+    args
 }
 
-/// Download the cloud folder `target` (`folder:<id>`) into the local folder `dest`,
-/// where the CLI creates a folder of its name. Shown as the transfer
+/// The CLI's arguments to download the photos and videos of label `label`
+/// (its ID) into `dest`. `--label` takes no target and, since CLI 2.2.0,
+/// no `--update` either: a label isn't a folder to mirror.
+fn download_label_args(label: &str, dest: &Path, dry_run: bool) -> Vec<String> {
+    let mut args = vec![
+        "download-dir".to_string(),
+        "--label".to_string(),
+        label.to_string(),
+        "-o".to_string(),
+        dest.to_string_lossy().into_owned(),
+        "-j".to_string(),
+        transfer::DIR_JOBS.to_string(),
+    ];
+    if dry_run {
+        args.push("--dry-run".into());
+        args.push("--json".into());
+    } else {
+        args.push("--json-lines".into());
+    }
+    args
+}
+
+/// What `download-dir --dry-run --json` would do: nothing has changed.
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct DownloadPlan {
+    pub files: u64,
+    /// Files to download (new, or resumed from a cut one).
+    pub download: u64,
+    pub resume: u64,
+    /// Files to replace by a newer cloud copy (`--update`).
+    pub update: u64,
+    /// Already there and left alone.
+    pub skipped: u64,
+    /// Local files and folders `--delete` would move aside.
+    pub delete_files: u64,
+    pub delete_folders: u64,
+    /// Bytes of the files to download or update.
+    pub bytes: u64,
+    /// Some of what would be downloaded or updated, for the notice.
+    pub examples: Vec<String>,
+    /// Some of what `--delete` would move aside, inside the folder.
+    pub delete_examples: Vec<String>,
+    /// Files that couldn't be planned (why).
+    pub failed: Vec<String>,
+    /// Why `--delete` was withheld.
+    pub delete_withheld: Vec<String>,
+}
+
+impl DownloadPlan {
+    fn from_run(items: Vec<Item>, summary: DownloadSummary) -> Self {
+        const EXAMPLES: usize = 12;
+        let mut plan = DownloadPlan {
+            files: summary.files,
+            delete_withheld: summary.delete_withheld,
+            ..DownloadPlan::default()
+        };
+        for item in items {
+            match item.action {
+                Some(Action::Downloaded) => {
+                    plan.download += 1;
+                    plan.bytes += item.size.unwrap_or(0);
+                    push_example(&mut plan.examples, &item, EXAMPLES);
+                }
+                Some(Action::Resumed) => {
+                    plan.download += 1;
+                    plan.resume += 1;
+                    plan.bytes += item.size.unwrap_or(0);
+                    push_example(&mut plan.examples, &item, EXAMPLES);
+                }
+                Some(Action::Updated) => {
+                    plan.update += 1;
+                    plan.bytes += item.size.unwrap_or(0);
+                    push_example(&mut plan.examples, &item, EXAMPLES);
+                }
+                Some(Action::Skipped) => plan.skipped += 1,
+                Some(Action::Deleted) => {
+                    if item.kind == Some(Kind::Folder) {
+                        plan.delete_folders += 1;
+                    } else {
+                        plan.delete_files += 1;
+                    }
+                    let name = item.rel.or(item.name).unwrap_or_else(|| "?".into());
+                    let name = if item.kind == Some(Kind::Folder) {
+                        format!("{name}/")
+                    } else {
+                        name
+                    };
+                    if plan.delete_examples.len() < EXAMPLES {
+                        plan.delete_examples.push(name);
+                    }
+                }
+                Some(Action::Failed) if item.error.as_ref().is_some_and(|e| e.code == "not_done" || e.session_ended()) => {
+                    plan.failed.push("La sesión ha caducado; vuelve a iniciar sesión.".into());
+                }
+                _ => {
+                    let name = item.path.or(item.name).unwrap_or_else(|| "?".into());
+                    let why = item
+                        .error
+                        .map(|e| e.message_for_app())
+                        .unwrap_or_else(|| "error".into());
+                    plan.failed.push(format!("{name}: {why}"));
+                }
+            }
+        }
+        if plan.files == 0 {
+            plan.files = plan.download + plan.update + plan.skipped;
+        }
+        plan
+    }
+}
+
+fn push_example(examples: &mut Vec<String>, item: &Item, max: usize) {
+    if examples.len() >= max {
+        return;
+    }
+    examples.push(
+        item.rel
+            .clone()
+            .or_else(|| item.name.clone())
+            .unwrap_or_else(|| "?".into()),
+    );
+}
+
+/// What a folder download into `dest` would do, without changing anything
+/// (`download-dir --dry-run --json`). `target` is `folder:<id>`.
+pub async fn plan_folder(
+    app: &AppHandle,
+    cli_path: &Path,
+    target: &str,
+    dest: &Path,
+    options: DownloadOptions,
+) -> Result<DownloadPlan, String> {
+    let args = download_args(target, dest, options, true);
+    plan_run(app, cli_path, &args).await
+}
+
+/// What downloading label `label` (its ID) into `dest` would do, without
+/// changing anything.
+pub async fn plan_label(
+    app: &AppHandle,
+    cli_path: &Path,
+    label: &str,
+    dest: &Path,
+) -> Result<DownloadPlan, String> {
+    let args = download_label_args(label, dest, true);
+    plan_run(app, cli_path, &args).await
+}
+
+async fn plan_run(app: &AppHandle, cli_path: &Path, args: &[String]) -> Result<DownloadPlan, String> {
+    let run: cli_schema::Envelope<Item, DownloadSummary> =
+        cli::run_envelope(app, cli_path, args).await?;
+    match &run.error {
+        Some(error) if error.session_ended() => Err(cli::SESSION_EXPIRED.into()),
+        // A dry run that hit a file it couldn't plan still says the rest.
+        Some(error) if error.code == "partial_failure" => {
+            Ok(DownloadPlan::from_run(run.items, run.summary))
+        }
+        Some(error) => Err(error.message_for_app()),
+        None => Ok(DownloadPlan::from_run(run.items, run.summary)),
+    }
+}
+
+/// Download the cloud folder `target` (`folder:<id>`) into the local folder
+/// `dest`, where the CLI creates a folder of its name. Shown as the transfer
 /// `transfer_id`, named `name`. Files already there with the same size are
-/// skipped and cut downloads resumed; nothing local is overwritten.
+/// skipped and cut downloads resumed; with `options.update` a changed one
+/// is replaced, and with `options.delete` local extras are moved aside into
+/// `.o2cloud-trash` inside the folder.
 pub async fn download_folder(
     app: &AppHandle,
     cli_path: &Path,
     target: &str,
     name: &str,
     dest: &Path,
+    transfer_id: &str,
+    options: DownloadOptions,
+) -> Result<FolderDownload, String> {
+    let args = download_args(target, dest, options, false);
+    download_with_args(app, cli_path, &args, name, transfer_id).await
+}
+
+/// Download the photos and videos of label `label` (its ID) into a folder
+/// of its name inside `dest`, shown as transfer `transfer_id`, `name`.
+pub async fn download_label(
+    app: &AppHandle,
+    cli_path: &Path,
+    label: &str,
+    name: &str,
+    dest: &Path,
+    transfer_id: &str,
+) -> Result<FolderDownload, String> {
+    let args = download_label_args(label, dest, false);
+    download_with_args(app, cli_path, &args, name, transfer_id).await
+}
+
+async fn download_with_args(
+    app: &AppHandle,
+    cli_path: &Path,
+    args: &[String],
+    name: &str,
     transfer_id: &str,
 ) -> Result<FolderDownload, String> {
     let row = |progress: &Progress, phase: &str, message: String| TransferProgress {
@@ -223,10 +504,9 @@ pub async fn download_folder(
     let mut progress = Progress::default();
     transfer::emit(app, row(&progress, "download", progress.message()));
 
-    let args = download_args(target, dest);
     let (events, mut lines) = tokio::sync::mpsc::unbounded_channel();
     let mut watchdog = Watchdog::new();
-    let exit = cli::run_lines(app, cli_path, &args, events, |_| {
+    let exit = cli::run_lines(app, cli_path, args, events, |_| {
         let mut changed = false;
         while let Ok(line) = lines.try_recv() {
             changed |= progress.take(&line);
@@ -274,12 +554,18 @@ pub async fn download_folder(
         }
     }
 
+    let summary = progress.summary.clone();
     let outcome = FolderDownload {
         files: progress.files_total,
         downloaded: progress.downloaded,
+        updated: progress.updated,
         skipped: progress.skipped,
         joined,
+        deleted: progress.deleted,
+        deleted_folders: progress.deleted_folders,
         failed,
+        delete_withheld: summary.delete_withheld,
+        trash: summary.trash,
     };
     let (phase, message) = if outcome.failed.is_empty() {
         ("done", done_message(&outcome))
@@ -291,14 +577,88 @@ pub async fn download_folder(
 }
 
 fn done_message(outcome: &FolderDownload) -> String {
-    let mut message = format!("{} descargados", outcome.downloaded);
+    let mut parts: Vec<String> = Vec::new();
+    if outcome.downloaded > 0 {
+        parts.push(format!(
+            "{} {}",
+            outcome.downloaded,
+            if outcome.downloaded == 1 {
+                "descargado"
+            } else {
+                "descargados"
+            }
+        ));
+    }
+    if outcome.updated > 0 {
+        parts.push(format!(
+            "{} {}",
+            outcome.updated,
+            if outcome.updated == 1 {
+                "actualizado"
+            } else {
+                "actualizados"
+            }
+        ));
+    }
     if outcome.skipped > 0 {
-        message.push_str(&format!(", {} ya estaban", outcome.skipped));
+        parts.push(format!(
+            "{} ya {}",
+            outcome.skipped,
+            if outcome.skipped == 1 {
+                "estaba"
+            } else {
+                "estaban"
+            }
+        ));
     }
     if outcome.joined > 0 {
-        message.push_str(&format!(", {} unidos de sus partes", outcome.joined));
+        parts.push(format!(
+            "{} {} de sus partes",
+            outcome.joined,
+            if outcome.joined == 1 { "unido" } else { "unidos" }
+        ));
     }
-    message
+    if outcome.deleted > 0 || outcome.deleted_folders > 0 {
+        let mut moved = Vec::new();
+        if outcome.deleted > 0 {
+            moved.push(format!(
+                "{} {}",
+                outcome.deleted,
+                if outcome.deleted == 1 {
+                    "archivo"
+                } else {
+                    "archivos"
+                }
+            ));
+        }
+        if outcome.deleted_folders > 0 {
+            moved.push(format!(
+                "{} {}",
+                outcome.deleted_folders,
+                if outcome.deleted_folders == 1 {
+                    "carpeta"
+                } else {
+                    "carpetas"
+                }
+            ));
+        }
+        let count = outcome.deleted + outcome.deleted_folders;
+        parts.push(format!(
+            "{} {} del disco ({})",
+            count,
+            if count == 1 {
+                "apartado"
+            } else {
+                "apartados"
+            },
+            moved.join(" y ")
+        ));
+    }
+    if parts.is_empty() {
+        "Nada que descargar".into()
+    } else {
+        parts.join(", ")
+    }
 }
 
 /// The first line for the row, the files that failed below (on hover).
@@ -315,6 +675,10 @@ fn failed_message(outcome: &FolderDownload) -> String {
     }
     if outcome.failed.len() > SHOWN {
         message.push_str(&format!("\n…y {} más", outcome.failed.len() - SHOWN));
+    }
+    if !outcome.delete_withheld.is_empty() {
+        message.push('\n');
+        message.push_str(&outcome.delete_withheld.join("\n"));
     }
     message
 }
@@ -532,10 +896,75 @@ mod tests {
     fn follows_download_dir_events() {
         // The folder by its typed ID (CLI 2.5.0), as the queue's job gives it.
         assert_eq!(
-            download_args(&crate::target::folder(2), Path::new("/d/out")),
+            download_args(
+                &crate::target::folder(2),
+                Path::new("/d/out"),
+                DownloadOptions::default(),
+                false,
+            ),
             [
                 "download-dir",
                 "folder:2",
+                "-o",
+                "/d/out",
+                "-j",
+                "2",
+                "--json-lines"
+            ]
+        );
+        // A mirror to disk says so once, and implies `--update` for `--delete`.
+        assert_eq!(
+            download_args(
+                &crate::target::folder(2),
+                Path::new("/d/out"),
+                DownloadOptions {
+                    update: false,
+                    delete: true,
+                },
+                false,
+            ),
+            [
+                "download-dir",
+                "folder:2",
+                "-o",
+                "/d/out",
+                "-j",
+                "2",
+                "--update",
+                "--delete",
+                "--json-lines"
+            ]
+        );
+        // A dry run prints one JSON object.
+        assert_eq!(
+            download_args(
+                &crate::target::folder(2),
+                Path::new("/d/out"),
+                DownloadOptions {
+                    update: true,
+                    delete: false,
+                },
+                true,
+            ),
+            [
+                "download-dir",
+                "folder:2",
+                "-o",
+                "/d/out",
+                "-j",
+                "2",
+                "--update",
+                "--dry-run",
+                "--json"
+            ]
+        );
+        // A label: `--label` takes its ID, no target.
+        assert_eq!(
+            download_label_args("205", Path::new("/d/out"), false),
+            [
+                "download-dir",
+                "--label",
+                "205",
                 "-o",
                 "/d/out",
                 "-j",
@@ -549,6 +978,7 @@ mod tests {
         assert_eq!(ended, Ok(()));
         assert_eq!((p.started, p.files_total, p.bytes_total), (true, 3, 6));
         assert_eq!((p.files_done, p.downloaded, p.skipped), (3, 2, 1));
+        assert_eq!((p.updated, p.deleted, p.deleted_folders), (0, 0, 0));
         assert_eq!(p.bytes_done(), 6);
         assert!(p.failed.is_empty() && p.manifests.is_empty());
         assert!(!p.take("→ Downloading /Fotos"));
@@ -634,8 +1064,8 @@ mod tests {
             files: p.files_total,
             downloaded: p.downloaded,
             skipped: p.skipped,
-            joined: 0,
             failed: p.failed.clone(),
+            ..FolderDownload::default()
         };
         assert!(failed_message(&outcome).starts_with("No se pudieron descargar 1 de 3 archivos\n"));
     }
@@ -672,14 +1102,67 @@ mod tests {
 
     #[test]
     fn a_mirror_to_disk_reads_too() {
-        // `--update --delete` (not the app's yet): updated is downloaded,
+        // `--update --delete`: updated counts apart from downloaded, and
         // what goes into the local trash isn't a file of the folder.
         let (p, ended) = run_of(&fixture("download-dir-update-delete.jsonl"), 0);
         assert_eq!(ended, Ok(()));
-        assert_eq!((p.files_done, p.downloaded, p.skipped), (3, 2, 1));
+        assert_eq!(
+            (p.files_done, p.downloaded, p.updated, p.skipped),
+            (3, 1, 1, 1)
+        );
+        assert_eq!((p.deleted, p.deleted_folders), (2, 1));
+        assert_eq!(
+            p.summary.trash.as_deref(),
+            Some("/fixture/local/out/Fotos/.o2cloud-trash/2026-01-01T00-00-00Z")
+        );
         let (p, ended) = run_of(&fixture("download-dir-delete-withheld.jsonl"), 6);
         assert_eq!(ended, Ok(()));
         assert_eq!(p.failed.len(), 1);
+        assert_eq!(p.deleted, 0);
+        assert_eq!(p.summary.delete_withheld.len(), 1);
+        // The dry run plans the same changes, with `trash` null.
+        let (p, ended) = run_of(&fixture("download-dir-update-delete-dry-run.jsonl"), 0);
+        assert_eq!(ended, Ok(()));
+        assert_eq!(
+            (p.downloaded, p.updated, p.skipped, p.deleted, p.deleted_folders),
+            (1, 1, 1, 2, 1)
+        );
+        assert_eq!(p.summary.trash, None);
+    }
+
+    #[test]
+    fn plans_from_the_cli_s_given_items() {
+        // As `plan_run` reads a dry run's one JSON object: the same items
+        // and their summary, with examples of each change and no `trash`.
+        let envelope: cli_schema::Envelope<Item, DownloadSummary> =
+            cli_schema::parse_envelope(
+                r#"{"schema":2,"command":"download-dir","run":"00000000","dry_run":true,"items":[
+                    {"kind":"file","ids":[10],"name":"a.txt","path":"/Fotos/a.txt","folderid":2,"local":"/out/Fotos/a.txt","rel":"Fotos/a.txt","size":3,"action":"updated"},
+                    {"kind":"file","ids":[11],"name":"b.txt","path":"/Fotos/b.txt","folderid":2,"local":"/out/Fotos/b.txt","rel":"Fotos/b.txt","size":2,"action":"skipped","reason":"older"},
+                    {"kind":"file","ids":[12],"name":"c.txt","path":"/Fotos/sub/c.txt","folderid":3,"local":"/out/Fotos/sub/c.txt","rel":"Fotos/sub/c.txt","size":1,"action":"downloaded"},
+                    {"kind":"file","action":"deleted","ids":[],"name":"extra.txt","path":null,"folderid":null,"local":"/out/Fotos/extra.txt","rel":"Fotos/extra.txt","size":1},
+                    {"kind":"folder","action":"deleted","ids":[],"name":"old","path":null,"folderid":null,"local":"/out/Fotos/old","rel":"Fotos/old","size":null}
+                ],"summary":{"files":3,"downloaded":1,"updated":1,"resumed":0,"skipped":1,"failed":0,"bytes":4,"deleted":1,"deleted_folders":1,"delete_failed":0,"delete_withheld":[],"trash":null}}"#,
+            )
+            .unwrap();
+        let plan = DownloadPlan::from_run(envelope.items, envelope.summary);
+        assert_eq!(
+            plan,
+            DownloadPlan {
+                files: 3,
+                download: 1,
+                resume: 0,
+                update: 1,
+                skipped: 1,
+                delete_files: 1,
+                delete_folders: 1,
+                bytes: 4,
+                examples: vec!["Fotos/a.txt".into(), "Fotos/sub/c.txt".into()],
+                delete_examples: vec!["Fotos/extra.txt".into(), "Fotos/old/".into()],
+                failed: Vec::new(),
+                delete_withheld: Vec::new(),
+            }
+        );
     }
 
     fn manifest_for(dir: &Path, name: &str, parts: &[&[u8]]) -> PathBuf {
@@ -922,7 +1405,7 @@ mod tests {
         }
 
         // As the app runs it.
-        let args = download_args(&folder, &out);
+        let args = download_args(&folder, &out, DownloadOptions::default(), false);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let download = || {
             let (code, stdout, stderr) = run(&args, &small_parts);

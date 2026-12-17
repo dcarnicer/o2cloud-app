@@ -154,7 +154,13 @@
               <button type="button" data-grouping="days" aria-pressed="false">Días</button>
             </div>
             <p id="viewbar-text" class="viewbar-text"></p>
+            <button id="search-filters-btn" class="secondary-btn hidden" type="button" title="Filtrar esta búsqueda por nombre, tipo, tamaño, fechas o carpeta">
+              <span data-icon="sliders-horizontal"></span>Filtros…
+            </button>
             <div class="spacer"></div>
+            <button id="download-label-btn" class="secondary-btn hidden" type="button" title="Descargar todas las fotos y vídeos de este grupo">
+              <span data-icon="download"></span>Descargar todo…
+            </button>
             <button id="slideshow-btn" class="secondary-btn hidden" type="button" title="Pase de fotos con música">
               <span data-icon="images"></span>Ver como pase
             </button>
@@ -220,6 +226,13 @@
                 </div>
                 <ul id="home-kinds" class="home-list"></ul>
                 <p id="home-kinds-empty" class="home-empty hidden"></p>
+              </section>
+              <section class="home-panel" aria-labelledby="home-sizes-title">
+                <div class="home-panel-head">
+                  <h2 id="home-sizes-title" class="home-panel-title">Carpetas por tamaño</h2>
+                </div>
+                <ul id="home-sizes" class="home-list"></ul>
+                <p id="home-sizes-empty" class="home-empty hidden"></p>
               </section>
             </div>
           </section>
@@ -509,6 +522,105 @@
           <button id="move-ok" type="button" class="primary-btn">Mover aquí</button>
         </div>
       </div>
+    </div>
+
+    <!-- Search filters: what the CLI's `find` takes besides the text. Each
+         filter is optional; with text empty, a filter alone searches. -->
+    <div id="search-filters-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="search-filters-title" aria-describedby="search-filters-what">
+      <form id="search-filters-form" class="modal-card wide">
+        <h2 id="search-filters-title">Filtros de búsqueda</h2>
+        <p id="search-filters-what" class="muted"></p>
+        <div class="filter-grid">
+          <label class="filter-field filter-field--wide">
+            <span>Nombre contiene</span>
+            <input id="search-filter-query" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="factura" data-initial-focus />
+          </label>
+          <label class="filter-field">
+            <span>Patrón (con * y ?)</span>
+            <input id="search-filter-name" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="IMG_*.heic" />
+          </label>
+          <label class="filter-field">
+            <span>Tipo</span>
+            <select id="search-filter-type" class="text-input">
+              <option value="">Todos</option>
+              <option value="folder">Carpetas</option>
+              <option value="photo">Fotos</option>
+              <option value="video">Vídeos</option>
+              <option value="music">Música</option>
+              <option value="document">Documentos</option>
+            </select>
+          </label>
+          <label class="filter-field">
+            <span>Tamaño mínimo</span>
+            <input id="search-filter-min-size" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="500K" />
+          </label>
+          <label class="filter-field">
+            <span>Tamaño máximo</span>
+            <input id="search-filter-max-size" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="10M" />
+          </label>
+          <label class="filter-field">
+            <span>Fecha desde</span>
+            <input id="search-filter-after" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="2024 o 2024-05" />
+          </label>
+          <label class="filter-field">
+            <span>Fecha hasta</span>
+            <input id="search-filter-before" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="2024-12-31" />
+          </label>
+          <label class="filter-field">
+            <span>Añadido desde</span>
+            <input id="search-filter-added-after" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="2026-01-01" />
+          </label>
+          <label class="filter-field">
+            <span>Añadido hasta</span>
+            <input id="search-filter-added-before" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="2026-12-31" />
+          </label>
+          <label class="filter-field">
+            <span>Dentro de (ruta o ID)</span>
+            <input id="search-filter-within" class="text-input" type="text" autocomplete="off" spellcheck="false" placeholder="/Fotos" />
+          </label>
+        </div>
+        <p class="help">Los tamaños llevan K, M, G o T (por ejemplo 500K o 1.5G); las fechas, año, año-mes o año-mes-día.</p>
+        <div id="search-filters-error" class="login-status error" role="alert"></div>
+        <div class="modal-actions">
+          <button id="search-filters-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="search-filters-ok" type="submit" class="primary-btn">Aplicar filtros</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Download options and the dry run's «what would be downloaded»:
+         folder mirror (`--update`/`--delete`) or a label, and a preview
+         before a big folder. -->
+    <div id="download-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="download-title" aria-describedby="download-what">
+      <form id="download-form" class="modal-card wide">
+        <h2 id="download-title">Descargar carpetas</h2>
+        <p id="download-what" class="muted"></p>
+        <fieldset id="download-modes" class="download-modes">
+          <legend>Qué hacer con lo que ya está en el disco</legend>
+          <label class="download-mode">
+            <input type="radio" name="download-mode" value="missing" checked />
+            <span><strong>Solo lo que falta</strong><br />Los archivos que ya están en el disco no se tocan.</span>
+          </label>
+          <label class="download-mode">
+            <input type="radio" name="download-mode" value="update" />
+            <span><strong>Actualizar lo que ha cambiado en O2</strong><br />Sustituye la copia local de otro tamaño o más antigua que la de la nube; lo sustituido se guarda aparte.</span>
+          </label>
+          <label class="download-mode">
+            <input type="radio" name="download-mode" value="mirror" />
+            <span><strong>Espejo: actualizar y quitar lo que ya no está</strong><br />Además, lo que el disco tiene y O2 ya no está se mueve a <code>.o2cloud-trash</code> dentro de la carpeta.</span>
+          </label>
+        </fieldset>
+        <label class="checkbox-field download-preview-row">
+          <input id="download-preview" type="checkbox" checked />
+          <span>Ver antes qué se descargaría (no cambia nada)</span>
+        </label>
+        <div id="download-plan" class="download-plan hidden" role="status" aria-live="polite"></div>
+        <div id="download-error" class="login-status error" role="alert"></div>
+        <div class="modal-actions">
+          <button id="download-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="download-submit" type="submit" class="primary-btn">Elegir carpeta…</button>
+        </div>
+      </form>
     </div>
 
     <!-- «Es la misma persona que…» and «Es otra persona…»: a person to pick

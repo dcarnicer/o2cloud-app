@@ -50,6 +50,9 @@
       // Carpetas (por su ruta) con un listado guardado de antes: pedidas por
       // su ruta y sin `fresh`, sus carpetas, ninguno de sus archivos y `stale`.
       staleListings: [],
+      // Lo que contesta el selector nativo de carpetas (`plugin:dialog|open`):
+      // una ruta, o null como «Cancelar».
+      openPath: null,
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -564,6 +567,39 @@
     return { used: folders.size + trashed, max: 10_000, account: folders.size, trash: trashed, at_least: trashed > 0 };
   }
 
+  /** Una carpeta con todo lo que tiene dentro: su tamaño, archivos y subcarpetas. */
+  function folderStats(entry) {
+    let size = filesOf(entry).reduce((sum, f) => sum + f.size, 0);
+    let filesCount = filesOf(entry).length;
+    let subfolders = 0;
+    for (const id of entry.folders) {
+      const child = folders.get(id);
+      if (!child) continue;
+      const stats = folderStats(child);
+      size += stats.size;
+      filesCount += stats.files;
+      subfolders += 1 + stats.folders;
+    }
+    return { size, files: filesCount, folders: subfolders };
+  }
+
+  /** `du -d 1` de la raíz, como `home_du` (home.rs): sus carpetas de primer nivel. */
+  function homeDu() {
+    if (C.homeDu !== undefined) return C.homeDu;
+    if (C.emptyAccount) return { path: "/", bytes: 0, files: 0, folders: 0, rows: [] };
+    const rows = F.root.folders
+      .map((id) => folders.get(id))
+      .filter(Boolean)
+      .map((entry) => {
+        const stats = folderStats(entry);
+        return { id: entry.id, name: entry.name, path: entry.path, folderid: F.root.id, size: stats.size, files: stats.files, folders: stats.folders, depth: 1 };
+      })
+      .sort((a, b) => b.size - a.size || a.name.localeCompare(b.name, "es"));
+    const bytes = rows.reduce((sum, row) => sum + row.size, 0) + F.root.files.reduce((sum, f) => sum + f.size, 0);
+    const filesCount = rows.reduce((sum, row) => sum + row.files, 0) + F.root.files.length;
+    return { path: "/", bytes, files: filesCount, folders: rows.length, rows };
+  }
+
   function listDir({ folderId, path, virtualPath, fresh }) {
     const v = virtualPath ?? null;
     if (v?.startsWith("labels:")) {
@@ -636,22 +672,84 @@
 
   const normalize = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
-  function searchAccount({ query }) {
-    const needle = normalize(String(query).trim());
-    if (needle.length < 2) throw "Escribe al menos 2 letras para buscar en toda la cuenta.";
+  /** `find` con sus filtros, como `search_account`: texto y opciones. */
+  function searchAccount({ filters }) {
+    const f = filters ?? {};
+    const needle = normalize(String(f.query ?? "").trim());
+    const pattern = String(f.name ?? "").trim();
+    const patternRe = pattern
+      ? new RegExp(
+          `^${normalize(pattern)
+            .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            .replace(/\*/g, ".*")
+            .replace(/\?/g, ".")}$`,
+        )
+      : null;
+    const sizeOf = (text) => {
+      const match = /^(\d+(?:\.\d+)?)\s*([kmgt]?)i?b?$/i.exec(String(text ?? "").trim());
+      if (!match) return null;
+      const factor = { "": 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3, t: 1024 ** 4 }[match[2].toLowerCase()];
+      return Number(match[1]) * factor;
+    };
+    const minSize = sizeOf(f.min_size);
+    const maxSize = sizeOf(f.max_size);
+    const types = [...(f.types ?? [])];
+    const kindOf = (name) => {
+      if (PHOTO_KIND.test(name)) return "photo";
+      if (VIDEO_KIND.test(name)) return "video";
+      if (MUSIC_KIND.test(name)) return "music";
+      return "document";
+    };
+    const orderOf = (value) => (value == null ? null : String(value).slice(0, 10));
+    const within = String(f.within ?? "").trim();
+    const withinPath = within && !/^\d+$/.test(within) ? within.replace(/\/+$/, "") || "/" : null;
+    const nameOk = (name) => {
+      const norm = normalize(name);
+      return (!needle || norm.includes(needle)) && (!patternRe || patternRe.test(norm));
+    };
+    const fileOk = (file) => {
+      const kind = kindOf(file.name);
+      if (types.length && !types.includes(kind)) return false;
+      if (minSize != null && file.size < minSize) return false;
+      if (maxSize != null && file.size > maxSize) return false;
+      if (f.after && orderOf(file.date) && orderOf(file.date) < f.after) return false;
+      if (f.before && orderOf(file.date) && orderOf(file.date) > f.before) return false;
+      if (f.added_after && orderOf(file.added) && orderOf(file.added) < f.added_after) return false;
+      if (f.added_before && orderOf(file.added) && orderOf(file.added) > f.added_before) return false;
+      return true;
+    };
     const found = { folders: [], files: [], truncated: false };
-    for (const entry of folders.values()) {
-      if (normalize(entry.name).includes(needle)) found.folders.push({ id: entry.id, name: entry.name, path: entry.path });
+    const includeFolders = types.length === 0 || types.includes("folder");
+    const filesOnly =
+      types.length > 0 && !types.includes("folder") ||
+      minSize != null || maxSize != null || !!f.after || !!f.before || !!f.added_after || !!f.added_before;
+    if (includeFolders && !filesOnly) {
+      for (const entry of folders.values()) {
+        if (entry.path === "/") continue;
+        if (withinPath && !(entry.path === withinPath || entry.path.startsWith(`${withinPath}/`))) continue;
+        if (nameOk(entry.name)) found.folders.push({ id: entry.id, name: entry.name, path: entry.path });
+      }
     }
     found.folders.sort((a, b) => a.path.toLowerCase().localeCompare(b.path.toLowerCase()));
     const byFolder = new Map();
     for (const { file, folderPath } of files.values()) {
-      if (!normalize(file.name).includes(needle)) continue;
+      if (withinPath && !(folderPath === withinPath || folderPath.startsWith(`${withinPath}/`))) continue;
+      if (!nameOk(file.name) || !fileOk(file)) continue;
       const list = byFolder.get(folderPath) ?? [];
       byFolder.set(folderPath, list);
       list.push({ ...file, folder_path: folderPath });
     }
-    for (const key of [...byFolder.keys()].sort()) found.files.push(...byFolder.get(key));
+    found.files = [...byFolder.keys()].sort().flatMap((key) => byFolder.get(key));
+    const sortKey = f.sort || "name";
+    const sign = f.reverse ? -1 : 1;
+    const cmp = (a, b) => {
+      if (sortKey === "size") return sign * (a.size - b.size);
+      if (sortKey === "date") return sign * String(a.date ?? "").localeCompare(String(b.date ?? ""));
+      if (sortKey === "added") return sign * String(a.added ?? "").localeCompare(String(b.added ?? ""));
+      return sign * fold(a.name).localeCompare(fold(b.name));
+    };
+    if (!filesOnly) found.folders.sort((a, b) => sign * fold(a.name).localeCompare(fold(b.name)));
+    found.files.sort(cmp);
     return found;
   }
 
@@ -889,7 +987,7 @@
     },
     "plugin:dialog|open": (args) => {
       dialogs.push({ open: args.options });
-      return null;
+      return C.openPath ?? null;
     },
     "plugin:dialog|save": (args) => {
       dialogs.push({ save: args.options });
@@ -955,7 +1053,30 @@
     list_dir: listDir,
     home_overview: homeOverview,
     home_folders: homeFolders,
+    home_du: homeDu,
     search_account: searchAccount,
+    download_plan: ({ folderId, labelId, dest, update, delete: remove }) => {
+      if (C.downloadPlan !== undefined) return C.downloadPlan;
+      const folder = folderId != null ? folders.get(Number(folderId)) : null;
+      const list = folder ? filesOf(folder) : labelFiles(String(labelId ?? ""));
+      const examples = list.slice(0, 3).map((f) => (folder ? `${folder.name}/${f.name}` : f.name));
+      const download = Math.min(list.length, 3);
+      const skipped = Math.max(0, list.length - download);
+      return {
+        files: list.length,
+        download,
+        resume: 0,
+        update: update ? 1 : 0,
+        skipped: update ? Math.max(0, skipped - 1) : skipped,
+        delete_files: remove ? 1 : 0,
+        delete_folders: 0,
+        bytes: list.slice(0, download).reduce((sum, f) => sum + f.size, 0),
+        examples,
+        delete_examples: remove ? [folder ? `${folder.name}/viejo.txt` : ""] .filter(Boolean) : [],
+        failed: [],
+        delete_withheld: [],
+      };
+    },
     file_thumbnails: fileThumbnails,
     label_slides: ({ id }) =>
       labelFiles(String(id))

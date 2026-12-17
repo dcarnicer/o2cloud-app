@@ -103,9 +103,11 @@ design; each of those commits credits him.
 - **Inicio** (1.2) shows the account at a glance: the space used; the folders
   counted against O2's 10,000 limit (`du`; the trash's count until it is
   emptied, and the bar turns amber from 90 %); the trash; the 8 files added
-  last, with «Ver todos»; and what takes the space by kind (photos, videos,
-  music, documents). Each card opens what it describes, and grey shapes stand
-  in while each part loads. The app opens on it.
+  last, with «Ver todos»; what takes the space by kind (photos, videos,
+  music, documents); and what each top-level folder holds, biggest first
+  (`du -d 1`, each with its files and subfolders, opening the folder). Each
+  card opens what it describes, and grey shapes stand in while each part
+  loads. The app opens on it.
 - **Recientes** (1.2) lists the 300 files added last, wherever they are,
   newest first, with their «Ubicación». It reads the same listing as Cámara, so
   it asks the CLI for nothing more. «Mostrar en su carpeta» opens a file's
@@ -120,6 +122,14 @@ design; each of those commits credits him.
   `download-dir`, as a folder of its name: files already there with the same
   size are skipped, a cut download carries on, and files the app once uploaded
   in `.o2part` parts are joined and checked against their SHA-256 afterwards.
+  The download dialog also offers replacing changed files (`--update`) and
+  mirroring the folder into the cloud (`--update --delete`, moving local
+  extras to `.o2cloud-trash` inside it), and «Ver antes qué se descargaría»
+  runs `--dry-run` first, showing what would be downloaded, updated and moved
+  aside before anything changes.
+- **A moment, place, person or album downloads whole** from its view with
+  «Descargar todo…» (`download-dir --label <id>`), into a folder named after
+  the label.
 - Downloads go to `<name>.o2download` and are renamed into place only when
   complete. Files in the app's old `.o2part` parts are checked part by part
   and as a whole; files the CLI split are joined by the CLI and checked
@@ -139,9 +149,10 @@ design; each of those commits credits him.
   all its parts) and «Mover a…» (pick the folder from O2's tree; a folder
   can't go inside itself), through the CLI's `rename` and `mv`, from the
   selection bar or the row's menu. Files in the app's old `.o2part` format
-  can't be renamed. «Copiar a…» copies files (not folders) into another folder
-  on O2's side, with nothing downloaded (`cp`; a file in parts is copied with
-  all its parts); into its own folder, the copy is named «nombre (copia)».
+  can't be renamed. «Copiar a…» copies files and folders into another folder
+  on O2's side, with nothing downloaded (`cp`; `cp -r` for a folder, with
+  nothing in the copy created inside itself); a file in parts is copied with
+  all its parts. Into its own folder, the copy is named «nombre (copia)».
 - **Moving big folders:** O2 won't move a folder with more than 1,000 items at
   once (`FOL-1036`; `quota --json` gives the account's limits). Since 1.0
   «Mover a…» then moves it in parts on its own, as a job in Actividad that
@@ -152,8 +163,12 @@ design; each of those commits credits him.
 - **Search the whole account:** Enter in the search box looks up names in the
   whole account with the CLI's `find`. The results show where each file and
   folder is and work like any folder view (open, preview, download, rename,
-  move, share, trash). Typing without Enter filters the folder shown; the box
-  says where it looks, and offers «Buscar … en todo O2 Cloud ↵».
+  move, share, trash). «Filtros…» narrows the search with `find`'s filters:
+  a `*`/`?` name pattern, kind (folders, photos, videos, music, documents),
+  minimum and maximum size, taken/created and added dates, and a folder to
+  search under; a filter alone searches even without text. Typing without
+  Enter filters the folder shown; the box says where it looks, and offers
+  «Buscar … en todo O2 Cloud ↵».
 - **Papelera** is a view (until 0.5.x, a dialog). It lists O2's trash: what
   each item is, its size, when it was deleted and when O2 deletes it for good,
   and restores or deletes for good what is ticked, or empties it, through the

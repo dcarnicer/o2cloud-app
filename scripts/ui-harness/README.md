@@ -162,6 +162,9 @@ Lo que un escenario puede configurar (`config`):
 | _(personas)_ | `rename_person`, `merge_people`, `remove_from_person`, `move_to_person` y `set_person_cover` cambian las personas de la cuenta sintética como O2, y cada llamada queda en `__harness.calls` (los escenarios comprueban que se envía una sola vez). |
 | `staleListings` | `[ruta…]`: carpetas con un listado guardado de antes. `list_dir` por su ruta y sin `fresh` da sus carpetas, ninguno de sus archivos y `stale` (lo que encontró «Mostrar en su carpeta» el 10 dic 2026); con `fresh`, el listado entero. |
 | `moveItems` | `{ ruta: n }`: los elementos que tiene esa carpeta al moverla. `move_entries` deja la de más de 1.000 a un trabajo `move_folder` de la cola (en curso), como el backend cuando O2 contesta FOL-1036, y la nombra en `in_parts`; las demás se mueven sin más. |
+| `openPath` | Ruta que contesta el selector nativo de carpetas (`plugin:dialog\|open`): p. ej. `/Users/usuario/Downloads` para los escenarios de descarga; sin ella, «Cancelar». |
+| `homeDu` | Lo que devuelve `home_du` (`du -d 1`): por defecto, las carpetas de primer nivel de la cuenta sintética con su tamaño, archivos y subcarpetas. |
+| `downloadPlan` | Lo que devuelve `download_plan` (el `--dry-run`): por defecto, un plan de ejemplo con lo que descargaría, actualizaría y apartaría la carpeta o etiqueta elegida. |
 
 Y lo que deja en `window.__harness` para el guion:
 

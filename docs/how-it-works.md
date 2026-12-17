@@ -291,8 +291,9 @@ count, a cloud-to-disk mirror (`download-dir --update --delete`) and
 `--profile`; 2.1 edits people and albums (`labels rename`, `merge`, `add`,
 `remove`, `cover`); 2.2 lists and removes links to single files (`shares`,
 `unshare`). Since 1.2 the app uses `du` (Inicio), the people changes
-(Personas) and the links to files («Enlaces compartidos»); the filters, the
-mirror and `--profile` are not offered (see the [ROADMAP](../ROADMAP.md)).
+(Personas) and the links to files («Enlaces compartidos»); the filters of
+`find`, the folder mirror and `cp -r` are offered too, while `--profile` is
+not (see the [ROADMAP](../ROADMAP.md)).
 2.3 adds Movistar Cloud (`--service`, `service` in
 `status` and `login`, the `services` feature) and `faces`, which the app does
 use ([O2 Cloud and Movistar Cloud](#o2-cloud-and-movistar-cloud),
@@ -438,9 +439,9 @@ first (`-y` without a terminal).
   no longer aborts on macOS when it loses focus; the app logs in from its own
   window anyway. Nothing else the app reads changed.
 - **2.7.0**: `cp -r` copies a folder with everything in it, on the server
-  (the folders a level at a time, then the files, `-j` at a time). The app
-  doesn't use it yet: «Copiar a…» still copies files only. Nothing the app
-  reads changed.
+  (the folders a level at a time, then the files, `-j` at a time), which
+  «Copiar a…» uses for folders too. It also adds `download-dir --label` for
+  labels; nothing else the app reads changed.
 
 Before 2.0, in the order the app came to rely on them:
 

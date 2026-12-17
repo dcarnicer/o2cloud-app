@@ -123,6 +123,100 @@ pub struct FolderLimit {
 pub struct DuSummary {
     #[serde(default)]
     pub folder_limit: Option<FolderLimit>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub files: u64,
+    #[serde(default)]
+    pub folders: u64,
+}
+
+/// A folder as `du --json` lists it (`items`): how much it holds under it.
+#[derive(Deserialize, Debug, Default)]
+pub struct DuItem {
+    #[serde(default)]
+    pub kind: Option<crate::cli_schema::Kind>,
+    #[serde(default, deserialize_with = "crate::types::null_as_default")]
+    pub ids: Vec<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub folderid: Option<u64>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub files: Option<u64>,
+    #[serde(default)]
+    pub folders: Option<u64>,
+    #[serde(default)]
+    pub depth: Option<u64>,
+}
+
+/// A folder of `du`'s breakdown, for Inicio's «Carpetas por tamaño».
+#[derive(Serialize, Debug, PartialEq)]
+pub struct FolderSize {
+    pub id: u64,
+    pub name: String,
+    pub path: String,
+    pub folderid: Option<u64>,
+    pub size: u64,
+    pub files: u64,
+    /// Folders under it, itself left out.
+    pub folders: u64,
+    pub depth: u64,
+}
+
+/// The account (or a folder) as `du` sums it up, with the folders shown.
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct FolderUsage {
+    pub path: String,
+    pub bytes: u64,
+    pub files: u64,
+    pub folders: u64,
+    pub rows: Vec<FolderSize>,
+}
+
+/// `FolderUsage` from `du`'s items and summary. Rows of hidden folders are
+/// left out, as the listing hides them, and the rest stay biggest first.
+pub fn folder_usage(items: Vec<DuItem>, summary: DuSummary) -> FolderUsage {
+    let mut rows: Vec<FolderSize> = items
+        .into_iter()
+        .filter(|item| item.kind == Some(crate::cli_schema::Kind::Folder))
+        .filter_map(|item| {
+            let path = item.path.unwrap_or_default();
+            let hidden = path.split('/').skip(1).any(|part| part.starts_with('.'));
+            if hidden {
+                return None;
+            }
+            Some(FolderSize {
+                id: *item.ids.first()?,
+                name: item.name.unwrap_or_default(),
+                path,
+                folderid: item.folderid,
+                size: item.size.unwrap_or(0),
+                files: item.files.unwrap_or(0),
+                folders: item.folders.unwrap_or(0),
+                depth: item.depth.unwrap_or(1),
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| {
+        b.size
+            .cmp(&a.size)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    let listed_bytes: u64 = rows.iter().map(|row| row.size).sum();
+    FolderUsage {
+        path: summary.path.unwrap_or_else(|| "/".into()),
+        bytes: summary.bytes.max(listed_bytes),
+        files: summary.files,
+        folders: summary.folders,
+        rows,
+    }
 }
 
 #[cfg(test)]
@@ -244,5 +338,67 @@ mod tests {
         assert_eq!(unlisted.folder_limit.unwrap().trash, None);
         let none: DuSummary = serde_json::from_str("{}").unwrap();
         assert!(none.folder_limit.is_none());
+    }
+
+    #[test]
+    fn reads_each_folders_weight_as_du_lists_it() {
+        let stdout = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli2/du.json"),
+        )
+        .unwrap();
+        let du: crate::cli_schema::Envelope<DuItem, DuSummary> =
+            crate::cli_schema::parse_envelope(&stdout).unwrap();
+        let usage = folder_usage(du.items, du.summary);
+        assert_eq!(usage.path, "/");
+        assert_eq!((usage.bytes, usage.files, usage.folders), (4_999_619_872, 13, 6));
+        // The internal hidden folder is left out, as the listing leaves it
+        // out; the rest biggest first, with their files and subfolders.
+        assert_eq!(
+            usage.rows,
+            [
+                FolderSize {
+                    id: 2,
+                    name: "Fotos".into(),
+                    path: "/Fotos".into(),
+                    folderid: Some(1),
+                    size: 4_986_236_800,
+                    files: 6,
+                    folders: 1,
+                    depth: 1,
+                },
+                FolderSize {
+                    id: 4,
+                    name: "Música".into(),
+                    path: "/Música".into(),
+                    folderid: Some(1),
+                    size: 10_100_000,
+                    files: 3,
+                    folders: 0,
+                    depth: 1,
+                },
+                FolderSize {
+                    id: 5,
+                    name: "Documentos".into(),
+                    path: "/Documentos".into(),
+                    folderid: Some(1),
+                    size: 180_000,
+                    files: 1,
+                    folders: 0,
+                    depth: 1,
+                },
+            ]
+        );
+        // One folder, two levels, as `du /Fotos -d 2`.
+        let stdout = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/cli2/du-folder.json"),
+        )
+        .unwrap();
+        let du: crate::cli_schema::Envelope<DuItem, DuSummary> =
+            crate::cli_schema::parse_envelope(&stdout).unwrap();
+        let usage = folder_usage(du.items, du.summary);
+        assert_eq!(usage.path, "/Fotos");
+        assert_eq!(usage.rows.len(), 1);
+        assert_eq!(usage.rows[0].path, "/Fotos/2024");
     }
 }

@@ -3234,6 +3234,116 @@ export const scenarios = [
       if (shown.join("|") !== uploads.join("|")) throw new Error(`«Subir» en Inicio: ${shown.join(", ")}`);
     },
   },
+  {
+    name: "copiar-carpeta",
+    title: "«Copiar a…» de una carpeta: `cp -r` en O2; en su propia carpeta se llamará «Viajes (copia)»",
+    how: "«O2 Cloud» → clic derecho en «Viajes» → «Copiar a…». Luego «Copiar a O2 Cloud».",
+    async run(h) {
+      await h.ready();
+      await contextMenu(h, "Viajes");
+      await menuItem(h, "Copiar a…");
+      await h.page.waitForSelector("#move-modal:not(.hidden)");
+      await h.page.waitForFunction(() => document.querySelector("#move-ok")?.textContent.includes("O2 Cloud"));
+      await h.settle(200);
+      if (await h.page.locator("#move-ok").isDisabled()) throw new Error("«Copiar» a la raíz (su propia carpeta) debía poder pulsarse");
+      await h.shot();
+      await h.axe("#move-modal");
+      await h.page.click("#move-ok");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "copy_entries"));
+      const copied = await h.page.evaluate(() =>
+        window.__harness.calls.find((call) => call.cmd === "copy_entries").args.entries,
+      );
+      const folder = copied?.[0];
+      if (!folder?.folder || !folder.same_folder || folder.id !== folderAt("/Viajes").id) {
+        throw new Error(`«Copiar a…» debía copiar la carpeta como «(copia)»: ${JSON.stringify(copied)}`);
+      }
+    },
+  },
+  {
+    name: "buscar-con-filtros",
+    title: "Búsqueda en toda la cuenta con filtros de `find`: tipo, tamaño y fechas en un diálogo",
+    how: "Arranque → buscar «IMG» con Intro → «Filtros…» → tipo «Fotos», tamaño mínimo «1M» → «Aplicar filtros».",
+    async run(h) {
+      await h.ready();
+      await search(h, "IMG");
+      await h.listed();
+      await h.page.waitForSelector("#search-filters-btn:not(.hidden)");
+      await h.page.click("#search-filters-btn");
+      await h.page.waitForSelector("#search-filters-modal:not(.hidden)");
+      await h.page.selectOption("#search-filter-type", "photo");
+      await h.page.fill("#search-filter-min-size", "1M");
+      await h.settle(150);
+      await h.shot("modal");
+      await h.axe("#search-filters-modal");
+      await h.page.click("#search-filters-ok");
+      await h.listed();
+      const asked = await h.page.evaluate(() => {
+        const calls = window.__harness.calls.filter((call) => call.cmd === "search_account");
+        return calls.at(-1)?.args?.filters;
+      });
+      if (asked?.types?.[0] !== "photo" || asked?.min_size !== "1M") {
+        throw new Error(`La búsqueda no llevaba los filtros: ${JSON.stringify(asked)}`);
+      }
+      await h.shot();
+    },
+  },
+  {
+    name: "descargar-espejo",
+    title: "Descargar una carpeta como espejo de O2: `--update --delete`, con la vista previa de `--dry-run`",
+    how: "«O2 Cloud» → «Viajes» → «Descargar» → «Espejo: actualizar y quitar lo que ya no está» → «Elegir carpeta…» → «Descargar».",
+    config: { openPath: "/Users/usuario/Downloads" },
+    async run(h) {
+      await h.ready();
+      await h.row("Viajes").click();
+      await h.page.click("#selection-download");
+      await h.page.waitForSelector("#download-modal:not(.hidden)");
+      await h.page.check('input[name="download-mode"][value="mirror"]');
+      await h.settle(150);
+      await h.shot();
+      await h.axe("#download-modal");
+      await h.page.click("#download-submit");
+      await h.page.waitForSelector("#download-plan:not(.hidden)");
+      await h.settle(200);
+      const plan = await h.page.locator("#download-plan").innerText();
+      if (!/Se descargarán/.test(plan) || !/\.o2cloud-trash/.test(plan)) {
+        throw new Error(`La vista previa no dice qué se descargaría y qué se apartaría: ${plan}`);
+      }
+      await h.shot("vista-previa");
+      await h.page.click("#download-submit");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "queue_add"));
+      const job = await h.page.evaluate(() => window.__harness.calls.find((call) => call.cmd === "queue_add").args.jobs[0]);
+      if (job?.spec?.kind !== "download_folder" || !job.spec.update || !job.spec.delete) {
+        throw new Error(`El trabajo no es un espejo: ${JSON.stringify(job)}`);
+      }
+    },
+  },
+  {
+    name: "descargar-grupo",
+    title: "Descargar todo un grupo de O2 (un momento, lugar, persona o álbum) con `download-dir --label`",
+    how: "«Momentos» → «Lisboa» → «Descargar todo…» → «Elegir carpeta…» → «Descargar».",
+    config: { openPath: "/Users/usuario/Downloads" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Momentos", "photos");
+      await h.page.locator("#cards .card", { hasText: "Lisboa" }).first().click();
+      await h.listed();
+      await h.page.click("#download-label-btn");
+      await h.page.waitForSelector("#download-modal:not(.hidden)");
+      await h.settle(150);
+      await h.shot();
+      await h.axe("#download-modal");
+      await h.page.click("#download-submit");
+      await h.page.waitForSelector("#download-plan:not(.hidden)");
+      await h.settle(200);
+      await h.shot("vista-previa");
+      await h.page.click("#download-submit");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "queue_add"));
+      const job = await h.page.evaluate(() => window.__harness.calls.find((call) => call.cmd === "queue_add").args.jobs[0]);
+      if (job?.spec?.kind !== "download_label" || job.spec.label !== String(FIXTURE.labels.moments.find((m) => m.name === "Lisboa").id)) {
+        throw new Error(`El trabajo no descarga la etiqueta: ${JSON.stringify(job)}`);
+      }
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

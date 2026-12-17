@@ -195,7 +195,25 @@ pub enum JobSpec {
     /// A file.
     Download { args: DownloadArgs },
     /// A folder with everything in it, into the local folder `dest`.
-    DownloadFolder { id: u64, name: String, dest: String },
+    /// `update` replaces changed files, and `delete` (with `update`) moves
+    /// aside local extras so the folder mirrors the cloud.
+    DownloadFolder {
+        id: u64,
+        name: String,
+        dest: String,
+        #[serde(default)]
+        update: bool,
+        #[serde(default)]
+        delete: bool,
+    },
+    /// The photos and videos of a label (a moment, place, person or
+    /// album), into a folder of its name inside `dest`.
+    DownloadLabel {
+        /// The label's ID, as `labels --json` gives it.
+        label: String,
+        name: String,
+        dest: String,
+    },
     /// A folder O2 won't move whole (FOL-1036), moved into `to_id` in parts
     /// (`move_parts`): its ID, name and path when the move was asked for,
     /// and the destination's ID (`None`: the root) and path.
@@ -212,7 +230,9 @@ impl JobSpec {
     pub fn lane(&self) -> Lane {
         match self {
             JobSpec::UploadPath { .. } | JobSpec::UploadPhoto { .. } => Lane::Upload,
-            JobSpec::Download { .. } | JobSpec::DownloadFolder { .. } => Lane::Download,
+            JobSpec::Download { .. }
+            | JobSpec::DownloadFolder { .. }
+            | JobSpec::DownloadLabel { .. } => Lane::Download,
             JobSpec::MoveFolder { .. } => Lane::Move,
         }
     }
@@ -1499,6 +1519,8 @@ mod tests {
                 id: 1,
                 name: id.into(),
                 dest: "/tmp".into(),
+                update: false,
+                delete: false,
             },
             ..upload(id, "/x")
         }
@@ -1526,6 +1548,46 @@ mod tests {
         .unwrap();
         assert!(matches!(plain, JobSpec::UploadPath { sync: None, .. }));
         assert!(!serde_json::to_string(&plain).unwrap().contains("sync"));
+    }
+
+    #[test]
+    fn a_download_is_a_folder_mirror_or_a_label() {
+        // A folder download from before mirrors has neither flag: it only
+        // skips what is there, as before.
+        let old: JobSpec = serde_json::from_str(
+            r#"{"kind":"download_folder","id":15,"name":"Viaje","dest":"/tmp"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            old,
+            JobSpec::DownloadFolder {
+                update: false,
+                delete: false,
+                ..
+            }
+        ));
+        assert_eq!(old.lane(), Lane::Download);
+        let mirror: JobSpec = serde_json::from_str(
+            r#"{"kind":"download_folder","id":15,"name":"Viaje","dest":"/tmp","update":true,"delete":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            mirror,
+            JobSpec::DownloadFolder {
+                update: true,
+                delete: true,
+                ..
+            }
+        ));
+        let label: JobSpec = serde_json::from_str(
+            r#"{"kind":"download_label","label":"205","name":"Lisboa","dest":"/tmp"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            label,
+            JobSpec::DownloadLabel { ref label, .. } if label == "205"
+        ));
+        assert_eq!(label.lane(), Lane::Download);
     }
 
     #[test]
