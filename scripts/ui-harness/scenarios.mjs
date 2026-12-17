@@ -3880,6 +3880,34 @@ export const scenarios = [
       if (asked.join() !== "true,false") throw new Error(`Al volver a Cámara no se debía pedir más: ${asked.join()}`);
     },
   },
+  {
+    name: "musica-artistas",
+    title: "Biblioteca › Música: artistas con su portada, canciones y álbumes (y «Sin artista» al final)",
+    how: "Música → «Artistas».",
+    caveat: "Las portadas de O2 son las de sus álbumes; las demás, la que hace la app con el nombre del artista.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click('#music-toggle button[data-view="artists"]');
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
+  {
+    name: "musica-generos",
+    title: "Biblioteca › Música: géneros con su portada, canciones y artistas (y «Sin género» al final)",
+    how: "Música → «Géneros».",
+    caveat: "Las portadas de O2 son las de sus canciones; las demás, la que hace la app con el nombre del género.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click('#music-toggle button[data-view="genres"]');
+      await h.settle();
+      await h.shot();
+      await h.axe();
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

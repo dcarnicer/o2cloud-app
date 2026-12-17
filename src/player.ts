@@ -143,11 +143,14 @@ export function parsePrefs(raw: string | null): PlayerPrefs {
 }
 
 /** Where the songs came from (main.ts's `TrackSource`): every song, one of
- * Música's folders or albums, or the songs of a folder view, by ID. */
+ * Música's folders, albums, artists or genres, or the songs of a folder
+ * view, by ID. */
 export type SavedSource =
   | { kind: "all" }
   | { kind: "music-folder"; folder: string }
   | { kind: "music-album"; album: string }
+  | { kind: "music-artist"; artist: string }
+  | { kind: "music-genre"; genre: string }
   | { kind: "ids"; ids: number[] };
 
 /** What was playing, and by where, for the account it was playing in:
@@ -182,6 +185,8 @@ function parseSource(value: unknown): SavedSource | null {
   if (source.kind === "all") return { kind: "all" };
   if (source.kind === "music-folder" && typeof source.folder === "string") return { kind: "music-folder", folder: source.folder };
   if (source.kind === "music-album" && typeof source.album === "string") return { kind: "music-album", album: source.album };
+  if (source.kind === "music-artist" && typeof source.artist === "string") return { kind: "music-artist", artist: source.artist };
+  if (source.kind === "music-genre" && typeof source.genre === "string") return { kind: "music-genre", genre: source.genre };
   const list = source.kind === "ids" ? ids(source.ids) : null;
   return list ? { kind: "ids", ids: list } : null;
 }
