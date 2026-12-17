@@ -2185,8 +2185,9 @@ Falta, en la app de verdad:
       visor no deja nada en `~/Library/Caches/es.dabi.o2cloud/o2cloud/viewer/`. Un PDF
       de 65 MB deja la primera página y avisa «Pesa 66 MB, demasiado para leerlo aquí:
       descárgalo para leerlo entero.».
-- [ ] **macOS, app empaquetada:** comprobar que la CSP (`frame-src blob:`) deja ver el
-      PDF entero en la app empaquetada (en `tauri dev` sí se ve).
+- [x] **macOS, app empaquetada:** probado el 17 dic 2026 con `tauri build --debug
+      --bundles app`: `Cúmulo.app` muestra el PDF entero con el lector del sistema
+      (se pasa a la página 2), así que la CSP (`frame-src blob:`) deja verlo.
 - [ ] **Windows:** lo mismo con el lector de WebView2 (Edge).
 - [ ] **Linux:** WebKitGTK no trae lector de PDF: debe quedarse la primera página y
       decir que se descargue (`navigator.pdfViewerEnabled` false).
