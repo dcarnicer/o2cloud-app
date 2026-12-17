@@ -1,7 +1,8 @@
 /* Indicador de carga (.spinner) y barra de progreso de Actividad (.progress):
    solo con progreso real (sin barras llenas para lo terminado o lo fallido,
-   ni indeterminadas). La pista no llega a 3:1 frente al panel, a propósito:
-   lo que se mide es el relleno (≥ 3:1 frente a la pista y al fondo) y el
+   ni indeterminadas). El relleno, ≥ 3:1 frente a la pista y al fondo; la
+   pista, con un contorno ≥ 3:1 frente al panel (dónde acaba la barra,
+   1.4.11) y el interior claro, para que el relleno se distinga de ella. El
    progreso también va en texto (design/prototipo/README.md). */
 
 .spinner {
@@ -20,9 +21,11 @@
   }
 }
 
+/* 6 px con el contorno: el relleno, 4 px, como antes. */
 .progress {
-  height: 4px;
+  height: 6px;
   overflow: hidden;
+  border: 1px solid var(--ui-progress-track-border);
   border-radius: var(--ui-radius-full);
   background: var(--ui-progress-track);
 }

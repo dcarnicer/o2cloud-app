@@ -208,6 +208,15 @@ button.home-row:active {
   margin: var(--ui-space-1) 0 var(--ui-space-0-5);
 }
 
+/* Each row's share (Qué ocupa espacio, Carpetas por tamaño): a proportion
+   the size beside it says in words (aria-hidden), not a progress bar, so
+   without the track's outline (components/progress.css): 4 px, light, as a
+   list of them reads best. The cards' meters keep it. */
+.home .home-kind-bar {
+  height: 4px;
+  border: 0;
+}
+
 .home-row.is-skeleton {
   grid-template-columns: var(--ui-row-leading-size) minmax(0, 1fr);
 }

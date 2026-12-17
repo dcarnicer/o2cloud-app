@@ -17,6 +17,19 @@
   opacity: 1;
 }
 
+/* A field's label over it, in a dialog (Nueva carpeta, Renombrar). */
+.field-label {
+  display: block;
+  margin-bottom: var(--ui-space-1);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-sm);
+}
+
+/* A field with something wrong (aria-invalid, set with its error). */
+.text-input[aria-invalid="true"] {
+  border-color: var(--ui-danger-fg);
+}
+
 .login-status {
   min-height: 18px;
   margin-top: var(--ui-space-1-5);

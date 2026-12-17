@@ -8,8 +8,8 @@
  * macOS 11 no tiene). Cada par de texto y fondo está medido en los dos temas
  * (tabla de contraste de design/prototipo/README.md): texto ≥ 4,5:1, también
  * sobre la fila seleccionada y los fondos tintados; bordes de campo, anillo
- * de foco y rellenos ≥ 3:1. La única excepción, a propósito, es la pista de
- * las barras de progreso (1,3:1): lo que se mide es el relleno.
+ * de foco, rellenos, el contorno de las pistas de progreso y la opción
+ * elegida del segmentado ≥ 3:1.
  */
 
 :root {
@@ -63,14 +63,21 @@
   --ui-nav-selected-fg-secondary: var(--ui-neutral-700);
 
   /* ---- Controles ---- */
-  --ui-control-bg: var(--ui-neutral-0); /* botón con borde, opción elegida del segmentado */
+  --ui-control-bg: var(--ui-neutral-0); /* botón con borde */
   --ui-control-bg-hover: var(--ui-neutral-25);
   --ui-control-bg-active: var(--ui-neutral-100);
   --ui-control-track: var(--ui-neutral-125); /* fondo del segmentado */
+  /* La opción elegida del segmentado: el acento, ≥ 3:1 frente a la pista en
+     los dos temas (4,3:1 y 3,6:1), con el texto en blanco (≥ 4,5:1) */
+  --ui-segmented-selected-bg: var(--ui-accent-solid);
+  --ui-segmented-selected-fg: var(--ui-accent-on-solid);
   --ui-field-bg: var(--ui-neutral-0); /* campos, selects y buscador */
 
   /* ---- Progreso: el color dice el estado, no la dirección ---- */
-  --ui-progress-track: var(--ui-neutral-150); /* 1,3:1 frente al panel: lo que se mide es el relleno */
+  --ui-progress-track: var(--ui-neutral-150); /* el interior: el relleno, ≥ 3:1 frente a él */
+  /* El contorno de la pista, ≥ 3:1 frente al panel, la barra lateral y el
+     blanco en los dos temas (1.4.11: dónde acaba la barra) */
+  --ui-progress-track-border: var(--ui-neutral-450);
   --ui-progress-fill: var(--ui-accent-solid); /* ≥ 3:1 frente a la pista y al fondo */
 
   /* ---- Estados: fg es texto (≥ 4,5:1 sobre bg y las superficies); solid + on-solid, rellenos ---- */

@@ -545,8 +545,24 @@ const checks = [
         }
       }
       const rows = await t.page.locator("#file-list tr").count();
-      t.expect("lista-una-parada", inside <= 3, `recorrer la lista de ${rows} filas pide ${inside} pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro`);
+      t.expect("lista-una-parada", inside <= 3, `recorrer la lista de ${rows} filas pide ${inside} pulsaciones de Tab (${sample.map((s) => `${s.role ?? s.tag} «${(s.name ?? "").slice(0, 24)}»`).join(", ")}); el modelo esperado es una sola parada con flechas dentro`);
       t.info("muestra", "primeras paradas dentro de la lista", sample.map((s) => `${brief(s)}${s.indicator ? ` · cambio ${s.indicator.changed}px, ≥3:1 ${s.indicator.strong}/${s.indicator.perimeter}` : ""}`));
+      // La cabecera, una parada: → y ← entre los botones de orden.
+      const header = sample.find((s) => /\.sort/.test(s.selector));
+      if (header) {
+        await t.page.focus(".file-table thead .sort[tabindex='0']");
+        const start = await t.page.evaluate(() => document.activeElement.textContent);
+        await t.press("ArrowRight");
+        const right = await t.page.evaluate(() => document.activeElement.textContent);
+        await t.press("ArrowLeft");
+        const left = await t.page.evaluate(() => document.activeElement.textContent);
+        const stops = await t.page.evaluate(() => document.querySelectorAll(".file-table thead .sort[tabindex='0']").length);
+        t.expect(
+          "cabecera-flechas",
+          right !== start && left === start && stops === 1,
+          `en la cabecera, → pasa de «${start}» a «${right}» y ← vuelve a «${left}»; ${stops} botón(es) de orden con tabindex 0`,
+        );
+      }
       const rowAx = await t.axOf("document.querySelector('#file-list tr')");
       t.info("fila", "la fila en el árbol de accesibilidad", rowAx);
     },
@@ -1005,6 +1021,18 @@ const checks = [
       await t.settle();
       focus = await t.focused();
       t.expect("mover-foco-tras-entrar", focus.selector !== "body", `tras entrar en «Casa» con Intro el foco queda en ${focus.selector}`);
+      // Las flechas: ← sube con el foco en la carpeta de la que sale; ↓ pasa a la siguiente.
+      await t.press("ArrowLeft", 400);
+      await t.settle();
+      const backOn = await page.evaluate(() => document.activeElement?.closest?.(".move-item")?.textContent ?? document.activeElement?.id ?? "");
+      await t.press("ArrowDown", 150);
+      const downOn = await page.evaluate(() => document.activeElement?.closest?.(".move-item")?.textContent ?? "");
+      const moveStops = await page.evaluate(() => document.querySelectorAll("#move-list .move-item[tabindex='0']").length);
+      t.expect(
+        "mover-flechas",
+        backOn === "Casa" && !!downOn && downOn !== backOn && moveStops === 1,
+        `← sube con el foco en «${backOn}», ↓ pasa a «${downOn}»; ${moveStops} carpeta(s) con tabindex 0`,
+      );
       await t.press("Escape", 300);
 
       // Ajustes: con el teclado desde ⚙.
@@ -1190,24 +1218,40 @@ const checks = [
         await page.keyboard.press("Tab");
         reached = await page.evaluate(() => !!document.activeElement.closest(".toast"));
       }
-      t.expect("boton-del-aviso", reached && presses <= 3, `el botón del aviso de actualización está a ${presses} pulsaciones de Tab (sin atajo para ir a él)`);
+      // El atajo (accesibilidad.md §3.3): F6 pasa por las regiones y llega a los avisos.
+      await page.evaluate(() => document.activeElement?.blur());
+      let f6 = 0;
+      let byF6 = false;
+      for (; f6 < 8 && !byF6; f6++) {
+        await page.keyboard.press("F6");
+        byF6 = await page.evaluate(() => !!document.activeElement.closest(".toast.actionable") && document.activeElement.tagName === "BUTTON");
+      }
+      const f6On = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+      t.expect(
+        "boton-del-aviso",
+        (reached && presses <= 3) || (byF6 && f6 <= 3),
+        `el botón del aviso de actualización está a ${presses} pulsaciones de Tab${byF6 ? ` y a ${f6} de F6 (en «${f6On}»)` : " (sin atajo para ir a él)"}`,
+      );
+      await page.evaluate(() => document.activeElement?.blur());
       await t.wait(6000);
       const stays = await page.evaluate(() => !!document.querySelector(".toast.actionable"));
       t.expect("aviso-con-boton-no-caduca", stays, `el aviso con botón ${stays ? "sigue" : "desaparece"} a los 6 s`);
-      // Uno de éxito y uno de error: cuánto duran.
+      // Uno de éxito y uno de error: cuánto duran sin tocarlos (el ratón lejos).
       await t.closeToasts();
       const lifetime = async (trigger, type) => {
         await trigger();
         await page.waitForSelector(`.toast.${type}`, { timeout: 10000 });
+        await page.mouse.move(5, 5);
         const start = Date.now();
-        await page.waitForFunction((tp) => !document.querySelector(`.toast.${tp}`), type, { timeout: 30000, polling: 100 }).catch(() => {});
+        await page.waitForFunction((tp) => !document.querySelector(`.toast.${tp}`), type, { timeout: 40000, polling: 100 }).catch(() => {});
         return Math.round((Date.now() - start) / 100) / 10;
       };
-      const success = await lifetime(async () => {
+      const newFolder = async (name) => {
         await t.newFolder();
-        await page.keyboard.type("Aviso de prueba");
+        await page.keyboard.type(name);
         await page.keyboard.press("Enter");
-      }, "success");
+      };
+      const success = await lifetime(() => newFolder("Aviso de prueba"), "success");
       const errorRole = async () => page.evaluate(() => document.querySelector(".toast.error")?.getAttribute("role"));
       let role = null;
       const error = await lifetime(async () => {
@@ -1218,7 +1262,32 @@ const checks = [
         role = await errorRole();
       }, "error");
       t.expect("error-alert", role === "alert", `el aviso de error tiene role=${role}`);
-      t.expect("tiempo-suficiente", success >= 20 && error >= 20, `un aviso de éxito dura ${success} s y uno de error ${error} s, sin pausa al pasar el ratón ni al enfocarlo`);
+      // Pausa y reanudación (2.2.1): uno con el ratón encima y otro con el foco
+      // en su ✕ siguen pasado su tiempo; al dejarlos, se van solos.
+      await t.closeToasts();
+      await page.evaluate(() => document.activeElement?.blur());
+      await newFolder("Aviso con el ratón");
+      await page.waitForSelector(".toast.success", { timeout: 10000 });
+      await newFolder("Aviso con el foco");
+      await page.waitForFunction(() => document.querySelectorAll(".toast.success").length === 2, null, { timeout: 10000 });
+      const notice = (text) => page.locator(".toast.success", { hasText: text });
+      await notice("Aviso con el ratón").hover();
+      await notice("Aviso con el foco").locator(".toast-close").focus();
+      const shownFor = Math.max(success, 10) + 2;
+      await t.wait(shownFor * 1000);
+      const heldHover = (await notice("Aviso con el ratón").count()) === 1;
+      const heldFocus = (await notice("Aviso con el foco").count()) === 1;
+      await page.mouse.move(5, 5);
+      await page.evaluate(() => document.activeElement?.blur());
+      const resumed = await page
+        .waitForFunction(() => !document.querySelector(".toast.success"), null, { timeout: (shownFor + 4) * 1000, polling: 200 })
+        .then(() => true)
+        .catch(() => false);
+      t.expect(
+        "tiempo-suficiente",
+        success >= 10 && error >= 20 && heldHover && heldFocus && resumed,
+        `un aviso de éxito dura ${success} s y uno de error ${error} s; a los ${shownFor} s siguen el que tiene el ratón encima (${heldHover}) y el que tiene el foco (${heldFocus}); al dejarlos, ${resumed ? "se van" : "no se van"}`,
+      );
     },
   },
   {
@@ -1862,11 +1931,23 @@ async function runNonText(t, dark) {
     const off = A.background($("#music-toggle [aria-pressed=false]")).color;
     out.push(pair("control segmentado: fondo de la opción elegida frente a la otra", on, off));
     seg.classList.add("hidden");
-    // Barras de progreso: pista frente al panel.
+    // Barras de progreso: pista frente al panel. Lo que marca dónde acaba la
+    // pista es su contorno si lo tiene (accesibilidad.md M4: «un borde de 1 px
+    // en las pistas»), o si no su fondo; el relleno se mide frente al interior.
     const track = document.createElement("div");
     track.className = "progress";
+    const fill = document.createElement("div");
+    fill.className = "progress-fill";
+    track.appendChild(fill);
     $("#activity-body").appendChild(track);
-    out.push(pair("pista de una barra de progreso frente al panel", A.background(track).color, A.parse(getComputedStyle($("#activity")).backgroundColor)));
+    const trackStyle = getComputedStyle(track);
+    const panel = A.parse(getComputedStyle($("#activity")).backgroundColor);
+    const edge =
+      parseFloat(trackStyle.borderTopWidth) >= 1 && trackStyle.borderTopStyle !== "none"
+        ? A.over(A.parse(trackStyle.borderTopColor), A.background(track.parentElement).color)
+        : A.background(track).color;
+    out.push(pair("pista de una barra de progreso frente al panel", edge, panel));
+    out.push(pair("relleno de una barra de progreso frente a su pista", A.background(fill).color, A.background(track).color));
     track.remove();
     out.push(pair("relleno de la cuota frente a su pista", A.parse(getComputedStyle($("#quota-fill")).backgroundColor), A.background($(".quota-bar")).color));
     out.push(pair("separador de la ruta «›» (texto)", A.foreground($(".crumb-sep") ?? $(".crumb")), A.background($(".crumb")).color, 4.5));

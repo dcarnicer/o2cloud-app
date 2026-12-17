@@ -107,10 +107,12 @@ Algunos roles que conviene conocer:
 - **Estados**: azul = en curso o seleccionado (acento); ámbar = esperando
   (`--ui-warning-*`); rojo = error e irreversible (`--ui-danger-*`); gris = terminado o en
   pausa (`--ui-muted-solid`). El verde solo queda en el punto de «Conectado».
-- **Excepción a propósito**: la pista de las barras de progreso no llega a 3:1 frente al
-  panel (1,3:1); lo que se mide es el relleno. Tampoco el fondo de la opción elegida del
-  segmentado frente a la otra (1,3:1, decisión 7 del prototipo); la distinguen el peso, el
-  color del texto y su filo.
+- **Pistas de progreso y segmentado ≥ 3:1** (antes, una excepción a propósito de 1,3:1;
+  `a11y.mjs` › `contraste-no-texto*`): la pista lleva un contorno de 1 px en
+  `--ui-progress-track-border` frente al panel y el relleno se mide frente a su interior
+  (`--ui-progress-track`); la opción elegida del segmentado va en el acento con el texto en
+  blanco (`--ui-segmented-selected-bg`/`-fg`), no en blanco en relieve como decía la
+  decisión 7 del prototipo.
 
 ### Lo que se fusionó o se borró en la fase 3A
 

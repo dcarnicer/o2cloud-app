@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09 20:41",
+  "generated": "2026-12-17 10:59",
   "chrome": "158.0.8127.38",
   "note": "Afirmaciones de accesibilidad (ok: true/false; null = dato medido). Ver scripts/ui-harness/README.md.",
   "summary": {
@@ -9,8 +9,8 @@
       "error": null
     },
     "tab-lista": {
-      "ok": 0,
-      "fallos": 1,
+      "ok": 2,
+      "fallos": 0,
       "error": null
     },
     "lista-teclado": {
@@ -39,8 +39,8 @@
       "error": null
     },
     "dialogos": {
-      "ok": 11,
-      "fallos": 5,
+      "ok": 17,
+      "fallos": 0,
       "error": null
     },
     "dialogo-login": {
@@ -54,8 +54,8 @@
       "error": null
     },
     "avisos": {
-      "ok": 3,
-      "fallos": 2,
+      "ok": 5,
+      "fallos": 0,
       "error": null
     },
     "orden-columnas": {
@@ -74,13 +74,13 @@
       "error": null
     },
     "contraste-no-texto": {
-      "ok": 9,
-      "fallos": 2,
+      "ok": 12,
+      "fallos": 0,
       "error": null
     },
     "contraste-no-texto-oscuro": {
-      "ok": 9,
-      "fallos": 2,
+      "ok": 12,
+      "fallos": 0,
       "error": null
     },
     "axe-estados": {
@@ -134,13 +134,10 @@
         {
           "id": "orden",
           "ok": null,
-          "text": "17 paradas de Tab hasta dar la vuelta",
+          "text": "14 paradas de Tab hasta dar la vuelta",
           "data": [
             "checkbox «Seleccionar todo» (#select-all)",
             "button «Nombre» (#table-wrap button.sort.asc)",
-            "button «Tamaño» (#table-wrap button.sort)",
-            "button «Fecha» (#table-wrap button.sort)",
-            "button «Añadido» (#table-wrap button.sort)",
             "row «Cámara , vista de fotos 557 archivos 22,4 GB» (#file-list tr.row.virtual-row)",
             "none «» (body)",
             "button «O2 Cloud» (#nav-files button.place)",
@@ -158,18 +155,18 @@
         {
           "id": "paradas-hasta-la-lista",
           "ok": true,
-          "text": "la primera parada dentro de la lista es la n.º 2 (cabecera) y la primera fila, la n.º 6: antes van la barra superior y la lateral, sin atajo para saltarlas"
+          "text": "la primera parada dentro de la lista es la n.º 2 (cabecera) y la primera fila, la n.º 3: antes van la barra superior y la lateral, sin atajo para saltarlas"
         },
         {
           "id": "foco-visible",
           "ok": true,
-          "text": "0 de 16 paradas medidas no cambian al recibir el foco",
+          "text": "0 de 13 paradas medidas no cambian al recibir el foco",
           "data": []
         },
         {
           "id": "foco-contraste-3",
           "ok": true,
-          "text": "0 de 16 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
+          "text": "0 de 13 paradas tienen un indicador por debajo de 3:1 en un perímetro de 1 px (2.4.7 / 1.4.11)",
           "data": []
         },
         {
@@ -206,8 +203,8 @@
       "items": [
         {
           "id": "lista-una-parada",
-          "ok": false,
-          "text": "recorrer la lista de 64 filas pide 5 pulsaciones de Tab (casilla y acciones de cada fila); el modelo esperado es una sola parada con flechas dentro"
+          "ok": true,
+          "text": "recorrer la lista de 64 filas pide 2 pulsaciones de Tab (button «Nombre», row «Seleccionar Lisboa 2024 »); el modelo esperado es una sola parada con flechas dentro"
         },
         {
           "id": "muestra",
@@ -215,11 +212,13 @@
           "text": "primeras paradas dentro de la lista",
           "data": [
             "button «Nombre» (#table-wrap button.sort.asc) · cambio 360px, ≥3:1 360/156",
-            "button «Tamaño» (#table-wrap button.sort) · cambio 292px, ≥3:1 292/122",
-            "button «Fecha» (#table-wrap button.sort) · cambio 252px, ≥3:1 252/102",
-            "button «Añadido» (#table-wrap button.sort) · cambio 304px, ≥3:1 304/127",
             "row «Seleccionar Lisboa 2024 Lisboa 2024 , carpeta 46 archivos 1,7 GB Añadir Lisboa 2024 a la barra lateral Mover Lisboa 2024 a la papelera» (#file-list tr.row.folder-row) · cambio 4312px, ≥3:1 4288/2160"
           ]
+        },
+        {
+          "id": "cabecera-flechas",
+          "ok": true,
+          "text": "en la cabecera, → pasa de «Nombre» a «Tamaño» y ← vuelve a «Nombre»; 1 botón(es) de orden con tabindex 0"
         },
         {
           "id": "fila",
@@ -558,8 +557,8 @@
         },
         {
           "id": "nueva-campo-con-etiqueta",
-          "ok": false,
-          "text": "el campo se llama «Nombre de la carpeta» (de placeholder): solo el texto de ejemplo, que desaparece al escribir"
+          "ok": true,
+          "text": "el campo se llama «Nombre» (de relatedElement): ok"
         },
         {
           "id": "nueva-tab-atrapado",
@@ -568,8 +567,8 @@
         },
         {
           "id": "nueva-error-anunciado",
-          "ok": false,
-          "text": "con el nombre vacío sale «Escribe un nombre.»: región viva false, aria-describedby false, aria-invalid null"
+          "ok": true,
+          "text": "con el nombre vacío sale «Escribe un nombre.»: región viva true, aria-describedby true, aria-invalid true"
         },
         {
           "id": "nueva-devuelve-foco",
@@ -588,8 +587,8 @@
         },
         {
           "id": "renombrar-error-anunciado",
-          "ok": false,
-          "text": "error «El nombre no puede llevar «/».»: región viva false"
+          "ok": true,
+          "text": "error «El nombre no puede llevar «/».»: región viva true"
         },
         {
           "id": "renombrar-devuelve-foco",
@@ -598,13 +597,18 @@
         },
         {
           "id": "mover-roles",
-          "ok": false,
-          "text": "#move-list es group pero sus hijos son button «Administración» (un listbox necesita option)"
+          "ok": true,
+          "text": "#move-list es listbox pero sus hijos son option «Lisboa 2024» (un listbox necesita option)"
         },
         {
           "id": "mover-foco-tras-entrar",
-          "ok": false,
-          "text": "tras entrar en «Casa» con Intro el foco queda en body"
+          "ok": true,
+          "text": "tras entrar en «Casa» con Intro el foco queda en #move-list button.move-item"
+        },
+        {
+          "id": "mover-flechas",
+          "ok": true,
+          "text": "← sube con el foco en «Casa», ↓ pasa a «Coche»; 1 carpeta(s) con tabindex 0"
         },
         {
           "id": "ajustes-foco-inicial",
@@ -754,8 +758,15 @@
           "data": [
             "#faces-notice (status)",
             "#player-title (polite)",
+            "#folder-error (alert)",
+            "#rename-error (alert)",
+            "#move-error (alert)",
+            "#search-filters-error (alert)",
+            "#download-plan (polite)",
+            "#download-error (alert)",
             "#person-outcome (polite)",
             "#person-error (alert)",
+            "#share-error (alert)",
             "#settings-cache (polite)",
             "#viewer-empty (status)",
             "#slide-caption (polite)",
@@ -806,8 +817,8 @@
         },
         {
           "id": "boton-del-aviso",
-          "ok": false,
-          "text": "el botón del aviso de actualización está a 7 pulsaciones de Tab (sin atajo para ir a él)"
+          "ok": true,
+          "text": "el botón del aviso de actualización está a 4 pulsaciones de Tab y a 3 de F6 (en «Abrir Ajustes para actualizar»)"
         },
         {
           "id": "aviso-con-boton-no-caduca",
@@ -821,8 +832,8 @@
         },
         {
           "id": "tiempo-suficiente",
-          "ok": false,
-          "text": "un aviso de éxito dura 5.3 s y uno de error 5.3 s, sin pausa al pasar el ratón ni al enfocarlo"
+          "ok": true,
+          "text": "un aviso de éxito dura 10.3 s y uno de error 20.3 s; a los 12.3 s siguen el que tiene el ratón encima (true) y el que tiene el foco (true); al dejarlos, se van"
         }
       ],
       "shots": [],
@@ -1153,13 +1164,18 @@
         },
         {
           "id": "control segmentado: fondo de la opción elegida frente a la otra",
-          "ok": false,
-          "text": "#ffffff sobre #e5e5e7: 1.26:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#0a64e0 sobre #e5e5e7: 4.27:1 (mín. 3:1)"
         },
         {
           "id": "pista de una barra de progreso frente al panel",
-          "ok": false,
-          "text": "#dcdce0 sobre #f7f7f8: 1.28:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#7c7c82 sobre #f7f7f8: 3.87:1 (mín. 3:1)"
+        },
+        {
+          "id": "relleno de una barra de progreso frente a su pista",
+          "ok": true,
+          "text": "#0a64e0 sobre #dcdce0: 3.93:1 (mín. 3:1)"
         },
         {
           "id": "relleno de la cuota frente a su pista",
@@ -1219,13 +1235,18 @@
         },
         {
           "id": "control segmentado: fondo de la opción elegida frente a la otra",
-          "ok": false,
-          "text": "#48484a sobre #1e1e1e: 1.83:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#1a6fe8 sobre #1e1e1e: 3.56:1 (mín. 3:1)"
         },
         {
           "id": "pista de una barra de progreso frente al panel",
-          "ok": false,
-          "text": "#3a3a3c sobre #232324: 1.38:1 (mín. 3:1)"
+          "ok": true,
+          "text": "#7c7c82 sobre #232324: 3.79:1 (mín. 3:1)"
+        },
+        {
+          "id": "relleno de una barra de progreso frente a su pista",
+          "ok": true,
+          "text": "#4c9aff sobre #3a3a3c: 3.98:1 (mín. 3:1)"
         },
         {
           "id": "relleno de la cuota frente a su pista",
@@ -1410,11 +1431,11 @@
           "ok": null,
           "text": "tamaños de letra en uso (px: elementos)",
           "data": {
-            "13px": 106,
+            "13px": 120,
             "11px": 4,
-            "12px": 101,
+            "12px": 121,
             "20px": 1,
-            "15px": 15
+            "15px": 18
           }
         },
         {
@@ -1874,7 +1895,7 @@
             {
               "name": "toast-time",
               "target": "#toast-container div.toast-timer",
-              "duration": 8000,
+              "duration": 10000,
               "iterations": 1
             }
           ]

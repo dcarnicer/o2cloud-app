@@ -505,15 +505,18 @@
       <form id="folder-form" class="modal-card">
         <h2 id="folder-title">Nueva carpeta</h2>
         <p id="folder-where" class="muted"></p>
+        <!-- A label that stays (not a placeholder, gone when typing), and the
+             error tied to the field and read out (main.ts linkFieldError). -->
+        <label class="field-label" for="folder-name">Nombre</label>
         <input
           id="folder-name"
           class="text-input"
           type="text"
-          placeholder="Nombre de la carpeta"
           autocomplete="off"
           spellcheck="false"
+          aria-describedby="folder-error"
         />
-        <div id="folder-error" class="login-status error"></div>
+        <div id="folder-error" class="login-status error" role="alert"></div>
         <div class="modal-actions">
           <button id="folder-cancel" type="button" class="secondary-btn">Cancelar</button>
           <button id="folder-create" type="submit" class="primary-btn">Crear</button>
@@ -525,8 +528,9 @@
       <form id="rename-form" class="modal-card">
         <h2 id="rename-title">Renombrar</h2>
         <p id="rename-where" class="muted"></p>
-        <input id="rename-name" class="text-input" type="text" autocomplete="off" spellcheck="false" aria-label="Nombre nuevo" />
-        <div id="rename-error" class="login-status error"></div>
+        <label class="field-label" for="rename-name">Nombre nuevo</label>
+        <input id="rename-name" class="text-input" type="text" autocomplete="off" spellcheck="false" aria-describedby="rename-error" />
+        <div id="rename-error" class="login-status error" role="alert"></div>
         <div class="modal-actions">
           <button id="rename-cancel" type="button" class="secondary-btn">Cancelar</button>
           <button id="rename-ok" type="submit" class="primary-btn">Renombrar</button>
@@ -539,8 +543,10 @@
         <h2 id="move-title">Mover a…</h2>
         <p id="move-what" class="muted"></p>
         <nav id="move-path" class="pathbar move-path" aria-label="Carpeta de destino"></nav>
-        <div id="move-list" class="move-list" role="group" aria-label="Carpetas"></div>
-        <div id="move-error" class="login-status error"></div>
+        <!-- The subfolders: one Tab stop, ↑ ↓ between them, Intro (or →) goes
+             in and ← up (main.ts onMoveListKey). -->
+        <div id="move-list" class="move-list" role="listbox" tabindex="-1" aria-label="Carpetas"></div>
+        <div id="move-error" class="login-status error" role="alert"></div>
         <div class="modal-actions">
           <button id="move-cancel" type="button" class="secondary-btn">Cancelar</button>
           <button id="move-ok" type="button" class="primary-btn">Mover aquí</button>
@@ -677,7 +683,7 @@
           <button id="share-copy" type="button" class="secondary-btn">Copiar</button>
         </div>
         <p class="muted">Cualquiera con el enlace puede abrirlo, sin iniciar sesión.</p>
-        <div id="share-error" class="login-status error"></div>
+        <div id="share-error" class="login-status error" role="alert"></div>
         <div class="modal-actions">
           <button id="share-remove" type="button" class="danger-btn">Dejar de compartir…</button>
           <button id="share-close" type="button" class="primary-btn">Hecho</button>
@@ -900,14 +906,14 @@
             <dt data-shortcut="open">↩</dt><dd>Abrir la carpeta o la vista previa, o descargar lo seleccionado</dd>
             <dt>Espacio</dt><dd>Vista previa de una foto, un vídeo o un PDF (← → para pasar); si no hay nada que previsualizar, reproducir o pausar la música</dd>
             <dt data-shortcut="selectAll">⌘A</dt><dd>Seleccionar todo</dd>
-            <dt>↑ ↓</dt><dd data-shortcut-help="arrows">Moverse por la lista (con ⇧, ampliar la selección)</dd>
+            <dt>↑ ↓</dt><dd data-shortcut-help="arrows">Moverse por la lista (con ⇧, ampliar la selección); en su cabecera, ← → de una columna a otra</dd>
             <dt data-shortcut="trash">⌘⌫</dt><dd>Mover lo seleccionado a la papelera</dd>
             <dt data-shortcut="newFolder">⇧⌘N</dt><dd>Nueva carpeta</dd>
             <dt data-shortcut="menu">⇧F10</dt><dd>Menú de lo seleccionado (también la tecla de menú, o ⋯ en la barra de abajo)</dd>
             <dt data-shortcut="activity">⌥⌘L</dt><dd>Mostrar u ocultar Actividad</dd>
             <dt data-shortcut="settings">⌘,</dt><dd>Ajustes</dd>
             <dt data-shortcut="zoom">⌘+ ⌘− ⌘0</dt><dd>Ampliar, reducir o volver al tamaño normal</dd>
-            <dt>F6</dt><dd data-shortcut-help="regions">Pasar a la barra lateral, a la lista o a Actividad (con ⇧, al revés)</dd>
+            <dt>F6</dt><dd data-shortcut-help="regions">Pasar a la barra lateral, a la lista, a Actividad o a los avisos (con ⇧, al revés)</dd>
             <dt>Esc</dt><dd>Cerrar menús o Actividad (cuando tapa la lista), o deseleccionar</dd>
           </dl>
         </section>

@@ -13,7 +13,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { safeDownloadName } from "./download-name";
-import { noticeText, noticesToClose } from "./notices";
+import { noticeText, noticeTimeout, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import {
   afterFailure,
@@ -927,7 +927,8 @@ let toastsMade = 0;
  * Show a notification, with a button to close it (and `action`'s, if
  * given). `timeout` 0 keeps it until it's closed: one with a button mustn't
  * vanish before it can be reached, nor one that may come while a system
- * dialog covers the window.
+ * dialog covers the window. Any other stays at least 10 s, an error 20 s
+ * (`noticeTimeout`); F6 reaches the notices (`cycleRegions`).
  *
  * From PR #4: a bar shows the time it has left; a long error shows its
  * first line and the rest behind «Ver detalles» (`noticeText`); the same
@@ -941,6 +942,8 @@ function toast(
   timeout = 5000,
   action?: ToastAction,
 ): () => void {
+  // Long enough to be read (accesibilidad.md M7).
+  timeout = noticeTimeout(type, timeout);
   // An error is often the backend's or the CLI's, which name O2.
   if (type === "error") message = forService(message);
   const container = $("#toast-container");
@@ -972,6 +975,12 @@ function toast(
     leaving = true;
     window.clearTimeout(timer);
     el.classList.add("leaving");
+    // Closed with the focus in it (its ✕, its button, F6): the focus goes
+    // back to the view, not lost to the page.
+    if (el.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+      if (!anyModalOpen()) focusView();
+    }
     window.setTimeout(() => el.remove(), 250);
   };
   const body = document.createElement("div");
@@ -3199,6 +3208,42 @@ function renderSortHeaders() {
     if (active) th?.setAttribute("aria-sort", sort.dir === 1 ? "ascending" : "descending");
     else th?.removeAttribute("aria-sort");
   }
+  syncSortStop();
+}
+
+/** The header's sort buttons on show (a view's own, not hidden by the
+ * width or by having nothing to say), left to right. */
+function shownSortButtons(): HTMLButtonElement[] {
+  return [...document.querySelectorAll<HTMLButtonElement>(".file-table thead .sort")].filter(
+    (button) => button.getClientRects().length > 0,
+  );
+}
+
+/** The header is one Tab stop, as the list (accesibilidad.md §3.3): the
+ * focused sort button while the focus is in it; else the sorted column's,
+ * or Nombre's (always shown). ← → go from one to the next (onKeyDown). */
+function syncSortStop() {
+  const all = [...document.querySelectorAll<HTMLButtonElement>(".file-table thead .sort")];
+  const shown = shownSortButtons();
+  const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+  const sorted = all.find((button) => button.classList.contains("asc") || button.classList.contains("desc"));
+  const name = all.find((button) => button.dataset.sort === "name");
+  const stop =
+    (focused && shown.includes(focused) ? focused : null) ??
+    (sorted && shown.includes(sorted) ? sorted : null) ??
+    (name && (shown.includes(name) || !shown.length) ? name : null) ??
+    shown[0] ??
+    null;
+  for (const button of all) button.tabIndex = button === stop ? 0 : -1;
+}
+
+/** ← → on a sort button: the next one on show (no wrapping round). */
+function moveSortFocus(from: HTMLButtonElement, step: number) {
+  const shown = shownSortButtons();
+  const next = shown[shown.indexOf(from) + step];
+  if (!next) return;
+  next.focus();
+  syncSortStop();
 }
 
 /** The columns that may have nothing to say in a view: the name, the
@@ -3256,6 +3301,8 @@ function renderListing() {
     }
   }
   markEmptyColumns(grid ? [] : [...(tbody as HTMLTableSectionElement).rows]);
+  // Hiding empty columns may hide the header's Tab stop.
+  syncSortStop();
   renderGrid(listing ? grid : null, entries);
   document.querySelector(".file-table")?.classList.toggle("in-grid", !!grid);
   renderAlbumHeader(entries);
@@ -9198,8 +9245,8 @@ function leaveActivity() {
   else activityOpener().focus();
 }
 
-/** F6 / Shift+F6: from the sidebar to the content to Actividad, and round
- * (accesibilidad.md §3.3). */
+/** F6 / Shift+F6: from the sidebar to the content to Actividad to the
+ * notices, and round (accesibilidad.md §3.3). */
 function cycleRegions(back: boolean) {
   const regions: { root: HTMLElement; focus: () => void }[] = [];
   // A closed drawer is no region: its button, in the toolbar, opens it.
@@ -9221,6 +9268,21 @@ function cycleRegions(back: boolean) {
     },
   );
   if (activityOpen()) regions.push({ root: $("#activity"), focus: () => $("#activity-title").focus() });
+  // The notices on screen, last: the newest with a button to answer it,
+  // else the newest (its ✕ or «Ver detalles»). Focused, it doesn't go.
+  const notices = [...document.querySelectorAll<HTMLElement>("#toast-container .toast:not(.leaving)")];
+  if (notices.length) {
+    regions.push({
+      root: $("#toast-container"),
+      focus: () => {
+        const answer = notices.filter((notice) => notice.classList.contains("actionable")).pop();
+        const notice = answer ?? notices[notices.length - 1];
+        const button =
+          notice.querySelector<HTMLElement>(".toast-body .secondary-btn") ?? notice.querySelector<HTMLElement>("button");
+        button?.focus();
+      },
+    });
+  }
   const at = regions.findIndex((region) => region.root.contains(document.activeElement));
   const next =
     at < 0 ? (back ? regions.length - 1 : 0) : (at + (back ? regions.length - 1 : 1)) % regions.length;
@@ -12701,8 +12763,51 @@ let moving:
       entries: (FolderEntry | FileEntry)[];
       stack: Crumb[];
       seq: number;
+      /** Going up: the folder it came from, to put the focus back on. */
+      cameFrom?: string;
     })
   | null = null;
+
+/** Go to the folder `stack` ends in, in «Mover a…»; going up, `cameFrom`
+ * is the folder left, which takes the focus there. */
+function moveTo(stack: Crumb[], cameFrom?: string) {
+  if (!moving) return;
+  moving.stack = stack;
+  moving.cameFrom = cameFrom;
+  void renderMoveTarget();
+}
+
+/** «Mover a…»'s folders: one Tab stop (the one with tabindex 0), ↑ ↓
+ * Inicio Fin between them; Intro (the button's) or → goes in, ← up. */
+function onMoveListKey(event: KeyboardEvent) {
+  if (!moving || event.metaKey || event.ctrlKey || event.altKey) return;
+  const options = [...$("#move-list").querySelectorAll<HTMLButtonElement>(".move-item")];
+  const at = options.indexOf(document.activeElement as HTMLButtonElement);
+  const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+  if (event.key in steps && options.length) {
+    event.preventDefault();
+    const step = steps[event.key];
+    const next = Number.isFinite(step)
+      ? Math.max(0, Math.min(options.length - 1, (at < 0 ? (step > 0 ? -1 : options.length) : at) + step))
+      : step < 0
+        ? 0
+        : options.length - 1;
+    focusMoveOption(options[next]);
+  } else if (event.key === "ArrowRight" && at >= 0) {
+    event.preventDefault();
+    options[at].click();
+  } else if (event.key === "ArrowLeft" && moving.stack.length > 1) {
+    event.preventDefault();
+    moveTo(moving.stack.slice(0, -1), moving.stack[moving.stack.length - 1].name);
+  }
+}
+
+/** The list's Tab stop to `option`, with the focus. */
+function focusMoveOption(option: HTMLElement) {
+  for (const other of $("#move-list").querySelectorAll<HTMLElement>(".move-item")) other.tabIndex = other === option ? 0 : -1;
+  option.focus();
+  option.scrollIntoView({ block: "nearest" });
+}
 
 /** Open «Mover a…» or «Copiar a…» at the folder on show, with the path
  * above it to go up (from a view that isn't a folder, at the root). */
@@ -12788,10 +12893,19 @@ async function stackWithIds(stack: Crumb[]): Promise<Crumb[]> {
 async function renderMoveTarget() {
   if (!moving) return;
   const seq = ++moving.seq;
+  // Gone into a folder or up from the list or the path: their buttons are
+  // drawn again, and the focus goes to the list (not lost to the page),
+  // then to a folder of it once they're there.
+  const list = $("#move-list");
+  const active = document.activeElement;
+  const refocus = !!active && (list.contains(active) || $("#move-path").contains(active));
+  if (refocus) list.focus();
+  const cameFrom = moving.cameFrom;
+  moving.cameFrom = undefined;
   if (moving.stack.some((crumb, index) => index > 0 && crumb.id == null)) {
     ($("#move-ok") as HTMLButtonElement).disabled = true;
-    $("#move-list").replaceChildren();
-    $("#move-list").dataset.empty = "Cargando carpetas…";
+    list.replaceChildren();
+    list.dataset.empty = "Cargando carpetas…";
     const known = await stackWithIds(moving.stack);
     if (!moving || seq !== moving.seq) return;
     moving.stack = known;
@@ -12812,8 +12926,7 @@ async function renderMoveTarget() {
     button.textContent = item.name;
     button.addEventListener("click", () => {
       if (!moving) return;
-      moving.stack = stack.slice(0, index + 1);
-      void renderMoveTarget();
+      moveTo(stack.slice(0, index + 1), stack[index + 1]?.name);
     });
     nav.appendChild(button);
   });
@@ -12824,7 +12937,6 @@ async function renderMoveTarget() {
   );
   const verb = moving.mode === "move" ? "Mover" : "Copiar";
   ok.textContent = crumb.id == null ? `${verb} a ${serviceName()}` : `${verb} a «${crumb.name}»`;
-  const list = $("#move-list");
   list.replaceChildren();
   list.dataset.empty = "Cargando carpetas…";
   try {
@@ -12841,26 +12953,47 @@ async function renderMoveTarget() {
       .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
     for (const folder of folders) {
       const path = joinPath(crumb.path, folder.name);
+      // An option of the listbox (a button: Intro and a click go in).
       const button = document.createElement("button");
       button.type = "button";
       button.className = "move-item";
+      button.setAttribute("role", "option");
+      button.tabIndex = -1;
       const label = document.createElement("span");
       label.className = "move-item-name";
       label.textContent = folder.name;
       button.append(icon("folder"), label);
-      button.disabled = insideMoved(moving, folder.id, normalPath(path));
-      if (button.disabled) button.title = moving.mode === "move" ? "Es lo que se mueve" : "Es lo que se copia";
+      // What goes can't be where it goes: still reached with the arrows,
+      // saying why (its title).
+      const blocked = insideMoved(moving, folder.id, normalPath(path));
+      if (blocked) {
+        button.setAttribute("aria-disabled", "true");
+        button.title = moving.mode === "move" ? "Es lo que se mueve" : "Es lo que se copia";
+      }
       button.addEventListener("click", () => {
-        if (!moving) return;
-        moving.stack = [...moving.stack, { id: folder.id, name: folder.name, path }];
-        void renderMoveTarget();
+        if (!moving || blocked) return;
+        moveTo([...moving.stack, { id: folder.id, name: folder.name, path }]);
+      });
+      button.addEventListener("focus", () => {
+        for (const other of list.querySelectorAll<HTMLElement>(".move-item")) other.tabIndex = other === button ? 0 : -1;
       });
       list.appendChild(button);
+    }
+    const options = [...list.querySelectorAll<HTMLButtonElement>(".move-item")];
+    // The Tab stop: the folder just left (going up), or the first.
+    const stop = options.find((option) => option.querySelector(".move-item-name")?.textContent === cameFrom) ?? options[0];
+    if (stop) stop.tabIndex = 0;
+    // With the focus kept in the list: on that folder, or with none, on
+    // the button that moves here.
+    if (refocus && document.activeElement === list) {
+      if (stop) focusMoveOption(stop);
+      else ok.focus();
     }
   } catch (err) {
     if (!moving || seq !== moving.seq) return;
     list.dataset.empty = "";
     $("#move-error").textContent = String(err).split("\n")[0];
+    if (refocus && document.activeElement === list) ($("#move-cancel") as HTMLButtonElement).focus();
   }
 }
 
@@ -14836,12 +14969,14 @@ function closeDrawer({ restoreFocus = true }: { restoreFocus?: boolean } = {}) {
  * zoom (⌘+) those read the container as wide as at 100 % and nothing
  * narrowed. `clientWidth` is in CSS px whatever the zoom.
  */
-function observeWidthSteps(element: HTMLElement, steps: readonly number[]) {
+function observeWidthSteps(element: HTMLElement, steps: readonly number[], changed?: () => void) {
   const measure = () => {
     const style = getComputedStyle(element);
     const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const below = steps.filter((step) => width < step).join(" ");
-    if (element.dataset.below !== below) element.dataset.below = below;
+    if (element.dataset.below === below) return;
+    element.dataset.below = below;
+    changed?.();
   };
   new ResizeObserver(measure).observe(element);
   measure();
@@ -15140,6 +15275,16 @@ function onKeyDown(event: KeyboardEvent) {
     if (viewKind() === "files") void trashEntries(selectedEntries());
   } else if (
     !mod &&
+    !event.altKey &&
+    (key === "ArrowLeft" || key === "ArrowRight") &&
+    target instanceof HTMLButtonElement &&
+    target.matches(".file-table thead .sort")
+  ) {
+    // The header's sort buttons: one Tab stop, ← → between them.
+    event.preventDefault();
+    moveSortFocus(target, key === "ArrowRight" ? 1 : -1);
+  } else if (
+    !mod &&
     ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(key) &&
     gridHasKeys(target)
   ) {
@@ -15221,9 +15366,9 @@ function applyPlatformLabels() {
     if (key && shortcuts[key]) element.textContent = shortcuts[key];
   }
   const arrows = document.querySelector<HTMLElement>("[data-shortcut-help='arrows']");
-  if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección)";
+  if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección); en su cabecera, ← → de una columna a otra";
   const regions = document.querySelector<HTMLElement>("[data-shortcut-help='regions']");
-  if (regions) regions.textContent = "Pasar a la barra lateral, a la lista o a Actividad (con Mayús, al revés)";
+  if (regions) regions.textContent = "Pasar a la barra lateral, a la lista, a Actividad o a los avisos (con Mayús, al revés)";
   $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+L");
   $("#settings-btn").setAttribute("aria-keyshortcuts", "Control+Comma");
   $("#refresh-btn").setAttribute("aria-keyshortcuts", "Control+R");
@@ -15245,7 +15390,8 @@ async function bootstrap() {
   syncSidebarMode();
   // The column priority (Añadido, then Fecha…) and the toolbar's steps
   // (patterns/file-list.css, toolbar.css, statusbar.css).
-  observeWidthSteps($("#table-wrap"), [880, 720, 520, 400]);
+  // A narrower list hides columns: maybe the header's Tab stop.
+  observeWidthSteps($("#table-wrap"), [880, 720, 520, 400], syncSortStop);
   observeWidthSteps($("#content"), [700, 640, 600, 560, 520, 480]);
   applyPlatformLabels();
   hydrateIcons();
@@ -15428,6 +15574,13 @@ async function bootstrap() {
     if ((event.target as HTMLInputElement).checked) selectAll();
     else clearSelection();
   });
+  // The header's Tab stop follows the focus in it, and goes back to the
+  // sorted column (or Nombre) when the focus leaves.
+  const head = $(".file-table thead");
+  head.addEventListener("focusin", () => syncSortStop());
+  head.addEventListener("focusout", (event) => {
+    if (!head.contains(event.relatedTarget as Node | null)) window.setTimeout(syncSortStop);
+  });
   for (const button of document.querySelectorAll<HTMLButtonElement>(".sort")) {
     button.addEventListener("click", () => {
       const key = button.dataset.sort as SortKey;
@@ -15488,6 +15641,7 @@ async function bootstrap() {
   $("#rename-form").addEventListener("submit", (event) => void submitRename(event as SubmitEvent));
   $("#rename-cancel").addEventListener("click", hideRename);
   $("#move-cancel").addEventListener("click", hideMove);
+  $("#move-list").addEventListener("keydown", onMoveListKey);
   $("#search-filters-form").addEventListener("submit", (event) => void submitSearchFilters(event as SubmitEvent));
   $("#search-filters-cancel").addEventListener("click", hideSearchFilters);
   $("#search-filters-btn").addEventListener("click", openSearchFilters);
@@ -15728,8 +15882,22 @@ async function bootstrap() {
   }
 }
 
+/** A field and the line that says what's wrong with it (an alert, and its
+ * description: index.html): `aria-invalid` while the line says something,
+ * whoever writes it. */
+function linkFieldError(field: HTMLElement, error: HTMLElement) {
+  const sync = () => {
+    if (error.textContent?.trim()) field.setAttribute("aria-invalid", "true");
+    else field.removeAttribute("aria-invalid");
+  };
+  new MutationObserver(sync).observe(error, { childList: true, characterData: true, subtree: true });
+  sync();
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   manageDialogFocus();
+  linkFieldError($("#folder-name"), $("#folder-error"));
+  linkFieldError($("#rename-name"), $("#rename-error"));
   bindLabelViews();
   void bootstrap();
 });
