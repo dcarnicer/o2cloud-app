@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-17 10:35",
+  "generated": "2026-12-17 11:13",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -190,6 +190,30 @@
       "violations": [],
       "incomplete": []
     },
+    "114-copiar-carpeta": {
+      "title": "«Copiar a…» de una carpeta: `cp -r` en O2; en su propia carpeta se llamará «Viajes (copia)»",
+      "scope": "#move-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "115-buscar-con-filtros": {
+      "title": "Búsqueda en toda la cuenta con filtros de `find`: tipo, tamaño y fechas en un diálogo",
+      "scope": "#search-filters-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "116-descargar-espejo": {
+      "title": "Descargar una carpeta como espejo de O2: `--update --delete`, con la vista previa de `--dry-run`",
+      "scope": "#download-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "117-descargar-grupo": {
+      "title": "Descargar todo un grupo de O2 (un momento, lugar, persona o álbum) con `download-dir --label`",
+      "scope": "#download-modal",
+      "violations": [],
+      "incomplete": []
+    },
     "118-reproductor-a-continuacion": {
       "title": "Reproductor: «A continuación» abierto, con una canción y un álbum añadidos; después, lo que sigue de la lista",
       "scope": "#player",
@@ -246,6 +270,126 @@
               "target": "table",
               "html": "<table class=\"file-table\" role=\"grid\" aria-multiselectable=\"true\" aria-label=\"Escaneos\" data-kind=\"files\">",
               "failure": "Fix all of the following: Table data cells are missing or empty"
+            }
+          ]
+        }
+      ]
+    },
+    "121-listado-guardado-se-renueva": {
+      "title": "Una carpeta con listado guardado (de antes de subir, mover o renombrar) se pide sola de nuevo y se actualiza, sin «Recargar» y sin aviso; si falla, queda el aviso",
+      "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "122-visor-pdf-entero": {
+      "title": "Un PDF en el visor se lee entero (con el lector del sistema), no solo su primera página; los que se pasan de largo no se piden",
+      "scope": "#viewer",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#viewer-title",
+            "#viewer-count",
+            "#viewer-note"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-title",
+              "html": "<h2 id=\"viewer-title\" class=\"viewer-title\">Factura agua T1.pdf</h2>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-count",
+              "html": "<span id=\"viewer-count\" class=\"viewer-count\">1 de 14</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-note",
+              "html": "<p id=\"viewer-note\" class=\"viewer-note\">El PDF entero, con el lector del sistema. Descárgalo para guardarlo.</p>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "123-visor-pdf-no-se-lee": {
+      "title": "Un PDF que no se consigue leer entero: se queda su primera página, y la nota dice que no se ha podido y qué hacer",
+      "scope": "#viewer",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 3,
+          "targets": [
+            "#viewer-title",
+            "#viewer-count",
+            "#viewer-note"
+          ],
+          "nodes": [
+            {
+              "target": "#viewer-title",
+              "html": "<h2 id=\"viewer-title\" class=\"viewer-title\">Factura agua T1.pdf</h2>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-count",
+              "html": "<span id=\"viewer-count\" class=\"viewer-count\">1 de 14</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "#viewer-note",
+              "html": "<p id=\"viewer-note\" class=\"viewer-note\">La primera página del PDF. No se ha podido leerlo entero: No se ha podido descargar el archivo: el servicio no contesta.",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.8pt (13px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
             }
           ]
         }
@@ -1433,7 +1577,7 @@
             },
             {
               "target": "#viewer-note",
-              "html": "<p id=\"viewer-note\" class=\"viewer-note\">Se reproduce desde O2, sin descargarlo. Espacio lo pausa.</p>",
+              "html": "<p id=\"viewer-note\" class=\"viewer-note\">Se reproduce desde O2, sin descargarlo (dura 3:50). Espacio lo pausa.</p>",
               "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
               "contrast": {
                 "contrastRatio": 0,

@@ -1,6 +1,6 @@
 # Roadmap
 
-## En main, sin publicar (16 dic 2026)
+## En main, sin publicar (17 dic 2026)
 
 - **Filtros de `find`** en la búsqueda de toda la cuenta: patrón de nombre
   (`*`/`?`), tipo, tamaño mínimo y máximo, fechas de captura y de añadido, y
@@ -14,6 +14,19 @@
   álbumes (`download-dir --label`).
 - **Copiar carpetas:** «Copiar a…» copia carpetas enteras con `cp -r`; en su
   propia carpeta la copia se llama «nombre (copia)».
+- **Listados al día solos:** un listado guardado se vuelve a pedir solo en
+  segundo plano a los 1,5 s de estar a la vista; si falla, lo dice sin ventana
+  de error y lo reintenta más tarde.
+- **Visor:** PDF entero con el lector del sistema (hasta 64 MB; en Linux se
+  queda la primera página), duración `0:01` para vídeos de menos de un segundo
+  y duraciones de Cámara › Meses guardadas en caché.
+- **Reproductor:** volumen y silencio, aleatorio, repetir (no / lista / esta
+  canción), cola «A continuación» con menús y panel, precarga de la siguiente
+  canción, restauración pausada al reabrir y barra espaciadora contextual.
+- **Accesibilidad:** resueltos los 12 fallos de `a11y.mjs` (cabecera y lista
+  como paradas únicas con flechas, etiquetas y errores anunciados, «Mover a…»
+  como listbox, avisos más duraderos con pausa y F6, contraste ≥ 3:1 en
+  segmentados y barras). Queda la pasada manual con VoiceOver.
 
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 
@@ -172,13 +185,8 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de dónde sacarlo). Cambia lo decidido en la 1.1.0, cuando la app no los pedía.
   Hoy solo se puede hacer en una terminal, y la app ya acepta esa sesión.
 
-- Los 12 controles de accesibilidad que aún fallan
-  (`scripts/ui-harness/a11y.mjs --strict`) y una pasada con VoiceOver.
-- **Listados al día solos:** tras subir, mover, copiar o renombrar, las otras
-  carpetas abiertas luego dicen «Mostrando el último listado guardado…» hasta
-  «Recargar» (ya en la 1.1). Que se vuelvan a pedir en segundo plano.
-- **Visor:** leer un PDF entero (hoy, la primera página). Un vídeo de un
-  segundo marca 00:00/00:00; en Cámara › Meses, las duraciones tardan en salir.
+- La pasada manual con VoiceOver, una vez resueltos los controles de
+  `scripts/ui-harness/a11y.mjs --strict`.
 - **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
   archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
 - **Música:** una vista por artista, y el género.
@@ -191,11 +199,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   Quizá también «Me gusta», y la carátula de Last.fm para los álbumes sin
   portada. Falta decidir la clave de API: una app de código abierto la lleva
   dentro, como otros reproductores de escritorio.
-- **Reproductor:** volumen, aleatorio y repetir; una lista «A continuación» a
-  la que añadir canciones, álbumes o carpetas; cargar la siguiente canción
-  antes de que acabe la que suena, para que no haya silencio entre las dos;
-  recordar qué sonaba y por dónde al volver a abrir la app; y la barra
-  espaciadora para reproducir y pausar.
 - **Fotos (macOS):** contar la fototeca con `PHFetchResult.count` y predicados
   de `PHFetchOptions` en lugar de recorrer todos sus elementos: con 52.000, la
   primera página de «Fotos y vídeos» tarda 1–2 minutos.
