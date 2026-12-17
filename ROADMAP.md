@@ -45,6 +45,16 @@
   las instantáneas viejas de este dispositivo (y las que ya quedaran de
   compactaciones anteriores), en lotes, sin tocar nada ajeno y sin romper la
   compactación si la limpieza falla.
+- **Login de app desde Cúmulo:** el diálogo de entrar y Ajustes ofrecen el login
+  de app del CLI (sesión que se renueva sola unos 60 días sin SMS), con el
+  client id y el secret escritos por el usuario; viajan al CLI por entorno
+  (nunca en argv), se redactan en avisos y logs y se limpian al cerrar. La app
+  no trae credenciales. Queda probarlo con un cliente OAuth real.
+- **Música por artista y género:** pestañas Artistas y Géneros con «Sin
+  artista»/«Sin género» al final, cabecera de artista con álbumes, canciones,
+  duración y géneros, y columna/orden por Género en Canciones. El reproductor,
+  la cola, la búsqueda y la restauración funcionan con esas vistas; el buscador
+  encuentra también por género.
 
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 
@@ -192,16 +202,8 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
 
 ## Después
 
-- **Sesión que se renueva sola desde Cúmulo** (decidido el 10 dic 2026): que
-  el diálogo de entrar o Ajustes ofrezcan también el login de app del CLI, el
-  que se renueva unos 60 días sin SMS, con el client id y el secret que escriba
-  quien lo use (los guarda el CLI en el llavero; la app no trae ninguno ni dice
-  de dónde sacarlo). Cambia lo decidido en la 1.1.0, cuando la app no los pedía.
-  Hoy solo se puede hacer en una terminal, y la app ya acepta esa sesión.
-
 - **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
   archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
-- **Música:** una vista por artista, y el género.
 - **Reproductor tipo Winamp** (pedido el 17 dic 2026): una vista del reproductor
   con estética retro tipo Winamp (al estilo de Solanix o MacAmp) para que
   parezca el clásico, sin perder el reproductor actual. Un reproductor de sonido
