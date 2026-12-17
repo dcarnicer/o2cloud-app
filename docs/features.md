@@ -58,7 +58,8 @@ design; each of those commits credits him.
   Startup asks the CLI for a fresh listing, which its own cache makes fast, so
   the window never waits on a stale saved copy. The last few listings are
   still saved on disk, for navigation and to keep the root visible after a
-  transfer; uploads mark that cache stale instead of deleting it.
+  transfer; uploads mark that cache stale instead of deleting it, and a
+  folder shown from its saved copy is listed again on its own a moment later.
 - Changes made elsewhere (the phone, the web) show up after the reload button,
   or after 5 minutes.
 - **The filter waits until you stop typing** (150 ms); emptying it shows

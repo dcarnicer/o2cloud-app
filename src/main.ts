@@ -23,6 +23,13 @@ import { transferVerb } from "./activity";
 import { cleanupNotices, type Cleanup } from "./cleanup";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import {
+  SAVED_LISTING_FAILED,
+  SAVED_LISTING_NOTICE,
+  SAVED_LISTING_WAIT_MS,
+  SavedRefreshes,
+  isSavedNotice,
+} from "./saved-listing";
 import { forgetMoved, forgetRemoved, forgetRestored, partialMoveMessage, rememberRemoved, removedNow, type Removals } from "./removals";
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
@@ -9184,6 +9191,36 @@ function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
 /** One `ls` per view at a time; rapid refreshes collapse into one follow-up. */
 const listingsInFlight = new Set<string>();
 const pendingListings = new Map<string, boolean>();
+/** A saved listing on show is asked for again on its own, once it has
+ * stayed on show a moment: those views, with their timers, and when each
+ * was last asked for (`saved-listing.ts`). */
+const savedTimers = new Map<string, number>();
+const savedRefreshes = new SavedRefreshes();
+
+/** Stop waiting to ask for `view`'s saved listing again (it is asked for
+ * now, or the view was left). */
+function cancelSavedRefresh(view: string) {
+  const timer = savedTimers.get(view);
+  if (timer == null) return;
+  window.clearTimeout(timer);
+  savedTimers.delete(view);
+}
+
+/** Ask for `view`'s listing again, in the background, if it is still the
+ * one on show a moment later: a view left meanwhile keeps its saved
+ * listing (and is asked for again when it is opened). */
+function scheduleSavedRefresh(view: string) {
+  cancelSavedRefresh(view);
+  savedTimers.set(
+    view,
+    window.setTimeout(() => {
+      savedTimers.delete(view);
+      if (crumbKey(currentCrumb()) !== view) return;
+      savedRefreshes.ask(view, Date.now());
+      void refresh({ fresh: true, saved: true });
+    }, SAVED_LISTING_WAIT_MS),
+  );
+}
 
 /** What a view shows: a folder or O2's groupings (`list_dir`), or a
  * search of the whole account. */
@@ -9439,14 +9476,18 @@ function stripSearchFilters() {
  * afresh, as what came back may be in it. */
 let freshNextListing = false;
 
-/** List the current folder. `fresh` skips the backend's listing cache. */
-async function refresh(options: { fresh?: boolean } = {}) {
+/** List the current folder. `fresh` skips the backend's listing cache;
+ * `saved` says it is the automatic one that follows a saved listing: its
+ * failure is told by the listing's notice, not by an error. */
+async function refresh(options: { fresh?: boolean; saved?: boolean } = {}) {
   const crumb = currentCrumb();
   const view = crumbKey(crumb);
   if (freshNextListing && viewKind(crumb) === "files" && !crumb.virtual) {
     freshNextListing = false;
     options = { ...options, fresh: true };
   }
+  // Asked for afresh: no saved listing is waited for any more.
+  if (options.fresh) cancelSavedRefresh(view);
   if (listingsInFlight.has(view)) {
     // Back to a view whose listing is on its way: show that it's loading,
     // and use that listing when it comes (only a forced reload asks again).
@@ -9527,19 +9568,23 @@ async function refresh(options: { fresh?: boolean } = {}) {
     // Every song came with Música's listing: the player has them (with
     // fresh links) without asking the CLI again.
     if (crumb.virtual === MUSIC.virtual && listing.tracks?.length) allTracks = listing.tracks;
-    if (listing.stale) {
-      // Show the saved listing at once; the whole-account `ls` can take a
-      // minute, so refresh it without making the window wait.
-      listing.warnings.push(
-        "Mostrando el último listado guardado. Pulsa Recargar para actualizarlo.",
-      );
-    }
     if (listing.path && listing.path !== crumb.path && listing.path !== "/") {
       crumb.path = listing.path;
       // Renamed or moved since it was opened (here before, or elsewhere and
       // it is pinned). A view's key has its path: the one on show is the
       // same view by its new key, and this listing is its own.
       if (currentCrumb() === crumb) listingView = here = crumbKey(crumb);
+    }
+    if (listing.stale) {
+      // Show the saved listing at once (the whole-account `ls` can take a
+      // minute) and ask for it again in the background, without a notice
+      // that would be gone in a moment: the notice stays only if that was
+      // asked for not long ago (it failed) or the one afresh is still stale.
+      const plan = options.saved ? "notice" : savedRefreshes.plan(here, Date.now(), !!state.session?.logged_in);
+      if (plan === "refresh") scheduleSavedRefresh(here);
+      else listing.warnings.push(SAVED_LISTING_NOTICE);
+    } else {
+      savedRefreshes.done(here);
     }
     if (state.stack.length === 1) state.rootFolders = listing.folders;
     reconcilePins(crumb, listing);
@@ -9551,7 +9596,7 @@ async function refresh(options: { fresh?: boolean } = {}) {
     // A cached listing can load without touching O2; check the session so
     // the badge and the login prompt stay accurate.
     if (!state.session?.logged_in) void refreshSession(false);
-    if (options.fresh) void refreshQuota();
+    if (options.fresh && !options.saved) void refreshQuota();
   } catch (error) {
     if (!stillHere()) return;
     // A pinned folder that isn't there any more: the sidebar says so.
@@ -9559,16 +9604,19 @@ async function refresh(options: { fresh?: boolean } = {}) {
       missingPins.add(crumb.id!);
       renderPlaces();
     }
-    reportError(error, 9000);
+    // The automatic refresh of a saved listing doesn't pop up: the notice
+    // says it failed (a session that ended is still told, as anywhere).
+    if (!(options.saved && listingView === here && state.listing)) reportError(error, 9000);
+    else if (isSessionError(String(error))) void refreshSession();
     if (listingView === here && state.listing) {
       // A failed refresh must not throw away the rows already on screen.
+      const saved = !!options.saved && state.listing.stale;
       state.listing = {
         ...state.listing,
-        stale: false,
+        stale: saved,
         warnings: [
-          ...state.listing.warnings.filter(
-            (warning) => !warning.startsWith("Mostrando el último listado guardado"),
-          ),
+          ...state.listing.warnings.filter((warning) => !isSavedNotice(warning)),
+          ...(saved ? [SAVED_LISTING_FAILED] : []),
           String(error),
         ],
       };
@@ -9594,7 +9642,8 @@ async function refresh(options: { fresh?: boolean } = {}) {
     if (stillHere()) {
       // A reload asked for meanwhile is on its way by now (just above): the
       // view goes on loading until that one comes.
-      state.loading = listingsInFlight.has(here);
+      // (Also while a saved listing waits to be asked for again.)
+      state.loading = listingsInFlight.has(here) || savedTimers.has(here);
       const revealed = takeReveal(view, { fresh: options.fresh ?? false, listed });
       renderListing();
       if (revealed) revealEntry(revealed);

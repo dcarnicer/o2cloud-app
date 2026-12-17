@@ -3344,6 +3344,105 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "listado-guardado-se-renueva",
+    title:
+      "Una carpeta con listado guardado (de antes de subir, mover o renombrar) se pide sola de nuevo y se actualiza, sin " +
+      "«Recargar» y sin aviso; si falla, queda el aviso",
+    how:
+      "«Casa» (su listado guardado no tiene el último archivo) → se actualiza sola. «Recetas» (se pide de nuevo y falla) → " +
+      "el aviso del listado guardado con lo que falló. Volver a «Recetas» enseguida: el aviso, sin pedirlo otra vez. " +
+      "«Coche» abierta y dejada a los pocos instantes: no se pide.",
+    caveat:
+      "El mock contesta el listado de esas carpetas sin `fresh` como el que guardaba el backend (sin su último archivo y con " +
+      "`stale`) hasta que se pide con `fresh`. El escenario falla si «Casa» no gana su archivo sin pulsar «Recargar», si el " +
+      "aviso sale mientras se actualiza o después, si se piden listados de más, o si un fallo de fondo sale como error.",
+    config: { savedListings: ["/Casa", "/Recetas", "/Coche"], freshFails: ["/Recetas"] },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const listCalls = (since, folder) =>
+        h.page.evaluate(
+          ([since, folder]) =>
+            window.__harness.calls
+              .slice(since)
+              .filter((call) => call.cmd === "list_dir" && call.args.path === folder)
+              .map((call) => (call.args.fresh ? "fresh" : "saved")),
+          [since, folder],
+        );
+      const mark = () => h.page.evaluate(() => window.__harness.calls.length);
+      const rows = () => h.page.locator("#file-list tr.row .name-text").allInnerTexts();
+      const warnings = () => h.page.locator("#warnings").innerText();
+      const SAVED = "último listado guardado";
+
+      // Casa: lo guardado no tiene «Manual lavadora.pdf»; sale solo, y sin aviso.
+      let since = await mark();
+      await h.row("Casa").dblclick();
+      await h.page.waitForFunction(() => document.querySelector("#file-list tr.row .name-text")?.textContent && !document.querySelector("#refresh-line").classList.contains("hidden"));
+      if ((await rows()).includes("Manual lavadora.pdf")) throw new Error("«Casa» debía empezar con el listado guardado, sin su último archivo");
+      if ((await warnings()).includes(SAVED)) throw new Error("El aviso del listado guardado sale mientras se actualiza");
+      await h.shot("guardado");
+      await h.listed();
+      if (!(await rows()).includes("Manual lavadora.pdf")) throw new Error("«Casa» no se ha actualizado sola");
+      if ((await warnings()).includes(SAVED)) throw new Error("«Casa» sigue con el aviso del listado guardado");
+      let asked = await listCalls(since, "/Casa");
+      if (asked.join() !== "saved,fresh") throw new Error(`«Casa»: se esperaba un listado guardado y otro de nuevo, y se pidió ${asked.join()}`);
+      await h.shot("al-dia");
+      await h.axe();
+
+      // Volver a «Casa»: lo pedido de nuevo ya está guardado, no se pide más.
+      await h.page.click("#back-btn");
+      await h.listed();
+      since = await mark();
+      await h.row("Casa").dblclick();
+      await h.listed();
+      await h.page.waitForTimeout(2200);
+      asked = await listCalls(since, "/Casa");
+      if (asked.join() !== "saved") throw new Error(`«Casa» ya al día no debía pedirse otra vez: ${asked.join()}`);
+
+      // Recetas: se pide de nuevo y falla; lo guardado sigue, con el aviso y lo que falló, sin ventana de error.
+      await h.page.click("#back-btn");
+      await h.listed();
+      await closeToasts(h);
+      since = await mark();
+      await h.row("Recetas").dblclick();
+      await h.listed();
+      asked = await listCalls(since, "/Recetas");
+      if (asked.join() !== "saved,fresh") throw new Error(`«Recetas»: se esperaba un listado guardado y otro de nuevo, y se pidió ${asked.join()}`);
+      if (await h.page.locator(".toast.error").count()) throw new Error("Un fallo al actualizar solo debía salir en los avisos de la lista");
+      let said = await warnings();
+      if (!said.includes("no se ha podido actualizar") || !said.includes("Comprueba la conexión")) {
+        throw new Error(`«Recetas» debía decir que no se ha podido actualizar y por qué: ${said}`);
+      }
+      if ((await rows()).includes("Pan casero.mp4")) throw new Error("«Recetas» debía seguir con lo guardado");
+      await h.shot("fallo");
+      await h.axe();
+
+      // Otra vez enseguida: el aviso de siempre, sin pedirlo de nuevo.
+      await h.page.click("#back-btn");
+      await h.listed();
+      since = await mark();
+      await h.row("Recetas").dblclick();
+      await h.listed();
+      await h.page.waitForTimeout(2200);
+      asked = await listCalls(since, "/Recetas");
+      if (asked.join() !== "saved") throw new Error(`«Recetas» no debía pedirse otra vez tan pronto: ${asked.join()}`);
+      said = await warnings();
+      if (!said.includes(SAVED) || !said.includes("Pulsa Recargar")) throw new Error(`«Recetas» debía decir que es un listado guardado: ${said}`);
+      await h.shot("aviso");
+
+      // Una carpeta que se deja a los pocos instantes no se pide: solo la que se queda a la vista.
+      await h.page.click("#back-btn");
+      await h.listed();
+      since = await mark();
+      await h.row("Coche").dblclick();
+      await h.page.waitForSelector("#file-list tr.row");
+      await h.page.click("#back-btn");
+      await h.page.waitForTimeout(2600);
+      asked = await listCalls(since, "/Coche");
+      if (asked.join() !== "saved") throw new Error(`«Coche», dejada enseguida, no debía pedirse de nuevo: ${asked.join()}`);
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

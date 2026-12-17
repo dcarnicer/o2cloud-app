@@ -735,10 +735,14 @@ default ([features](features.md#uploading)).
   ([the folder limit](#the-folder-limit)).
 - Changes made outside the app (phone, web) show up after the reload button, or
   after 5 minutes.
-- A stale saved listing is shown with a «Pulsa Recargar» notice instead of
-  refreshing automatically. Two large listing responses in quick succession can
-  lose the second one in WKWebView, so the refresh is left to an explicit user
-  action.
+- A stale saved listing (older than 5 minutes, or made stale by an upload, a
+  move, a copy or a rename) is shown at once and asked for again in the
+  background once it has stayed on show for 1.5 s (`src/saved-listing.ts`).
+  Two large listing responses in quick succession can lose the second one in
+  WKWebView, hence the wait, and a folder left before it is never asked for.
+  Only the view on show is refreshed, and one that failed isn't asked for again
+  on its own for a minute: it keeps the rows it had, with the «Mostrando el
+  último listado guardado» notice and the reason. «Recargar» always asks.
 - O2 is eventually consistent on writes: new files can take ~10–60 s to appear
   in a listing.
 - Overwriting a file uploaded moments earlier can take up to 2 minutes per

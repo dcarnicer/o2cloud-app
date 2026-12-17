@@ -50,6 +50,11 @@
       // Carpetas (por su ruta) con un listado guardado de antes: pedidas por
       // su ruta y sin `fresh`, sus carpetas, ninguno de sus archivos y `stale`.
       staleListings: [],
+      // Carpetas (por su ruta) de las que el backend guarda un listado viejo
+      // (sin su último archivo, con `stale`): lo devuelve hasta que se pide de
+      // nuevo con `fresh`. `freshFails`: las que, pedidas de nuevo, fallan.
+      savedListings: [],
+      freshFails: [],
       // Lo que contesta el selector nativo de carpetas (`plugin:dialog|open`):
       // una ruta, o null como «Cancelar».
       openPath: null,
@@ -663,12 +668,27 @@
     if (folderId == null && !fresh && C.staleListings.includes(entry.path)) {
       return listing({ path: entry.path, folders: entry.folders.map((id) => remoteFolder(folders.get(id))), stale: true });
     }
+    if (C.savedListings.includes(entry.path)) {
+      if (fresh) {
+        if (C.freshFails.includes(entry.path)) throw "No se ha podido conectar con O2 Cloud. Comprueba la conexión.";
+        refreshedListings.add(entry.path);
+      } else if (!refreshedListings.has(entry.path)) {
+        return listing({
+          path: entry.path,
+          folders: entry.folders.map((id) => remoteFolder(folders.get(id))),
+          files: filesOf(entry).slice(0, -1),
+          stale: true,
+        });
+      }
+    }
     return listing({
       path: entry.path,
       folders: entry.folders.map((id) => remoteFolder(folders.get(id))),
       files: filesOf(entry),
     });
   }
+  /** Las carpetas de `savedListings` ya pedidas de nuevo con éxito. */
+  const refreshedListings = new Set();
 
   const normalize = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
