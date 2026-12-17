@@ -225,15 +225,18 @@ export function addTracksToPlaylist(
   now = Date.now(),
 ): Playlist[] {
   if (!tracks.length) return [...playlists];
-  return playlists.map((playlist) =>
-    playlist.id === id
-      ? {
-          ...playlist,
-          tracks: [...playlist.tracks, ...tracks.map((track) => ({ ...track }))],
-          updatedAt: now,
-        }
-      : playlist,
-  );
+  return playlists.map((playlist) => {
+    if (playlist.id !== id) return playlist;
+    const have = new Set(playlist.tracks.map((track) => track.id));
+    const fresh: PlaylistTrack[] = [];
+    for (const track of tracks) {
+      if (have.has(track.id)) continue;
+      have.add(track.id);
+      fresh.push({ ...track });
+    }
+    if (!fresh.length) return playlist;
+    return { ...playlist, tracks: [...playlist.tracks, ...fresh], updatedAt: now };
+  });
 }
 
 export function removePlaylistTrack(

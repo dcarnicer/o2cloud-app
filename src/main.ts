@@ -7833,6 +7833,11 @@ function addTrackToListFromPanel(track: Track, focusKey: string) {
   const playlist = selectedPlaylist();
   if (!playlist) return;
   ensurePlaylistsLoaded();
+  if (playlist.tracks.some((item) => item.id === track.id)) {
+    toast(`«${playlistTrackTitle(track)}» ya está en «${playlist.name}».`, "info");
+    renderPlaylistsModal({ focusKey });
+    return;
+  }
   playlists = addTracksToPlaylist(playlists, playlist.id, [playlistTrackFromTrack(track)]);
   savePlaylists();
   renderPlaylistsModal({ focusKey });
@@ -7998,14 +8003,20 @@ function addPickedToPlaylist(playlistId: string) {
   const playlist = playlists.find((item) => item.id === playlistId);
   if (!playlist || !playlistPickTracks.length) return;
   const tracks = playlistPickTracks;
-  const count = tracks.length;
+  const before = playlist.tracks.length;
   const name = playlist.name;
   playlists = addTracksToPlaylist(playlists, playlistId, tracks);
   savePlaylists();
   hidePlaylistPickModal();
-  const what = count === 1 ? `«${playlistTrackTitle(tracks[0])}» añadida` : `${plural(count, "canción añadida", "canciones añadidas")}`;
-  toast(`${what} a «${name}».`, "success");
-  announce(`${what} a «${name}»`);
+  const added = (playlists.find((item) => item.id === playlistId)?.tracks.length ?? before) - before;
+  const what =
+    added === 0
+      ? `Ya estaba${tracks.length === 1 ? "" : "n"} en «${name}»`
+      : added === 1
+        ? `«${playlistTrackTitle(tracks.find((track) => !playlist.tracks.some((have) => have.id === track.id)) ?? tracks[0])}» añadida a «${name}»`
+        : `${plural(added, "canción añadida", "canciones añadidas")} a «${name}»`;
+  toast(`${what}.`, "success");
+  announce(what);
   if (!$("#playlists-modal").classList.contains("hidden")) renderPlaylistsModal();
 }
 

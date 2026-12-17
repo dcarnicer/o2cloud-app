@@ -71,6 +71,15 @@ test("names are trimmed and validated, and imports get a free name", () => {
   assert.ok(uniquePlaylistName(full, long).endsWith(" (2)"));
 });
 
+test("a song already in the list is not added a second time", () => {
+  let lists = createPlaylist([], "Única", { id: "pl-1" }).playlists;
+  lists = addTracksToPlaylist(lists, "pl-1", [track(1, "A.mp3"), track(2, "B.mp3")], 2);
+  lists = addTracksToPlaylist(lists, "pl-1", [track(2, "B.mp3"), track(3, "C.mp3"), track(3, "C.mp3")], 3);
+  assert.deepEqual(lists[0].tracks.map((t) => t.id), [1, 2, 3]);
+  const before = lists;
+  assert.deepEqual(addTracksToPlaylist(lists, "pl-1", [track(1, "A.mp3")], 4), before);
+});
+
 test("rename, delete, add, remove and reorder change only the selected list", () => {
   let lists = createPlaylist([], "Primera", { id: "pl-1", now: 1 }).playlists;
   lists = createPlaylist(lists, "Segunda", { id: "pl-2", now: 2 }).playlists;

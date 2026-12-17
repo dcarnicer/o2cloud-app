@@ -484,8 +484,8 @@ and folders onto the window.
   una por cuenta y servicio; sobreviven al reinicio y se borran al cerrar
   sesión. Se guardan en local, no en O2, para funcionar sin cambios en el CLI,
   con varias cuentas/servicios y sin conexión; M3U/M3U8 es la vía portable.
-  Las canciones se añaden desde canciones, álbumes, artistas, géneros y
-  carpetas (menú contextual → «Añadir a lista de reproducción…», eligiendo una
+  Una canción que ya está en la lista no se repite. Las canciones se añaden
+  desde canciones, álbumes, artistas, géneros y carpetas (menú contextual → «Añadir a lista de reproducción…», eligiendo una
   lista o creando otra) y desde la propia lista con «Añadir canciones…»
   (buscador sobre las canciones de la cuenta). Exportar escribe M3U8 con
   `#EXTM3U`, `#EXTINF:<segundos>,<artista> - <título>`, una línea

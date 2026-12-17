@@ -2247,7 +2247,7 @@ En la app real (macOS, `tauri dev`, cuenta real; archivos y cola de prueba borra
 
 Comprobado en el worktree, sin cuenta real de O2 (arnés con IPC simulado y tests):
 
-- [x] `npm run build` y `npm run test:web` (126 tests, incluidos `playlists.test.ts` y
+- [x] `npm run build` y `npm run test:web` (127 tests, incluidos `playlists.test.ts` y
       `audio-quality.test.ts`).
 - [x] `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 458 pasan, 10
       ignorados (incluidos los parsers de `audio_meta.rs`: MP3 con ID3v2 y Xing, FLAC,
