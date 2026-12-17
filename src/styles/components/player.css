@@ -7,7 +7,7 @@
 .player {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(260px, 1.4fr) minmax(64px, 1fr);
+  grid-template-columns: minmax(170px, 1fr) minmax(250px, 1.35fr) auto;
   align-items: center;
   gap: var(--ui-space-4);
   flex: none;
@@ -63,6 +63,24 @@
 .player-subtitle {
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
+}
+
+/* Formato, códec, profundidad, frecuencia y tasa de bits: una línea que se
+   corta antes que romper el reproductor; el `title` y aria-label dicen el
+   resto (main.ts, audio-quality.ts). */
+.player-quality {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-size-xs);
+  line-height: var(--ui-line-height-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.player-retro-viz {
+  display: none;
 }
 
 .player-center {
@@ -284,7 +302,7 @@
 /* A narrow window (or zoom): the song shrinks before the controls. */
 @media (max-width: 759px) {
   .player {
-    grid-template-columns: minmax(0, 1fr) minmax(200px, 1.2fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 1.2fr) auto;
     gap: var(--ui-space-3);
     padding: 0 var(--ui-space-3);
   }

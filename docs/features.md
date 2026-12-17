@@ -461,6 +461,40 @@ and folders onto the window.
   bundled: set `LASTFM_API_KEY`/`LASTFM_API_SECRET` at build time or
   `CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET` at run time. «Me gusta»
   and Last.fm artwork for albums without a cover are not implemented yet.
+- **Vista retro tipo Winamp:** conmutable desde el botón de la barra del
+  reproductor (`Vista retro`, con `aria-pressed` y recordada entre arranques;
+  el reproductor actual sigue siendo la vista por defecto). La piel clásica
+  (panel biselado, pantalla LCD verde, controles cuadrados y vúmetro estático)
+  usa los mismos controles y estados que el reproductor normal: Aleatorio,
+  Repetir, Espacio, «A continuación», precarga, Last.fm, restauración de lo que
+  sonaba y calidad del archivo siguen funcionando igual; el foco se ve en
+  amarillo sobre el panel y respeta colores forzados y movimiento reducido.
+- **Calidad del archivo:** el reproductor muestra formato, códec, profundidad
+  (bits), frecuencia de muestreo y tasa de bits de la canción en reproducción.
+  La lee el backend (`audio_meta.rs`) de las cabeceras del propio archivo con
+  peticiones HTTP `Range` al enlace firmado (la CSP no deja que la página las
+  pida): MP3 (ID3v2 y Xing/Info para VBR), FLAC (STREAMINFO), Ogg Vorbis y Opus,
+  MP4/M4A (AAC, ALAC, AC-3/E-AC-3 y Opus), WAV y AAC ADTS. No se adivina por la
+  extensión: si una cabecera no se entiende o no está, la línea dice «sin
+  datos» o «desconocida»; en códecs con pérdida la profundidad se muestra como
+  «sin bits». El detalle completo va en el `title` y el `aria-label`.
+- **Listas de reproducción propias (1.4+):** además de «A continuación»,
+  crear, abrir, renombrar, borrar, reordenar, añadir y quitar canciones en
+  listas guardadas en este equipo (`localStorage`, clave `o2cloud.playlists`),
+  una por cuenta y servicio; sobreviven al reinicio y se borran al cerrar
+  sesión. Se guardan en local, no en O2, para funcionar sin cambios en el CLI,
+  con varias cuentas/servicios y sin conexión; M3U/M3U8 es la vía portable.
+  Las canciones se añaden desde canciones, álbumes, artistas, géneros y
+  carpetas (menú contextual → «Añadir a lista de reproducción…», eligiendo una
+  lista o creando otra) y desde la propia lista con «Añadir canciones…»
+  (buscador sobre las canciones de la cuenta). Exportar escribe M3U8 con
+  `#EXTM3U`, `#EXTINF:<segundos>,<artista> - <título>`, una línea
+  `#CUMULO-ID:<id>` con el ID de O2 y la ruta de O2; importar acepta M3U/M3U8
+  (BOM, CRLF/LF, UTF-8 o Windows-1252), casa primero por ID y después por ruta
+  o nombre de archivo único, y crea la lista con las canciones encontradas
+  avisando de las entradas inválidas u omitidas. Reproducir una lista usa el
+  reproductor normal (con Aleatorio, Repetir, Espacio, precarga, Last.fm y la
+  restauración), y «A continuación» sigue funcionando por encima.
 - **Documentos** lists O2's documents wherever they are, with «Ubicación», the
   folder of each; they open and download like any file.
 - Uploads from these views go to the root, where O2 files them by kind.

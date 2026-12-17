@@ -1,5 +1,19 @@
 # Roadmap
 
+## En curso: reproductor tipo Winamp (rama `feat/reproductor-winamp`, 17 dic 2026)
+
+- **Vista retro tipo Winamp:** modo conmutable desde el reproductor (el actual
+  sigue siendo la vista por defecto), con la misma reproducción, Aleatorio,
+  Repetir, Espacio, «A continuación», precarga, Last.fm y restauración.
+- **Calidad del archivo:** formato, códec, bits, frecuencia de muestreo y tasa
+  de bits leídos de las cabeceras reales (MP3, FLAC, Ogg/Opus, MP4/M4A, WAV,
+  AAC ADTS), sin adivinar por la extensión; lo que no se puede leer se dice.
+- **Listas de reproducción propias:** guardadas en el equipo por cuenta y
+  borradas al cerrar sesión; crear, abrir, renombrar, borrar, reordenar, añadir
+  y quitar canciones desde canciones, álbumes, artistas y la propia lista;
+  importar y exportar M3U/M3U8 con `#EXTINF` e IDs/rutas de O2, avisando de las
+  entradas inválidas. Los detalles, en [`docs/features.md`](docs/features.md).
+
 ## Ahora: Cúmulo 1.4.0, publicada (17 dic 2026)
 
 - **Filtros de `find`** en la búsqueda de toda la cuenta: patrón de nombre
@@ -204,17 +218,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
 
 - **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
   archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
-- **Reproductor tipo Winamp** (pedido el 17 dic 2026): una vista del reproductor
-  con estética retro tipo Winamp (al estilo de Solanix o MacAmp) para que
-  parezca el clásico, sin perder el reproductor actual. Un reproductor de sonido
-  algo más avanzado: que diga la calidad del archivo (formato, códec, bits,
-  frecuencia de muestreo y tasa de bits), y que permita tener listas de
-  reproducción propias (crear, guardar, abrir, renombrar, reordenar, añadir y
-  quitar canciones; importar/exportar M3U) además de la cola «A continuación».
-  Debe convivir con lo que ya hay (Aleatorio, Repetir, Espacio, restaurar al
-  reabrir y Last.fm si se integra). Falta decidir si las listas se guardan solo
-  en el equipo o también en O2, y si la vista retro es un modo conmutable o la
-  vista principal.
 
 ## Aparcado
 
