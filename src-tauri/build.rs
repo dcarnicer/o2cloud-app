@@ -21,7 +21,43 @@ fn main() {
         link_compiler_rt(&compiler);
     }
 
-    tauri_build::build()
+    if target_os == "windows" {
+        // tauri-build links its resource (icon, version, manifest) only to
+        // binaries; leave the manifest out of it and embed the same
+        // Common-Controls manifest in every target, so Windows unit tests
+        // (rfd/tao call TaskDialogIndirect) load too: comctl32 v5 lacks it.
+        let attributes = tauri_build::Attributes::new()
+            .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+        if let Err(error) = tauri_build::try_build(attributes) {
+            println!("{error:#}");
+            std::process::exit(1);
+        }
+        let manifest =
+            std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("cumulo.manifest");
+        std::fs::write(
+            &manifest,
+            r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+</assembly>
+"#,
+        )
+        .expect("writing the Windows manifest");
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    } else {
+        tauri_build::build();
+    }
 }
 
 /// Ask the same clang that compiles the bridge where its compiler-rt archive
