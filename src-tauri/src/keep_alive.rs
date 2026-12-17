@@ -254,7 +254,7 @@ async fn check(app: &AppHandle, retry: &mut Retry) {
 /// (as `get_session_status` does), for the login dialog it opens next.
 async fn tell_ended(app: &AppHandle, mut status: SessionStatus) {
     if let Ok(capabilities) = app.state::<AppState>().cli.capabilities().await {
-        status.services = commands::services_of(&capabilities);
+        commands::apply_capabilities(&mut status, &capabilities);
     }
     let _ = app.emit(ENDED_EVENT, status);
 }

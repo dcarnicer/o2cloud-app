@@ -26,11 +26,11 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// with the app. 2.7.0 copies a folder with everything in it (`cp -r`, on
 /// the server, which «Copiar a…» uses for folders) and downloads a label
 /// (`download-dir --label`).
-/// 2.6.0 lets the mobile-app login (set up with the CLI: the
-/// session that renews itself) sign in to Movistar Cloud too, so a
-/// Movistar session can renew itself as O2's does; and the CLI's own login
-/// window no longer aborts on macOS when it loses focus (the app has its
-/// own, `commands::LOGIN_WINDOW`).
+/// 2.6.0 lets the mobile-app login (the app login that renews itself, now
+/// also offered in Cúmulo with the CLI's window) sign in to Movistar Cloud
+/// too, so a Movistar session can renew itself as O2's does; and the CLI's
+/// own login window no longer aborts on macOS when it loses focus (the app
+/// still has its own window for the web login, `commands::LOGIN_WINDOW`).
 /// 2.5.0 takes typed IDs (`file:<id>`, `folder:<id>`,
 /// `link:<id>`), which name only that kind and never fall back to a name:
 /// the app addresses everything by them. 2.4.2 refuses a `.tmp`
@@ -103,6 +103,14 @@ pub const SUPPORTED_MAJOR: u64 = 2;
 /// and a CLI Settings installed before isn't used.
 pub const MANAGED_UPDATES: bool = !cfg!(target_os = "macos");
 
+/// The CLI's environment variables for its app login: the OAuth client id
+/// and secret the user supplies. They are only ever passed in the
+/// environment of that run, never in argv (where the process list and the
+/// CLI's own errors would show them), and never inherited from the app's
+/// environment.
+pub const OAUTH_CLIENT_ID_ENV: &str = "O2CLOUD_OAUTH_CLIENT_ID";
+pub const OAUTH_CLIENT_SECRET_ENV: &str = "O2CLOUD_OAUTH_CLIENT_SECRET";
+
 /// A command that runs the CLI at `path`. Every run of the CLI starts here:
 /// `run_inner`, `version_of`, `capabilities_of` and the live tests.
 ///
@@ -122,10 +130,40 @@ pub const MANAGED_UPDATES: bool = !cfg!(target_os = "macos");
 /// would make every run ask for another service than the session's (and so
 /// refuse it), so it isn't passed on. (`service` in the CLI's `config.toml`
 /// would do the same; the docs say so.)
+///
+/// The app login's OAuth client is removed from every inherited
+/// environment too: `run_login_app` sets it only for that login's run.
 pub fn command(path: impl AsRef<Path>) -> std::process::Command {
     let mut command = std::process::Command::new(path.as_ref());
     command.env_remove("O2CLOUD_SERVICE");
+    command.env_remove(OAUTH_CLIENT_ID_ENV);
+    command.env_remove(OAUTH_CLIENT_SECRET_ENV);
     command
+}
+
+/// `text` with every occurrence of `secret` replaced by `<redacted>`: the
+/// app's last guard so a credential never reaches a message or a log.
+pub fn redact_secret(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        return text.to_string();
+    }
+    text.replace(secret, "<redacted>")
+}
+
+/// The values of the secret environment variables in `env`: they are
+/// redacted from the CLI's stderr, its log lines and the app's errors.
+/// (stdout is left alone: it is parsed as JSON; callers redact its errors.)
+fn env_secret_values(env: &[(&str, &str)]) -> Vec<String> {
+    const SECRET_KEYS: [&str; 3] = [
+        OAUTH_CLIENT_SECRET_ENV,
+        "O2CLOUD_VALIDATIONKEY",
+        "O2CLOUD_JSESSIONID",
+    ];
+    env.iter()
+        .filter(|(key, _)| SECRET_KEYS.contains(key))
+        .map(|(_, value)| (*value).to_string())
+        .filter(|value| !value.is_empty())
+        .collect()
 }
 
 /// `command`, without a console window on Windows: for the quick runs
@@ -802,11 +840,22 @@ async fn collect_stream<R: AsyncRead + Unpin>(
     mut login_window: Option<tokio::sync::oneshot::Sender<()>>,
     watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    secrets: Arc<Vec<String>>,
 ) -> String {
     let mut reader = BufReader::new(reader);
     let mut raw = Vec::new();
     let mut collected = String::new();
-    while let Some(line) = next_line(&mut reader, &mut raw).await {
+    while let Some(mut line) = next_line(&mut reader, &mut raw).await {
+        // Noted before redacting: a secret can't be part of the CLI's
+        // announcement, but the announcement is matched on its own text.
+        let login_window_announcement = stream == "stderr" && opens_login_window(&line);
+        // The CLI's messages never carry session secrets, and the app's
+        // app-login credentials are kept out of its logs too.
+        if stream == "stderr" && !secrets.is_empty() {
+            for secret in secrets.iter() {
+                line = redact_secret(&line, secret);
+            }
+        }
         // `--json-lines` for a whole folder: every event goes to the caller,
         // and none is kept (a whole account is hundreds of thousands).
         if let Some(events) = &events {
@@ -821,10 +870,7 @@ async fn collect_stream<R: AsyncRead + Unpin>(
         {
             continue;
         }
-        if stream == "stderr"
-            && opens_login_window(&line)
-            && let Some(tx) = login_window.take()
-        {
+        if login_window_announcement && let Some(tx) = login_window.take() {
             let _ = tx.send(());
         }
         collected.push_str(&line);
@@ -1004,7 +1050,7 @@ pub async fn run(app: &AppHandle, path: &Path, args: &[String]) -> Result<CliOut
 /// on one that isn't 0: for commands whose JSON still says what happened
 /// when some of it failed (exit 6). An ended session is still an error.
 pub async fn run_exit(app: &AppHandle, path: &Path, args: &[String]) -> Result<CliExit, String> {
-    run_inner(app, path, args, &[], None, None, |_| {
+    run_inner(app, path, args, &[], false, None, None, |_| {
         ControlFlow::Continue(())
     })
     .await
@@ -1018,18 +1064,38 @@ pub async fn run_exit_watched(
     args: &[String],
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
-    run_inner(app, path, args, &[], None, None, watch).await
+    run_inner(app, path, args, &[], false, None, None, watch).await
 }
 
 /// Like `run_exit`, with extra environment variables. Used for secrets such
 /// as the login cookies, which would otherwise show up in the process list.
+/// The CLI's own login window isn't allowed: the app has its own (see
+/// `run_login_app` for the one login that needs the CLI's).
 pub async fn run_with_env(
     app: &AppHandle,
     path: &Path,
     args: &[String],
     env: &[(&str, &str)],
 ) -> Result<CliExit, String> {
-    run_inner(app, path, args, env, None, None, |_| {
+    run_inner(app, path, args, env, false, None, None, |_| {
+        ControlFlow::Continue(())
+    })
+    .await
+}
+
+/// Like `run_with_env`, for the CLI's app login (`--service` in `args`):
+/// the OAuth client id and secret go in the environment (never argv) and
+/// the CLI opens its own login window for the phone number and SMS. Since
+/// CLI 2.6.0 that window no longer crashes on macOS when it loses focus,
+/// and explicit `login` opens it without a terminal (the app clears
+/// `O2CLOUD_LOGIN_WINDOW`, which is only for automatic re-logins).
+pub async fn run_login_app(
+    app: &AppHandle,
+    path: &Path,
+    args: &[String],
+    env: &[(&str, &str)],
+) -> Result<CliExit, String> {
+    run_inner(app, path, args, env, true, None, None, |_| {
         ControlFlow::Continue(())
     })
     .await
@@ -1059,7 +1125,7 @@ async fn run_watched_with_env(
     env: &[(&str, &str)],
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliOutput, String> {
-    let exit = run_inner(app, path, args, env, None, None, watch).await?;
+    let exit = run_inner(app, path, args, env, false, None, None, watch).await?;
     if exit.code != 0 {
         let detail = if exit.output.stderr.trim().is_empty() {
             exit.output.stdout
@@ -1083,7 +1149,7 @@ pub async fn run_events(
     watched: Arc<Watched>,
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
-    run_inner(app, path, args, &[], Some(watched), None, watch).await
+    run_inner(app, path, args, &[], false, Some(watched), None, watch).await
 }
 
 /// Run a CLI command with `--json-lines`, sending each line of its stdout
@@ -1097,7 +1163,7 @@ pub async fn run_lines(
     events: tokio::sync::mpsc::UnboundedSender<String>,
     watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
-    run_inner(app, path, args, &[], None, Some(events), watch).await
+    run_inner(app, path, args, &[], false, None, Some(events), watch).await
 }
 
 /// How long a CLI asked to stop (SIGTERM; Ctrl+C on Windows, see `ctrl_c`)
@@ -1618,6 +1684,7 @@ async fn run_inner(
     path: &Path,
     args: &[String],
     env: &[(&str, &str)],
+    allow_cli_login_window: bool,
     watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     mut watch: impl FnMut(u32) -> ControlFlow<String>,
@@ -1632,12 +1699,15 @@ async fn run_inner(
     let mut cmd = tokio::process::Command::from(command(path));
     cmd.args(with_service(with_speed_limit(args, limits), run_service()))
         .envs(env.iter().copied())
-        // The app has its own login flow (a Tauri webview, see
-        // `commands::login_cookies`) and never wants the CLI's native login
-        // window, which crashed on macOS before CLI 2.6.0. Without a terminal
-        // the CLI already declines to open it (exit 4, a `session_expired`
-        // the app turns into its own login); clearing the variable makes sure
-        // an inherited `O2CLOUD_LOGIN_WINDOW=1` can't force that window open.
+        // The web login is the app's own flow (a Tauri webview, see
+        // `commands::login_cookies`), and an expired session must never
+        // leave the CLI's native login window waiting behind the app's back:
+        // before CLI 2.6.0 it crashed on macOS, and without a terminal the
+        // CLI declines to open it (exit 4, a `session_expired` the app turns
+        // into its own login). Clearing the variable makes sure an inherited
+        // `O2CLOUD_LOGIN_WINDOW=1` can't force that window open. The app
+        // login (`run_login_app`) is the one run that wants the CLI's own
+        // window and isn't watched for this announcement.
         .env_remove("O2CLOUD_LOGIN_WINDOW")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1657,6 +1727,7 @@ async fn run_inner(
     let stdout = running.child().stdout.take().ok_or("sin stdout")?;
     let stderr = running.child().stderr.take().ok_or("sin stderr")?;
 
+    let secrets = Arc::new(env_secret_values(env));
     let (login_tx, mut login_rx) = tokio::sync::oneshot::channel();
     let out_task = tokio::spawn(collect_stream(
         stdout,
@@ -1665,14 +1736,16 @@ async fn run_inner(
         None,
         watched,
         events,
+        secrets.clone(),
     ));
     let err_task = tokio::spawn(collect_stream(
         stderr,
         app.clone(),
         "stderr",
-        Some(login_tx),
+        (!allow_cli_login_window).then_some(login_tx),
         None,
         None,
+        secrets,
     ));
 
     let pid = running.pid;
@@ -2520,6 +2593,12 @@ mod tests {
         assert!(opens_login_window(
             "→ Opening login window (enter your phone number there)..."
         ));
+        // The app login's window: `run_login_app` lets it open, other runs
+        // never see it (they clear `O2CLOUD_LOGIN_WINDOW`, and no terminal).
+        assert!(opens_login_window(
+            "→ Opening login window (app login: the session renews itself without SMS; \
+             enter your phone number there)..."
+        ));
         assert!(!opens_login_window("→ Uploading /a/b.jpg (2.1 MB)..."));
         assert!(!opens_login_window(
             "→ Uploading /tmp/Opening login window.txt (2.1 MB)..."
@@ -3135,6 +3214,54 @@ mod tests {
         assert!(unsets_service(&hidden_command(Path::new("o2cloud"))));
         let tokio = tokio::process::Command::from(command("o2cloud"));
         assert!(unsets_service(tokio.as_std()));
+    }
+
+    #[test]
+    fn no_cli_run_inherits_the_app_login_client() {
+        // The OAuth client of the app login is passed only by
+        // `run_login_app` (in its env), never inherited by any other run:
+        // web login passes its cookies and an inherited client would make
+        // the CLI choose the app login instead.
+        let unsets_oauth = |command: &std::process::Command| {
+            [OAUTH_CLIENT_ID_ENV, OAUTH_CLIENT_SECRET_ENV]
+                .iter()
+                .all(|key| {
+                    command
+                        .get_envs()
+                        .any(|(k, v)| k == *key && v.is_none())
+                })
+        };
+        assert!(unsets_oauth(&command("o2cloud")));
+        assert!(unsets_oauth(&hidden_command(Path::new("o2cloud"))));
+        let tokio = tokio::process::Command::from(command("o2cloud"));
+        assert!(unsets_oauth(tokio.as_std()));
+    }
+
+    #[test]
+    fn redacts_secrets_from_the_environment_and_output() {
+        let env = [
+            (OAUTH_CLIENT_ID_ENV, "client-id-123"),
+            (OAUTH_CLIENT_SECRET_ENV, "valor-de-prueba"),
+            ("O2CLOUD_VALIDATIONKEY", "otro-valor"),
+            ("O2CLOUD_JSESSIONID", ""),
+            ("O2CLOUD_SERVICE", "o2"),
+        ];
+        assert_eq!(
+            env_secret_values(&env),
+            ["valor-de-prueba", "otro-valor"]
+        );
+        assert!(env_secret_values(&[]).is_empty());
+        assert_eq!(
+            redact_secret("failed with valor-de-prueba", "valor-de-prueba"),
+            "failed with <redacted>"
+        );
+        assert_eq!(
+            redact_secret("valor-de-prueba and valor-de-prueba", "valor-de-prueba"),
+            "<redacted> and <redacted>"
+        );
+        // Nothing to redact, or no secret: the text is untouched.
+        assert_eq!(redact_secret("plain", ""), "plain");
+        assert_eq!(redact_secret("", "valor-de-prueba"), "");
     }
 
     fn exit(code: i32, stdout: &str, stderr: &str) -> CliExit {

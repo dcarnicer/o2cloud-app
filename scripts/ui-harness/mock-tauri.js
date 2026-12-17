@@ -848,6 +848,7 @@
       storage: null,
       service: null,
       services: clone(C.services),
+      app_login: true,
     };
   }
 
@@ -861,7 +862,7 @@
    * types.rs). `renewing`: the CLI's app login, expired; the next command
    * renews it, so the backend counts it as logged in. */
   function signedIn(service) {
-    const session = { ...clone(F.session), service, services: clone(C.services) };
+    const session = { ...clone(F.session), service, services: clone(C.services), app_login: true };
     if (C.renewing) Object.assign(session, { session: "expired", renews_silently: true, login: "app", storage: null });
     return session;
   }
@@ -1069,7 +1070,10 @@
     get_quota: () => (C.emptyTrash ? { ...F.storage, softdeleted: 0 } : F.storage),
     // A pause for the session ends with a login; one for a session the
     // CLI couldn't read, with a logout too (commands.rs, `Paused`).
-    login: ({ service }) => {
+    login: ({ service, method, clientId, clientSecret }) => {
+      if (method === "app" && (!clientId?.trim() || !clientSecret?.trim())) {
+        throw "Escribe el client id y el client secret del login de app.";
+      }
       sessionStorage.removeItem(LOGGED_OUT);
       if (queue.paused === "session" || queue.paused === "session_unreadable") resumeQueue();
       return signedIn(service ?? "o2");

@@ -518,6 +518,7 @@ fn session_status(
         storage: status.summary.storage.map(StorageSpace::from),
         service: account.service.as_deref().and_then(Service::from_id),
         services: Vec::new(),
+        app_login: false,
     }
 }
 
@@ -531,6 +532,17 @@ pub(crate) fn services_of(capabilities: &crate::cli_schema::Capabilities) -> Vec
     }
 }
 
+/// What the front is told of what the CLI can do for logging in: its
+/// services and whether it has the app login (`login_app`, the session that
+/// renews itself without SMS).
+pub(crate) fn apply_capabilities(
+    status: &mut SessionStatus,
+    capabilities: &crate::cli_schema::Capabilities,
+) {
+    status.services = services_of(capabilities);
+    status.app_login = capabilities.has_feature("login_app");
+}
+
 #[tauri::command]
 pub async fn get_session_status(
     app: AppHandle,
@@ -542,7 +554,7 @@ pub async fn get_session_status(
     // the front lists anything with it.
     let capabilities = state.cli.capabilities().await?;
     let mut status = fetch_session_status(&app, &path).await?;
-    status.services = services_of(&capabilities);
+    apply_capabilities(&mut status, &capabilities);
     Ok(status)
 }
 
@@ -588,16 +600,93 @@ async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStat
     }
 }
 
-/// Log in to `service` (`o2`, `movistar`; O2 Cloud if not said) with the
-/// app's login window, then hand its cookies to the CLI for that service.
-/// Then the queue goes on if it stopped for the session, unless
-/// `resume_queue` says not (the app is updating itself): here, since a
-/// login to the other service loads the window again before it could.
+/// How a login is made: the app's own web window (phone and SMS, a web
+/// session that ends when unused), or the CLI's app login (the phone and
+/// SMS once, then a session that renews itself without SMS for about 60
+/// days, with the OAuth client id and secret the user supplies).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoginMethod {
+    Web,
+    App,
+}
+
+impl LoginMethod {
+    fn parse(asked: Option<&str>) -> Result<Self, String> {
+        match asked.map(str::trim) {
+            None | Some("" | "web") => Ok(Self::Web),
+            Some("app") => Ok(Self::App),
+            Some(other) => Err(format!(
+                "La app no conoce esta forma de inicio de sesión «{other}»."
+            )),
+        }
+    }
+}
+
+/// The OAuth client the user writes for the CLI's app login. It lives only
+/// for that run, in the CLI's environment; its secret is never in argv, a
+/// message or a log (`Debug` hides it and `redact` takes it out of errors).
+struct AppCredentials {
+    id: String,
+    secret: String,
+}
+
+impl std::fmt::Debug for AppCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppCredentials")
+            .field("id", &self.id)
+            .field("secret", &"<redacted>")
+            .finish()
+    }
+}
+
+impl AppCredentials {
+    fn parse(client_id: Option<&str>, client_secret: Option<&str>) -> Result<Self, String> {
+        let id = client_id.unwrap_or("").trim();
+        let secret = client_secret.unwrap_or("").trim();
+        if id.is_empty() || secret.is_empty() {
+            return Err("Escribe el client id y el client secret del login de app.".into());
+        }
+        if id.chars().any(char::is_control) || secret.chars().any(char::is_control) {
+            return Err(
+                "El client id o el client secret tienen caracteres que no se pueden usar.".into(),
+            );
+        }
+        Ok(Self {
+            id: id.to_string(),
+            secret: secret.to_string(),
+        })
+    }
+
+    /// The environment the CLI reads its OAuth client from; never argv,
+    /// which the process list and the CLI's error messages could show.
+    fn env(&self) -> [(&'static str, &str); 2] {
+        [
+            (cli::OAUTH_CLIENT_ID_ENV, self.id.as_str()),
+            (cli::OAUTH_CLIENT_SECRET_ENV, self.secret.as_str()),
+        ]
+    }
+
+    fn redact(&self, text: &str) -> String {
+        cli::redact_secret(text, &self.secret)
+    }
+}
+
+/// Log in to `service` (`o2`, `movistar`; O2 Cloud if not said). `method`
+/// `web` (or none) uses the app's own login window and hands its cookies to
+/// the CLI for that service; `app` uses the CLI's app login with the
+/// `client_id` and `client_secret` the user wrote, which the CLI keeps in
+/// the system's keychain with the session. Then the queue goes on if it
+/// stopped for the session, unless `resume_queue` says not (the app is
+/// updating itself): here, since a login to the other service loads the
+/// window again before it could.
 #[tauri::command]
 pub async fn login(
     app: AppHandle,
     state: State<'_, AppState>,
     service: Option<String>,
+    method: Option<String>,
+    client_id: Option<String>,
+    client_secret: Option<String>,
     resume_queue: Option<bool>,
 ) -> Result<SessionStatus, String> {
     // No `status` to keep the session alive meanwhile (`keep_alive`).
@@ -606,25 +695,57 @@ pub async fn login(
     let capabilities = state.cli.capabilities().await?;
     let services = services_of(&capabilities);
     let service = login_service(service.as_deref(), &services)?;
-    let (jsessionid, validationkey) = login_cookies(&app, service).await?;
-    let env = [
-        ("O2CLOUD_JSESSIONID", jsessionid.as_str()),
-        ("O2CLOUD_VALIDATIONKEY", validationkey.as_str()),
-    ];
-    // The session is about to be another: nothing goes ahead on what was
-    // trusted of the one there was, during the login nor after it.
-    cli::forget_session_trust();
-    let logged_in = cli::run_with_env(&app, &path, &service.login_args(), &env)
-        .await
-        .and_then(|exit| login_result(&exit));
-    cli::forget_session_trust();
+    let method = LoginMethod::parse(method.as_deref())?;
+    let credentials = match method {
+        LoginMethod::Web => None,
+        LoginMethod::App => {
+            if !capabilities.has_feature("login_app") {
+                return Err(
+                    "Este CLI no puede iniciar sesión con el login de app: hace falta una \
+                     versión con ventana de inicio de sesión."
+                        .into(),
+                );
+            }
+            Some(AppCredentials::parse(
+                client_id.as_deref(),
+                client_secret.as_deref(),
+            )?)
+        }
+    };
+    let logged_in = match &credentials {
+        Some(credentials) => {
+            // The session is about to be another: nothing goes ahead on what
+            // was trusted of the one there was, during the login nor after it.
+            cli::forget_session_trust();
+            let env = credentials.env();
+            let result = cli::run_login_app(&app, &path, &service.login_args(), &env)
+                .await
+                .and_then(|exit| app_login_result(&exit, credentials))
+                .map_err(|error| credentials.redact(&error));
+            cli::forget_session_trust();
+            result
+        }
+        None => {
+            let (jsessionid, validationkey) = login_cookies(&app, service).await?;
+            let env = [
+                ("O2CLOUD_JSESSIONID", jsessionid.as_str()),
+                ("O2CLOUD_VALIDATIONKEY", validationkey.as_str()),
+            ];
+            cli::forget_session_trust();
+            let result = cli::run_with_env(&app, &path, &service.login_args(), &env)
+                .await
+                .and_then(|exit| login_result(&exit));
+            cli::forget_session_trust();
+            result
+        }
+    };
     if let Err(error) = logged_in {
-        return Err(login_error(service, error));
+        return Err(login_error_for(method, service, error));
     }
     cli::note_session_active();
     state.forget_listings();
     let mut status = fetch_session_status(&app, &path).await?;
-    status.services = services;
+    apply_capabilities(&mut status, &capabilities);
     if status.logged_in
         && resume_queue.unwrap_or(true)
         && state
@@ -647,6 +768,27 @@ fn login_result(exit: &cli::CliExit) -> Result<(), String> {
         Some(error) => Err(error.message_for_login()),
         None => Ok(()),
     }
+}
+
+/// `login_result` for the app login, with the client secret taken out of
+/// any error the CLI may have echoed, and the CLI's own window failures
+/// said as such instead of as refused credentials.
+fn app_login_result(exit: &cli::CliExit, credentials: &AppCredentials) -> Result<(), String> {
+    let envelope = cli::envelope_of::<Item, serde_json::Value>(exit)?;
+    let error = match envelope.error {
+        None => return Ok(()),
+        Some(error)
+            if error.code == "auth_failed" && error.message.contains("Login cancelled by user") =>
+        {
+            "Se ha cancelado el inicio de sesión.".to_string()
+        }
+        Some(error) if error.code == "login_window" => format!(
+            "No se ha podido abrir la ventana de inicio de sesión de app: {}",
+            error.message
+        ),
+        Some(error) => error.message_for_login(),
+    };
+    Err(credentials.redact(&error))
 }
 
 /// The service the front asks to log in to, if this CLI can.
@@ -681,6 +823,28 @@ fn login_error(service: Service, error: String) -> String {
         )
     } else {
         error
+    }
+}
+
+/// Why the app login failed, as the app says it. A refused login is an
+/// `auth_failed` (or the token exchange's own fault) from the CLI; the
+/// message names the fields to check and never the credentials themselves.
+fn app_login_error(service: Service, error: String) -> String {
+    if error == SESSION_EXPIRED {
+        format!(
+            "{} no ha aceptado el inicio de sesión de app. Revisa el client id y el \
+             client secret y vuelve a intentarlo.",
+            service.name()
+        )
+    } else {
+        error
+    }
+}
+
+fn login_error_for(method: LoginMethod, service: Service, error: String) -> String {
+    match method {
+        LoginMethod::Web => login_error(service, error),
+        LoginMethod::App => app_login_error(service, error),
     }
 }
 
@@ -11938,6 +12102,179 @@ mod tests {
             cloud_cookie(Service::Movistar, &o2_only, "JSESSIONID"),
             None
         );
+    }
+
+    #[test]
+    fn parses_login_methods_and_validates_app_credentials() {
+        assert_eq!(LoginMethod::parse(None), Ok(LoginMethod::Web));
+        assert_eq!(LoginMethod::parse(Some("")), Ok(LoginMethod::Web));
+        assert_eq!(LoginMethod::parse(Some(" web ")), Ok(LoginMethod::Web));
+        assert_eq!(LoginMethod::parse(Some("app")), Ok(LoginMethod::App));
+        let unknown = LoginMethod::parse(Some("telepathy")).unwrap_err();
+        assert!(unknown.contains("no conoce"), "{unknown}");
+
+        let credentials =
+            AppCredentials::parse(Some("  client-id  "), Some("  valor-de-prueba  ")).unwrap();
+        assert_eq!(credentials.id, "client-id");
+        assert_eq!(credentials.secret, "valor-de-prueba");
+        assert_eq!(
+            credentials.env(),
+            [
+                (cli::OAUTH_CLIENT_ID_ENV, "client-id"),
+                (cli::OAUTH_CLIENT_SECRET_ENV, "valor-de-prueba"),
+            ]
+        );
+        // Its Debug never prints the secret.
+        let debug = format!("{credentials:?}");
+        assert!(debug.contains("<redacted>") && !debug.contains("valor-de-prueba"));
+        // The CLI gets the credentials in the environment, never in argv:
+        // no flag and no value in the args of either service.
+        for service in [Service::O2, Service::Movistar] {
+            let args = service.login_args();
+            assert_eq!(args, ["--service", service.id(), "login", "--json"]);
+            assert!(!args.iter().any(|arg| {
+                arg.contains("valor-de-prueba")
+                    || arg.contains("client-id")
+                    || arg.contains("--oauth")
+            }));
+        }
+        // Missing either field: said without echoing what was written.
+        let missing = AppCredentials::parse(Some("client-id"), Some("   ")).unwrap_err();
+        assert_eq!(
+            missing,
+            "Escribe el client id y el client secret del login de app."
+        );
+        assert!(!missing.contains("client-id"));
+        let missing = AppCredentials::parse(None, Some("valor-de-prueba")).unwrap_err();
+        assert!(!missing.contains("valor-de-prueba"));
+        // Control characters (a pasted line break inside) are refused too.
+        for (id, secret) in [
+            ("client\nid", "valor-de-prueba"),
+            ("client-id", "super\nvalor-de-prueba"),
+        ] {
+            let invalid = AppCredentials::parse(Some(id), Some(secret)).unwrap_err();
+            assert!(invalid.contains("caracteres"), "{invalid}");
+            assert!(
+                !invalid.contains(secret) && !invalid.contains("valor-de-prueba") && !invalid.contains(id),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn app_login_errors_are_redacted_and_explained() {
+        let credentials = AppCredentials::parse(Some("client-id"), Some("valor-de-prueba")).unwrap();
+        // A successful app login: the account it logged in to renews itself.
+        let stdout = r#"{"schema":2,"command":"login","run":"r","items":[{"kind":"account","action":"logged_in","logged_in":true,"phone":"+34600000000","since":"2026-12-09T10:00:00Z","renews_silently":true,"login":"app","stored":"keychain","profile":null,"service":"o2"}],"summary":{}}"#;
+        let ok = cli::CliExit {
+            code: 0,
+            output: cli::CliOutput {
+                stdout: stdout.into(),
+                stderr: String::new(),
+            },
+        };
+        assert_eq!(app_login_result(&ok, &credentials), Ok(()));
+        let account: Envelope<AccountItem, serde_json::Value> =
+            crate::cli_schema::parse_envelope(stdout).unwrap();
+        let account = &account.into_result().unwrap().items[0];
+        assert!(account.logged_in && account.renews_silently);
+        assert_eq!(account.login.as_deref(), Some("app"));
+
+        // An error that echoes the secret (a server answer, a CLI bug): the
+        // app never returns or shows it.
+        let echoed = format!(
+            r#"{{"schema":2,"command":"login","run":"r","items":[],"summary":{{}},"error":{{"code":"server_error","message":"token exchange failed for {}","retryable":true,"exit_code":7,"run":"r","status":null,"sapi_code":null}}}}"#,
+            credentials.secret
+        );
+        let failed = cli::CliExit {
+            code: 7,
+            output: cli::CliOutput {
+                stdout: echoed,
+                stderr: String::new(),
+            },
+        };
+        let error = app_login_result(&failed, &credentials).unwrap_err();
+        assert!(!error.contains("valor-de-prueba"), "{error}");
+        assert!(error.contains("<redacted>"), "{error}");
+        assert!(!login_error_for(LoginMethod::App, Service::O2, error.clone()).contains("valor-de-prueba"));
+
+        // Refused login (auth_failed, exit 4): said in the app's words, with
+        // the fields to check and without the credential.
+        let refused = cli::CliExit {
+            code: 4,
+            output: cli::CliOutput {
+                stdout: cli2_fixture("login-refused.json"),
+                stderr: String::new(),
+            },
+        };
+        let error = app_login_result(&refused, &credentials).unwrap_err();
+        assert_eq!(error, SESSION_EXPIRED);
+        let said = login_error_for(LoginMethod::App, Service::O2, error);
+        assert_eq!(
+            said,
+            "O2 Cloud no ha aceptado el inicio de sesión de app. Revisa el client id y el \
+             client secret y vuelve a intentarlo."
+        );
+        assert!(!said.contains("valor-de-prueba"));
+        assert_eq!(
+            login_error_for(LoginMethod::Web, Service::Movistar, SESSION_EXPIRED.into()),
+            login_error(Service::Movistar, SESSION_EXPIRED.into())
+        );
+
+        // The user closed the CLI's window: cancelled, not refused.
+        let cancelled = cli::CliExit {
+            code: 4,
+            output: cli::CliOutput {
+                stdout: r#"{"schema":2,"command":"login","run":"r","items":[],"summary":{},"error":{"code":"auth_failed","message":"Authentication failed: Login cancelled by user","retryable":false,"exit_code":4,"run":"r","status":null,"sapi_code":null}}"#.into(),
+                stderr: String::new(),
+            },
+        };
+        let error = app_login_result(&cancelled, &credentials).unwrap_err();
+        assert_eq!(error, "Se ha cancelado el inicio de sesión.");
+        assert_eq!(
+            login_error_for(LoginMethod::App, Service::O2, error),
+            "Se ha cancelado el inicio de sesión."
+        );
+        // The CLI's window couldn't open: said as such, not as bad credentials.
+        let no_window = cli::CliExit {
+            code: 1,
+            output: cli::CliOutput {
+                stdout: r#"{"schema":2,"command":"login","run":"r","items":[],"summary":{},"error":{"code":"login_window","message":"WebView error: the login window can't open on this system","retryable":false,"exit_code":1,"run":"r","status":null,"sapi_code":null}}"#.into(),
+                stderr: String::new(),
+            },
+        };
+        let error = app_login_result(&no_window, &credentials).unwrap_err();
+        assert!(
+            error.starts_with("No se ha podido abrir la ventana de inicio de sesión de app:"),
+            "{error}"
+        );
+        assert_eq!(
+            login_error_for(LoginMethod::App, Service::O2, error.clone()),
+            error
+        );
+    }
+
+    #[test]
+    fn offers_the_app_login_only_with_a_cli_that_has_it() {
+        let mut status = SessionStatus::logged_out(String::new());
+        let caps: crate::cli_schema::Capabilities =
+            cli2_envelope::<serde_json::Value, _>("capabilities.json").summary;
+        apply_capabilities(&mut status, &caps);
+        assert_eq!(status.services, [Service::O2]);
+        assert!(status.app_login);
+        assert_eq!(serde_json::to_value(&status).unwrap()["app_login"], true);
+        let caps: crate::cli_schema::Capabilities =
+            cli2_envelope::<serde_json::Value, _>("capabilities-2.3.json").summary;
+        apply_capabilities(&mut status, &caps);
+        assert_eq!(status.services, [Service::O2, Service::Movistar]);
+        assert!(status.app_login);
+        let without = crate::cli_schema::Capabilities {
+            features: vec!["services".into()],
+            ..Default::default()
+        };
+        apply_capabilities(&mut status, &without);
+        assert_eq!(status.services, [Service::O2, Service::Movistar]);
+        assert!(!status.app_login);
     }
 
     #[test]

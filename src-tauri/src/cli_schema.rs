@@ -487,20 +487,20 @@ pub struct Capabilities {
     #[serde(default)]
     pub commands: Vec<String>,
     /// `streaming`, `cancel`, `item_errors`, `retry_events`, `dry_run`,
-    /// `login_session`, `profiles`, `local_mirror`, and where the build
-    /// has them `login_app`, `login_web` (the login window) and `keychain`.
+    /// `login_session`, `profiles`, `local_mirror`, `services`, and where
+    /// the build has them `login_app` (the app login that renews itself),
+    /// `login_web` (the login window) and `keychain`.
     #[serde(default)]
     pub features: Vec<String>,
 }
 
-// For the features and commands the app will check (the login window,
-// `du`, labels editing…); only the tests ask yet.
-#[allow(dead_code)]
 impl Capabilities {
     pub fn has_feature(&self, feature: &str) -> bool {
         self.features.iter().any(|f| f == feature)
     }
 
+    // Only the tests ask yet (besides `login_app`, which Login checks).
+    #[allow(dead_code)]
     pub fn has_command(&self, command: &str) -> bool {
         self.commands.iter().any(|c| c == command)
     }
@@ -1043,6 +1043,7 @@ mod tests {
         assert_eq!(caps.version, "2.2.0");
         assert_eq!(caps.schema, 2);
         assert!(caps.has_feature("login_web"));
+        assert!(caps.has_feature("login_app"));
         assert!(!caps.has_feature("teleport"));
         assert!(caps.has_command("trash empty"));
         assert!(!caps.has_command("fix-jpeg"));

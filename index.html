@@ -487,11 +487,48 @@
             </label>
           </div>
         </fieldset>
+        <fieldset id="login-method" class="login-service login-method hidden">
+          <legend>Forma de inicio de sesión</legend>
+          <div class="segmented login-service-options">
+            <label>
+              <input type="radio" name="login-method" value="web" checked />
+              <span>Web (SMS)</span>
+            </label>
+            <label>
+              <input type="radio" name="login-method" value="app" />
+              <span>App (se renueva sola)</span>
+            </label>
+          </div>
+        </fieldset>
         <p id="login-help" class="muted">
           Se abrirá una ventana de O2 para que introduzcas tu número de teléfono y
           el código SMS. O2 cierra la sesión si pasa un rato sin usarse; mientras
           Cúmulo está abierto, la mantiene activa.
         </p>
+        <div id="login-app-fields" class="login-app-fields hidden">
+          <div class="app-login-field">
+            <label class="field-label" for="login-client-id">Client id</label>
+            <input
+              id="login-client-id"
+              class="text-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="login-help"
+            />
+          </div>
+          <div class="app-login-field">
+            <label class="field-label" for="login-client-secret">Client secret</label>
+            <input
+              id="login-client-secret"
+              class="text-input"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="login-help"
+            />
+          </div>
+        </div>
         <div id="login-status" class="login-status"></div>
         <div class="modal-actions">
           <button id="login-btn" class="primary-btn" data-initial-focus>Iniciar sesión</button>
@@ -893,6 +930,43 @@
           <div class="modal-actions left">
             <button id="settings-login" class="secondary-btn">Iniciar sesión</button>
             <button id="settings-logout" class="danger-btn">Cerrar sesión</button>
+          </div>
+          <div id="settings-app-login" class="settings-app-login hidden">
+            <h4>Sesión que se renueva sola (login de app)</h4>
+            <p id="settings-app-login-help" class="help">
+              El login de app del CLI pide el teléfono y el SMS una vez y después
+              renueva la sesión sola unos 60 días sin volver a pedir SMS. Escribe
+              el client id y el client secret de tu cliente OAuth: Cúmulo no trae
+              ninguno. El CLI los guarda con la sesión en el llavero del sistema.
+            </p>
+            <div class="app-login-field">
+              <label class="field-label" for="settings-app-client-id">Client id</label>
+              <input
+                id="settings-app-client-id"
+                class="text-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="settings-app-login-help"
+              />
+            </div>
+            <div class="app-login-field">
+              <label class="field-label" for="settings-app-client-secret">Client secret</label>
+              <input
+                id="settings-app-client-secret"
+                class="text-input"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                aria-describedby="settings-app-login-help"
+              />
+            </div>
+            <div id="settings-app-status" class="login-status" role="status"></div>
+            <div class="modal-actions left">
+              <button id="settings-app-login-btn" class="secondary-btn" type="button">
+                Iniciar sesión de app
+              </button>
+            </div>
           </div>
         </section>
 

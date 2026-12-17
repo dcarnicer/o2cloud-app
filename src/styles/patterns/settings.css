@@ -35,6 +35,23 @@
   display: none;
 }
 
+/* Ajustes › Sesión: el login de app para una sesión ya iniciada. */
+.settings-app-login {
+  margin-top: var(--ui-space-4);
+  padding-top: var(--ui-space-4);
+  border-top: 1px solid var(--ui-border-subtle);
+}
+
+.settings-app-login h4 {
+  margin: 0 0 var(--ui-space-1);
+  font-size: var(--ui-font-size-md);
+  font-weight: var(--ui-font-weight-semibold);
+}
+
+.settings-app-login .help {
+  margin-bottom: var(--ui-space-2);
+}
+
 .shortcuts {
   display: grid;
   grid-template-columns: max-content 1fr;
