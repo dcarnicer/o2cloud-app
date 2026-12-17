@@ -13,7 +13,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { safeDownloadName } from "./download-name";
-import { noticeText, noticesToClose } from "./notices";
+import { noticeText, noticeTimeout, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
 import { afterFailure } from "./player";
 import { listSpace, type ListSpaceTarget } from "./list-keys";
@@ -899,7 +899,8 @@ let toastsMade = 0;
  * Show a notification, with a button to close it (and `action`'s, if
  * given). `timeout` 0 keeps it until it's closed: one with a button mustn't
  * vanish before it can be reached, nor one that may come while a system
- * dialog covers the window.
+ * dialog covers the window. Any other stays at least 10 s, an error 20 s
+ * (`noticeTimeout`); F6 reaches the notices (`cycleRegions`).
  *
  * From PR #4: a bar shows the time it has left; a long error shows its
  * first line and the rest behind «Ver detalles» (`noticeText`); the same
@@ -913,6 +914,8 @@ function toast(
   timeout = 5000,
   action?: ToastAction,
 ): () => void {
+  // Long enough to be read (accesibilidad.md M7).
+  timeout = noticeTimeout(type, timeout);
   // An error is often the backend's or the CLI's, which name O2.
   if (type === "error") message = forService(message);
   const container = $("#toast-container");
@@ -944,6 +947,12 @@ function toast(
     leaving = true;
     window.clearTimeout(timer);
     el.classList.add("leaving");
+    // Closed with the focus in it (its ✕, its button, F6): the focus goes
+    // back to the view, not lost to the page.
+    if (el.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+      if (!anyModalOpen()) focusView();
+    }
     window.setTimeout(() => el.remove(), 250);
   };
   const body = document.createElement("div");
@@ -8344,8 +8353,8 @@ function leaveActivity() {
   else activityOpener().focus();
 }
 
-/** F6 / Shift+F6: from the sidebar to the content to Actividad, and round
- * (accesibilidad.md §3.3). */
+/** F6 / Shift+F6: from the sidebar to the content to Actividad to the
+ * notices, and round (accesibilidad.md §3.3). */
 function cycleRegions(back: boolean) {
   const regions: { root: HTMLElement; focus: () => void }[] = [];
   // A closed drawer is no region: its button, in the toolbar, opens it.
@@ -8367,6 +8376,21 @@ function cycleRegions(back: boolean) {
     },
   );
   if (activityOpen()) regions.push({ root: $("#activity"), focus: () => $("#activity-title").focus() });
+  // The notices on screen, last: the newest with a button to answer it,
+  // else the newest (its ✕ or «Ver detalles»). Focused, it doesn't go.
+  const notices = [...document.querySelectorAll<HTMLElement>("#toast-container .toast:not(.leaving)")];
+  if (notices.length) {
+    regions.push({
+      root: $("#toast-container"),
+      focus: () => {
+        const answer = notices.filter((notice) => notice.classList.contains("actionable")).pop();
+        const notice = answer ?? notices[notices.length - 1];
+        const button =
+          notice.querySelector<HTMLElement>(".toast-body .secondary-btn") ?? notice.querySelector<HTMLElement>("button");
+        button?.focus();
+      },
+    });
+  }
   const at = regions.findIndex((region) => region.root.contains(document.activeElement));
   const next =
     at < 0 ? (back ? regions.length - 1 : 0) : (at + (back ? regions.length - 1 : 1)) % regions.length;
@@ -14412,7 +14436,7 @@ function applyPlatformLabels() {
   const arrows = document.querySelector<HTMLElement>("[data-shortcut-help='arrows']");
   if (arrows) arrows.textContent = "Moverse por la lista (con Mayús, ampliar la selección); en su cabecera, ← → de una columna a otra";
   const regions = document.querySelector<HTMLElement>("[data-shortcut-help='regions']");
-  if (regions) regions.textContent = "Pasar a la barra lateral, a la lista o a Actividad (con Mayús, al revés)";
+  if (regions) regions.textContent = "Pasar a la barra lateral, a la lista, a Actividad o a los avisos (con Mayús, al revés)";
   $("#activity-btn").setAttribute("aria-keyshortcuts", "Control+Alt+L");
   $("#settings-btn").setAttribute("aria-keyshortcuts", "Control+Comma");
   $("#refresh-btn").setAttribute("aria-keyshortcuts", "Control+R");
