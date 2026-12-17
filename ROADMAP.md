@@ -29,6 +29,9 @@
   segmentados y barras). Pasada manual con VoiceOver hecha (17 dic) y corregido
   el punto de la cuadrícula de Cámara (las celdas llevan su texto, no solo
   `aria-label`; `PENDING_TESTS.md` §43).
+- **Fotos (macOS):** la primera página de «Fotos y vídeos» cuenta la fototeca
+  con `PHFetchResult.count`, filtra con predicados de `PHFetchOptions` y solo
+  lee la página pedida; queda probar con una fototeca real de ~52.000 elementos.
 
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 
@@ -206,9 +209,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   Quizá también «Me gusta», y la carátula de Last.fm para los álbumes sin
   portada. Falta decidir la clave de API: una app de código abierto la lleva
   dentro, como otros reproductores de escritorio.
-- **Fotos (macOS):** contar la fototeca con `PHFetchResult.count` y predicados
-  de `PHFetchOptions` en lugar de recorrer todos sus elementos: con 52.000, la
-  primera página de «Fotos y vídeos» tarda 1–2 minutos.
 - **Biblioteca de subidas:** vaciar de la papelera de O2 las instantáneas viejas
   que deja la compactación.
 
