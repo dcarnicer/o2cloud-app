@@ -55,6 +55,14 @@ import { forgetMoved, forgetRemoved, forgetRestored, partialMoveMessage, remembe
 import { canGoTo, insideMoved, type MoveSource } from "./move-target";
 import { isSessionError, statusErrors, statusFailure } from "./session";
 import { PhotoGrid, type GridGroup, type GridLayout, type PhotoGridHost } from "./photo-grid";
+import {
+  lastfmNowPlaying,
+  lastfmScrobble,
+  lastfmStart,
+  lastfmTrack,
+  type LastfmPlayState,
+  type LastfmTrack,
+} from "./lastfm";
 
 /** WebView2 on Windows reports "Windows"; WKWebView on macOS reports "Mac". */
 const IS_MAC = /Mac/i.test(navigator.userAgent);
@@ -410,6 +418,15 @@ interface Settings {
 }
 
 type Theme = "auto" | "light" | "dark";
+
+/** Last.fm as `lastfm.rs`'s `LastfmStatus` tells it. */
+interface LastfmStatus {
+  configured: boolean;
+  connected: boolean;
+  username: string | null;
+  pending: number;
+  error: string | null;
+}
 
 /** What the app keeps on disk, in bytes (local_cache::CacheUsage). */
 interface CacheUsage {
@@ -825,6 +842,7 @@ const state = {
   working: new Map<string, string>(),
   rowErrors: new Map<string, string>(),
   libraryStats: null as LibraryStats | null,
+  lastfm: null as LastfmStatus | null,
   photos: {
     available: false,
     status: "unknown",
@@ -1218,11 +1236,13 @@ function hideLoginModal() {
 }
 
 function showSettings() {
+  lastfmError = null;
   populateSettings();
   $("#settings-modal").classList.remove("hidden");
   // Face recognition as it is now: it may have changed on the website.
   void loadFaces();
   void loadCacheUsage();
+  void loadLastfmStatus();
 }
 
 // ---------- Ajustes: the cache ----------
@@ -6047,6 +6067,8 @@ let preloadFailedId: number | null = null;
 /** It should be playing: what to do with a song whose link is asked for
  * again (one shown paused at the start stays paused). */
 let playIntent = false;
+/** Last.fm: what has been sent for the song playing (`playToken`). */
+let lastfmPlay: LastfmPlayState | null = null;
 
 /** The player's settings (volume, muted, shuffle, repeat), for every account. */
 const PLAYER_PREFS_STORAGE = "o2cloud.player";
@@ -6232,6 +6254,7 @@ function playQueued() {
 function loadTrack(track: Track, { play = true, at = 0 }: { play?: boolean; at?: number } = {}) {
   playToken += 1;
   const token = playToken;
+  lastfmPlay = lastfmStart(token);
   currentTrack = track;
   playIntent = play;
   let audio = playerAudio();
@@ -6322,6 +6345,7 @@ function showDuration(audio: HTMLAudioElement, track: Track | null) {
 function restartCurrent(play: boolean) {
   const audio = playerAudio();
   playToken += 1;
+  lastfmPlay = lastfmStart(playToken);
   audio.currentTime = 0;
   if (play) {
     playIntent = true;
@@ -6384,12 +6408,30 @@ function trackTitle(track: Track): string {
   return track.title ?? track.name.replace(/\.[^.]+$/, "");
 }
 
+/** What Last.fm needs of a song of the player, or null when it has no
+ * artist to scrobble it with. The audio's duration, once known, wins over
+ * the tag's. */
+function lastfmInfoFor(track: Track, audioDuration?: number | null): LastfmTrack | null {
+  return lastfmTrack(
+    {
+      name: track.name,
+      title: track.title,
+      artist: track.artist,
+      album: track.album,
+      track: track.track,
+      duration: track.duration,
+    },
+    audioDuration,
+  );
+}
+
 /** Stop and hide the player (closed, or logged out): nothing plays, «A
  * continuación» empties, and nothing is shown at the next start. */
 function stopPlayer() {
   emptyAudio(playerAudio());
   emptyAudio(spareAudio());
   playToken += 1;
+  lastfmPlay = null;
   // Nothing of it goes on: not the list either (a song added to «A
   // continuación» then plays alone).
   trackSource = { kind: "ids", ids: [] };
@@ -6874,6 +6916,17 @@ function bindPlayer() {
   onPlaying("playing", () => {
     retriedTrackId = null;
     failedInARow = 0;
+    // «Escuchando ahora»: once when the song really starts playing (not
+    // when paused or restored paused); the backend sends it in the
+    // background and playback never waits for it.
+    if (currentTrack) {
+      const next = lastfmNowPlaying(lastfmPlay, playToken);
+      if (next) {
+        lastfmPlay = next;
+        const info = lastfmInfoFor(currentTrack, playerAudio().duration);
+        if (info) void invoke("lastfm_now_playing", { track: info }).catch(() => {});
+      }
+    }
   });
   onPlaying("pause", () => {
     updatePlayButton();
@@ -6897,6 +6950,18 @@ function bindPlayer() {
     $("#player-time").textContent = formatTime(audio.currentTime);
     seek.setAttribute("aria-valuetext", `${formatTime(audio.currentTime)} de ${formatTime(audio.duration)}`);
     preloadNext();
+    // Scrobble once, when the song passes half its duration or 4 minutes
+    // (only over 30 s): queued and sent in the background by the backend.
+    if (currentTrack) {
+      const duration =
+        Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (currentTrack.duration ?? null);
+      const next = lastfmScrobble(lastfmPlay, playToken, audio.currentTime, duration);
+      if (next) {
+        lastfmPlay = next;
+        const info = lastfmInfoFor(currentTrack, duration);
+        if (info) void invoke("lastfm_scrobble", { track: info }).catch(() => {});
+      }
+    }
     const now = Date.now();
     if (now - savedAt > 5000) {
       savedAt = now;
@@ -14267,6 +14332,142 @@ async function setPersonCover(file: FileEntry) {
   }
 }
 
+// ---------- Ajustes: Last.fm ----------
+
+/** Connecting waits for the user to allow Cúmulo in Last.fm's web page; how
+ * often the backend is asked whether they already have. */
+const LASTFM_POLL_MS = 1500;
+
+/** A connection is being authorized in the browser. */
+let lastfmConnecting = false;
+/** Identifies the current attempt: an old poll stops when it no longer
+ * matches (cancelled, or a new attempt). */
+let lastfmAuthAsk = 0;
+/** Error of the last connect/disconnect action, shown beside the state. */
+let lastfmError: string | null = null;
+
+/** Ajustes › Last.fm: whether it is configured and connected, scrobbles
+ * waiting and what failed; the buttons shown depend on it. */
+function renderLastfm() {
+  const box = $("#settings-lastfm");
+  box.replaceChildren();
+  const status = state.lastfm;
+  const lines: string[] = [];
+  if (lastfmConnecting) {
+    lines.push("Esperando a que autorices Cúmulo en la página de Last.fm…");
+    lines.push("Si no se ha abierto el navegador, pulsa «Cancelar» y vuelve a intentarlo.");
+  } else if (!status) {
+    lines.push("Comprobando…");
+  } else {
+    if (!status.configured) {
+      lines.push("Falta configurar la clave de API de Last.fm en esta copia de Cúmulo.");
+    }
+    if (status.connected) {
+      lines.push(status.username ? `Conectado como ${status.username}.` : "Conectado a Last.fm.");
+    } else if (status.configured) {
+      lines.push("Sin conectar.");
+    }
+    if (status.pending > 0) {
+      lines.push(`${plural(status.pending, "scrobble esperando", "scrobbles esperando")} para enviarse.`);
+    }
+  }
+  if (lastfmError) lines.push(lastfmError);
+  else if (!lastfmConnecting && status?.error) lines.push(status.error);
+  for (const line of lines) {
+    const div = document.createElement("div");
+    div.textContent = line;
+    box.appendChild(div);
+  }
+  const connect = $("#settings-lastfm-connect") as HTMLButtonElement;
+  const cancel = $("#settings-lastfm-cancel") as HTMLButtonElement;
+  const disconnect = $("#settings-lastfm-disconnect") as HTMLButtonElement;
+  const connected = !!status?.connected && !lastfmConnecting;
+  connect.classList.toggle("hidden", lastfmConnecting || !!status?.connected);
+  connect.disabled = !status?.configured;
+  cancel.classList.toggle("hidden", !lastfmConnecting);
+  disconnect.classList.toggle("hidden", !connected);
+  disconnect.disabled = !connected;
+}
+
+/** Ask the backend for the Last.fm state each time Ajustes opens. */
+async function loadLastfmStatus() {
+  try {
+    state.lastfm = await invoke<LastfmStatus>("lastfm_status");
+  } catch (error) {
+    lastfmError = error instanceof Error ? error.message : String(error);
+  }
+  if (!$("#settings-modal").classList.contains("hidden")) renderLastfm();
+}
+
+/** «Conectar con Last.fm»: opens Last.fm's authorization page in the browser
+ * and polls until the user allows Cúmulo (or cancels). */
+async function connectLastfm() {
+  if (lastfmConnecting) return;
+  lastfmConnecting = true;
+  lastfmError = null;
+  const ask = ++lastfmAuthAsk;
+  renderLastfm();
+  focusLastfmButton("#settings-lastfm-cancel");
+  try {
+    await invoke<string>("lastfm_begin_auth");
+    if (ask !== lastfmAuthAsk) return;
+    while (lastfmConnecting && ask === lastfmAuthAsk) {
+      await new Promise((resolve) => window.setTimeout(resolve, LASTFM_POLL_MS));
+      if (!lastfmConnecting || ask !== lastfmAuthAsk) return;
+      const status = await invoke<LastfmStatus | null>("lastfm_complete_auth");
+      if (!lastfmConnecting || ask !== lastfmAuthAsk) return;
+      if (status) {
+        state.lastfm = status;
+        lastfmConnecting = false;
+        lastfmError = null;
+        toast(status.username ? `Last.fm conectado como ${status.username}` : "Last.fm conectado", "success");
+        renderLastfm();
+        focusLastfmButton("#settings-lastfm-disconnect");
+        return;
+      }
+    }
+  } catch (error) {
+    if (ask === lastfmAuthAsk) {
+      lastfmConnecting = false;
+      lastfmError = error instanceof Error ? error.message : String(error);
+      renderLastfm();
+      focusLastfmButton("#settings-lastfm-connect");
+    }
+  }
+}
+
+/** The button that was pressed may have been hidden: focus goes to the one
+ * that replaces it, while Ajustes is open. */
+function focusLastfmButton(selector: string) {
+  if ($("#settings-modal").classList.contains("hidden")) return;
+  const button = $(selector) as HTMLButtonElement;
+  if (!button.classList.contains("hidden")) button.focus();
+}
+
+function cancelLastfm() {
+  if (!lastfmConnecting) return;
+  lastfmAuthAsk += 1;
+  lastfmConnecting = false;
+  lastfmError = null;
+  void invoke("lastfm_cancel_auth").catch(() => {});
+  renderLastfm();
+  focusLastfmButton("#settings-lastfm-connect");
+}
+
+async function disconnectLastfm() {
+  lastfmError = null;
+  try {
+    state.lastfm = await invoke<LastfmStatus>("lastfm_disconnect");
+    toast("Last.fm desconectado", "success");
+    renderLastfm();
+    focusLastfmButton("#settings-lastfm-connect");
+  } catch (error) {
+    lastfmError = error instanceof Error ? error.message : String(error);
+    toast(lastfmError, "error");
+    renderLastfm();
+  }
+}
+
 // ---------- Settings ----------
 
 function populateSettings() {
@@ -14347,6 +14548,7 @@ function populateSettings() {
   // Asked again each time Ajustes opens (showSettings).
   renderFaces();
   renderSettingsSession();
+  renderLastfm();
 }
 
 /** Ajustes › Sesión: the session as the last `status` said, and the button
@@ -15500,6 +15702,16 @@ async function bootstrap() {
   // The backend keeps a web session alive while the app is open; when a
   // `status` it sent finds it ended, the window shows so (keep_alive.rs).
   await listen<SessionStatus>("session-ended", (event) => sessionEnded(event.payload));
+  // Last.fm's state changed (a scrobble queued or sent, session revoked):
+  // Ajustes shows it at once.
+  await listen<LastfmStatus>("lastfm-changed", (event) => {
+    state.lastfm = event.payload;
+    if (!$("#settings-modal").classList.contains("hidden")) renderLastfm();
+  });
+  // Back online: send the scrobbles waiting in the queue right away.
+  window.addEventListener("online", () => {
+    void invoke("lastfm_flush").catch(() => {});
+  });
   await listen<{ stream: string; line: string }>("cli-log", (event) => {
     console.log(`[o2cloud:${event.payload.stream}] ${event.payload.line}`);
   });
@@ -15651,6 +15863,9 @@ async function bootstrap() {
 
   // Modals
   $("#settings-close").addEventListener("click", hideSettings);
+  $("#settings-lastfm-connect").addEventListener("click", () => void connectLastfm());
+  $("#settings-lastfm-cancel").addEventListener("click", cancelLastfm);
+  $("#settings-lastfm-disconnect").addEventListener("click", () => void disconnectLastfm());
   $("#login-btn").addEventListener("click", () => void startLogin());
   $("#login-service").addEventListener("change", renderLoginChoice);
   $("#faces-switch").addEventListener("change", (event) => {

@@ -45,6 +45,8 @@ muda = { version = "0.20", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 # Keep App Nap from suspending timers while a listing or transfer is running.
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
+# The Last.fm session key in the macOS Keychain (lastfm.rs).
+security-framework = "3.7"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -55,7 +57,7 @@ libc = "0.2"
 # (`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`) too: named here, not left to
 # other crates that happen to turn them on. Win32_System_Console: the Ctrl+C
 # that asks a CLI to stop (cli.rs, `signaler`).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2.4.0"
