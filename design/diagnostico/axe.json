@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-10 21:00",
+  "generated": "2026-12-17 10:35",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -187,6 +187,43 @@
     "110-mover-carpeta": {
       "title": "«Mover a…» de una carpeta: se abre en la carpeta en la que está, sin poder entrar en ella ni moverla donde ya está; el diálogo no cambia de alto al ir de una carpeta a otra",
       "scope": "#move-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "118-reproductor-a-continuacion": {
+      "title": "Reproductor: «A continuación» abierto, con una canción y un álbum añadidos; después, lo que sigue de la lista",
+      "scope": "#player",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 1,
+          "targets": [
+            ".player-queue-help"
+          ],
+          "nodes": [
+            {
+              "target": ".player-queue-help",
+              "html": "<p class=\"player-queue-help\">Suena antes que el resto de la lista, y sigue aquí aunque elijas otra música. Añade canciones, álbumes o carpetas desde su menú (cl",
+              "failure": "Fix any of the following: Element's background color could not be determined because it partially overlaps other elements",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscuring"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "119-reproductor-modos": {
+      "title": "Reproductor con aleatorio y «repetir esta canción» activados y el volumen al 40 %; después de cerrar y abrir la app, en pausa donde estaba",
+      "scope": "#player",
       "violations": [],
       "incomplete": []
     },

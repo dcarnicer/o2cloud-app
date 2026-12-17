@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-12 22:58 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-17 10:35 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-246 capturas.
+251 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -267,6 +267,11 @@ idéntico al de la app.
 | [112-sesion-web-caducada-sola.png](112-sesion-web-caducada-sola.png) | La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login | Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos). | El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir `status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud. |
 | [112-sesion-web-caducada-sola-cerrado.png](112-sesion-web-caducada-sola-cerrado.png) | La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login — Ajustes cerrado: la ventana sin sesión | Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos). | El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir `status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud. |
 | [113-menu-subir-inicio.png](113-menu-subir-inicio.png) | Menú «Subir» en Inicio: lo mismo que en una carpeta, todo a la raíz | Inicio → botón «Subir». Comprueba también Recientes, Música, Documentos y Cámara, y el menú del fondo de la lista. |  |
+| [118-reproductor-a-continuacion.png](118-reproductor-a-continuacion.png) | Reproductor: «A continuación» abierto, con una canción y un álbum añadidos; después, lo que sigue de la lista | Música → «▶ Reproducir»; clic derecho en «Faro» → «Añadir a «A continuación»»; «Álbumes» → clic derecho en «Norte» → «Reproducir a continuación»; botón «A continuación» del reproductor. | El audio es el WAV de silencio del arnés, quieto (velocidad 0). |
+| [118-reproductor-a-continuacion-dark.png](118-reproductor-a-continuacion-dark.png) | Reproductor: «A continuación» abierto, con una canción y un álbum añadidos; después, lo que sigue de la lista (modo oscuro) | Música → «▶ Reproducir»; clic derecho en «Faro» → «Añadir a «A continuación»»; «Álbumes» → clic derecho en «Norte» → «Reproducir a continuación»; botón «A continuación» del reproductor. | El audio es el WAV de silencio del arnés, quieto (velocidad 0). |
+| [119-reproductor-modos.png](119-reproductor-modos.png) | Reproductor con aleatorio y «repetir esta canción» activados y el volumen al 40 %; después de cerrar y abrir la app, en pausa donde estaba | Música → «▶ Reproducir»; los botones de aleatorio y repetir (dos veces) y el volumen; la barra espaciadora; la ventana cargada otra vez (como al volver a abrir la app). | El audio es el WAV de silencio del arnés, quieto (velocidad 0). Recargar la página hace de cerrar y abrir la app. |
+| [119-reproductor-modos-restaurado.png](119-reproductor-modos-restaurado.png) | Reproductor con aleatorio y «repetir esta canción» activados y el volumen al 40 %; después de cerrar y abrir la app, en pausa donde estaba — la app abierta otra vez: la misma canción, en pausa en 1:04, con su cola y sus modos | Música → «▶ Reproducir»; los botones de aleatorio y repetir (dos veces) y el volumen; la barra espaciadora; la ventana cargada otra vez (como al volver a abrir la app). | El audio es el WAV de silencio del arnés, quieto (velocidad 0). Recargar la página hace de cerrar y abrir la app. |
+| [120-reproductor-siguiente-precargada.png](120-reproductor-siguiente-precargada.png) | La siguiente canción se carga antes de que acabe la que suena, y entra sin esperar (una sola vez) | Música → «▶ Reproducir»; el arnés salta a los últimos segundos de la canción. | El audio es el WAV de silencio del arnés (3:50). No se ve ninguna diferencia: la captura es la de la segunda canción. |
 
 ## No capturado
 
