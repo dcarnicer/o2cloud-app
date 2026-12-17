@@ -1,4 +1,5 @@
 mod app_menu;
+mod audio_meta;
 mod cache;
 mod camera;
 mod cli;
@@ -13,6 +14,7 @@ mod local_cache;
 mod move_parts;
 mod people;
 mod photos;
+mod playlists;
 mod queue;
 mod rename;
 mod service;
@@ -150,6 +152,9 @@ pub fn run() {
             people::move_to_person,
             people::set_person_cover,
             commands::music_tracks,
+            commands::track_quality,
+            playlists::playlist_read_file,
+            playlists::playlist_write_file,
             commands::video_durations,
             commands::video_links,
             viewer::viewer_pdf,
