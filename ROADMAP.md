@@ -26,7 +26,8 @@
 - **Accesibilidad:** resueltos los 12 fallos de `a11y.mjs` (cabecera y lista
   como paradas únicas con flechas, etiquetas y errores anunciados, «Mover a…»
   como listbox, avisos más duraderos con pausa y F6, contraste ≥ 3:1 en
-  segmentados y barras). Queda la pasada manual con VoiceOver.
+  segmentados y barras). Pasada manual con VoiceOver hecha (17 dic); queda
+  revisar el punto de la cuadrícula de Cámara (`PENDING_TESTS.md` §43).
 
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 
@@ -174,10 +175,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
 
 ## Después
 
-- **Movistar Cloud**, de en pruebas a normal, cuando se haya probado con una
-  cuenta real en Cúmulo (`PENDING_TESTS.md` §39). Las dos cuentas a la vez, sin
-  volver a iniciar sesión al cambiar (perfiles del CLI, `--profile`).
-
 - **Sesión que se renueva sola desde Cúmulo** (decidido el 10 dic 2026): que
   el diálogo de entrar o Ajustes ofrezcan también el login de app del CLI, el
   que se renueva unos 60 días sin SMS, con el client id y el secret que escriba
@@ -204,6 +201,13 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   primera página de «Fotos y vídeos» tarda 1–2 minutos.
 - **Biblioteca de subidas:** vaciar de la papelera de O2 las instantáneas viejas
   que deja la compactación.
+
+## Aparcado
+
+- **Movistar Cloud**, de en pruebas a normal: aparcado el 17 dic 2026 porque no
+  hay forma de probarlo con una cuenta real en Cúmulo. No se avanza hasta poder
+  probarlo (`PENDING_TESTS.md` §39). Cuando se retome: las dos cuentas a la vez,
+  sin volver a iniciar sesión al cambiar (perfiles del CLI, `--profile`).
 
 ## Más adelante
 
