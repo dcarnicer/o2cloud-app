@@ -191,6 +191,12 @@ button.crumb:hover {
   display: none;
 }
 
+/* Música's five tabs fit the narrowest window; a touch less padding when the
+   content is tight. */
+:where(.content[data-below~="520"]) .viewbar .segmented button {
+  padding: 0 var(--ui-space-1-5);
+}
+
 /* ---- The folder's warnings ---- */
 
 .warnings {

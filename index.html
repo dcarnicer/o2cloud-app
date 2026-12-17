@@ -139,13 +139,15 @@
           </header>
 
           <!-- What only some views have, under the toolbar: Música's
-               songs/albums/folders and «Reproducir», Cámara's grid by
-               years/months/days, a group's slideshow, Papelera's rules and
-               «Vaciar papelera» (renderViewbar). -->
+               songs/artists/albums/genres/folders and «Reproducir», Cámara's
+               grid by years/months/days, a group's slideshow, Papelera's
+               rules and «Vaciar papelera» (renderViewbar). -->
           <div id="viewbar" class="viewbar hidden">
             <div id="music-toggle" class="segmented hidden" role="group" aria-label="Vista de música">
               <button type="button" data-view="songs" aria-pressed="true">Canciones</button>
+              <button type="button" data-view="artists" aria-pressed="false">Artistas</button>
               <button type="button" data-view="albums" aria-pressed="false">Álbumes</button>
+              <button type="button" data-view="genres" aria-pressed="false">Géneros</button>
               <button type="button" data-view="folders" aria-pressed="false">Carpetas</button>
             </div>
             <div id="camera-grouping" class="segmented hidden" role="group" aria-label="Agrupar las fotos por">
@@ -269,6 +271,7 @@
                   <th class="col-name" data-col="name"><button class="sort" data-sort="name">Nombre</button></th>
                   <th class="col-artist" data-col="artist"><button class="sort" data-sort="artist">Artista</button></th>
                   <th class="col-album" data-col="album"><button class="sort" data-sort="album">Álbum</button></th>
+                  <th class="col-genre" data-col="genre"><button class="sort" data-sort="genre">Género</button></th>
                   <th class="col-path hidden" data-col="path">Ruta</th>
                   <th class="col-size" data-col="size"><button class="sort" data-sort="size">Tamaño</button></th>
                   <th class="col-date" data-col="date"><button class="sort" data-sort="date">Fecha</button></th>

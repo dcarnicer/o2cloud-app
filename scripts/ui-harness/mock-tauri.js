@@ -422,6 +422,56 @@
       }));
   }
 
+  function musicArtists() {
+    const artists = new Map();
+    F.songs.forEach((song, index) => {
+      const key = fold(song.artist);
+      const entry = artists.get(key) ?? { key, name: null, files: 0, size: 0, albums: new Set(), cover: null };
+      artists.set(key, entry);
+      entry.files++;
+      entry.size += song.file.size;
+      entry.name ??= song.artist;
+      if (song.album) entry.albums.add(songKeys[index]);
+      entry.cover ??= coverOf(song);
+    });
+    return [...artists.values()]
+      .sort((a, b) => Number(!a.key) - Number(!b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((a) => ({
+        key: `media:music-artist:${a.key}`,
+        name: a.name ?? "Sin artista",
+        files: a.files,
+        size: a.size,
+        kind: "music-artist",
+        albums: a.albums.size,
+        ...(!a.key || !a.cover ? {} : { thumbnail: a.cover }),
+      }));
+  }
+
+  function musicGenres() {
+    const genres = new Map();
+    for (const song of F.songs) {
+      const key = fold(song.genre);
+      const entry = genres.get(key) ?? { key, name: null, files: 0, size: 0, artists: new Set(), cover: null };
+      genres.set(key, entry);
+      entry.files++;
+      entry.size += song.file.size;
+      entry.name ??= song.genre;
+      if (song.artist) entry.artists.add(fold(song.artist));
+      entry.cover ??= coverOf(song);
+    }
+    return [...genres.values()]
+      .sort((a, b) => Number(!a.key) - Number(!b.key) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((g) => ({
+        key: `media:music-genre:${g.key}`,
+        name: g.name ?? "Sin género",
+        files: g.files,
+        size: g.size,
+        kind: "music-genre",
+        artists: g.artists.size,
+        ...(!g.key || !g.cover ? {} : { thumbnail: g.cover }),
+      }));
+  }
+
   function musicFolders() {
     const byFolder = new Map();
     for (const song of F.songs) {
@@ -640,8 +690,43 @@
       inAlbum.sort((a, b) => (a.track ?? 1e9) - (b.track ?? 1e9) || fold(a.file.name).localeCompare(fold(b.file.name)));
       return listing({ files: inAlbum.map((s) => s.file), tracks: tracks().filter((t) => t.album_key === key) });
     }
+    if (v?.startsWith("media:music-artist:")) {
+      const key = v.slice("media:music-artist:".length);
+      const inArtist = F.songs.filter((s) => fold(s.artist) === key);
+      inArtist.sort((a, b) => {
+        const [aa, ab] = [fold(a.album), fold(b.album)];
+        return (
+          Number(!aa) - Number(!ab) ||
+          (aa < ab ? -1 : aa > ab ? 1 : 0) ||
+          (a.track ?? 1e9) - (b.track ?? 1e9) ||
+          fold(a.file.name).localeCompare(fold(b.file.name))
+        );
+      });
+      return listing({ files: inArtist.map((s) => s.file), tracks: tracks().filter((t) => fold(t.artist) === key) });
+    }
+    if (v?.startsWith("media:music-genre:")) {
+      const key = v.slice("media:music-genre:".length);
+      const inGenre = F.songs.filter((s) => fold(s.genre) === key);
+      inGenre.sort((a, b) => {
+        const [aa, ab] = [fold(a.artist), fold(b.artist)];
+        const [ba, bb] = [fold(a.album), fold(b.album)];
+        return (
+          Number(!aa) - Number(!ab) ||
+          (aa < ab ? -1 : aa > ab ? 1 : 0) ||
+          Number(!ba) - Number(!bb) ||
+          (ba < bb ? -1 : ba > bb ? 1 : 0) ||
+          (a.track ?? 1e9) - (b.track ?? 1e9) ||
+          fold(a.file.name).localeCompare(fold(b.file.name))
+        );
+      });
+      return listing({ files: inGenre.map((s) => s.file), tracks: tracks().filter((t) => fold(t.genre) === key) });
+    }
     if (v === "media:music") {
-      return listing({ files: F.songs.map((s) => s.file), virtual_folders: [...musicAlbums(), ...musicFolders()], tracks: tracks() });
+      return listing({
+        files: F.songs.map((s) => s.file),
+        virtual_folders: [...musicAlbums(), ...musicArtists(), ...musicGenres(), ...musicFolders()],
+        tracks: tracks(),
+      });
     }
     if (v === "media:documents") {
       // Each with the folder it is in (Documentos' «Ubicación»).

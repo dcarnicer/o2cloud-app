@@ -2344,6 +2344,8 @@ fn year_folders(files: &[LogicalFile]) -> Vec<VirtualFolder> {
         location: None,
         date: None,
         artist: None,
+        albums: None,
+        artists: None,
         face: None,
         preview: None,
     });
@@ -2363,6 +2365,8 @@ fn year_folders(files: &[LogicalFile]) -> Vec<VirtualFolder> {
             location: None,
             date: None,
             artist: None,
+            albums: None,
+            artists: None,
             face: None,
             preview: None,
         });
@@ -2391,10 +2395,12 @@ async fn media_files(
 }
 
 /// Música's listing: every song (with its tags, for its table and the
-/// player), its albums and its folders.
+/// player), its albums, artists, genres and folders.
 fn music_listing(songs: Vec<CliSong>) -> LogicalListing {
     let tracks = tracks_of(songs.clone());
     let mut folders = music_albums(&songs);
+    folders.extend(music_artists(&songs));
+    folders.extend(music_genres(&songs));
     let files: Vec<RemoteFile> = songs.into_iter().map(|song| song.file).collect();
     folders.extend(music_folders(&files));
     let mut listing = media_listing(files);
@@ -2585,6 +2591,131 @@ fn music_albums(songs: &[CliSong]) -> Vec<VirtualFolder> {
             } else {
                 album.artist.map(String::from)
             },
+            albums: None,
+            artists: None,
+            face: None,
+            preview: None,
+        })
+        .collect()
+}
+
+/// A tag as a key: in lower case, empty when there is none.
+fn tag_key(tag: &Option<String>) -> String {
+    tag.as_deref().unwrap_or("").to_lowercase()
+}
+
+/// Música by artist: one entry per artist tag (in any case), named as its
+/// first song spells it, with how many songs, their size, its albums and a
+/// cover. «Sin artista» last. Each opens as `media:music-artist:<key>`.
+fn music_artists(songs: &[CliSong]) -> Vec<VirtualFolder> {
+    use std::collections::BTreeMap;
+    struct Artist<'a> {
+        key: String,
+        name: Option<&'a str>,
+        cover: Option<&'a str>,
+        albums: HashSet<String>,
+        files: u64,
+        size: u64,
+        no_artist: bool,
+    }
+    let albums_of_song = album_keys(songs);
+    let mut artists: BTreeMap<(bool, String), Artist> = BTreeMap::new();
+    for (song, album_key) in songs.iter().zip(&albums_of_song) {
+        let key = tag_key(&song.tags.artist);
+        let no_artist = key.is_empty();
+        let entry = artists
+            .entry((no_artist, key.clone()))
+            .or_insert(Artist {
+                key,
+                name: None,
+                cover: None,
+                albums: HashSet::new(),
+                files: 0,
+                size: 0,
+                no_artist,
+            });
+        entry.files += 1;
+        entry.size += song.file.size.unwrap_or(0);
+        entry.name = entry.name.or(song.tags.artist.as_deref());
+        entry.cover = entry.cover.or(song.thumbnail.as_deref());
+        if song.tags.album.is_some() {
+            entry.albums.insert(album_key.clone());
+        }
+    }
+    artists
+        .into_values()
+        .map(|artist| VirtualFolder {
+            key: format!("media:music-artist:{}", artist.key),
+            name: artist.name.unwrap_or("Sin artista").to_string(),
+            files: artist.files,
+            size: artist.size,
+            kind: "music-artist".into(),
+            // «Sin artista» is nobody: no cover of one of its songs.
+            thumbnail: artist.cover.filter(|_| !artist.no_artist).map(String::from),
+            location: None,
+            date: None,
+            artist: None,
+            albums: Some(artist.albums.len() as u64),
+            artists: None,
+            face: None,
+            preview: None,
+        })
+        .collect()
+}
+
+/// Música by genre: one entry per genre tag (in any case), named as its
+/// first song spells it, with how many songs, their size, its artists and a
+/// cover. «Sin género» last. Each opens as `media:music-genre:<key>`.
+fn music_genres(songs: &[CliSong]) -> Vec<VirtualFolder> {
+    use std::collections::BTreeMap;
+    struct Genre<'a> {
+        key: String,
+        name: Option<&'a str>,
+        cover: Option<&'a str>,
+        artists: HashSet<String>,
+        files: u64,
+        size: u64,
+        no_genre: bool,
+    }
+    let mut genres: BTreeMap<(bool, String), Genre> = BTreeMap::new();
+    for song in songs {
+        let key = tag_key(&song.tags.genre);
+        let no_genre = key.is_empty();
+        let entry = genres
+            .entry((no_genre, key.clone()))
+            .or_insert(Genre {
+                key,
+                name: None,
+                cover: None,
+                artists: HashSet::new(),
+                files: 0,
+                size: 0,
+                no_genre,
+            });
+        entry.files += 1;
+        entry.size += song.file.size.unwrap_or(0);
+        entry.name = entry.name.or(song.tags.genre.as_deref());
+        entry.cover = entry.cover.or(song.thumbnail.as_deref());
+        let artist = tag_key(&song.tags.artist);
+        if !artist.is_empty() {
+            entry.artists.insert(artist);
+        }
+    }
+    genres
+        .into_values()
+        .map(|genre| VirtualFolder {
+            key: format!("media:music-genre:{}", genre.key),
+            name: genre.name.unwrap_or("Sin género").to_string(),
+            files: genre.files,
+            size: genre.size,
+            kind: "music-genre".into(),
+            // «Sin género» is no genre: no cover of one of its songs.
+            thumbnail: genre.cover.filter(|_| !genre.no_genre).map(String::from),
+            location: None,
+            date: None,
+            artist: None,
+            albums: None,
+            artists: Some(genre.artists.len() as u64),
             face: None,
             preview: None,
         })
@@ -2629,6 +2760,94 @@ fn album_listing(songs: Vec<CliSong>, key: &str) -> LogicalListing {
             .unwrap_or(u32::MAX)
     });
     listing.tracks = album_tracks;
+    listing
+}
+
+/// The songs of one of Música's artists (`key`, as `music_artists` makes it).
+async fn music_artist_files(
+    app: &AppHandle,
+    cli_path: &Path,
+    key: &str,
+) -> Result<LogicalListing, String> {
+    let songs = shown_songs(cli_songs(app, cli_path).await?);
+    Ok(artist_listing(songs, key))
+}
+
+/// `music_artist_files`' listing: by album (those with none last), then by
+/// track number, then by name. With the songs' tags, for its table.
+fn artist_listing(songs: Vec<CliSong>, key: &str) -> LogicalListing {
+    let tracks: Vec<Track> = tracks_of(songs.clone())
+        .into_iter()
+        .filter(|track| tag_key(&track.tags.artist) == key)
+        .collect();
+    let mut chosen: Vec<CliSong> = songs
+        .into_iter()
+        .filter(|song| tag_key(&song.tags.artist) == key)
+        .collect();
+    chosen.sort_by(|a, b| {
+        let album = |song: &CliSong| tag_key(&song.tags.album);
+        let (album_a, album_b) = (album(a), album(b));
+        album_a
+            .is_empty()
+            .cmp(&album_b.is_empty())
+            .then_with(|| album_a.cmp(&album_b))
+            .then_with(|| {
+                a.tags
+                    .track
+                    .unwrap_or(u32::MAX)
+                    .cmp(&b.tags.track.unwrap_or(u32::MAX))
+            })
+            .then_with(|| a.file.name.to_lowercase().cmp(&b.file.name.to_lowercase()))
+    });
+    let files = chosen.into_iter().map(|song| song.file).collect();
+    let mut listing = media_listing(files);
+    listing.tracks = tracks;
+    listing
+}
+
+/// The songs of one of Música's genres (`key`, as `music_genres` makes it).
+async fn music_genre_files(
+    app: &AppHandle,
+    cli_path: &Path,
+    key: &str,
+) -> Result<LogicalListing, String> {
+    let songs = shown_songs(cli_songs(app, cli_path).await?);
+    Ok(genre_listing(songs, key))
+}
+
+/// `music_genre_files`' listing: by artist (those with none last), then by
+/// album (none last), then by track number and name. With the songs' tags.
+fn genre_listing(songs: Vec<CliSong>, key: &str) -> LogicalListing {
+    let tracks: Vec<Track> = tracks_of(songs.clone())
+        .into_iter()
+        .filter(|track| tag_key(&track.tags.genre) == key)
+        .collect();
+    let mut chosen: Vec<CliSong> = songs
+        .into_iter()
+        .filter(|song| tag_key(&song.tags.genre) == key)
+        .collect();
+    chosen.sort_by(|a, b| {
+        let artist = |song: &CliSong| tag_key(&song.tags.artist);
+        let album = |song: &CliSong| tag_key(&song.tags.album);
+        let (artist_a, artist_b) = (artist(a), artist(b));
+        let (album_a, album_b) = (album(a), album(b));
+        artist_a
+            .is_empty()
+            .cmp(&artist_b.is_empty())
+            .then_with(|| artist_a.cmp(&artist_b))
+            .then_with(|| album_a.is_empty().cmp(&album_b.is_empty()))
+            .then_with(|| album_a.cmp(&album_b))
+            .then_with(|| {
+                a.tags
+                    .track
+                    .unwrap_or(u32::MAX)
+                    .cmp(&b.tags.track.unwrap_or(u32::MAX))
+            })
+            .then_with(|| a.file.name.to_lowercase().cmp(&b.file.name.to_lowercase()))
+    });
+    let files = chosen.into_iter().map(|song| song.file).collect();
+    let mut listing = media_listing(files);
+    listing.tracks = tracks;
     listing
 }
 
@@ -2696,6 +2915,8 @@ fn music_folders(files: &[RemoteFile]) -> Vec<VirtualFolder> {
             location: None,
             date: None,
             artist: None,
+            albums: None,
+            artists: None,
             face: None,
             preview: None,
         })
@@ -3014,6 +3235,8 @@ fn label_listing(kind: &str, labels: Vec<CliLabel>) -> LogicalListing {
                 thumbnail: o2_link(label.thumbnail),
                 location: label.location,
                 artist: None,
+                albums: None,
+                artists: None,
                 // A face is only of use with the picture it is in, and
                 // only a sensible box (fractions of it) is drawn.
                 face: label
@@ -3240,6 +3463,18 @@ pub async fn list_dir(
     {
         return music_album_files(&app, &cli_path, key).await;
     }
+    if let Some(key) = virtual_path
+        .as_deref()
+        .and_then(|v| v.strip_prefix("media:music-artist:"))
+    {
+        return music_artist_files(&app, &cli_path, key).await;
+    }
+    if let Some(key) = virtual_path
+        .as_deref()
+        .and_then(|v| v.strip_prefix("media:music-genre:"))
+    {
+        return music_genre_files(&app, &cli_path, key).await;
+    }
     if let Some(kind) = virtual_path
         .as_deref()
         .and_then(|v| v.strip_prefix("media:"))
@@ -3343,6 +3578,8 @@ pub async fn list_dir(
                         location: None,
                         date: None,
                         artist: None,
+                        albums: None,
+                        artists: None,
                         face: None,
                         preview: None,
                     });
@@ -9620,6 +9857,123 @@ mod tests {
             .map(|f| f.name)
             .collect();
         assert_eq!(names, ["c.mp3", "b.mp3", "a.mp3"]);
+    }
+
+    #[test]
+    fn groups_music_by_artist_and_genre() {
+        let songs = shown_songs(music_items(
+            r#"[
+            {"kind":"file","ids":[1],"name":"b.mp3","size":10,"path":"/musica/Queen/GH/b.mp3","url":"https://cloud.o2online.es/1","artist":"Queen","album":"Greatest Hits","track":2,"genre":"Rock","thumbnail":"https://cloud.o2online.es/cover-1"},
+            {"kind":"file","ids":[2],"name":"a.mp3","size":11,"path":"/musica/Queen/GH/a.mp3","url":"https://cloud.o2online.es/2","artist":"queen","album":"greatest hits","track":1,"genre":"rock"},
+            {"kind":"file","ids":[3],"name":"solo.mp3","size":5,"path":"/musica/Queen/solo.mp3","url":"https://cloud.o2online.es/3","artist":"Queen","genre":"Pop"},
+            {"kind":"file","ids":[4],"name":"duo.mp3","size":2,"path":"/musica/duo.mp3","url":"https://cloud.o2online.es/4","artist":"Dúo Imaginario","genre":"pop"},
+            {"kind":"file","ids":[5],"name":"n1.mp3","size":1,"path":"/n1.mp3","url":"https://cloud.o2online.es/5","album":"Sueltas"},
+            {"kind":"file","ids":[6],"name":"n2.mp3","size":1,"path":"/n2.mp3","url":"https://cloud.o2online.es/6","genre":"Rock"},
+            {"kind":"file","ids":[7],"name":"h.mp3","size":1,"path":"/.oculto/h.mp3","url":"https://cloud.o2online.es/7","artist":"Queen","album":"Greatest Hits","track":3,"genre":"Rock"}
+            ]"#,
+        ));
+        let artists = music_artists(&songs);
+        let summary: Vec<_> = artists
+            .iter()
+            .map(|a| {
+                format!(
+                    "{} · {} · {} · {} · {:?}",
+                    a.name, a.files, a.size, a.albums.unwrap_or(0), a.thumbnail
+                )
+            })
+            .collect();
+        // Case variants are one artist (named as the first song spells it),
+        // «Sin artista» goes last, and only the albums with a tag count.
+        assert_eq!(
+            summary,
+            [
+                "Dúo Imaginario · 1 · 2 · 0 · None",
+                "Queen · 3 · 26 · 1 · Some(\"https://cloud.o2online.es/cover-1\")",
+                "Sin artista · 2 · 2 · 1 · None",
+            ]
+        );
+        let keys: Vec<_> = artists
+            .iter()
+            .map(|a| a.key.trim_start_matches("media:music-artist:"))
+            .collect();
+        assert_eq!(keys, ["dúo imaginario", "queen", ""]);
+        assert!(artists.iter().all(|a| a.kind == "music-artist"));
+        assert!(artists.iter().all(|a| a.artists.is_none()));
+        let json = serde_json::to_value(&artists[1]).unwrap();
+        assert_eq!(json["albums"], 1);
+        assert!(json.get("artists").is_none());
+
+        let genres = music_genres(&songs);
+        let summary: Vec<_> = genres
+            .iter()
+            .map(|g| {
+                format!(
+                    "{} · {} · {} · {} · {:?}",
+                    g.name, g.files, g.size, g.artists.unwrap_or(0), g.thumbnail
+                )
+            })
+            .collect();
+        // Genres in any case are one, with their artists counted; «Sin
+        // género» goes last.
+        assert_eq!(
+            summary,
+            [
+                "Pop · 2 · 7 · 2 · None",
+                "Rock · 3 · 22 · 1 · Some(\"https://cloud.o2online.es/cover-1\")",
+                "Sin género · 1 · 1 · 0 · None",
+            ]
+        );
+        let keys: Vec<_> = genres
+            .iter()
+            .map(|g| g.key.trim_start_matches("media:music-genre:"))
+            .collect();
+        assert_eq!(keys, ["pop", "rock", ""]);
+        assert!(genres.iter().all(|g| g.kind == "music-genre"));
+        assert!(genres.iter().all(|g| g.albums.is_none()));
+
+        // An artist opens with its songs by album, track and name.
+        let names = |listing: LogicalListing| -> Vec<String> {
+            listing.files.into_iter().map(|f| f.name).collect()
+        };
+        assert_eq!(
+            names(artist_listing(songs.clone(), "queen")),
+            ["a.mp3", "b.mp3", "solo.mp3"]
+        );
+        assert_eq!(
+            artist_listing(songs.clone(), "queen")
+                .tracks
+                .iter()
+                .map(|t| t.id)
+                .collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        assert_eq!(names(artist_listing(songs.clone(), "")), ["n1.mp3", "n2.mp3"]);
+        // A genre opens with its songs by artist, album, track and name.
+        assert_eq!(
+            names(genre_listing(songs.clone(), "pop")),
+            ["duo.mp3", "solo.mp3"]
+        );
+        assert_eq!(
+            names(genre_listing(songs.clone(), "rock")),
+            ["a.mp3", "b.mp3", "n2.mp3"]
+        );
+        assert_eq!(
+            genre_listing(songs.clone(), "pop")
+                .tracks
+                .iter()
+                .map(|t| t.id)
+                .collect::<Vec<_>>(),
+            [3, 4]
+        );
+        assert!(genre_listing(songs.clone(), "no existe").files.is_empty());
+        // The listing brings every grouping along.
+        let listing = music_listing(songs);
+        let kinds: HashSet<&str> = listing
+            .virtual_folders
+            .iter()
+            .map(|f| f.kind.as_str())
+            .collect();
+        assert!(kinds.contains("music-artist") && kinds.contains("music-genre"));
     }
 
     #[test]

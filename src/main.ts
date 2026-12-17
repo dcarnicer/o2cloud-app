@@ -256,6 +256,10 @@ interface VirtualFolder {
   date?: string;
   /** An album's artist, or «Varios artistas». */
   artist?: string;
+  /** An artist's albums in Música's «Artistas». */
+  albums?: number;
+  /** A genre's artists in Música's «Géneros». */
+  artists?: number;
   /** Where a person's face is in `preview`, as fractions of its width and
    * height (CLI 2.1). */
   face?: FaceBox;
@@ -589,7 +593,7 @@ interface Crumb {
   sourceName?: string;
 }
 
-type SortKey = "name" | "size" | "date" | "added" | "artist" | "album" | "duration";
+type SortKey = "name" | "size" | "date" | "added" | "artist" | "album" | "genre" | "duration";
 
 /** A row of the file list. */
 type VirtualEntry = { kind: "virtual"; key: string; name: string; folder: VirtualFolder };
@@ -809,10 +813,16 @@ const GRID_SIZE_STORAGE = "o2cloud.gridSize";
 const MUSIC_FOLDER = "media:music-folder:";
 /** Música's albums open as `media:music-album:<key>`. */
 const MUSIC_ALBUM = "media:music-album:";
+/** Música's artists open as `media:music-artist:<key>`. */
+const MUSIC_ARTIST = "media:music-artist:";
+/** Música's genres open as `media:music-genre:<key>`. */
+const MUSIC_GENRE = "media:music-genre:";
 /** A search of the whole account: `search:<text>`. */
 const SEARCH = "search:";
-/** Música's songs with no album tag. */
+/** Música's songs with no album, artist or genre tag. */
 const NO_ALBUM = `${MUSIC_ALBUM}\u001f`;
+const NO_ARTIST = MUSIC_ARTIST;
+const NO_GENRE = MUSIC_GENRE;
 /** Folders created in this session that are known to be empty, with expiry. */
 const knownEmptyFolders = new Map<number, number>();
 const EMPTY_FOLDER_GRACE_MS = 2 * 60_000;
@@ -2341,6 +2351,7 @@ function folderTitle(folder: VirtualFolder): string {
   if (folder.kind === "music-folder") return lastSegment(folder.name);
   // Two «Greatest Hits» apart in the path too.
   if (folder.kind === "music-album") return folder.artist ? `${folder.name} · ${folder.artist}` : folder.name;
+  if (folder.kind === "music-artist" || folder.kind === "music-genre") return folder.name;
   const day = folder.date?.slice(0, 10);
   if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return folder.name;
   return `${folder.name} · ${new Date(`${day}T12:00:00`).toLocaleDateString("es-ES", { dateStyle: "medium" })}`;
@@ -2386,9 +2397,9 @@ function viewKind(crumb: Crumb = currentCrumb()): "files" | "trash" | "shares" {
 }
 
 /** The columns a view's table has: a folder's, Papelera's, Enlaces', the
- * songs of Música (by their tags: # · Título · Artista · Álbum · Duración),
- * an album's (without the album), Documentos' (with «Ubicación») and
- * Recientes' (the same, in its own order). */
+ * songs of Música (by their tags: # · Título · Artista · Álbum · Género ·
+ * Duración), an album's (without the album or genre), Documentos' (with
+ * «Ubicación») and Recientes' (the same, in its own order). */
 type TableKind = "files" | "trash" | "shares" | "music" | "album" | "documents" | "recent";
 
 function tableKind(crumb: Crumb = currentCrumb()): TableKind {
@@ -2396,7 +2407,14 @@ function tableKind(crumb: Crumb = currentCrumb()): TableKind {
   if (kind !== "files") return kind;
   const view = crumb.virtual ?? "";
   if (view.startsWith(MUSIC_ALBUM)) return "album";
-  if (view.startsWith(MUSIC_FOLDER) || (view === MUSIC.virtual && musicView === "songs")) return "music";
+  if (
+    view.startsWith(MUSIC_FOLDER) ||
+    view.startsWith(MUSIC_ARTIST) ||
+    view.startsWith(MUSIC_GENRE) ||
+    (view === MUSIC.virtual && musicView === "songs")
+  ) {
+    return "music";
+  }
   if (view === DOCUMENTS.virtual) return "documents";
   if (view === RECENT.virtual) return "recent";
   return "files";
@@ -2408,7 +2426,7 @@ function tableKind(crumb: Crumb = currentCrumb()): TableKind {
 const viewSorts: Record<"trash" | "shares" | "music" | "recent", { key: SortKey; dir: 1 | -1 }> = {
   trash: { key: "date", dir: -1 },
   shares: { key: "name", dir: 1 },
-  music: loadSort(MUSIC_SORT_STORAGE, ["name", "artist", "album", "duration"], { key: "artist", dir: 1 }),
+  music: loadSort(MUSIC_SORT_STORAGE, ["name", "artist", "album", "genre", "duration"], { key: "artist", dir: 1 }),
   recent: { key: "added", dir: -1 },
 };
 
@@ -2472,7 +2490,7 @@ function compareEntries(a: Entry, b: Entry): number {
       if (tb == null) return -1;
       return (ta - tb) * dir;
     }
-  } else if (key === "artist" || key === "album" || key === "duration") {
+  } else if (key === "artist" || key === "album" || key === "genre" || key === "duration") {
     const sa = songOf(a);
     const sb = songOf(b);
     if (key === "duration") {
@@ -2485,6 +2503,9 @@ function compareEntries(a: Entry, b: Entry): number {
       }
     } else {
       const order =
+        (key === "genre"
+          ? compareTags(sa?.genre, sb?.genre, dir) || compareTags(sa?.artist, sb?.artist, 1)
+          : 0) ||
         (key === "artist" ? compareTags(sa?.artist, sb?.artist, dir) : 0) ||
         compareTags(sa?.album, sb?.album, key === "album" ? dir : 1) ||
         (sa?.track ?? Infinity) - (sb?.track ?? Infinity);
@@ -2544,11 +2565,11 @@ function visibleEntries(): Entry[] {
     entriesCache = { listing, signature, entries };
     return entries;
   }
-  // A song is found by its title, artist and album too.
+  // A song is found by its title, artist, album and genre too.
   const songMatches = (file: LogicalFile) => {
     if (matches(file.name)) return true;
     const song = songOf({ kind: "file", key: "", name: file.name, file });
-    return !!song && [song.title, song.artist, song.album].some((tag) => !!tag && matches(tag));
+    return !!song && [song.title, song.artist, song.album, song.genre].some((tag) => !!tag && matches(tag));
   };
   // Papelera and Enlaces have their own rows.
   if (listing.trash) {
@@ -2589,17 +2610,18 @@ function visibleEntries(): Entry[] {
 
   // Cámara's list: its years (its photos are the grid's).
   let entries = view === CAMERA.virtual ? virtual : [...virtual, ...folders, ...files];
-  // Música shows its songs, its albums or its folders: one at a time.
+  // Música shows its songs, artists, albums, genres or folders: one at a time.
   if (view === "media:music") {
-    const kind = musicView === "albums" ? "music-album" : "music-folder";
-    const noAlbum = (entry: VirtualEntry) => entry.folder.key === NO_ALBUM;
+    const kind = musicViewKind(musicView);
+    const unknown = (entry: VirtualEntry) =>
+      entry.folder.key === NO_ALBUM || entry.folder.key === NO_ARTIST || entry.folder.key === NO_GENRE;
     entries =
       musicView === "songs"
         ? files
         : virtual
             .filter((entry) => entry.folder.kind === kind)
-            // «Sin álbum» last, as «Sin fecha» in Cámara.
-            .sort((a, b) => Number(noAlbum(a)) - Number(noAlbum(b)) || compareEntries(a, b));
+            // «Sin álbum», «Sin artista» and «Sin género» last, as «Sin fecha» in Cámara.
+            .sort((a, b) => Number(unknown(a)) - Number(unknown(b)) || compareEntries(a, b));
   }
   entriesCache = { listing, signature, entries };
   return entries;
@@ -2734,6 +2756,8 @@ function entryKind(entry: Entry): { icon: IconName; kind: string; folder: boolea
       camera: ["camera", "vista de fotos"],
       year: ["calendar", "año"],
       "music-album": ["disc-3", "álbum"],
+      "music-artist": ["user-round", "artista"],
+      "music-genre": ["music", "género"],
       "music-folder": ["folder", "carpeta de música"],
       "label-moments": ["sparkles", "momento"],
       "label-places": ["map-pin", "lugar"],
@@ -2921,6 +2945,8 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   else wrap.append(glyph, name, spoken);
   const musicFolderRow = entry.kind === "virtual" && entry.folder.kind === "music-folder";
   const musicAlbumRow = entry.kind === "virtual" && entry.folder.kind === "music-album";
+  const musicArtistRow = entry.kind === "virtual" && entry.folder.kind === "music-artist";
+  const musicGenreRow = entry.kind === "virtual" && entry.folder.kind === "music-genre";
   if (musicFolderRow) {
     // «12 canciones · musica/Queen»: where it is, under its own name.
     const meta = document.createElement("span");
@@ -2934,6 +2960,30 @@ function renderRow(entry: Entry): HTMLTableRowElement {
     meta.className = "name-meta";
     const artist = entry.folder.artist;
     meta.textContent = plural(entry.folder.files, "canción", "canciones") + (artist ? ` · ${artist}` : "");
+    wrap.appendChild(meta);
+  } else if (musicArtistRow) {
+    // «12 canciones · 2 álbumes».
+    const meta = document.createElement("span");
+    meta.className = "name-meta";
+    const albums = entry.folder.albums ?? 0;
+    meta.textContent = [
+      plural(entry.folder.files, "canción", "canciones"),
+      albums ? plural(albums, "álbum", "álbumes") : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    wrap.appendChild(meta);
+  } else if (musicGenreRow) {
+    // «12 canciones · 3 artistas».
+    const meta = document.createElement("span");
+    meta.className = "name-meta";
+    const artists = entry.folder.artists ?? 0;
+    meta.textContent = [
+      plural(entry.folder.files, "canción", "canciones"),
+      artists ? plural(artists, "artista", "artistas") : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     wrap.appendChild(meta);
   } else if (entry.kind === "folder" && entry.folder.path) {
     // A search result: where it is.
@@ -3023,6 +3073,22 @@ function renderRow(entry: Entry): HTMLTableRowElement {
       ),
     );
   }
+  if (musicArtistRow) {
+    const artist = entry.folder.key.slice(MUSIC_ARTIST.length);
+    actions.appendChild(
+      makeAction("play", `Reproducir ${entry.name}`, () =>
+        void playSource({ kind: "music-artist", artist }),
+      ),
+    );
+  }
+  if (musicGenreRow) {
+    const genre = entry.folder.key.slice(MUSIC_GENRE.length);
+    actions.appendChild(
+      makeAction("play", `Reproducir ${entry.name}`, () =>
+        void playSource({ kind: "music-genre", genre }),
+      ),
+    );
+  }
   if (entry.kind === "file") {
     if (inMusic() || isAudio(entry.file)) {
       const file = entry.file;
@@ -3048,18 +3114,20 @@ function renderRow(entry: Entry): HTMLTableRowElement {
   actionsCell.appendChild(actions);
 
   if (table === "music" || table === "album") {
-    // # · Título · Artista · Álbum · Duración, from the tags (critica.md R4).
+    // # · Título · Artista · Álbum · Género · Duración, from the tags (critica.md R4).
     const tags = songOf(entry);
     const number = cell("col-track");
     const artist = cell("col-artist");
     artist.textContent = tags?.artist ?? "—";
     const album = cell("col-album");
     album.textContent = tags?.album ?? "—";
+    const genre = cell("col-genre");
+    genre.textContent = tags?.genre ?? "—";
     const duration = cell("col-duration");
     duration.textContent = tags?.duration ? formatTime(tags.duration) : "—";
     tr.dataset.song = String(tags?.id ?? "");
     tr.append(check, number, nameCell, artist);
-    if (table === "music") tr.append(album);
+    if (table === "music") tr.append(album, genre);
     tr.append(duration, actionsCell);
     markPlaying(tr, tags?.track ?? null);
     return tr;
@@ -3186,11 +3254,18 @@ function describeListing(entries: Entry[], shown: number): string {
     "labels:places": ["lugar", "lugares"],
     "labels:people": ["persona", "personas"],
   };
-  const albums = view === "media:music" && musicView === "albums";
-  const [one, many] = albums ? ["álbum", "álbumes"] : (nouns[view] ?? ["carpeta", "carpetas"]);
-  // Momentos, Lugares, Personas and Música's albums and folders hold only
-  // those: they're what is counted, none too when a filter leaves none.
-  // With none at all, the empty state says so (as Papelera's).
+  const musicKind = view === "media:music" && musicView !== "songs" ? musicViewKind(musicView) : null;
+  const [one, many] =
+    musicKind === "music-album"
+      ? ["álbum", "álbumes"]
+      : musicKind === "music-artist"
+        ? ["artista", "artistas"]
+        : musicKind === "music-genre"
+          ? ["género", "géneros"]
+          : (nouns[view] ?? ["carpeta", "carpetas"]);
+  // Momentos, Lugares, Personas and Música's artists, albums, genres and
+  // folders hold only those: they're what is counted, none too when a filter
+  // leaves none. With none at all, the empty state says so (as Papelera's).
   const grouped = view in nouns || view === "media:music";
   if (grouped && !entries.length && !state.filter.trim()) return "";
   const parts = [
@@ -3199,8 +3274,7 @@ function describeListing(entries: Entry[], shown: number): string {
   ].filter(Boolean);
   if (state.filter.trim()) {
     const virtual = listing.virtual_folders ?? [];
-    // Música shows its songs, its albums or its folders: of those.
-    const musicKind = albums ? "music-album" : "music-folder";
+    // Música shows its songs, artists, albums, genres or folders: of those.
     const total =
       view !== "media:music"
         ? virtual.length + listing.folders.length + listing.files.length
@@ -3220,14 +3294,14 @@ function describeListing(entries: Entry[], shown: number): string {
  * it was deleted and when O2 deletes it for good; Enlaces has a folder's
  * path and how many times its link was used, and when a link to files was
  * made. */
-const NO_COLUMNS = { track: "", artist: "", album: "", duration: "" } as const;
-const TABLE_HEADS: Record<TableKind, Record<"track" | "name" | "artist" | "album" | "path" | "size" | "date" | "added" | "duration", string>> = {
+const NO_COLUMNS = { track: "", artist: "", album: "", genre: "", duration: "" } as const;
+const TABLE_HEADS: Record<TableKind, Record<"track" | "name" | "artist" | "album" | "genre" | "path" | "size" | "date" | "added" | "duration", string>> = {
   files: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Fecha", added: "Añadido" },
   trash: { ...NO_COLUMNS, name: "Nombre", path: "", size: "Tamaño", date: "Borrado", added: "Se borra" },
   shares: { ...NO_COLUMNS, name: "Nombre", path: "Ruta", size: "Usos", date: "Creado", added: "" },
   // Música by the songs' tags (critica.md R4); an album without its own name.
-  music: { track: "#", name: "Título", artist: "Artista", album: "Álbum", duration: "Duración", path: "", size: "", date: "", added: "" },
-  album: { track: "#", name: "Título", artist: "Artista", album: "", duration: "Duración", path: "", size: "", date: "", added: "" },
+  music: { track: "#", name: "Título", artist: "Artista", album: "Álbum", genre: "Género", duration: "Duración", path: "", size: "", date: "", added: "" },
+  album: { track: "#", name: "Título", artist: "Artista", album: "", genre: "", duration: "Duración", path: "", size: "", date: "", added: "" },
   // Where each document is, as a search says it (critica.md R6).
   documents: { ...NO_COLUMNS, name: "Nombre", path: "Ubicación", size: "Tamaño", date: "Fecha", added: "Añadido" },
   recent: { ...NO_COLUMNS, name: "Nombre", path: "Ubicación", size: "Tamaño", date: "Fecha", added: "Añadido" },
@@ -3240,6 +3314,7 @@ const COLUMN_TITLES: Record<string, string> = {
   "shares:size": "Veces que se ha abierto el enlace de una carpeta",
   "shares:date": "Cuándo se creó el enlace a archivos (O2 no lo dice de las carpetas)",
   "music:track": "Número de pista en su álbum",
+  "music:genre": "Género de la canción",
   "album:track": "Número de pista en su álbum",
 };
 
@@ -3340,7 +3415,7 @@ function moveSortFocus(from: HTMLButtonElement, step: number) {
 /** The columns that may have nothing to say in a view: the name, the
  * checkbox, the track (where the song playing is marked) and the actions
  * always stay. */
-const OPTIONAL_COLUMNS = ["path", "size", "date", "added", "artist", "album", "duration"] as const;
+const OPTIONAL_COLUMNS = ["path", "size", "date", "added", "artist", "album", "genre", "duration"] as const;
 
 /** Hide, with their headers, the columns no row on show uses (all blank
  * or «—»; from PR #4): Cámara's years or Música's folders have no dates.
@@ -3429,19 +3504,37 @@ function renderListing() {
   renderLabelViews();
 }
 
-/** An album's own header, over its songs: its cover, artist and length. */
+/** An album's or an artist's own header, over its songs: its cover, artist or
+ * albums and length. */
 function renderAlbumHeader(entries: Entry[]) {
   const header = $("#album-header");
-  const songs = tableKind() === "album" ? (state.listing?.tracks ?? []) : [];
+  const view = currentCrumb().virtual ?? "";
+  const albumView = tableKind() === "album";
+  const artistView = view.startsWith(MUSIC_ARTIST);
+  const songs = albumView || artistView ? (state.listing?.tracks ?? []) : [];
   header.classList.toggle("hidden", !songs.length);
   if (!songs.length) return;
-  const album = songs.find((song) => song.album)?.album ?? "Sin álbum";
-  const artists = new Set(songs.map((song) => song.artist).filter(Boolean));
-  const artist = artists.size > 1 ? "Varios artistas" : ([...artists][0] ?? "");
   const cover = songs.find((song) => song.thumbnail)?.thumbnail;
   const seconds = songs.reduce((sum, song) => sum + (song.duration ?? 0), 0);
   const genres = [...new Set(songs.map((song) => song.genre).filter(Boolean))];
-  $("#album-header-cover").replaceChildren(albumCover(album, currentCrumb().virtual ?? album, cover));
+  if (artistView) {
+    const artist = currentCrumb().sourceName ?? currentCrumb().name;
+    const albums = new Set(songs.filter((song) => song.album).map((song) => song.album_key)).size;
+    $("#album-header-cover").replaceChildren(albumCover(artist, view, cover));
+    setText($("#album-header-title"), artist);
+    setText($("#album-header-artist"), albums ? plural(albums, "álbum", "álbumes") : "");
+    setText(
+      $("#album-header-meta"),
+      [plural(entries.length, "canción", "canciones"), seconds >= 60 ? formatDuration(seconds) : "", genres.join(" · ")]
+        .filter(Boolean)
+        .join(" · "),
+    );
+    return;
+  }
+  const album = songs.find((song) => song.album)?.album ?? "Sin álbum";
+  const artists = new Set(songs.map((song) => song.artist).filter(Boolean));
+  const artist = artists.size > 1 ? "Varios artistas" : ([...artists][0] ?? "");
+  $("#album-header-cover").replaceChildren(albumCover(album, view || album, cover));
   setText($("#album-header-title"), album);
   setText($("#album-header-artist"), artist);
   setText(
@@ -3514,6 +3607,12 @@ function emptyTexts(view: string): [string, string, IconName] {
       }
       if (view.startsWith(MUSIC_ALBUM)) {
         return ["No hay canciones en este álbum.", "Puede que se hayan borrado o cambiado sus etiquetas.", "disc-3"];
+      }
+      if (view.startsWith(MUSIC_ARTIST)) {
+        return ["No hay canciones de este artista.", "Puede que se hayan borrado o cambiado sus etiquetas.", "user-round"];
+      }
+      if (view.startsWith(MUSIC_GENRE)) {
+        return ["No hay canciones de este género.", "Puede que se hayan borrado o cambiado sus etiquetas.", "music"];
       }
       if (view.startsWith("label:")) {
         return ["No hay fotos aquí.", `${serviceShort()} puede haberlas quitado de este grupo.`, "images"];
@@ -4195,7 +4294,7 @@ function bindViewer() {
 // batches; one that scrolls away before its batch goes is never asked for).
 
 type Layout = "list" | "grid";
-type GridKind = "photos" | "people" | "albums" | "files";
+type GridKind = "photos" | "people" | "albums" | "artists" | "genres" | "files";
 
 /** Lista or Galería, per kind of photo view (Cámara and its years, a
  * moment, a place, a person): Galería unless chosen otherwise; and Lista or
@@ -4240,6 +4339,8 @@ function gridKind(crumb: Crumb = currentCrumb()): GridKind | null {
   const view = crumb.virtual ?? "";
   if (view === PEOPLE.virtual) return "people";
   if (view === MUSIC.virtual && musicView === "albums") return "albums";
+  if (view === MUSIC.virtual && musicView === "artists") return "artists";
+  if (view === MUSIC.virtual && musicView === "genres") return "genres";
   if (layoutOf(crumb) !== "grid") return null;
   return layoutKey(crumb) === "files" ? "files" : "photos";
 }
@@ -4276,7 +4377,7 @@ let gridSize = (() => {
 
 function gridLayout(kind: GridKind): GridLayout {
   if (kind === "people") return { size: 132, height: 120, gap: 16, caption: 44, stretch: true, grouped: false, selectable: false };
-  if (kind === "albums") return { size: 160, gap: 20, caption: 48, stretch: true, grouped: false, selectable: false };
+  if (kind === "albums" || kind === "artists" || kind === "genres") return { size: 160, gap: 20, caption: 48, stretch: true, grouped: false, selectable: false };
   // A folder's icons: the slider's size, with the name and size under each.
   if (kind === "files") return { size: gridSize, gap: 8, caption: 40, stretch: true, grouped: false, selectable: true };
   return { size: gridSize, gap: 2, caption: 0, stretch: true, grouped: true, selectable: true };
@@ -4396,6 +4497,8 @@ function photoGroups(uploads: UploadCell[], entries: Entry[]): GridGroup[] {
 /** The grid's name for a screen reader: the view's, as the list's. */
 function gridLabel(kind: GridKind): string {
   if (kind === "albums") return "Álbumes";
+  if (kind === "artists") return "Artistas";
+  if (kind === "genres") return "Géneros";
   return currentCrumb().name;
 }
 
@@ -4435,7 +4538,12 @@ const gridHost: PhotoGridHost = {
     if (!item) return;
     if (item.upload) renderUploadCell(cell, item.upload);
     else if (gridShown === "people" && item.entry.kind === "virtual") renderPersonCell(cell, item.entry);
-    else if (gridShown === "albums" && item.entry.kind === "virtual") renderAlbumCell(cell, item.entry);
+    else if (
+      (gridShown === "albums" || gridShown === "artists" || gridShown === "genres") &&
+      item.entry.kind === "virtual"
+    ) {
+      renderMusicCardCell(cell, item.entry);
+    }
     else if (gridShown === "files") renderFileCell(cell, item.entry);
     else if (item.entry.kind === "file") renderPhotoCell(cell, item.entry);
   },
@@ -4884,18 +4992,32 @@ function albumCover(name: string, seed: string, url?: string | null): HTMLElemen
   return cover;
 }
 
-function renderAlbumCell(cell: HTMLElement, entry: VirtualEntry) {
+function renderMusicCardCell(cell: HTMLElement, entry: VirtualEntry) {
   const folder = entry.folder;
   const songs = plural(folder.files, "canción", "canciones");
+  const musicArtist = folder.kind === "music-artist";
+  const musicGenre = folder.kind === "music-genre";
+  const albums = folder.albums ?? 0;
+  const artists = folder.artists ?? 0;
+  const detail = musicArtist
+    ? [songs, albums ? plural(albums, "álbum", "álbumes") : ""].filter(Boolean).join(" · ")
+    : musicGenre
+      ? [songs, artists ? plural(artists, "artista", "artistas") : ""].filter(Boolean).join(" · ")
+      : (folder.artist ?? songs);
   cell.classList.add("album-cell");
-  setCellSpeech(cell, [folder.name, folder.artist, songs].filter(Boolean).join(", "));
+  setCellSpeech(
+    cell,
+    musicArtist || musicGenre
+      ? [folder.name, detail].filter(Boolean).join(", ")
+      : [folder.name, folder.artist, songs].filter(Boolean).join(", "),
+  );
   const title = document.createElement("strong");
   title.className = "grid-caption__title";
   title.textContent = folder.name;
   title.setAttribute("aria-hidden", "true");
   const meta = document.createElement("span");
   meta.className = "grid-caption__meta";
-  meta.textContent = folder.artist ?? songs;
+  meta.textContent = detail;
   meta.setAttribute("aria-hidden", "true");
   cell.append(albumCover(folder.name, folder.key, folder.thumbnail), title, meta);
 }
@@ -4920,10 +5042,18 @@ function bindGridSize() {
 
 /** How places are shown: on the map (by default) or as a list; remembered. */
 let placesView: "list" | "map" = loadChoice(PLACES_VIEW_STORAGE, ["list", "map"] as const, "map");
-/** How Música is shown: every song, its albums or its folders; remembered. */
-type MusicView = "songs" | "albums" | "folders";
-const MUSIC_VIEWS = ["songs", "albums", "folders"] as const;
+/** How Música is shown: every song, its artists, albums, genres or folders; remembered. */
+type MusicView = "songs" | "artists" | "albums" | "genres" | "folders";
+const MUSIC_VIEWS = ["songs", "artists", "albums", "genres", "folders"] as const;
 let musicView: MusicView = loadChoice(MUSIC_VIEW_STORAGE, MUSIC_VIEWS, "songs");
+
+/** The virtual folder kind of one of Música's tabs. */
+function musicViewKind(view: MusicView): string {
+  if (view === "albums") return "music-album";
+  if (view === "artists") return "music-artist";
+  if (view === "genres") return "music-genre";
+  return "music-folder";
+}
 let map: L.Map | null = null;
 let markers: L.LayerGroup | null = null;
 let fittedPlaces = "";
@@ -4998,7 +5128,13 @@ function renderLabelViews() {
   const ownTable = view === TRASH_VIEW || view === SHARES_VIEW;
   $("#upload-btn").classList.toggle(
     "hidden",
-    view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM) || view.startsWith(SEARCH) || ownTable,
+    view.startsWith("label") ||
+      view.startsWith(MUSIC_FOLDER) ||
+      view.startsWith(MUSIC_ALBUM) ||
+      view.startsWith(MUSIC_ARTIST) ||
+      view.startsWith(MUSIC_GENRE) ||
+      view.startsWith(SEARCH) ||
+      ownTable,
   );
   const emptyTrash = $("#empty-trash-btn") as HTMLButtonElement;
   emptyTrash.classList.toggle("hidden", view !== TRASH_VIEW);
@@ -6044,7 +6180,8 @@ let naturalTracks: Track[] = [];
 let tracks: Track[] = [];
 
 /** Where the player's songs come from: every song, one of Música's
- * folders or albums, or the songs of a folder view (by ID, in its order). */
+ * folders, albums, artists or genres, or the songs of a folder view (by ID,
+ * in its order). */
 type TrackSource = SavedSource;
 let trackSource: TrackSource = { kind: "all" };
 /** How «A continuación» names it: «Música», «el álbum «Mareas»». */
@@ -6073,6 +6210,36 @@ function tracksFor(source: TrackSource): Track[] {
           (lower(a) < lower(b) ? -1 : lower(a) > lower(b) ? 1 : 0),
       );
   }
+  if (source.kind === "music-artist") {
+    // As the artist lists them: by album (none last), track and name.
+    const field = (text: string | null | undefined) => (text ?? "").toLowerCase();
+    const byAlbum = (a: Track, b: Track) => {
+      const [aa, bb] = [field(a.album), field(b.album)];
+      return Number(!aa) - Number(!bb) || (aa < bb ? -1 : aa > bb ? 1 : 0);
+    };
+    return allTracks
+      .filter((t) => field(t.artist) === source.artist)
+      .sort(
+        (a, b) =>
+          byAlbum(a, b) ||
+          (a.track ?? Infinity) - (b.track ?? Infinity) ||
+          (field(a.name) < field(b.name) ? -1 : field(a.name) > field(b.name) ? 1 : 0),
+      );
+  }
+  if (source.kind === "music-genre") {
+    // As the genre lists them: by artist (none last), album, track and name.
+    const field = (text: string | null | undefined) => (text ?? "").toLowerCase();
+    const optional = (a: string, b: string) => Number(!a) - Number(!b) || (a < b ? -1 : a > b ? 1 : 0);
+    return allTracks
+      .filter((t) => field(t.genre) === source.genre)
+      .sort(
+        (a, b) =>
+          optional(field(a.artist), field(b.artist)) ||
+          optional(field(a.album), field(b.album)) ||
+          (a.track ?? Infinity) - (b.track ?? Infinity) ||
+          (field(a.name) < field(b.name) ? -1 : field(a.name) > field(b.name) ? 1 : 0),
+      );
+  }
   const byId = new Map(allTracks.map((t) => [t.id, t]));
   return source.ids.flatMap((id) => byId.get(id) ?? []);
 }
@@ -6084,6 +6251,8 @@ function currentTrackSource(): TrackSource {
   if (folder !== null) return { kind: "music-folder", folder };
   const view = currentCrumb().virtual ?? "";
   if (view.startsWith(MUSIC_ALBUM)) return { kind: "music-album", album: view.slice(MUSIC_ALBUM.length) };
+  if (view.startsWith(MUSIC_ARTIST)) return { kind: "music-artist", artist: view.slice(MUSIC_ARTIST.length) };
+  if (view.startsWith(MUSIC_GENRE)) return { kind: "music-genre", genre: view.slice(MUSIC_GENRE.length) };
   if (inMusic()) return { kind: "all" };
   const ids = visibleEntries().flatMap((entry) =>
     entry.kind === "file" && isAudio(entry.file) && entry.file.normal_id !== null
@@ -6099,6 +6268,8 @@ function sourceName(source: TrackSource, found: Track[]): string {
   if (source.kind === "all") return "Música";
   if (source.kind === "music-album") return `el álbum «${found[0]?.album ?? "Sin álbum"}»`;
   if (source.kind === "music-folder") return `la carpeta «${source.folder === "/" ? serviceName() : lastSegment(source.folder)}»`;
+  if (source.kind === "music-artist") return `el artista «${found[0]?.artist ?? "Sin artista"}»`;
+  if (source.kind === "music-genre") return `el género «${found[0]?.genre ?? "Sin género"}»`;
   return `«${currentCrumb().name}»`;
 }
 
@@ -6158,7 +6329,7 @@ function savePlayerPrefs() {
 }
 
 function inMusic(): boolean {
-  // All the songs, or one of Música's folders or albums.
+  // All the songs, or one of Música's folders, albums, artists or genres.
   return currentCrumb().virtual?.startsWith("media:music") ?? false;
 }
 
@@ -6683,11 +6854,13 @@ async function queueSource(source: TrackSource, where: "next" | "end") {
   addUpNext(await tracksOf(source), where);
 }
 
-/** The album or folder of Música a virtual row stands for, if it is one. */
+/** The album, artist, genre or folder of Música a virtual row stands for, if it is one. */
 function musicRowSource(entry: Entry): TrackSource | null {
   if (entry.kind !== "virtual") return null;
   const key = entry.folder.key;
   if (entry.folder.kind === "music-album") return { kind: "music-album", album: key.slice(MUSIC_ALBUM.length) };
+  if (entry.folder.kind === "music-artist") return { kind: "music-artist", artist: key.slice(MUSIC_ARTIST.length) };
+  if (entry.folder.kind === "music-genre") return { kind: "music-genre", genre: key.slice(MUSIC_GENRE.length) };
   if (entry.folder.kind === "music-folder") return { kind: "music-folder", folder: key.slice(MUSIC_FOLDER.length) };
   return null;
 }
@@ -7569,8 +7742,14 @@ function groupedView(): "labels" | "media" | null {
   const view = currentCrumb().virtual ?? "";
   // Papelera and Enlaces: nothing goes in either.
   if (view === TRASH_VIEW || view === SHARES_VIEW) return "labels";
-  // A folder or album of Música only shows songs: nothing is uploaded into it.
-  if (view.startsWith("label") || view.startsWith(MUSIC_FOLDER) || view.startsWith(MUSIC_ALBUM)) {
+  // A folder, album, artist or genre of Música only shows songs: nothing is uploaded into it.
+  if (
+    view.startsWith("label") ||
+    view.startsWith(MUSIC_FOLDER) ||
+    view.startsWith(MUSIC_ALBUM) ||
+    view.startsWith(MUSIC_ARTIST) ||
+    view.startsWith(MUSIC_GENRE)
+  ) {
     return "labels";
   }
   // Recientes and Inicio too: uploads go to the root, and come out first in

@@ -166,7 +166,8 @@ pub struct VirtualFolder {
     pub name: String,
     pub files: u64,
     pub size: u64,
-    /// "camera", "year", "label-<kind>", "music-folder" or "music-album"
+    /// "camera", "year", "label-<kind>", "music-folder", "music-album",
+    /// "music-artist" or "music-genre"
     pub kind: String,
     /// A label's cover, a signed O2 URL (it opens without the session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,6 +181,12 @@ pub struct VirtualFolder {
     /// An album's artist, or «Varios artistas».
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist: Option<String>,
+    /// An artist's albums in Música's «Artistas».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub albums: Option<u64>,
+    /// A genre's artists in Música's «Géneros».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artists: Option<u64>,
     /// Where a person's face is in `preview` (CLI 2.1): the page cuts a
     /// round face out of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

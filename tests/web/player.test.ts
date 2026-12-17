@@ -201,6 +201,33 @@ test("what was playing is read back only when whole", () => {
   assert.deepEqual(parsePlayback(JSON.stringify({ ...saved, source: { kind: "ids", ids: [1, 2] } }))?.source, { kind: "ids", ids: [1, 2] });
 });
 
+test("an artist's and a genre's list are read back by their key", () => {
+  const saved = {
+    service: "o2",
+    phone: null,
+    source: { kind: "music-artist", artist: "los ejemplos" },
+    name: "el artista «Los Ejemplos»",
+    order: [],
+    last: 5,
+    current: 5,
+    fromQueue: false,
+    time: 12,
+    queue: [],
+  };
+  assert.deepEqual(parsePlayback(JSON.stringify(saved)), saved);
+  assert.deepEqual(parsePlayback(JSON.stringify({ ...saved, source: { kind: "music-genre", genre: "rock" } }))?.source, {
+    kind: "music-genre",
+    genre: "rock",
+  });
+  // The empty key is «Sin artista» / «Sin género», still a valid source.
+  assert.deepEqual(parsePlayback(JSON.stringify({ ...saved, source: { kind: "music-artist", artist: "" } }))?.source, {
+    kind: "music-artist",
+    artist: "",
+  });
+  assert.equal(parsePlayback(JSON.stringify({ ...saved, source: { kind: "music-artist", artist: 3 } })), null);
+  assert.equal(parsePlayback(JSON.stringify({ ...saved, source: { kind: "music-genre", genre: null } })), null);
+});
+
 test("opened again, a song that had (nearly) ended starts over", () => {
   assert.equal(resumeAt(64, 230), 64);
   assert.equal(resumeAt(229, 230), 0);

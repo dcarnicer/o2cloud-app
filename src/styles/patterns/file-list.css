@@ -84,7 +84,7 @@
 }
 
 /* Música, by the songs' tags (design/prototipo/musica.html):
-   # · Título · Artista · Álbum · Duración. */
+   # · Título · Artista · Álbum · Género · Duración. */
 .col-track {
   width: 40px;
   text-align: right;
@@ -96,7 +96,11 @@
 
 .col-artist,
 .col-album {
-  width: 24%;
+  width: 20%;
+}
+
+.col-genre {
+  width: 14%;
 }
 
 .col-duration {
@@ -115,6 +119,7 @@
 .col-track,
 .col-artist,
 .col-album,
+.col-genre,
 .col-duration {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -122,7 +127,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.file-table tbody :is(.col-size, .col-date, .col-added, .col-path, .col-track, .col-artist, .col-album) {
+.file-table tbody :is(.col-size, .col-date, .col-added, .col-path, .col-track, .col-artist, .col-album, .col-genre) {
   color: var(--ui-text-secondary);
 }
 
@@ -179,7 +184,7 @@
 
 /* On the accent, every text of a selected row is white (the grey doesn't
    pass on it); grey selection, the darker grey. */
-.file-table tbody .row.selected :is(.col-size, .col-date, .col-added, .col-path, .col-track, .col-artist, .col-album, .name-meta, .pill),
+.file-table tbody .row.selected :is(.col-size, .col-date, .col-added, .col-path, .col-track, .col-artist, .col-album, .col-genre, .name-meta, .pill),
 .file-table tbody .row.selected[data-playing] .name-text {
   color: var(--ui-selected-fg);
 }
@@ -188,7 +193,7 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
   .file-table
   tbody
   .row.selected
-  :is(.col-size, .col-date, .col-added, .col-path, .col-track, .col-artist, .col-album, .name-meta, .pill) {
+  :is(.col-size, .col-date, .col-added, .col-path, .col-track, .col-artist, .col-album, .col-genre, .name-meta, .pill) {
   color: var(--ui-selected-inactive-fg-secondary);
 }
 
@@ -249,12 +254,17 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
 .file-table[data-empty~="added"] .col-added,
 .file-table[data-empty~="artist"] .col-artist,
 .file-table[data-empty~="album"] .col-album,
+.file-table[data-empty~="genre"] .col-genre,
 .file-table[data-empty~="duration"] .col-duration {
   display: none;
 }
 
-/* Música: the album goes first, then the artist; the title keeps ≥ 240 px
-   (# 40 + duration 72 + the checkbox's 28 and the actions' 8). */
+/* Música: the genre goes first, then the album, then the artist; the title
+   keeps ≥ 240 px (# 40 + duration 72 + the checkbox's 28 and the actions' 8). */
+:where(.table-wrap[data-below~="880"]) .col-genre {
+  display: none;
+}
+
 :where(.table-wrap[data-below~="720"]) .col-album {
   display: none;
 }
