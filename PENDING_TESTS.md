@@ -2178,22 +2178,55 @@ Hecho (harness, tests y un WKWebView de verdad de macOS, sin la cuenta ni la app
 
 Falta, en la app de verdad:
 
-- [ ] **macOS:** abrir un PDF de una carpeta (Espacio): primero su primera página,
-      luego el PDF entero con el lector del sistema; ← → y volver a uno ya leído no lo
-      baja otra vez; cerrar el visor no deja nada en `~/Library/Caches/es.dabi.o2cloud/o2cloud/viewer/`.
-      Uno de más de 64 MB dice que se descargue. Comprobar que la CSP
-      (`frame-src blob:`) deja verlo en la app empaquetada (no solo en `tauri dev`).
+- [x] **macOS (en `tauri dev`):** probado el 17 dic 2026 con la cuenta real y un PDF
+      de 3 páginas: el visor muestra primero su primera página y luego el PDF entero con
+      el lector del sistema (se pasan las 3 páginas); ← → y volver a uno ya leído
+      (`segundo.pdf`) lo muestra entero al momento, sin volver a bajarlo; cerrar el
+      visor no deja nada en `~/Library/Caches/es.dabi.o2cloud/o2cloud/viewer/`. Un PDF
+      de 65 MB deja la primera página y avisa «Pesa 66 MB, demasiado para leerlo aquí:
+      descárgalo para leerlo entero.».
+- [ ] **macOS, app empaquetada:** comprobar que la CSP (`frame-src blob:`) deja ver el
+      PDF entero en la app empaquetada (en `tauri dev` sí se ve).
 - [ ] **Windows:** lo mismo con el lector de WebView2 (Edge).
 - [ ] **Linux:** WebKitGTK no trae lector de PDF: debe quedarse la primera página y
       decir que se descargue (`navigator.pdfViewerEnabled` false).
-- [ ] **Vídeo de un segundo:** abrirlo en el visor y reproducirlo; la nota dice
-      «(dura 0:01)». Lo que marcan los controles del reproductor del sistema (el
-      «00:00/00:00» que se vio) lo calcula el webview: anotar en qué sistema sale y si
-      el vídeo se recoge bien (duración en el `moov`, al final del archivo).
-- [ ] **Cámara › Meses:** la primera vez tarda lo que `media videos` en la cuenta;
-      cerrar y abrir la app: las duraciones salen al momento (`video-durations.json`
-      en la carpeta de caché), y subir un vídeo nuevo hace una sola petición más.
-      Cerrar sesión borra ese archivo.
+- [x] **Vídeo de un segundo:** en macOS (`tauri dev`), un `clip-1s.mp4` de 1,0 s se
+      reproduce y la nota dice «Se reproduce desde O2, sin descargarlo (dura 0:01).
+      Espacio lo pausa.»; los controles nativos marcan 00:01/00:01. Un `.MOV` real de
+      iPhone de 3 s (`IMG_0647_2026-12-12_221843.MOV`) también: la nota dice
+      «(dura 0:03)» desde el visor y los controles 00:02/00:03.
+- [ ] **Cámara › Meses:** probado el 17 dic 2026 en macOS: la primera vez creó
+      `video-durations.json` (5.424 vídeos) con `media videos`; al cerrar y abrir la
+      app las duraciones salen al momento (0:03 en los vídeos) y el archivo no cambia;
+      un vídeo fuera de la caché hizo una sola petición más y la reescribió; cambiar de
+      vista después ya no la pidió. Queda sin probar en la app real que cerrar sesión
+      borre ese archivo (cubierto por tests; no se cerró la sesión real).
+
+### 43. Reproductor de música y accesibilidad — ramas `feat/reproductor` y `fix/accesibilidad` (17 dic 2026)
+
+En la app real (macOS, `tauri dev`, cuenta real; archivos y cola de prueba borrados):
+
+- [x] Reproductor con canciones reales: suena y avanza el tiempo; pausar/reanudar;
+      anterior/siguiente; volumen y silenciar/activar; Aleatorio y Repetir (no → lista →
+      esta canción → no) con su estado e icono; «A continuación»: añadir desde el menú
+      de la canción («Reproducir a continuación», «Añadir a «A continuación»»), panel
+      con subir/quitar/vaciar y contador; Siguiente saca de la cola, y al llegar al
+      final (probado saltando cerca del final) pasa sola a la siguiente; recargar la
+      app reabre la canción en pausa en el segundo guardado y con la cola; Espacio
+      pausa/reanuda con la lista enfocada; cerrar el reproductor para y limpia la cola.
+- [x] VoiceOver en macOS (con el panel de subtítulos y el árbol AX): anuncia cabecera
+      (Atrás, Adelante, Ruta, Carpetas de más arriba, «ubicación actual, nivel de
+      encabezamiento 1», Ver como, Lista/Galería, Subir, Recargar, Buscar), barra
+      lateral, Ajustes, «Nueva carpeta» con el campo Nombre y el error «Escribe un
+      nombre.», «Mover a…» con su lista (DCIM, etc.), avisos (F6 enfoca «Cerrar aviso» y
+      VO+Espacio lo cierra volviendo al contenido) y controles del reproductor
+      (Aleatorio, Repetir: no, Canción anterior/siguiente, Reproducir/Pausar, Posición
+      en la canción, A continuación: 2 canciones, Volumen, Silenciar, Cerrar el
+      reproductor). En la cuadrícula de Cámara el árbol AX expone los nombres
+      («IMG_0647…MOV, vídeo de 0:03, 12 dic 2026»), pero al recorrerla con la navegación
+      de tablas de VoiceOver (VO+flechas) las celdas se oyeron como «vacío»; queda por
+      revisar si es de VoiceOver/WebKit.
+- [ ] Windows/Linux: mismas comprobaciones de VoiceOver y reproductor.
 
 ## Cómo limpiar después de una prueba
 
