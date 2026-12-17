@@ -211,8 +211,10 @@ static NSString *O2PhotosOriginalName(PHAsset *asset, PHAssetResource *resource)
     return nil;
 }
 
-static NSDictionary *O2PhotosAssetDictionary(PHAsset *asset) {
-    PHAssetResource *resource = O2PhotosBestResource(asset);
+static NSDictionary *O2PhotosAssetDictionaryWithResource(
+    PHAsset *asset,
+    PHAssetResource *resource
+) {
     NSString *original_name = O2PhotosOriginalName(asset, resource);
     NSString *name = resource.originalFilename;
     if (name.length == 0) {
@@ -245,6 +247,10 @@ static NSDictionary *O2PhotosAssetDictionary(PHAsset *asset) {
         @"height": @(asset.pixelHeight),
         @"original_name": original_name ?: [NSNull null],
     };
+}
+
+static NSDictionary *O2PhotosAssetDictionary(PHAsset *asset) {
+    return O2PhotosAssetDictionaryWithResource(asset, O2PhotosBestResource(asset));
 }
 
 /// The secondary files of an asset, uploaded next to its primary one
@@ -463,6 +469,160 @@ char *o2_photos_thumbnail_json(const char *identifier, int size) {
     }
 }
 
+/// The Unix-second bounds equivalent to the rounded-millisecond date filter
+/// (the listed date is `llround(timeIntervalSince1970 * 1000)`):
+///   start_ms <= llround(t * 1000)  is  t >= start_seconds,
+///   llround(t * 1000) <= end_ms    is  t <  end_seconds.
+/// Exported so the Rust tests can check the boundaries without PhotoKit.
+void o2_photos_date_filter_bounds(
+    long long start_ms,
+    long long end_ms,
+    double *start_seconds,
+    double *end_seconds
+) {
+    if (start_seconds != NULL) {
+        *start_seconds = ((double)start_ms - 0.5) / 1000.0;
+    }
+    if (end_seconds != NULL) {
+        *end_seconds = ((double)end_ms + 0.5) / 1000.0;
+    }
+}
+
+/// The filters PhotoKit can evaluate itself, as a predicate for
+/// `PHFetchOptions`. `include_media_type` is for album fetches: the global
+/// image/video fetch already uses `fetchAssetsWithMediaType:`.
+///
+/// `favorite` is the Objective-C property key (`isFavorite` is its getter;
+/// PhotoKit has rejected that spelling on some macOS versions).
+static NSPredicate *O2PhotosAssetPredicate(
+    int media_type,
+    int favorites_only,
+    long long start_ms,
+    long long end_ms,
+    BOOL include_media_type
+) {
+    NSMutableArray<NSPredicate *> *predicates = [NSMutableArray array];
+    if (include_media_type &&
+        (media_type == PHAssetMediaTypeImage || media_type == PHAssetMediaTypeVideo)) {
+        [predicates addObject:[NSPredicate predicateWithFormat:@"mediaType == %d", media_type]];
+    }
+    if (favorites_only) {
+        [predicates addObject:[NSPredicate predicateWithFormat:@"favorite == YES"]];
+    }
+    double start_seconds = 0;
+    double end_seconds = 0;
+    o2_photos_date_filter_bounds(start_ms, end_ms, &start_seconds, &end_seconds);
+    if (start_ms > 0) {
+        NSDate *start = [NSDate dateWithTimeIntervalSince1970:start_seconds];
+        [predicates addObject:[NSPredicate predicateWithFormat:@"creationDate >= %@", start]];
+    }
+    if (end_ms > 0) {
+        NSDate *end = [NSDate dateWithTimeIntervalSince1970:end_seconds];
+        [predicates addObject:[NSPredicate predicateWithFormat:@"creationDate < %@", end]];
+    }
+    if (predicates.count == 0) {
+        return nil;
+    }
+    if (predicates.count == 1) {
+        return predicates.firstObject;
+    }
+    return [NSCompoundPredicate andPredicateWithSubpredicates:predicates];
+}
+
+/// Fetches the candidate assets in the same order and with the same hidden and
+/// burst rules as before. With `use_predicate`, the filters PhotoKit supports
+/// are part of the fetch; a nil `album` means the whole library (or one media
+/// type of it).
+static PHFetchResult<PHAsset *> *O2PhotosFetchAssets(
+    PHAssetCollection *album,
+    int media_type,
+    int favorites_only,
+    long long start_ms,
+    long long end_ms,
+    BOOL use_predicate
+) {
+    PHFetchOptions *options = [[PHFetchOptions alloc] init];
+    options.sortDescriptors = @[
+        [NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO],
+    ];
+    options.includeHiddenAssets = NO;
+    options.includeAllBurstAssets = NO;
+    if (use_predicate) {
+        options.predicate = O2PhotosAssetPredicate(
+            media_type,
+            favorites_only,
+            start_ms,
+            end_ms,
+            album != nil
+        );
+    }
+    if (album != nil) {
+        return [PHAsset fetchAssetsInAssetCollection:album options:options];
+    }
+    if (media_type == PHAssetMediaTypeImage || media_type == PHAssetMediaTypeVideo) {
+        return [PHAsset fetchAssetsWithMediaType:(PHAssetMediaType)media_type options:options];
+    }
+    return [PHAsset fetchAssetsWithOptions:options];
+}
+
+/// The same filters as `O2PhotosAssetPredicate`, for the fallback path and the
+/// exact size scan when `min_size > 0`.
+static BOOL O2PhotosAssetMatchesFilters(
+    PHAsset *asset,
+    int media_type,
+    int favorites_only,
+    long long start_ms,
+    long long end_ms
+) {
+    if (media_type == PHAssetMediaTypeImage || media_type == PHAssetMediaTypeVideo) {
+        if (asset.mediaType != (PHAssetMediaType)media_type) {
+            return NO;
+        }
+    }
+    if (favorites_only && !asset.favorite) {
+        return NO;
+    }
+    if (start_ms > 0 || end_ms > 0) {
+        if (asset.creationDate == nil) {
+            return NO;
+        }
+        long long date_ms =
+            (long long)llround(asset.creationDate.timeIntervalSince1970 * 1000.0);
+        if (start_ms > 0 && date_ms < start_ms) {
+            return NO;
+        }
+        if (end_ms > 0 && date_ms > end_ms) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+/// The slice of `total` matching assets that page `offset`/`limit` returns:
+/// assets `[*start, *start + *count)` and whether more follow. Used by the
+/// fast path; exported so the Rust tests can check it without PhotoKit.
+void o2_photos_page_bounds(
+    unsigned long long total,
+    unsigned int offset,
+    unsigned int limit,
+    unsigned long long *start,
+    unsigned long long *count,
+    int *truncated
+) {
+    unsigned long long page_start = offset < total ? offset : total;
+    unsigned long long remaining = total - page_start;
+    unsigned long long page_count = limit < remaining ? limit : remaining;
+    if (start != NULL) {
+        *start = page_start;
+    }
+    if (count != NULL) {
+        *count = page_count;
+    }
+    if (truncated != NULL) {
+        *truncated = total > page_start + page_count ? 1 : 0;
+    }
+}
+
 char *o2_photos_list_json(
     int media_type,
     unsigned long long min_size,
@@ -481,84 +641,104 @@ char *o2_photos_list_json(
             limit = 10000;
         }
 
-        PHFetchOptions *options = [[PHFetchOptions alloc] init];
-        options.sortDescriptors = @[
-            [NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO],
-        ];
-        options.includeHiddenAssets = NO;
-        options.includeAllBurstAssets = NO;
-
-        PHFetchResult<PHAsset *> *fetch = nil;
         NSString *album_identifier = nil;
         if (album_id != NULL) {
             album_identifier = [NSString stringWithUTF8String:album_id];
         }
+        PHAssetCollection *album = nil;
         if (album_identifier.length > 0) {
             PHFetchResult<PHAssetCollection *> *collections =
                 [PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:@[album_identifier]
                                                                       options:nil];
-            PHAssetCollection *album = collections.firstObject;
-            if (album != nil) {
-                fetch = [PHAsset fetchAssetsInAssetCollection:album options:options];
-            }
+            album = collections.firstObject;
+        }
+
+        // PhotoKit evaluates media type, favorites and creation date in the
+        // fetch, so `count` is already the exact total and `objectAtIndex:`
+        // only loads the requested page. If an OS version rejects the
+        // predicate (it raises NSInvalidArgumentException for unsupported
+        // keys), fall back to scanning with the same filters in the loop.
+        PHFetchResult<PHAsset *> *fetch = nil;
+        BOOL filters_in_fetch = YES;
+        @try {
+            fetch = O2PhotosFetchAssets(album, media_type, favorites_only, start_ms, end_ms, YES);
+        } @catch (NSException *exception) {
+            filters_in_fetch = NO;
         }
         if (fetch == nil) {
-            if (media_type == PHAssetMediaTypeImage || media_type == PHAssetMediaTypeVideo) {
-                fetch = [PHAsset fetchAssetsWithMediaType:(PHAssetMediaType)media_type
-                                                  options:options];
-            } else {
-                fetch = [PHAsset fetchAssetsWithOptions:options];
-            }
+            filters_in_fetch = NO;
+            fetch = O2PhotosFetchAssets(album, media_type, favorites_only, start_ms, end_ms, NO);
         }
 
         NSMutableArray<NSDictionary *> *assets = [NSMutableArray array];
         NSUInteger total = 0;
-        NSUInteger matched = 0;
-        NSUInteger count = fetch.count;
+        BOOL truncated = NO;
 
-        for (NSUInteger index = 0; index < count; index++) {
-            @autoreleasepool {
-                PHAsset *asset = [fetch objectAtIndex:index];
-                if (media_type == PHAssetMediaTypeImage || media_type == PHAssetMediaTypeVideo) {
-                    if (asset.mediaType != (PHAssetMediaType)media_type) {
-                        continue;
+        if (min_size == 0 && filters_in_fetch) {
+            total = fetch.count;
+            unsigned long long page_start = 0;
+            unsigned long long page_count = 0;
+            int page_truncated = 0;
+            o2_photos_page_bounds(
+                (unsigned long long)total,
+                offset,
+                limit,
+                &page_start,
+                &page_count,
+                &page_truncated
+            );
+            for (unsigned long long index = 0; index < page_count; index++) {
+                @autoreleasepool {
+                    PHAsset *asset = [fetch objectAtIndex:(NSUInteger)(page_start + index)];
+                    if (asset != nil) {
+                        [assets addObject:O2PhotosAssetDictionary(asset)];
                     }
                 }
-                if (favorites_only && !asset.favorite) {
-                    continue;
-                }
-                if (start_ms > 0 || end_ms > 0) {
-                    if (asset.creationDate == nil) {
-                        continue;
-                    }
-                    long long date_ms =
-                        (long long)llround(asset.creationDate.timeIntervalSince1970 * 1000.0);
-                    if (start_ms > 0 && date_ms < start_ms) {
-                        continue;
-                    }
-                    if (end_ms > 0 && date_ms > end_ms) {
-                        continue;
-                    }
-                }
-                NSDictionary *item = O2PhotosAssetDictionary(asset);
-                unsigned long long size = [item[@"size"] unsignedLongLongValue];
-                // Unknown sizes are kept: the caller may still show them.
-                if (min_size > 0 && size > 0 && size < min_size) {
-                    continue;
-                }
-                total++;
-                if (matched < offset) {
-                    matched++;
-                    continue;
-                }
-                if (assets.count < limit) {
-                    [assets addObject:item];
-                }
-                matched++;
             }
+            truncated = page_truncated ? YES : NO;
+        } else {
+            // `min_size` compares the original resource size, which PhotoKit
+            // does not expose in fetch predicates: with it, every matching
+            // asset has to be scanned to keep `total` and `truncated` exact.
+            // Only the page's items build a full dictionary. This path also
+            // covers the predicate fallback above.
+            NSUInteger count = fetch.count;
+            for (NSUInteger index = 0; index < count; index++) {
+                @autoreleasepool {
+                    PHAsset *asset = [fetch objectAtIndex:index];
+                    if (!O2PhotosAssetMatchesFilters(
+                            asset,
+                            media_type,
+                            favorites_only,
+                            start_ms,
+                            end_ms
+                        )) {
+                        continue;
+                    }
+                    PHAssetResource *resource = nil;
+                    // Unknown sizes (0) are kept: the caller may still show them.
+                    if (min_size > 0) {
+                        resource = O2PhotosBestResource(asset);
+                        unsigned long long size = O2PhotosResourceSize(resource);
+                        if (size > 0 && size < min_size) {
+                            continue;
+                        }
+                    }
+                    total++;
+                    if (total <= (NSUInteger)offset) {
+                        continue;
+                    }
+                    if (assets.count < limit) {
+                        if (resource == nil) {
+                            resource = O2PhotosBestResource(asset);
+                        }
+                        [assets addObject:O2PhotosAssetDictionaryWithResource(asset, resource)];
+                    }
+                }
+            }
+            truncated = total > (unsigned long long)offset + assets.count;
         }
 
-        BOOL truncated = total > offset + assets.count;
         return O2PhotosCopyString(O2PhotosJSONString(@{
             @"assets": assets,
             @"total": @(total),

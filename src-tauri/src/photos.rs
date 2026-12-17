@@ -145,7 +145,8 @@ fn split_name(name: &str) -> (&str, Option<&str>) {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhotoList {
     pub assets: Vec<PhotoAsset>,
-    /// Matching assets read; when `truncated`, there was at least one more.
+    /// Matching assets in the Photos library; when `truncated`, there was at
+    /// least one more after this page.
     #[serde(default)]
     pub total: u64,
     #[serde(default)]
@@ -211,6 +212,16 @@ pub async fn request_access() -> Result<String, String> {
     }
 }
 
+/// PHAssetMediaType: 1 = image, 2 = video, anything else = all.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn media_type_code(media_type: &str) -> i32 {
+    match media_type {
+        "photo" => 1,
+        "video" => 2,
+        _ => 0,
+    }
+}
+
 pub async fn list(
     media_type: &str,
     min_size: u64,
@@ -223,12 +234,7 @@ pub async fn list(
 ) -> Result<PhotoList, String> {
     #[cfg(target_os = "macos")]
     {
-        // PHAssetMediaType: 1 = image, 2 = video, anything else = all.
-        let media_type = match media_type {
-            "photo" => 1,
-            "video" => 2,
-            _ => 0,
-        };
+        let media_type = media_type_code(media_type);
         let album = album_id
             .filter(|id| !id.is_empty())
             .map(|id| {
@@ -568,6 +574,97 @@ mod tests {
     use super::{dated_name, safe_file_name, upload_name, PhotoAsset, PhotoExtra};
     #[cfg(target_os = "macos")]
     use super::{PhotoList, parse_payload};
+
+    #[cfg(target_os = "macos")]
+    unsafe extern "C" {
+        fn o2_photos_page_bounds(
+            total: u64,
+            offset: u32,
+            limit: u32,
+            start: *mut u64,
+            count: *mut u64,
+            truncated: *mut i32,
+        );
+        fn o2_photos_date_filter_bounds(
+            start_ms: i64,
+            end_ms: i64,
+            start_seconds: *mut f64,
+            end_seconds: *mut f64,
+        );
+    }
+
+    #[test]
+    fn photo_media_types_map_to_photokit_codes() {
+        assert_eq!(super::media_type_code("photo"), 1);
+        assert_eq!(super::media_type_code("video"), 2);
+        assert_eq!(super::media_type_code("all"), 0);
+        assert_eq!(super::media_type_code("otro"), 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn photo_date_bounds_keep_the_rounded_millisecond_filter() {
+        let bounds = |start_ms: i64, end_ms: i64| {
+            let (mut start, mut end) = (0.0f64, 0.0f64);
+            unsafe {
+                o2_photos_date_filter_bounds(start_ms, end_ms, &mut start, &mut end);
+            }
+            (start, end)
+        };
+        let (start, end) = bounds(1_700_000_000_000, 1_700_000_001_000);
+        assert!((start - 1_699_999_999.9995).abs() < 1e-9);
+        assert!((end - 1_700_000_001.0005).abs() < 1e-9);
+        // Same result as the loop's `llround(t * 1000)` check (positive
+        // timestamps) just inside and outside the bounds.
+        let start_ms = 1_700_000_000_000_i64;
+        let end_ms = 1_700_000_001_000_i64;
+        for (offset_ms, expected) in [
+            (-0.6, false),
+            (-0.4, true),
+            (0.0, true),
+            (999.9, true),
+            (1000.4, true),
+            (1000.6, false),
+        ] {
+            let t = (start_ms as f64 + offset_ms) / 1000.0;
+            let in_range = t >= start && t < end;
+            assert_eq!(in_range, expected, "offset {offset_ms} ms");
+            let rounded = (t * 1000.0).round() as i64;
+            assert_eq!(rounded >= start_ms && rounded <= end_ms, expected);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn photo_pages_are_sliced_from_the_fetch_count() {
+        fn page(total: u64, offset: u32, limit: u32) -> (u64, u64, bool) {
+            let (mut start, mut count, mut truncated) = (0u64, 0u64, 0i32);
+            unsafe {
+                o2_photos_page_bounds(
+                    total,
+                    offset,
+                    limit,
+                    &mut start,
+                    &mut count,
+                    &mut truncated,
+                );
+            }
+            (start, count, truncated != 0)
+        }
+
+        // 52,017 items: only the requested 300 build dictionaries.
+        assert_eq!(page(52_017, 0, 300), (0, 300, true));
+        assert_eq!(page(52_017, 300, 300), (300, 300, true));
+        assert_eq!(page(52_017, 51_900, 300), (51_900, 117, false));
+        // An offset at or past the end gives an empty, non-truncated page.
+        assert_eq!(page(52_017, 52_017, 300), (52_017, 0, false));
+        assert_eq!(page(52_017, 60_000, 300), (52_017, 0, false));
+        // A page longer than the library.
+        assert_eq!(page(120, 0, 300), (0, 120, false));
+        assert_eq!(page(120, 100, 300), (100, 20, false));
+        // An empty library.
+        assert_eq!(page(0, 0, 300), (0, 0, false));
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
