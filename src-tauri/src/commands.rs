@@ -24,6 +24,7 @@ use crate::types::{
     RemoteFolder, SessionStatus, Slide, SongTags, StatusSummary, StorageSpace, Track,
     TransferProgress, VirtualFolder,
 };
+use crate::viewer::{VideoDuration, VideoLengths};
 use crate::zipper;
 use sha2::Digest;
 
@@ -54,6 +55,8 @@ pub struct AppState {
     pub settings: RwLock<AppSettings>,
     pub library: RwLock<UploadLibrary>,
     listings: ListingCache,
+    /// How long each video of the account lasts, kept between launches.
+    video_lengths: VideoLengths,
     /// Uploads and downloads, saved and run in order (see `queue`).
     pub queue: crate::queue::Queue,
     /// One library sync at a time.
@@ -90,6 +93,11 @@ impl AppState {
             // O2 Cloud's until a `status` says the session is another's.
             library: RwLock::new(UploadLibrary::load(app, Service::O2)),
             listings: ListingCache::load(listings),
+            video_lengths: VideoLengths::load(
+                transfer::app_cache_dir(app)
+                    .ok()
+                    .map(|dir| dir.join("video-durations.json")),
+            ),
             queue: crate::queue::Queue::load(app),
             library_sync_lock: Mutex::new(()),
             all_files: RwLock::new(AllFilesCache::default()),
@@ -135,6 +143,7 @@ impl AppState {
     /// and with «Vaciar caché».
     pub(crate) fn forget_listings(&self) {
         self.listings.clear();
+        self.video_lengths.clear();
         *self.all_files.write().unwrap() = AllFilesCache::default();
         *self.root_folder_files.write().unwrap() = None;
     }
@@ -2848,37 +2857,40 @@ async fn label_files(app: &AppHandle, cli_path: &Path, id: &str) -> Result<Logic
     })
 }
 
-/// How long a video lasts, for the badge on its thumbnail in the photo grid.
-#[derive(Debug, Serialize, PartialEq)]
-pub struct VideoDuration {
-    pub id: u64,
-    /// Seconds.
-    pub duration: f64,
-}
-
 /// What the grid reads of `media videos --json`: each video's ID and how
-/// long it is; those O2 doesn't say leave no badge text.
+/// long it is. Every video with an ID is there, so that the page knows
+/// which it has been told of; those O2 says no length for (none, or zero)
+/// have none, and leave no time on their badge.
 fn video_durations_of(items: Vec<MediaItem>) -> Vec<VideoDuration> {
     items
         .into_iter()
         .filter_map(|media| {
-            let duration = media.duration.filter(|d| d.is_finite() && *d > 0.0)?;
             Some(VideoDuration {
                 id: media.item.id()?,
-                duration,
+                duration: media.duration.filter(|d| d.is_finite() && *d > 0.0),
             })
         })
         .collect()
 }
 
 /// The length of every video of the account (`o2cloud media videos
-/// --json`), asked for once when a photo grid with videos opens: `ls`
-/// doesn't say it, and the badge of a video in the grid does.
+/// --json`), for the badge of a video in the grid: `ls` doesn't say it.
+/// With `cached_only`, what was kept from the last time (here or in an
+/// earlier launch, for this account), without asking the service; else
+/// `media videos` itself (the whole account's, kept 90 s as the other
+/// reads), which is kept for the next time.
 #[tauri::command]
 pub async fn video_durations(
     app: AppHandle,
     state: State<'_, AppState>,
+    cached_only: Option<bool>,
 ) -> Result<Vec<VideoDuration>, String> {
+    if cached_only == Some(true) {
+        let kept = state
+            .service()
+            .and_then(|service| state.video_lengths.get(service, state.phone().as_deref()));
+        return Ok(kept.unwrap_or_default());
+    }
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
     let args = vec![
@@ -2886,8 +2898,18 @@ pub async fn video_durations(
         "videos".to_string(),
         "--json".to_string(),
     ];
+    let service = state.work_service();
     let videos: Envelope<MediaItem, serde_json::Value> = read_kept(&app, &cli_path, &args).await?;
-    Ok(video_durations_of(videos.items))
+    let durations = video_durations_of(videos.items);
+    // Only if the session is still the one that listed them.
+    if let Some(service) = service.filter(|service| state.service() == Some(*service)) {
+        state
+            .video_lengths
+            .set(service, state.phone(), &durations);
+        let app = app.clone();
+        let _ = tokio::task::spawn_blocking(move || app.state::<AppState>().video_lengths.save()).await;
+    }
+    Ok(durations)
 }
 
 /// A video's link, to play it in the viewer.
@@ -2916,24 +2938,29 @@ fn video_links_of(items: Vec<MediaItem>, service: Service) -> Vec<VideoLink> {
 
 /// The links to play the account's videos (`o2cloud media videos --json`;
 /// `thumbnails` gives a video's picture, not the video), for the service
-/// whose session `status` says it is.
+/// whose session `status` says it is. It is the read the lengths come from
+/// (`video_durations`): one `media videos` serves both within 90 s, unless
+/// `fresh` (a link that stopped opening) asks for it again.
 #[tauri::command]
 pub async fn video_links(
     app: AppHandle,
     state: State<'_, AppState>,
+    fresh: Option<bool>,
 ) -> Result<Vec<VideoLink>, String> {
     let cli_path = state.cli.path_or_err()?;
     let status = fetch_session_status(&app, &cli_path).await?;
     if !status.logged_in {
         return Err(SESSION_EXPIRED.into());
     }
+    if fresh == Some(true) {
+        state.listings.forget_reads();
+    }
     let args = vec![
         "media".to_string(),
         "videos".to_string(),
         "--json".to_string(),
     ];
-    let videos: Envelope<MediaItem, serde_json::Value> =
-        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+    let videos: Envelope<MediaItem, serde_json::Value> = read_kept(&app, &cli_path, &args).await?;
     // A CLI before 2.3 says no service: its session is O2 Cloud's.
     Ok(video_links_of(
         videos.items,
@@ -8989,19 +9016,28 @@ mod tests {
             r#"[{"kind":"file","ids":[104],"name":"video.mp4","type":"video","duration":42.5},
                 {"kind":"file","ids":[105],"name":"sin.mp4","type":"video","duration":null},
                 {"kind":"file","ids":[106],"name":"cero.mp4","type":"video","duration":0},
+                {"kind":"file","ids":[107],"name":"uno.mp4","type":"video","duration":1},
+                {"kind":"file","ids":[108],"name":"corto.mp4","type":"video","duration":0.4},
                 {"kind":"file","ids":[],"name":"sin-id.mp4","type":"video","duration":10}]"#,
         )
         .unwrap();
+        // Every video with an ID is there (the page knows it was told of
+        // it); a length of none or zero is none, and one shorter than a
+        // second is kept (the page shows «0:01»).
+        let at = |id: u64, duration: Option<f64>| VideoDuration { id, duration };
         assert_eq!(
             video_durations_of(items),
-            [VideoDuration {
-                id: 104,
-                duration: 42.5
-            }]
+            [
+                at(104, Some(42.5)),
+                at(105, None),
+                at(106, None),
+                at(107, Some(1.0)),
+                at(108, Some(0.4)),
+            ]
         );
-        // `media photos` lists its items in the same shape.
+        // `media photos` lists its items in the same shape: no length.
         let photos: Envelope<MediaItem, serde_json::Value> = cli2_envelope("media-photos.json");
-        assert!(video_durations_of(photos.items).is_empty());
+        assert!(video_durations_of(photos.items).iter().all(|v| v.duration.is_none()));
     }
 
     #[test]

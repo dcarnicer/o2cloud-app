@@ -23,6 +23,9 @@ import { transferVerb } from "./activity";
 import { cleanupNotices, type Cleanup } from "./cleanup";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import { formatClipTime, playedLength } from "./clip-time";
+import { VideoLengths, type VideoLength } from "./video-lengths";
+import { PDF_WAIT_MS, PdfsRead, pdfNote, pdfPlan, pdfSupported } from "./viewer-pdf";
 import {
   SAVED_LISTING_FAILED,
   SAVED_LISTING_NOTICE,
@@ -3624,6 +3627,8 @@ function openViewer(file: LogicalFile) {
 function closeViewer() {
   viewer.generation++;
   stopViewerVideo();
+  stopViewerPdf();
+  pdfsRead.clear((url) => URL.revokeObjectURL(url));
   if (viewer.resumePlayer && playerAudio().getAttribute("src")) {
     void playerAudio().play().catch(() => {});
   }
@@ -3649,12 +3654,14 @@ async function showViewerFile() {
   $("#viewer-count").textContent =
     viewer.files.length > 1 ? `${viewer.index + 1} de ${viewer.files.length}` : "";
   const video = VIDEO_NAME.test(file.name);
+  const pdf = PDF_NAME.test(file.name);
   stopViewerVideo();
+  stopViewerPdf();
   $("#viewer-play").classList.toggle("hidden", !video);
   $("#viewer-note").textContent = video
-    ? `Pulsa Espacio para verlo aquí: se reproduce desde ${serviceShort()}, sin descargarlo.`
-    : PDF_NAME.test(file.name)
-      ? "La primera página del PDF. Descárgalo para leerlo entero."
+    ? `Pulsa Espacio para verlo aquí${lengthNote(videoLengths.length(id))}: se reproduce desde ${serviceShort()}, sin descargarlo.`
+    : pdf
+      ? pdfNote(pdfPlan(pdfSupported(navigator.pdfViewerEnabled, PLATFORM), file.size), file.size)
       : "";
   for (const button of ["#viewer-prev", "#viewer-next"]) {
     $(button).classList.toggle("hidden", viewer.files.length < 2);
@@ -3663,6 +3670,9 @@ async function showViewerFile() {
   empty.textContent = "Cargando la vista previa…";
   empty.classList.remove("hidden");
   viewer.retried = false;
+
+  // A PDF is read whole while its first page shows.
+  if (pdf) void showViewerPdf(generation, file);
 
   const thumbnail = await fileThumbnail(id);
   if (generation !== viewer.generation) return;
@@ -3673,6 +3683,8 @@ async function showViewerFile() {
   }
   image.onload = () => {
     if (generation !== viewer.generation) return;
+    // The whole PDF came first: its page isn't shown over it.
+    if (viewerPdfFrame()) return;
     empty.classList.add("hidden");
     image.classList.remove("hidden");
   };
@@ -3700,6 +3712,72 @@ async function showViewerFile() {
   }
 }
 
+/** What the viewer says of a video's length: « (dura 0:07)», or nothing
+ * when it isn't known. */
+function lengthNote(seconds: number | null | undefined): string {
+  return seconds != null && seconds > 0 ? ` (dura ${formatClipTime(seconds)})` : "";
+}
+
+// ---------- A PDF, whole ----------
+
+/** The PDFs read (the page's blob URLs), the last few while the viewer is open. */
+const pdfsRead = new PdfsRead<string>();
+
+function viewerPdfFrame(): HTMLIFrameElement | null {
+  return document.querySelector<HTMLIFrameElement>("#viewer-pdf");
+}
+
+/** Take the PDF off the stage, if one is on it. */
+function stopViewerPdf() {
+  viewerPdfFrame()?.remove();
+}
+
+/** The PDF `id` as the page can show it: the bytes the backend downloaded
+ * and read, as a `Blob` URL (a frame of the web view's PDF reader; the CSP's
+ * `frame-src` allows `blob:` only). */
+async function viewerPdfUrl(id: number, size: number | null): Promise<string> {
+  const kept = pdfsRead.get(id);
+  if (kept) return kept;
+  const bytes = await invoke<ArrayBuffer>("viewer_pdf", { id, size });
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  pdfsRead.set(id, url, (old) => URL.revokeObjectURL(old));
+  return url;
+}
+
+/** Show the PDF `file` whole in the viewer, in place of its first page,
+ * when it has come; its note says where things are meanwhile. A PDF the
+ * viewer only passes through isn't asked for (`PDF_WAIT_MS`). */
+async function showViewerPdf(generation: number, file: LogicalFile) {
+  const note = $("#viewer-note");
+  const plan = pdfPlan(pdfSupported(navigator.pdfViewerEnabled, PLATFORM), file.size);
+  if (plan !== "read") return;
+  const id = file.normal_id!;
+  note.textContent = pdfNote("loading");
+  if (!pdfsRead.get(id)) await new Promise((resolve) => window.setTimeout(resolve, PDF_WAIT_MS));
+  if (generation !== viewer.generation) return;
+  try {
+    const url = await viewerPdfUrl(id, file.size);
+    if (generation !== viewer.generation) return;
+    stopViewerPdf();
+    const frame = document.createElement("iframe");
+    frame.id = "viewer-pdf";
+    frame.className = "viewer-pdf";
+    frame.title = `${file.name}, PDF entero`;
+    frame.referrerPolicy = "no-referrer";
+    frame.src = url;
+    $("#viewer-stage").insertBefore(frame, $("#viewer-empty"));
+    $("#viewer-image").classList.add("hidden");
+    $("#viewer-empty").classList.add("hidden");
+    note.textContent = pdfNote("shown");
+  } catch (error) {
+    if (generation !== viewer.generation) return;
+    const message = String(error);
+    note.textContent = pdfNote("failed", 0, message.split("\n")[0].replace(/\.$/, ""));
+    // An ended session: the login, as anywhere else.
+    if (isSessionError(message)) reportError(message);
+  }
+}
+
 /** The videos' links (`video_links`: signed for a while, of the
  * session's service), asked for when a video is played, and again once
  * they may have expired, or for a video newer than them. */
@@ -3717,7 +3795,7 @@ async function videoLink(id: number, fresh = false): Promise<string | null> {
     (!videoLinks.urls.has(id) && age > VIDEO_LINKS_MISS_AFTER);
   if (fresh || stale) {
     const service = currentService;
-    videoLinksLoading ??= invoke<{ id: number; url: string }[]>("video_links")
+    videoLinksLoading ??= invoke<{ id: number; url: string }[]>("video_links", { fresh })
       .then((links) => {
         videoLinks = { urls: new Map(links.map((link) => [link.id, link.url])), at: Date.now(), service };
       })
@@ -3786,9 +3864,13 @@ async function playViewerVideo() {
     image.classList.add("hidden");
     empty.classList.add("hidden");
     player.classList.remove("hidden");
-    $("#viewer-note").textContent = `Se reproduce desde ${serviceShort()}, sin descargarlo. Espacio lo pausa.`;
+    $("#viewer-note").textContent = playingNote();
     // The focus on ▶, gone: on the video, whose controls take the keys.
     if (document.activeElement === play || document.activeElement === document.body) player.focus();
+  };
+  // A length the player learns after it starts (or never: a stream may not say).
+  player.ondurationchange = () => {
+    if (generation === viewer.generation && !player.classList.contains("hidden")) $("#viewer-note").textContent = playingNote();
   };
   player.onerror = () => {
     if (generation !== viewer.generation) return;
@@ -3808,6 +3890,15 @@ async function playViewerVideo() {
   }
 }
 
+/** What the viewer's note says while a video plays: its length, the
+ * player's own or else the service's. */
+function playingNote(): string {
+  const player = $("#viewer-video") as HTMLVideoElement;
+  const id = viewer.files[viewer.index]?.normal_id;
+  const length = playedLength(player.duration, id != null ? videoLengths.length(id) : undefined);
+  return `Se reproduce desde ${serviceShort()}, sin descargarlo${lengthNote(length)}. Espacio lo pausa.`;
+}
+
 /** ▶ as it is when nothing is loading. */
 function resetPlayButton() {
   const play = $("#viewer-play") as HTMLButtonElement;
@@ -3823,6 +3914,7 @@ function resetPlayButton() {
 function stopViewerVideo() {
   const player = $("#viewer-video") as HTMLVideoElement;
   player.onplaying = null;
+  player.ondurationchange = null;
   player.onerror = null;
   player.pause();
   if (player.getAttribute("src")) {
@@ -3892,7 +3984,7 @@ function viewerKey(event: KeyboardEvent) {
       return;
     case "Tab": {
       // Focus stays in the viewer (its buttons, and a video playing).
-      const buttons = [...document.querySelectorAll<HTMLElement>("#viewer button, #viewer video")].filter(
+      const buttons = [...document.querySelectorAll<HTMLElement>("#viewer button, #viewer video, #viewer iframe")].filter(
         (button) => !button.classList.contains("hidden"),
       );
       const at = buttons.indexOf(document.activeElement as HTMLElement);
@@ -4173,7 +4265,7 @@ function renderGrid(kind: GridKind | null, entries: Entry[]) {
   const groups = kind === "photos" ? photoGroups(uploads, entries) : [];
   photoGrid.set(gridItems.length, groups, gridLabel(kind!), layout);
   if (focusedKey != null && gridKeys.has(focusedKey)) photoGrid.cellOf(gridKeys.get(focusedKey)!)?.focus({ preventScroll: true });
-  if (kind === "photos" && entries.some((entry) => VIDEO_NAME.test(entry.name))) void loadVideoDurations();
+  if (kind === "photos") void loadVideoDurations(entries);
 }
 
 function gridItemKey(index: number): string | null {
@@ -4273,22 +4365,48 @@ function gridHasKeys(target: HTMLElement | null): boolean {
   );
 }
 
-/** How long each video lasts (`media videos`, once): its badge says it. */
-const videoDurations = new Map<number, number>();
-let videoDurationsAsked = false;
+/** How long each video lasts: its badge says it. The backend keeps them
+ * from the last time (also from an earlier launch), so the badges come at
+ * once; `media videos`, the whole account's, is asked for only when a video
+ * on show isn't among those it told of (`video-lengths.ts`). */
+const videoLengths = new VideoLengths();
 
-async function loadVideoDurations() {
-  if (videoDurationsAsked) return;
-  videoDurationsAsked = true;
+async function loadVideoDurations(entries: Entry[]) {
+  const ids: number[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "file" && entry.file.normal_id != null && VIDEO_NAME.test(entry.name)) ids.push(entry.file.normal_id);
+  }
+  if (!ids.length) return;
+  const step = videoLengths.step(ids, Date.now());
+  if (step === "none") return;
+  const redraw = (found: VideoLength[]) => {
+    if (videoLengths.add(found) && gridShown === "photos") photoGrid?.redraw();
+  };
+  if (step === "kept") {
+    videoLengths.askKept();
+    try {
+      redraw(await invoke<VideoLength[]>("video_durations", { cachedOnly: true }));
+    } catch {
+      // Nothing kept: the service is asked below.
+    }
+    videoLengths.keptAnswered();
+    // What the grid shows meanwhile may have changed: ask again.
+    return void loadVideoDurations(currentVideoEntries());
+  }
+  videoLengths.ask(Date.now());
   try {
-    const found = await invoke<{ id: number; duration: number }[]>("video_durations");
-    for (const { id, duration } of found) videoDurations.set(id, duration);
-    if (found.length && gridShown === "photos") photoGrid?.redraw();
+    redraw(await invoke<VideoLength[]>("video_durations", { cachedOnly: false }));
+    videoLengths.answered();
   } catch {
     // An older CLI, or no session: the badges keep their play icon only,
-    // and the lengths are asked for again a while later (not on every redraw).
-    window.setTimeout(() => (videoDurationsAsked = false), 5 * 60_000);
+    // and it is asked for again a while later (not on every redraw).
+    videoLengths.fail();
   }
+}
+
+/** The entries the grid shows now. */
+function currentVideoEntries(): Entry[] {
+  return gridItems.flatMap((item) => (item.entry ? [item.entry] : []));
 }
 
 /** «14 jun 2024», for a cell's name. */
@@ -4303,7 +4421,7 @@ function photoBadge(video: boolean, duration: number | undefined): HTMLElement |
   badge.className = "photo-cell__badge";
   badge.setAttribute("aria-hidden", "true");
   badge.appendChild(icon("play", "xs"));
-  if (duration) badge.append(formatClipDuration(duration));
+  if (duration) badge.append(formatClipTime(duration));
   return badge;
 }
 
@@ -4311,10 +4429,10 @@ function renderPhotoCell(cell: HTMLElement, entry: FileEntry) {
   const file = entry.file;
   const video = VIDEO_NAME.test(file.name);
   const [glyph, kind] = fileKind(file.name);
-  const duration = video && file.normal_id != null ? videoDurations.get(file.normal_id) : undefined;
+  const duration = video && file.normal_id != null ? videoLengths.length(file.normal_id) : undefined;
   cell.classList.add("photo-cell");
   cell.classList.toggle("is-video", video);
-  const spokenDuration = duration ? ` de ${formatClipDuration(duration)}` : "";
+  const spokenDuration = duration ? ` de ${formatClipTime(duration)}` : "";
   cell.setAttribute("aria-label", `${file.name}, ${kind}${spokenDuration}, ${photoDay(file.date)}`);
   const placeholder = document.createElement("span");
   placeholder.className = "photo-cell__icon";
@@ -10355,16 +10473,6 @@ function photoNoun(): { one: string; many: string } {
   return { one: "vídeo", many: "vídeos" };
 }
 
-function formatClipDuration(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const rest = total % 60;
-  const mm = String(minutes).padStart(2, "0");
-  const ss = String(rest).padStart(2, "0");
-  return hours ? `${hours}:${mm}:${ss}` : `${minutes}:${ss}`;
-}
-
 function photoKey(asset: PhotoAsset): string {
   return `${asset.name}\u0000${asset.size}`;
 }
@@ -10502,7 +10610,7 @@ function createPhotoRow(
   const details: string[] = [];
   if (asset.date) details.push(formatDate(asset.date));
   if (asset.media_type === "video" && asset.duration > 0) {
-    details.push(formatClipDuration(asset.duration));
+    details.push(formatClipTime(asset.duration));
   }
   meta.textContent = details.join(" · ");
 

@@ -259,10 +259,13 @@ async function runScenario(browser, scenario, variant, report) {
     const url = new URL(route.request().url());
     if (url.hostname === "media.harness.invalid") return serveAudio(route);
     if (url.origin === new URL(BASE_URL).origin) return route.continue();
+    // El PDF entero del visor: un blob: que hace la propia página, y el lector de PDF de
+    // Chrome (una extensión suya, local): nada de eso sale a la red.
+    if (["blob:", "chrome-extension:", "chrome:", "chrome-untrusted:"].includes(url.protocol)) return route.continue();
     if (url.hostname === "tile.openstreetmap.org") {
       return args.osmTiles ? route.continue() : route.fulfill({ status: 200, contentType: "image/png", body: TILE });
     }
-    blocked.add(url.origin);
+    blocked.add(url.origin === "null" ? url.protocol : url.origin);
     return route.abort();
   });
   const page = await context.newPage();

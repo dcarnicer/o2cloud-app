@@ -19,6 +19,7 @@ mod sync_dir;
 mod target;
 mod transfer;
 mod types;
+mod viewer;
 mod zipper;
 
 use tauri::Manager;
@@ -140,6 +141,7 @@ pub fn run() {
             commands::music_tracks,
             commands::video_durations,
             commands::video_links,
+            viewer::viewer_pdf,
             commands::create_folder,
             commands::photos_access_status,
             commands::photos_request_access,
