@@ -15,7 +15,25 @@ import { cleanSpeedCaret, cleanSpeedText } from "./speed";
 import { safeDownloadName } from "./download-name";
 import { noticeText, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
-import { afterFailure } from "./player";
+import {
+  afterFailure,
+  mergeOrder,
+  moveItem,
+  nextRepeat,
+  parsePlayback,
+  parsePrefs,
+  preloadDue,
+  resumeAt,
+  shuffled,
+  spaceToggles,
+  stepBack,
+  stepForward,
+  type PlayerPrefs,
+  type Repeat,
+  type SavedPlayback,
+  type SavedSource,
+  type Step,
+} from "./player";
 import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
@@ -2951,7 +2969,7 @@ function renderRow(entry: Entry): HTMLTableRowElement {
 
 /** The song playing now (its row marked, a speaker in place of its number). */
 function playingSongId(): number | null {
-  return trackIndex >= 0 && playerAudio().getAttribute("src") ? (tracks[trackIndex]?.id ?? null) : null;
+  return currentTrack && playerAudio().getAttribute("src") ? currentTrack.id : null;
 }
 
 /** A song's row: its number, or the speaker when it is the one playing. */
@@ -5720,21 +5738,32 @@ function slideshowKey(event: KeyboardEvent): boolean {
 }
 
 // ---------- Music player ----------
+//
+// What plays: a list (every song, one of Música's albums or folders, or the
+// songs of a folder view), in its own order or shuffled, and «A
+// continuación», the songs added to play next: they go before the rest of
+// the list, in their order, and stay when other music is chosen (as other
+// players' queues). Repeat: no (the list ends back at its first song,
+// paused), the list, or the song playing. Two audio elements: the one that
+// plays (#player-audio) and the next song, loaded ahead in the last 30
+// seconds (#player-audio-next); when it is that one's turn they swap. What
+// plays and by where is kept (localStorage) and shown paused at the next
+// start; the volume, shuffle and repeat are kept for every account. What
+// it decides is in `player.ts`.
 
-/** The songs, in the order they're played; fetched when first needed. */
 /** Every song, as the CLI lists them (by name). */
 let allTracks: Track[] = [];
-/** What the player goes through: every song, or one folder's. */
+/** The list it goes through, in the source's own order. */
+let naturalTracks: Track[] = [];
+/** The list, in the order it plays: the source's, or shuffled. */
 let tracks: Track[] = [];
 
 /** Where the player's songs come from: every song, one of Música's
  * folders or albums, or the songs of a folder view (by ID, in its order). */
-type TrackSource =
-  | { kind: "all" }
-  | { kind: "music-folder"; folder: string }
-  | { kind: "music-album"; album: string }
-  | { kind: "ids"; ids: number[] };
+type TrackSource = SavedSource;
 let trackSource: TrackSource = { kind: "all" };
+/** How «A continuación» names it: «Música», «el álbum «Mareas»». */
+let trackSourceName = "";
 
 /** The folder a song is in, from its path (`/a/b/x.mp3` → `/a/b`). */
 function folderOfPath(path: string | null): string {
@@ -5779,23 +5808,67 @@ function currentTrackSource(): TrackSource {
   return { kind: "ids", ids };
 }
 
-/** Play a whole source from its first song (a folder of Música's ▶). */
+/** How «A continuación» names a list: «Música», «el álbum «Mareas»», «la
+ * carpeta «Norte»», or the folder view's name. */
+function sourceName(source: TrackSource, found: Track[]): string {
+  if (source.kind === "all") return "Música";
+  if (source.kind === "music-album") return `el álbum «${found[0]?.album ?? "Sin álbum"}»`;
+  if (source.kind === "music-folder") return `la carpeta «${source.folder === "/" ? serviceName() : lastSegment(source.folder)}»`;
+  return `«${currentCrumb().name}»`;
+}
+
+/** Play a whole source from its first song (a folder or album's ▶), or
+ * from a song chosen at random with shuffle on. */
 async function playSource(source: TrackSource) {
   // What plays now stays as it is until this is known to have a song.
-  let found = tracksFor(source);
-  if (!found.length) found = await loadTracks(source);
+  const found = await tracksOf(source);
   if (!found.length) return;
-  trackSource = source;
-  tracks = found;
-  playTrack(0);
+  startList(source, found, null);
 }
+
+/** The list's song that played last (an index of `tracks`; -1 for none
+ * yet); a song of the queue may be playing after it. */
 let trackIndex = -1;
+/** The song in the player, the list's or the queue's; null when closed. */
+let currentTrack: Track | null = null;
+/** It came from «A continuación». */
+let currentFromQueue = false;
+/** «A continuación»: the songs added to play next, in order. A key each,
+ * as one song can be added twice. */
+let upNext: { key: number; track: Track }[] = [];
+let upNextKey = 0;
 /** The song whose link was asked for again (once per song, until it
  * plays), in case it had expired. */
 let retriedTrackId: number | null = null;
 /** How many songs have failed one after another, none playing in between
  * (`afterFailure`). */
 let failedInARow = 0;
+/** Each song put in the player (or started over) has its number: `ended`
+ * and errors move on once per number, never twice. */
+let playToken = 0;
+let advancedToken = -1;
+/** A song whose loading ahead failed: not tried ahead again (it is tried
+ * when its turn comes, with the links asked for again if need be). */
+let preloadFailedId: number | null = null;
+/** It should be playing: what to do with a song whose link is asked for
+ * again (one shown paused at the start stays paused). */
+let playIntent = false;
+
+/** The player's settings (volume, muted, shuffle, repeat), for every account. */
+const PLAYER_PREFS_STORAGE = "o2cloud.player";
+/** What was playing and by where, for the account it was in. */
+const PLAYBACK_STORAGE = "o2cloud.playback";
+let playerPrefs: PlayerPrefs = (() => {
+  try {
+    return parsePrefs(localStorage.getItem(PLAYER_PREFS_STORAGE));
+  } catch {
+    return parsePrefs(null);
+  }
+})();
+
+function savePlayerPrefs() {
+  saveChoice(PLAYER_PREFS_STORAGE, JSON.stringify(playerPrefs));
+}
 
 function inMusic(): boolean {
   // All the songs, or one of Música's folders or albums.
@@ -5808,8 +5881,28 @@ function musicFolder(): string | null {
   return view.startsWith(MUSIC_FOLDER) ? view.slice(MUSIC_FOLDER.length) : null;
 }
 
+/** The audio element that plays (the other loads the next song ahead). */
 function playerAudio(): HTMLAudioElement {
   return $("#player-audio") as HTMLAudioElement;
+}
+
+function spareAudio(): HTMLAudioElement {
+  return $("#player-audio-next") as HTMLAudioElement;
+}
+
+/** An audio element with nothing in it. */
+function emptyAudio(audio: HTMLAudioElement) {
+  audio.pause();
+  delete audio.dataset.track;
+  if (audio.getAttribute("src")) {
+    audio.removeAttribute("src");
+    audio.load();
+  }
+}
+
+/** A song in the player: there is one, and it shows. */
+function playerHasSong(): boolean {
+  return !!currentTrack && !!playerAudio().getAttribute("src") && !$("#player").classList.contains("hidden");
 }
 
 function formatTime(seconds: number): string {
@@ -5821,16 +5914,43 @@ function formatTime(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-/** Ask for every song again (their links, fresh) and give `source`'s: none
- * if they couldn't be fetched or it has none, as it says. What the player
- * goes through is the caller's to change. */
-async function loadTracks(source: TrackSource): Promise<Track[]> {
+/** Ask for every song again (their links, fresh): the player's list, queue
+ * and song take the fresh links, and the list the songs uploaded since.
+ * False if they couldn't be fetched (as it has said). */
+async function fetchTracks(): Promise<boolean> {
   try {
     allTracks = await invoke<Track[]>("music_tracks");
   } catch (error) {
     reportError(error);
-    return [];
+    return false;
   }
+  relist();
+  return true;
+}
+
+/** The player's songs, after they were asked for again: the list in the
+ * order it had (shuffled or not) without the songs gone and with the new
+ * ones last, and the fresh links everywhere. */
+function relist() {
+  const byId = new Map(allTracks.map((t) => [t.id, t]));
+  const fresh = (t: Track) => byId.get(t.id) ?? t;
+  const last = tracks[trackIndex]?.id;
+  naturalTracks = tracksFor(trackSource);
+  const listed = new Map(naturalTracks.map((t) => [t.id, t]));
+  tracks = mergeOrder(
+    tracks.map((t) => t.id),
+    naturalTracks.map((t) => t.id),
+  ).map((id) => listed.get(id)!);
+  trackIndex = last == null ? -1 : tracks.findIndex((t) => t.id === last);
+  upNext = upNext.map((item) => ({ ...item, track: fresh(item.track) }));
+  if (currentTrack) currentTrack = fresh(currentTrack);
+}
+
+/** Ask for every song again and give `source`'s: none if they couldn't be
+ * fetched or it has none, as it says. What the player goes through is the
+ * caller's to change. */
+async function loadTracks(source: TrackSource): Promise<Track[]> {
+  if (!(await fetchTracks())) return [];
   const found = tracksFor(source);
   if (!found.length) {
     toast(
@@ -5844,7 +5964,16 @@ async function loadTracks(source: TrackSource): Promise<Track[]> {
   return found;
 }
 
-/** Play `file` (a row of Música), or the selection, or from the first. */
+/** `source`'s songs: those known, or asked for if there are none (or not
+ * all of a folder view's). */
+async function tracksOf(source: TrackSource): Promise<Track[]> {
+  const found = tracksFor(source);
+  const whole = source.kind === "ids" ? found.length === source.ids.length : found.length > 0;
+  return whole ? found : loadTracks(source);
+}
+
+/** Play `file` (a row of Música), or the selection, or from the first
+ * (from one chosen at random with shuffle on). */
 async function playFile(file?: LogicalFile) {
   // It plays through what's on screen: one folder's songs, or all of them.
   // What plays now stays as it is until the song is known to be one of
@@ -5862,8 +5991,8 @@ async function playFile(file?: LogicalFile) {
     toast("Este archivo no se puede reproducir aquí.", "info");
     return;
   }
-  const index = id === null ? 0 : found.findIndex((t) => t.id === id);
-  if (index < 0) {
+  const index = id === null ? null : found.findIndex((t) => t.id === id);
+  if (index != null && index < 0) {
     toast(
       inMusic()
         ? "Esta canción aún no se puede reproducir. Prueba en unos segundos."
@@ -5873,21 +6002,94 @@ async function playFile(file?: LogicalFile) {
     );
     return;
   }
-  trackSource = source;
-  tracks = found;
-  playTrack(index);
+  startList(source, found, index);
 }
 
-function playTrack(index: number) {
-  if (!tracks.length) return;
-  trackIndex = (index + tracks.length) % tracks.length;
-  const track = tracks[trackIndex];
-  const audio = playerAudio();
-  audio.src = track.url;
-  ($("#player-seek") as HTMLInputElement).value = "0";
-  $("#player-time").textContent = "0:00";
-  // The button shows what really happens (playback can be refused).
-  void audio.play().catch(() => {}).finally(updatePlayButton);
+/** Play through `found` (`source`'s songs), from the one at `index`; with
+ * none, from its first, or one at random with shuffle on. «A continuación»
+ * stays: it goes on after this song. */
+function startList(source: TrackSource, found: Track[], index: number | null) {
+  trackSource = source;
+  trackSourceName = sourceName(source, found);
+  naturalTracks = found;
+  tracks = playerPrefs.shuffle ? shuffled(found, index) : found;
+  playListAt(playerPrefs.shuffle ? 0 : (index ?? 0));
+}
+
+/** The list's song at `index`, playing (or paused at its start). */
+function playListAt(index: number, play = true) {
+  const track = tracks[index];
+  if (!track) return;
+  trackIndex = index;
+  currentFromQueue = false;
+  loadTrack(track, { play });
+}
+
+/** The first song of «A continuación», out of it and playing. */
+function playQueued() {
+  const item = upNext.shift();
+  if (!item) return;
+  currentFromQueue = true;
+  loadTrack(item.track, { play: true });
+}
+
+/** Put `track` in the player, playing (or paused, `play` false) from `at`
+ * seconds: from the element that loaded it ahead, if one did. */
+function loadTrack(track: Track, { play = true, at = 0 }: { play?: boolean; at?: number } = {}) {
+  playToken += 1;
+  const token = playToken;
+  currentTrack = track;
+  playIntent = play;
+  let audio = playerAudio();
+  const spare = spareAudio();
+  const ahead = spare.dataset.track === String(track.id) && spare.getAttribute("src") === track.url && !spare.error;
+  if (ahead) {
+    // Its turn: the one loaded ahead plays, the other waits for the next.
+    emptyAudio(audio);
+    audio.id = "player-audio-next";
+    spare.id = "player-audio";
+    audio.preload = "none";
+    audio = spare;
+    audio.preload = "metadata";
+    audio.currentTime = at;
+  } else {
+    // What was loaded ahead isn't next any more (another song was chosen).
+    if (spare.dataset.track) emptyAudio(spare);
+    audio.src = track.url;
+    audio.dataset.track = String(track.id);
+    if (at > 0) {
+      audio.addEventListener("loadedmetadata", () => {
+        if (token === playToken) audio.currentTime = at;
+      }, { once: true });
+    }
+  }
+  applyVolume();
+  const seek = $("#player-seek") as HTMLInputElement;
+  seek.value = String(Math.floor(at));
+  $("#player-time").textContent = formatTime(at);
+  showDuration(audio, track);
+  if (play) {
+    // The button shows what really happens (playback can be refused).
+    void audio
+      .play()
+      .catch((error: unknown) => {
+        // The one loaded ahead refused (a webview that wants a click for
+        // each element): the song goes to the one that was playing.
+        if (ahead && token === playToken && error instanceof DOMException && error.name === "NotAllowedError") {
+          const other = spareAudio();
+          emptyAudio(audio);
+          audio.id = "player-audio-next";
+          other.id = "player-audio";
+          other.src = track.url;
+          other.dataset.track = String(track.id);
+          other.currentTime = at;
+          void other.play().catch(() => {}).finally(updatePlayButton);
+        }
+      })
+      .finally(updatePlayButton);
+  } else {
+    updatePlayButton();
+  }
   $("#player").classList.remove("hidden");
   // «Azotea», and under it «Banda Sintética — Luces de ciudad», beside its
   // cover (O2's, or one made of the album's name); the file on hover.
@@ -5896,8 +6098,9 @@ function playTrack(index: number) {
   line.title = track.path ?? track.name;
   setText($("#player-subtitle"), [track.artist, track.album].filter(Boolean).join(" — "));
   $("#player-art").replaceChildren(albumCover(track.album ?? trackTitle(track), `${MUSIC_ALBUM}${track.album_key}`, track.thumbnail));
-  $("#player-duration").textContent = formatTime(track.duration ?? 0);
   markPlayingRows();
+  renderUpNext();
+  savePlayback();
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: trackTitle(track),
@@ -5907,21 +6110,122 @@ function playTrack(index: number) {
   }
 }
 
+/** Its length: the audio's once known, the tags' until then. */
+function showDuration(audio: HTMLAudioElement, track: Track | null) {
+  const seek = $("#player-seek") as HTMLInputElement;
+  const known = audio.readyState >= 1 && Number.isFinite(audio.duration);
+  if (known) {
+    seek.max = String(Math.floor(audio.duration));
+    seek.disabled = false;
+    $("#player-duration").textContent = formatTime(audio.duration);
+  } else {
+    $("#player-duration").textContent = formatTime(track?.duration ?? 0);
+  }
+}
+
+/** The song playing, from its start (repeat one, or «Anterior» past its
+ * first seconds): playing if `play`, as it was otherwise. */
+function restartCurrent(play: boolean) {
+  const audio = playerAudio();
+  playToken += 1;
+  audio.currentTime = 0;
+  if (play) {
+    playIntent = true;
+    void audio.play().catch(() => {}).finally(updatePlayButton);
+  }
+}
+
+/** Where `step` says (`player.ts`). */
+function goTo(step: Step, playSame: boolean) {
+  if (step.to === "same") restartCurrent(playSame);
+  else if (step.to === "queue") playQueued();
+  else if (step.to === "list") playListAt(step.index, step.play);
+}
+
+/** On to what follows: the song ended (`ended`), or «Siguiente». */
+function advance(ended: boolean) {
+  const step = stepForward({ index: trackIndex, length: tracks.length, queued: upNext.length, repeat: playerPrefs.repeat, ended });
+  goTo(step, true);
+}
+
+/** «Anterior». */
+function playPrevious() {
+  const audio = playerAudio();
+  const step = stepBack({
+    index: trackIndex,
+    length: tracks.length,
+    repeat: playerPrefs.repeat,
+    fromQueue: currentFromQueue,
+    elapsed: audio.currentTime,
+  });
+  goTo(step, false);
+}
+
+/** The song that would follow this one when it ends (to load it ahead). */
+function upcomingTrack(): Track | null {
+  const step = stepForward({ index: trackIndex, length: tracks.length, queued: upNext.length, repeat: playerPrefs.repeat, ended: true });
+  if (step.to === "queue") return upNext[0]?.track ?? null;
+  if (step.to === "list" && step.play) return tracks[step.index] ?? null;
+  return null;
+}
+
+/** In its last 30 seconds, the next song starts loading in the other
+ * element, so that none waits for its link when this one ends. What follows
+ * may change meanwhile (the queue, shuffle, repeat): it loads that one. */
+function preloadNext() {
+  const audio = playerAudio();
+  if (audio.paused || !preloadDue(audio.currentTime, audio.duration)) return;
+  const next = upcomingTrack();
+  if (!next || next.id === currentTrack?.id || next.id === preloadFailedId) return;
+  const spare = spareAudio();
+  if (spare.dataset.track === String(next.id) && spare.getAttribute("src") === next.url) return;
+  spare.preload = "auto";
+  spare.dataset.track = String(next.id);
+  spare.src = next.url;
+  spare.load();
+}
+
 /** A song's title: its tag, or its file's name without the extension. */
 function trackTitle(track: Track): string {
   return track.title ?? track.name.replace(/\.[^.]+$/, "");
 }
 
-/** Stop and hide the player (closed, or logged out). */
+/** Stop and hide the player (closed, or logged out): nothing plays, «A
+ * continuación» empties, and nothing is shown at the next start. */
 function stopPlayer() {
-  const audio = playerAudio();
-  audio.pause();
-  audio.removeAttribute("src");
-  audio.load();
+  emptyAudio(playerAudio());
+  emptyAudio(spareAudio());
+  playToken += 1;
+  // Nothing of it goes on: not the list either (a song added to «A
+  // continuación» then plays alone).
+  trackSource = { kind: "ids", ids: [] };
+  trackSourceName = "";
+  naturalTracks = [];
+  tracks = [];
   trackIndex = -1;
+  currentTrack = null;
+  currentFromQueue = false;
+  upNext = [];
+  playIntent = false;
+  closeUpNext(false);
   $("#player").classList.add("hidden");
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
   markPlayingRows();
+  renderUpNext();
+  forgetPlayback();
+}
+
+/** Play or pause (the round button, Space, the media keys). */
+function togglePlayback() {
+  const audio = playerAudio();
+  if (!audio.getAttribute("src")) return;
+  if (audio.paused) {
+    playIntent = true;
+    void audio.play().catch(() => {});
+  } else {
+    playIntent = false;
+    audio.pause();
+  }
 }
 
 function updatePlayButton() {
@@ -5935,101 +6239,550 @@ function updatePlayButton() {
   button.setAttribute("aria-label", playing ? "Pausar" : "Reproducir");
 }
 
+// ---------- The player's modes and volume ----------
+
+/** The volume and muted on both elements, and on their controls. */
+function applyVolume() {
+  const { volume, muted } = playerPrefs;
+  for (const audio of [playerAudio(), spareAudio()]) {
+    audio.volume = volume;
+    audio.muted = muted;
+  }
+  const slider = $("#player-volume") as HTMLInputElement;
+  const percent = Math.round(volume * 100);
+  if (slider.value !== String(percent)) slider.value = String(percent);
+  slider.setAttribute("aria-valuetext", muted ? `${percent} %, silenciado` : `${percent} %`);
+  const button = $("#player-mute");
+  const glyph: IconName = muted || volume === 0 ? "volume-x" : volume < 0.5 ? "volume-1" : "volume-2";
+  if (button.dataset.icon !== glyph) {
+    button.dataset.icon = glyph;
+    button.replaceChildren(icon(glyph));
+  }
+  button.setAttribute("aria-pressed", String(muted));
+  button.title = muted ? "Activar el sonido" : "Silenciar";
+}
+
+const REPEAT_LABELS: Record<Repeat, { label: string; title: string }> = {
+  off: { label: "Repetir: no", title: "Repetir: no. Pulsa para repetir la lista" },
+  all: { label: "Repetir: la lista", title: "Repetir: la lista, al acabar vuelve a empezar. Pulsa para repetir esta canción" },
+  one: { label: "Repetir: esta canción", title: "Repetir: esta canción, una y otra vez. Pulsa para no repetir" },
+};
+
+/** Shuffle and repeat, as they are: icon, pressed and their words. */
+function renderPlayerModes() {
+  const shuffleButton = $("#player-shuffle");
+  shuffleButton.setAttribute("aria-pressed", String(playerPrefs.shuffle));
+  shuffleButton.title = playerPrefs.shuffle
+    ? "Aleatorio: sí, la lista suena en otro orden. Pulsa para volver al suyo"
+    : "Aleatorio: no, la lista suena en su orden. Pulsa para mezclarla";
+  const repeat = $("#player-repeat");
+  const glyph: IconName = playerPrefs.repeat === "one" ? "repeat-1" : "repeat";
+  if (repeat.dataset.icon !== glyph) {
+    repeat.dataset.icon = glyph;
+    repeat.replaceChildren(icon(glyph));
+  }
+  repeat.setAttribute("aria-pressed", String(playerPrefs.repeat !== "off"));
+  repeat.setAttribute("aria-label", REPEAT_LABELS[playerPrefs.repeat].label);
+  repeat.title = REPEAT_LABELS[playerPrefs.repeat].title;
+}
+
+/** Shuffle on or off. On, the rest of the list in a random order after the
+ * song playing; off, back to the list's own order, from where it is. */
+function setShuffle(on: boolean) {
+  playerPrefs.shuffle = on;
+  savePlayerPrefs();
+  const last = tracks[trackIndex];
+  if (on) {
+    const at = last ? naturalTracks.findIndex((t) => t.id === last.id) : -1;
+    tracks = shuffled(naturalTracks, at >= 0 ? at : null);
+    trackIndex = at >= 0 ? 0 : -1;
+  } else {
+    tracks = naturalTracks;
+    trackIndex = last ? naturalTracks.findIndex((t) => t.id === last.id) : -1;
+  }
+  renderPlayerModes();
+  renderUpNext();
+  savePlayback();
+  announce(on ? "Aleatorio activado" : "Aleatorio desactivado");
+}
+
+function cycleRepeat() {
+  playerPrefs.repeat = nextRepeat(playerPrefs.repeat);
+  savePlayerPrefs();
+  renderPlayerModes();
+  renderUpNext();
+  announce(REPEAT_LABELS[playerPrefs.repeat].label);
+}
+
+// ---------- «A continuación» ----------
+
+function upNextOpen(): boolean {
+  return !$("#player-queue").classList.contains("hidden");
+}
+
+function openUpNext() {
+  $("#player-queue").classList.remove("hidden");
+  $("#player-queue-btn").setAttribute("aria-expanded", "true");
+  renderUpNext();
+}
+
+/** Hide «A continuación»; the focus, if it was in it, back on its button. */
+function closeUpNext(restoreFocus = true) {
+  const panel = $("#player-queue");
+  if (panel.classList.contains("hidden")) return;
+  const inside = panel.contains(document.activeElement);
+  panel.classList.add("hidden");
+  $("#player-queue-btn").setAttribute("aria-expanded", "false");
+  if (inside && restoreFocus) $("#player-queue-btn").focus();
+}
+
+/** Add songs to «A continuación»: after the others (`end`), or before them
+ * (`next`, «Reproducir a continuación»). With nothing in the player, the
+ * first of them plays at once. */
+function addUpNext(found: Track[], where: "next" | "end") {
+  if (!found.length) return;
+  const items = found.map((track) => ({ key: ++upNextKey, track }));
+  upNext = where === "next" ? [...items, ...upNext] : [...upNext, ...items];
+  const what = found.length === 1 ? `«${trackTitle(found[0])}»` : plural(found.length, "canción", "canciones");
+  if (!currentTrack) {
+    playQueued();
+    toast(found.length === 1 ? `Suena ${what}.` : `Suena «${trackTitle(found[0])}»; ${plural(found.length - 1, "canción más", "canciones más")} en «A continuación».`, "success");
+  } else {
+    toast(where === "next" ? `${what} sonará${found.length === 1 ? "" : "n"} a continuación.` : `${what} en «A continuación».`, "success");
+  }
+  renderUpNext();
+  savePlayback();
+}
+
+/** The songs of selected files (in their order on screen), into «A
+ * continuación». Those that can't be played here are said. */
+async function queueFiles(files: FileEntry[], where: "next" | "end") {
+  const ids = files.flatMap((entry) => (entry.file.normal_id !== null ? [entry.file.normal_id] : []));
+  const found = await tracksOf({ kind: "ids", ids });
+  // None: `loadTracks` has said why.
+  if (!found.length) return;
+  if (found.length < files.length) {
+    toast(
+      `${plural(files.length - found.length, "archivo no se puede", "archivos no se pueden")} reproducir aquí (por ejemplo .flac u .ogg).`,
+      "info",
+      8000,
+    );
+  }
+  addUpNext(found, where);
+}
+
+/** An album or a folder of Música (its row or cell), into «A continuación». */
+async function queueSource(source: TrackSource, where: "next" | "end") {
+  addUpNext(await tracksOf(source), where);
+}
+
+/** The album or folder of Música a virtual row stands for, if it is one. */
+function musicRowSource(entry: Entry): TrackSource | null {
+  if (entry.kind !== "virtual") return null;
+  const key = entry.folder.key;
+  if (entry.folder.kind === "music-album") return { kind: "music-album", album: key.slice(MUSIC_ALBUM.length) };
+  if (entry.folder.kind === "music-folder") return { kind: "music-folder", folder: key.slice(MUSIC_FOLDER.length) };
+  return null;
+}
+
+/** «Reproducir a continuación» and «Añadir a «A continuación»» for what
+ * `queue` adds. */
+function upNextMenu(queue: (where: "next" | "end") => void): MenuEntry[] {
+  return [
+    { label: "Reproducir a continuación", icon: "list-start", run: () => queue("next") },
+    { label: "Añadir a «A continuación»", icon: "list-plus", run: () => queue("end") },
+  ];
+}
+
+/** How many songs of the list are shown after «A continuación». */
+const UP_NEXT_AFTER = 8;
+
+/** One song of the panel: its title, and its artist and album under it. */
+function upNextSong(track: Track): HTMLElement {
+  const song = document.createElement("span");
+  song.className = "player-queue-song";
+  const title = document.createElement("span");
+  title.textContent = trackTitle(track);
+  title.title = track.path ?? track.name;
+  song.append(title);
+  const more = [track.artist, track.album].filter(Boolean).join(" — ");
+  if (more) {
+    const under = document.createElement("span");
+    under.textContent = more;
+    song.append(under);
+  }
+  return song;
+}
+
+/** «A continuación»'s button (how many wait) and, open, its panel: the
+ * queue with its buttons, and the list's songs that follow. */
+function renderUpNext() {
+  const count = upNext.length;
+  const button = $("#player-queue-btn");
+  button.setAttribute("aria-label", count ? `A continuación: ${plural(count, "canción", "canciones")}` : "A continuación");
+  button.title = count ? `A continuación (${count})` : "A continuación";
+  let badge = button.querySelector<HTMLElement>(".count-badge");
+  if (count && !badge) {
+    badge = document.createElement("span");
+    badge.className = "count-badge";
+    badge.setAttribute("aria-hidden", "true");
+    button.append(badge);
+  }
+  if (badge) {
+    if (count) badge.textContent = count > 99 ? "99+" : String(count);
+    else badge.remove();
+  }
+  if (!upNextOpen()) return;
+
+  const list = $("#player-queue-list");
+  // The focus stays on the same button of the same song, or the nearest.
+  const focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  const focusKey = focused?.closest<HTMLElement>("[data-key]")?.dataset.key;
+  const focusAction = focused?.dataset.action;
+  const focusIndex = focusKey ? upNext.findIndex((item) => String(item.key) === focusKey) : -1;
+  const oldIndex = focused ? [...list.children].indexOf(focused.closest("li") as Element) : -1;
+
+  list.replaceChildren(
+    ...upNext.map((item, index) => {
+      const li = document.createElement("li");
+      li.className = "player-queue-item";
+      li.dataset.key = String(item.key);
+      const name = trackTitle(item.track);
+      const action = (glyph: IconName, label: string, act: string, disabled: boolean, run: () => void) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "icon-btn";
+        b.dataset.action = act;
+        b.setAttribute("aria-label", `${label} «${name}»`);
+        b.title = label;
+        b.disabled = disabled;
+        b.append(icon(glyph));
+        b.addEventListener("click", run);
+        return b;
+      };
+      li.append(
+        upNextSong(item.track),
+        action("arrow-up", "Subir", "up", index === 0, () => moveUpNext(index, index - 1)),
+        action("arrow-down", "Bajar", "down", index === upNext.length - 1, () => moveUpNext(index, index + 1)),
+        action("x", "Quitar", "remove", false, () => removeUpNext(item.key)),
+      );
+      return li;
+    }),
+  );
+  show($("#player-queue-empty"), !count);
+  show(list, count > 0);
+  ($("#player-queue-clear") as HTMLButtonElement).disabled = !count;
+
+  // Then the list's songs, as they would come (repeating it, round).
+  const after: Track[] = [];
+  if (playerPrefs.repeat !== "one") {
+    for (let step = 1; step <= tracks.length && after.length < UP_NEXT_AFTER + 1; step++) {
+      const index = trackIndex + step;
+      if (index >= tracks.length && playerPrefs.repeat !== "all") break;
+      const track = tracks[index % tracks.length];
+      if (track && !(index % tracks.length === trackIndex && !currentFromQueue)) after.push(track);
+    }
+  }
+  const then = $("#player-queue-then");
+  const afterList = $("#player-queue-after");
+  const shown = after.slice(0, UP_NEXT_AFTER);
+  const left =
+    playerPrefs.repeat === "all" ? 0 : Math.max(0, tracks.length - 1 - trackIndex - shown.length);
+  if (playerPrefs.repeat === "one" && currentTrack) {
+    then.textContent = `Después, «${trackTitle(currentTrack)}» otra vez (Repetir: esta canción)`;
+  } else if (shown.length) {
+    then.textContent = `Después, de ${trackSourceName || "la lista"}${playerPrefs.shuffle ? " (aleatorio)" : ""}`;
+  } else if (!tracks.length) {
+    then.textContent = "";
+  } else if (playerPrefs.repeat === "all") {
+    then.textContent = "Después, la lista vuelve a empezar (Repetir: la lista)";
+  } else {
+    then.textContent = "Después, la lista vuelve a su primera canción, en pausa";
+  }
+  show(then, !!then.textContent);
+  afterList.replaceChildren(
+    ...shown.map((track) => {
+      const li = document.createElement("li");
+      li.className = "player-queue-item";
+      li.append(upNextSong(track));
+      return li;
+    }),
+  );
+  if (left > 0) {
+    const li = document.createElement("li");
+    li.className = "player-queue-item player-queue-more";
+    li.textContent = `y ${plural(left, "canción más", "canciones más")}`;
+    afterList.append(li);
+  }
+  show(afterList, afterList.childElementCount > 0);
+
+  if (focused && !document.contains(focused)) {
+    const rows = [...list.querySelectorAll<HTMLElement>("li")];
+    const row = focusIndex >= 0 ? rows[focusIndex] : rows[Math.min(Math.max(oldIndex, 0), rows.length - 1)];
+    const target =
+      row?.querySelector<HTMLButtonElement>(`[data-action="${focusAction}"]:not(:disabled)`) ??
+      row?.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+      ($("#player-queue-close") as HTMLButtonElement);
+    target.focus();
+  }
+}
+
+function moveUpNext(from: number, to: number) {
+  upNext = moveItem(upNext, from, to);
+  const moved = upNext[Math.max(0, Math.min(to, upNext.length - 1))];
+  renderUpNext();
+  savePlayback();
+  if (moved) announce(`«${trackTitle(moved.track)}», ${Math.max(0, Math.min(to, upNext.length - 1)) + 1} de ${upNext.length}`);
+}
+
+function removeUpNext(key: number) {
+  const item = upNext.find((entry) => entry.key === key);
+  upNext = upNext.filter((entry) => entry.key !== key);
+  renderUpNext();
+  savePlayback();
+  if (item) announce(`«${trackTitle(item.track)}» quitada de «A continuación»`);
+}
+
+function clearUpNext() {
+  upNext = [];
+  renderUpNext();
+  savePlayback();
+  announce("«A continuación» vacía");
+  ($("#player-queue-close") as HTMLButtonElement).focus();
+}
+
+// ---------- What is kept between runs ----------
+
+/** What plays and by where, for this account: shown paused there at the
+ * next start. */
+function savePlayback() {
+  if (!currentTrack) return;
+  const saved: SavedPlayback = {
+    service: currentService,
+    phone: state.session?.phone ?? null,
+    source: trackSource,
+    name: trackSourceName,
+    // The source's own order is the source's: only a shuffled one is kept.
+    order: playerPrefs.shuffle ? tracks.map((t) => t.id) : [],
+    last: tracks[trackIndex]?.id ?? null,
+    current: currentTrack.id,
+    fromQueue: currentFromQueue,
+    time: playerAudio().currentTime || 0,
+    queue: upNext.map((item) => item.track.id),
+  };
+  saveChoice(PLAYBACK_STORAGE, JSON.stringify(saved));
+}
+
+function forgetPlayback() {
+  try {
+    localStorage.removeItem(PLAYBACK_STORAGE);
+  } catch {
+    // Nothing kept.
+  }
+}
+
+/** At the start, what was playing when the app closed, paused where it
+ * was, with its queue: its songs asked for again (their links expire).
+ * Another account's, or songs gone, are forgotten. Something chosen
+ * meanwhile wins. */
+async function restorePlayback() {
+  let saved: SavedPlayback | null = null;
+  try {
+    saved = parsePlayback(localStorage.getItem(PLAYBACK_STORAGE));
+  } catch {
+    return;
+  }
+  if (!saved || currentTrack) return;
+  if (saved.service !== currentService || saved.phone !== (state.session?.phone ?? null)) {
+    forgetPlayback();
+    return;
+  }
+  try {
+    allTracks = await invoke<Track[]>("music_tracks");
+  } catch {
+    // Without the songs nothing is shown; it is tried at the next start.
+    return;
+  }
+  if (currentTrack) return;
+  const byId = new Map(allTracks.map((t) => [t.id, t]));
+  const current = byId.get(saved.current);
+  if (!current) {
+    forgetPlayback();
+    return;
+  }
+  trackSource = saved.source;
+  trackSourceName = saved.name;
+  naturalTracks = tracksFor(saved.source);
+  const listed = new Map(naturalTracks.map((t) => [t.id, t]));
+  if (playerPrefs.shuffle) {
+    const order = saved.order.length ? saved.order : shuffled(naturalTracks.map((t) => t.id));
+    tracks = mergeOrder(order, naturalTracks.map((t) => t.id)).map((id) => listed.get(id)!);
+  } else {
+    tracks = naturalTracks;
+  }
+  trackIndex = saved.last == null ? -1 : tracks.findIndex((t) => t.id === saved.last);
+  upNext = saved.queue.flatMap((id) => {
+    const track = byId.get(id);
+    return track ? [{ key: ++upNextKey, track }] : [];
+  });
+  currentFromQueue = saved.fromQueue;
+  loadTrack(current, { play: false, at: resumeAt(saved.time, current.duration) });
+}
+
+// ---------- Binding ----------
+
 function bindPlayer() {
-  const audio = playerAudio();
   const seek = $("#player-seek") as HTMLInputElement;
   let seeking = false;
+  /** Every few seconds while it plays, where it goes (for the next start). */
+  let savedAt = 0;
+  const elements = [playerAudio(), spareAudio()];
+  /** A listener of the element that plays (they swap). */
+  const onPlaying = (type: string, listener: (audio: HTMLAudioElement) => void) => {
+    for (const element of elements) {
+      element.addEventListener(type, () => {
+        if (element === playerAudio()) listener(element);
+      });
+    }
+  };
+  applyVolume();
+  renderPlayerModes();
+  renderUpNext();
   $("#play-music-btn").addEventListener("click", () => {
     const selected = selectedEntries().find((e): e is FileEntry => e.kind === "file");
     void playFile(selected?.file);
   });
-  $("#player-toggle").addEventListener("click", () => {
-    if (audio.paused) void audio.play().catch(() => {});
-    else audio.pause();
-  });
-  $("#player-prev").addEventListener("click", () => {
-    // Back to the start first, as players do.
-    if (audio.currentTime > 3) audio.currentTime = 0;
-    else playTrack(trackIndex - 1);
-  });
-  $("#player-next").addEventListener("click", () => playTrack(trackIndex + 1));
+  $("#player-toggle").addEventListener("click", togglePlayback);
+  $("#player-prev").addEventListener("click", playPrevious);
+  $("#player-next").addEventListener("click", () => advance(false));
   $("#player-close").addEventListener("click", stopPlayer);
-  audio.addEventListener("play", updatePlayButton);
-  audio.addEventListener("playing", () => {
+  $("#player-shuffle").addEventListener("click", () => setShuffle(!playerPrefs.shuffle));
+  $("#player-repeat").addEventListener("click", cycleRepeat);
+  $("#player-queue-btn").addEventListener("click", () => (upNextOpen() ? closeUpNext() : openUpNext()));
+  $("#player-queue-close").addEventListener("click", () => closeUpNext());
+  $("#player-queue-clear").addEventListener("click", clearUpNext);
+  $("#player-mute").addEventListener("click", () => {
+    playerPrefs.muted = !playerPrefs.muted;
+    // Unmuted at no volume: something to hear.
+    if (!playerPrefs.muted && playerPrefs.volume === 0) playerPrefs.volume = 0.5;
+    applyVolume();
+    savePlayerPrefs();
+  });
+  const volume = $("#player-volume") as HTMLInputElement;
+  volume.addEventListener("input", () => {
+    playerPrefs.volume = Number(volume.value) / 100;
+    if (playerPrefs.volume > 0) playerPrefs.muted = false;
+    applyVolume();
+  });
+  volume.addEventListener("change", savePlayerPrefs);
+
+  onPlaying("play", updatePlayButton);
+  onPlaying("playing", () => {
     retriedTrackId = null;
     failedInARow = 0;
   });
-  audio.addEventListener("pause", updatePlayButton);
-  audio.addEventListener("ended", () => playTrack(trackIndex + 1));
-  audio.addEventListener("loadedmetadata", () => {
+  onPlaying("pause", () => {
+    updatePlayButton();
+    savePlayback();
+  });
+  onPlaying("ended", () => {
+    // Once per song: `ended` and an error never both move on.
+    if (advancedToken === playToken) return;
+    advancedToken = playToken;
+    advance(true);
+  });
+  onPlaying("loadedmetadata", (audio) => {
     // A stream of unknown length can't be moved through.
     const known = Number.isFinite(audio.duration);
     seek.max = String(known ? Math.floor(audio.duration) : 0);
     seek.disabled = !known;
     if (known) $("#player-duration").textContent = formatTime(audio.duration);
   });
-  audio.addEventListener("timeupdate", () => {
+  onPlaying("timeupdate", (audio) => {
     if (!seeking) seek.value = String(Math.floor(audio.currentTime));
     $("#player-time").textContent = formatTime(audio.currentTime);
     seek.setAttribute("aria-valuetext", `${formatTime(audio.currentTime)} de ${formatTime(audio.duration)}`);
+    preloadNext();
+    const now = Date.now();
+    if (now - savedAt > 5000) {
+      savedAt = now;
+      savePlayback();
+    }
   });
-  audio.addEventListener("error", async () => {
-    if (trackIndex < 0 || !audio.getAttribute("src")) return;
-    const failed = tracks[trackIndex];
-    // Its link may have expired: ask for them again, once per song.
-    if (failed && retriedTrackId !== failed.id) {
+  onPlaying("error", async (audio) => {
+    const failed = currentTrack;
+    if (!failed || !audio.getAttribute("src")) return;
+    const token = playToken;
+    const at = audio.currentTime || 0;
+    const play = playIntent;
+    // Its link may have expired: ask for them again, once per song, and
+    // go on from where it was.
+    if (retriedTrackId !== failed.id) {
       retriedTrackId = failed.id;
-      const source = trackSource;
-      const fresh = await loadTracks(source);
+      const fetched = await fetchTracks();
       // Another song was chosen meanwhile: leave it.
-      if (trackSource !== source || audio.getAttribute("src") !== failed.url) return;
-      if (!fresh.length) {
+      if (token !== playToken) return;
+      if (!fetched) {
         // No links to be had (no network, the session ended), as it has
         // just said: the next song would fail the same. It stops here, and
         // asks again the next time.
         retriedTrackId = null;
         return;
       }
-      tracks = fresh;
-      const again = tracks.findIndex((t) => t.id === failed.id);
-      if (again >= 0) return playTrack(again);
+      const again = allTracks.find((t) => t.id === failed.id);
+      if (again) return loadTrack(again, { play, at });
     }
+    if (advancedToken === token) return;
+    advancedToken = token;
     failedInARow += 1;
-    const after = afterFailure(failedInARow, tracks.length);
+    const after = afterFailure(failedInARow, tracks.length + upNext.length);
     toast(
       after === "none"
         ? "No se pudo reproducir ninguna canción."
-        : `No se pudo reproducir «${failed ? trackTitle(failed) : "esta canción"}».`,
+        : `No se pudo reproducir «${trackTitle(failed)}».`,
       "error",
     );
     // On with the next one, until they have all failed in turn (or it is
     // the only one): it stops there, and the next try asks for the links
     // again.
-    if (after === "next") playTrack(trackIndex + 1);
+    if (after === "next") advance(false);
     else retriedTrackId = null;
   });
+  // The song loaded ahead failed: it isn't used (its turn loads it again).
+  for (const element of elements) {
+    element.addEventListener("error", () => {
+      if (element === playerAudio() || !element.dataset.track) return;
+      preloadFailedId = Number(element.dataset.track);
+      emptyAudio(element);
+    });
+  }
   seek.addEventListener("input", () => {
     seeking = true;
     $("#player-time").textContent = formatTime(Number(seek.value));
   });
   seek.addEventListener("change", () => {
-    audio.currentTime = Number(seek.value);
+    playerAudio().currentTime = Number(seek.value);
     seeking = false;
+    savePlayback();
   });
+  // The app may close at any moment: where it was goes with it.
+  window.addEventListener("pagehide", savePlayback);
   if ("mediaSession" in navigator) {
     // Media keys act only while there is a song, and not over the slideshow
     // or a video: previous and next would start one too (after the player
     // was closed, from the songs it had).
-    const keysAct = () => !!audio.getAttribute("src") && !slideshowOpen() && !viewerVideoShown();
+    const keysAct = () => playerHasSong() && !slideshowOpen() && !viewerVideoShown();
     navigator.mediaSession.setActionHandler("play", () => {
-      if (keysAct()) void audio.play().catch(() => {});
+      if (keysAct() && playerAudio().paused) togglePlayback();
     });
-    navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+    navigator.mediaSession.setActionHandler("pause", () => {
+      if (!playerAudio().paused) togglePlayback();
+    });
     navigator.mediaSession.setActionHandler("previoustrack", () => {
-      if (keysAct()) playTrack(trackIndex - 1);
+      if (keysAct()) playPrevious();
     });
     navigator.mediaSession.setActionHandler("nexttrack", () => {
-      if (keysAct()) playTrack(trackIndex + 1);
+      if (keysAct()) advance(false);
     });
   }
 }
@@ -6400,6 +7153,10 @@ function selectionMenu(): MenuEntry[] {
   if (files.length === 1 && (inMusic() || isAudio(files[0].file))) {
     items.push({ label: "Reproducir", icon: "play", hint: "↩", run: () => void playFile(files[0].file) });
   }
+  // Songs only (one or several): to «A continuación».
+  if (files.length && files.length === entries.length && files.every((entry) => inMusic() || isAudio(entry.file))) {
+    items.push(...upNextMenu((where) => void queueFiles(files, where)));
+  }
   // A file of a view that gathers them (Recientes, Documentos, a search): its folder.
   if (entries.length === 1 && files.length === 1 && files[0].file.folder_path != null) {
     const file = files[0].file;
@@ -6565,7 +7322,17 @@ function viewSelectionMenu(): MenuEntry[] {
  * row in it (it alone, if it wasn't). */
 function rowMenu(entry: Entry): MenuEntry[] {
   if (entry.kind === "virtual") {
-    return isPerson(entry) ? personMenu(entry) : [{ label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(entry) }];
+    if (isPerson(entry)) return personMenu(entry);
+    const open: MenuEntry = { label: "Abrir", icon: "folder-open", hint: "↩", run: () => openEntry(entry) };
+    // An album or a folder of Música: played, or to «A continuación».
+    const source = musicRowSource(entry);
+    if (!source) return [open];
+    return [
+      open,
+      "separator",
+      { label: "Reproducir", icon: "play", run: () => void playSource(source) },
+      ...upNextMenu((where) => void queueSource(source, where)),
+    ];
   }
   if (!state.selected.has(entry.key)) {
     state.selected = new Set([entry.key]);
@@ -14105,6 +14872,7 @@ function onKeyDown(event: KeyboardEvent) {
     if (menuOpen()) hideMenu();
     else if (drawerOpen() && !anyModalOpen()) closeDrawer();
     else if (anyModalOpen()) closeDialogs();
+    else if (upNextOpen() && event.target !== search) closeUpNext();
     else if (activityOpen() && (activityOverlays() || $("#activity").contains(document.activeElement))) {
       leaveActivity();
     } else if (event.target === search && search.value) {
@@ -14245,6 +15013,13 @@ function onKeyDown(event: KeyboardEvent) {
         ? [focused]
         : selectedEntries().filter((e): e is FileEntry => e.kind === "file");
     const action = listSpace(on, files.length === 1 && previewable(files[0].file));
+    // With a song in the player, Space plays and pauses it where it would
+    // do nothing of its own (player.ts's `spaceToggles`); held down, once.
+    if (spaceToggles({ listAction: action, target: on, song: playerHasSong(), covered: menuOpen(), repeat: false })) {
+      event.preventDefault();
+      if (!event.repeat) togglePlayback();
+      return;
+    }
     if (action === "own") return;
     event.preventDefault();
     if (action === "preview") openViewer(files[0].file);
@@ -14780,6 +15555,8 @@ async function bootstrap() {
       await refresh({ fresh: true });
       // Papelera's count, once the account is on screen.
       void refreshTrashCount();
+      // What was playing when the app closed, paused where it was.
+      void restorePlayback();
     }
   } else if (state.cli?.available) {
     showSettings();

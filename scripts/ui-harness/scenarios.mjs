@@ -212,6 +212,22 @@ async function moveToRoot(h) {
   await h.page.waitForSelector("#move-list .move-item");
 }
 
+/** Música → «▶ Reproducir», y la canción quieta en 1:04 (sigue «sonando»). */
+async function startFrozen(h) {
+  await h.page.click("#play-music-btn");
+  await h.page.waitForSelector("#player:not(.hidden)");
+  await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused && document.querySelector("#player-audio").readyState >= 1, null, { timeout: 10000 });
+  await h.page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const audio = document.querySelector("#player-audio");
+        audio.playbackRate = 0;
+        audio.addEventListener("seeked", resolve, { once: true });
+        audio.currentTime = 64;
+      }),
+  );
+}
+
 async function contextMenu(h, name) {
   // Desplazar la lista cierra el menú (como en la app): primero a la vista.
   await h.row(name).scrollIntoViewIfNeeded();
@@ -3342,6 +3358,241 @@ export const scenarios = [
       if (job?.spec?.kind !== "download_label" || job.spec.label !== String(FIXTURE.labels.moments.find((m) => m.name === "Lisboa").id)) {
         throw new Error(`El trabajo no descarga la etiqueta: ${JSON.stringify(job)}`);
       }
+    },
+  },
+  {
+    name: "reproductor-a-continuacion",
+    title: "Reproductor: «A continuación» abierto, con una canción y un álbum añadidos; después, lo que sigue de la lista",
+    dark: true,
+    how:
+      "Música → «▶ Reproducir»; clic derecho en «Faro» → «Añadir a «A continuación»»; «Álbumes» → clic derecho en «Norte» → " +
+      "«Reproducir a continuación»; botón «A continuación» del reproductor.",
+    caveat: "El audio es el WAV de silencio del arnés, quieto (velocidad 0).",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await startFrozen(h);
+      await contextMenu(h, "Faro");
+      await menuItem(h, "Añadir a «A continuación»");
+      await h.page.click('#music-toggle button[data-view="albums"]');
+      await h.settle();
+      await h.page.locator(".album-cell", { hasText: "Norte" }).first().click({ button: "right" });
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await menuItem(h, "Reproducir a continuación");
+      await h.page.waitForFunction(() => document.querySelectorAll("#player-queue-list li").length === 0 && /7 canciones/.test(document.querySelector("#player-queue-btn").getAttribute("aria-label")));
+      await closeToasts(h);
+      await h.page.click("#player-queue-btn");
+      await h.page.waitForSelector("#player-queue:not(.hidden)");
+      await h.settle(200);
+      const queue = () => h.page.$$eval("#player-queue-list li .player-queue-song span:first-child", (spans) => spans.map((s) => s.textContent));
+      const first = await queue();
+      if (first.length !== 7 || first[0] !== "Niebla" || first[5] !== "Invierno" || first[6] !== "Faro") {
+        throw new Error(`«A continuación» no tiene el álbum antes que la canción: ${first.join(", ")}`);
+      }
+      if ((await h.page.getAttribute("#player-queue-btn", "aria-expanded")) !== "true") throw new Error("El botón no dice que está abierto");
+      await h.shot();
+      await h.axe("#player");
+      // Bajar «Niebla»: la segunda; el foco sigue en su botón.
+      await h.page.click('#player-queue-list button[aria-label="Bajar «Niebla»"]');
+      const moved = await queue();
+      if (moved[0] !== "Montaña" || moved[1] !== "Niebla") throw new Error(`Bajar no la movió: ${moved.join(", ")}`);
+      const focus = await h.page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+      if (focus !== "Bajar «Niebla»") throw new Error(`El foco no siguió a la canción movida: ${focus}`);
+      // Quitar «Faro»: quedan 6, y el foco en la lista.
+      await h.page.click('#player-queue-list button[aria-label="Quitar «Faro»"]');
+      const removed = await queue();
+      if (removed.length !== 6 || removed.includes("Faro")) throw new Error(`Quitar no la quitó: ${removed.join(", ")}`);
+      if (!(await h.page.evaluate(() => document.querySelector("#player-queue").contains(document.activeElement)))) {
+        throw new Error("El foco salió del panel al quitar una canción");
+      }
+      // «Siguiente»: suena la primera de la cola, y sale de ella.
+      await h.page.click("#player-next");
+      await h.page.waitForFunction(() => document.querySelector("#player-title").textContent === "Montaña");
+      if ((await queue()).length !== 5) throw new Error("La canción que suena sigue en «A continuación»");
+      // Esc lo cierra, con el foco de vuelta en su botón.
+      await h.page.focus('#player-queue-list button[aria-label^="Quitar"]');
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#player-queue.hidden", { state: "attached" });
+      if ((await h.page.evaluate(() => document.activeElement?.id)) !== "player-queue-btn") throw new Error("Esc no devolvió el foco al botón");
+      // Vaciar.
+      await h.page.click("#player-queue-btn");
+      await h.page.click("#player-queue-clear");
+      if ((await queue()).length !== 0 || !(await h.page.isVisible("#player-queue-empty"))) throw new Error("Vaciar no la vació");
+    },
+  },
+  {
+    name: "reproductor-modos",
+    title: "Reproductor con aleatorio y «repetir esta canción» activados y el volumen al 40 %; después de cerrar y abrir la app, en pausa donde estaba",
+    how:
+      "Música → «▶ Reproducir»; los botones de aleatorio y repetir (dos veces) y el volumen; la barra espaciadora; la ventana " +
+      "cargada otra vez (como al volver a abrir la app).",
+    caveat: "El audio es el WAV de silencio del arnés, quieto (velocidad 0). Recargar la página hace de cerrar y abrir la app.",
+    parts: { restaurado: "la app abierta otra vez: la misma canción, en pausa en 1:04, con su cola y sus modos" },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await startFrozen(h);
+      const audio = () =>
+        h.page.evaluate(() => {
+          const a = document.querySelector("#player-audio");
+          return { paused: a.paused, volume: a.volume, muted: a.muted, time: a.currentTime, track: a.dataset.track };
+        });
+      // Aleatorio y repetir: estado visible y guardado.
+      await h.page.click("#player-shuffle");
+      await h.page.click("#player-repeat");
+      if ((await h.page.getAttribute("#player-repeat", "aria-label")) !== "Repetir: la lista") throw new Error("Repetir no pasó a la lista");
+      await h.page.click("#player-repeat");
+      const modes = await h.page.evaluate(() => ({
+        shuffle: document.querySelector("#player-shuffle").getAttribute("aria-pressed"),
+        repeat: document.querySelector("#player-repeat").getAttribute("aria-label"),
+        pressed: document.querySelector("#player-repeat").getAttribute("aria-pressed"),
+        icon: document.querySelector("#player-repeat").dataset.icon,
+        kept: JSON.parse(localStorage.getItem("o2cloud.player")),
+      }));
+      if (modes.shuffle !== "true" || modes.repeat !== "Repetir: esta canción" || modes.pressed !== "true" || modes.icon !== "repeat-1") {
+        throw new Error(`Los modos no se ven: ${JSON.stringify(modes)}`);
+      }
+      if (!modes.kept?.shuffle || modes.kept.repeat !== "one") throw new Error(`Los modos no se guardaron: ${JSON.stringify(modes.kept)}`);
+      // Volumen al 40 % y silenciar.
+      await h.page.locator("#player-volume").fill("40");
+      if ((await audio()).volume !== 0.4) throw new Error("El volumen no llega al audio");
+      await h.page.click("#player-mute");
+      if (!(await audio()).muted || (await h.page.getAttribute("#player-mute", "aria-pressed")) !== "true") throw new Error("Silenciar no silencia");
+      await h.page.click("#player-mute");
+      // Espacio: en la lista (una canción seleccionada) pausa y sigue.
+      await h.row("Azotea").click();
+      await h.page.keyboard.press("Space");
+      if (!(await audio()).paused) throw new Error("Espacio en la lista no pausó la música");
+      await h.page.keyboard.press("Space");
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused);
+      // En un botón, Espacio es del botón (aleatorio), no de la música.
+      await h.page.focus("#player-shuffle");
+      await h.page.keyboard.press("Space");
+      if ((await audio()).paused || (await h.page.getAttribute("#player-shuffle", "aria-pressed")) !== "false") {
+        throw new Error("Espacio en un botón tocó la música en lugar del botón");
+      }
+      await h.page.keyboard.press("Space");
+      // En el buscador se escribe.
+      await h.page.focus("#search");
+      await h.page.keyboard.press("Space");
+      if ((await audio()).paused) throw new Error("Espacio en el buscador pausó la música");
+      await h.page.keyboard.press("Escape");
+      // Con un menú abierto, nada.
+      await contextMenu(h, "Azotea");
+      await h.page.keyboard.press("Space");
+      if ((await audio()).paused) throw new Error("Espacio con un menú abierto pausó la música");
+      await h.page.keyboard.press("Escape");
+      // Con una foto seleccionada, Espacio es su vista previa, como siempre.
+      await h.sidebar("Viajes", "files");
+      await h.page.locator("#file-list tr.row").filter({ hasText: /\.jpe?g/i }).first().click();
+      await h.page.keyboard.press("Space");
+      await h.page.waitForSelector("#viewer:not(.hidden)");
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#viewer.hidden", { state: "attached" });
+      await h.sidebar("Música", "library");
+      // Una canción en la cola, para ver que vuelve.
+      await contextMenu(h, "Neón");
+      await menuItem(h, "Añadir a «A continuación»");
+      await closeToasts(h);
+      await h.settle(300);
+      await h.shot();
+      await h.axe("#player");
+      const before = await audio();
+      const title = await h.page.textContent("#player-title");
+      // Lo guardado mientras suena: canción, posición, cola.
+      await h.page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+      await h.page.reload();
+      await h.ready();
+      await h.page.waitForSelector("#player:not(.hidden)", { timeout: 10000 });
+      await h.page.waitForFunction(() => document.querySelector("#player-audio").readyState >= 1 && document.querySelector("#player-audio").currentTime > 60, null, { timeout: 10000 });
+      const after = await audio();
+      const restored = await h.page.evaluate(() => ({
+        title: document.querySelector("#player-title").textContent,
+        queue: document.querySelector("#player-queue-btn").getAttribute("aria-label"),
+        button: document.querySelector("#player-toggle").getAttribute("aria-label"),
+        shuffle: document.querySelector("#player-shuffle").getAttribute("aria-pressed"),
+        repeat: document.querySelector("#player-repeat").getAttribute("aria-label"),
+        volume: document.querySelector("#player-volume").value,
+      }));
+      if (!after.paused || restored.button !== "Reproducir") throw new Error("Al volver a abrir, la música sonó sola");
+      if (restored.title !== title || after.track !== before.track || Math.floor(after.time) !== 64) {
+        throw new Error(`No volvió a la misma canción y posición: ${JSON.stringify({ title, restored, before, after })}`);
+      }
+      if (!/1 canción/.test(restored.queue) || restored.shuffle !== "true" || restored.repeat !== "Repetir: esta canción" || restored.volume !== "40") {
+        throw new Error(`No volvieron la cola o los modos: ${JSON.stringify(restored)}`);
+      }
+      await h.settle(300);
+      await h.shot("restaurado");
+      // Cerrar el reproductor lo olvida.
+      await h.page.click("#player-close");
+      if (await h.page.evaluate(() => localStorage.getItem("o2cloud.playback"))) throw new Error("Cerrar el reproductor no olvidó lo que sonaba");
+    },
+  },
+  {
+    name: "reproductor-siguiente-precargada",
+    title: "La siguiente canción se carga antes de que acabe la que suena, y entra sin esperar (una sola vez)",
+    how: "Música → «▶ Reproducir»; el arnés salta a los últimos segundos de la canción.",
+    caveat: "El audio es el WAV de silencio del arnés (3:50). No se ve ninguna diferencia: la captura es la de la segunda canción.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click("#play-music-btn");
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused && document.querySelector("#player-audio").readyState >= 1, null, { timeout: 10000 });
+      const first = await h.page.evaluate(() => {
+        const a = document.querySelector("#player-audio");
+        a.dataset.harnessFirst = "1";
+        window.__titles = [];
+        new MutationObserver(() => window.__titles.push(document.querySelector("#player-title").textContent)).observe(
+          document.querySelector("#player-title"),
+          { childList: true, characterData: true, subtree: true },
+        );
+        return { title: document.querySelector("#player-title").textContent, track: a.dataset.track };
+      });
+      // A 20 s del final: la siguiente empieza a cargarse en el otro.
+      await h.page.evaluate(() => {
+        const a = document.querySelector("#player-audio");
+        a.currentTime = a.duration - 20;
+      });
+      await h.page.waitForFunction(() => {
+        const next = document.querySelector("#player-audio-next");
+        return !!next.dataset.track && !!next.getAttribute("src");
+      }, null, { timeout: 10000 });
+      const ahead = await h.page.evaluate(() => document.querySelector("#player-audio-next").dataset.track);
+      // Al final: entra la cargada, en el otro elemento, una vez.
+      await h.page.evaluate(() => {
+        const a = document.querySelector("#player-audio");
+        a.currentTime = a.duration - 0.3;
+      });
+      await h.page.waitForFunction((track) => document.querySelector("#player-audio").dataset.track === track, ahead, { timeout: 10000 });
+      await h.wait(1500);
+      const now = await h.page.evaluate(() => {
+        const a = document.querySelector("#player-audio");
+        return { swapped: !a.dataset.harnessFirst, paused: a.paused, titles: window.__titles, title: document.querySelector("#player-title").textContent };
+      });
+      if (!now.swapped) throw new Error("La siguiente no entró desde el elemento que la cargó antes");
+      if (now.paused) throw new Error("La siguiente no sonó");
+      if (now.titles.length !== 1 || now.title === first.title) throw new Error(`Avanzó más de una vez o ninguna: ${JSON.stringify(now.titles)}`);
+      // Repetir esta canción: al acabar, la misma otra vez.
+      await h.page.click("#player-repeat");
+      await h.page.click("#player-repeat");
+      await h.page.evaluate(() => {
+        const a = document.querySelector("#player-audio");
+        a.currentTime = a.duration - 0.3;
+      });
+      await h.page.waitForFunction(() => document.querySelector("#player-audio").currentTime < 5 && !document.querySelector("#player-audio").paused, null, { timeout: 10000 });
+      const again = await h.page.evaluate(() => window.__titles.length);
+      if (again !== 1) throw new Error("Repetir esta canción pasó a otra");
+      await h.page.evaluate(() => {
+        const a = document.querySelector("#player-audio");
+        a.playbackRate = 0;
+      });
+      await h.page.evaluate(() => new Promise((resolve) => {
+        const a = document.querySelector("#player-audio");
+        a.addEventListener("seeked", resolve, { once: true });
+        a.currentTime = 64;
+      }));
+      await h.settle(300);
+      await h.shot();
     },
   },
 ];

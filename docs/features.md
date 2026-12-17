@@ -420,6 +420,21 @@ and folders onto the window.
   media controls. Songs stream from O2's signed links. Songs in any folder play
   too (double click, Enter or ▶), going through that folder's songs. O2 doesn't
   treat `.flac` or `.ogg` as music, so those only download.
+- Volume and mute, **shuffle** (the rest of the list in a random order after
+  the song playing) and **repeat** (no: the list ends back at its first song,
+  paused; the list; or this song, which «Siguiente» still skips), kept between
+  runs. Space plays and pauses where it does nothing else (not on a control,
+  in a field, over a dialog, a menu or the viewer, nor with a photo selected,
+  where it is still the preview).
+- **«A continuación»:** songs, albums and Música's folders added from their
+  menu («Reproducir a continuación» puts them first, «Añadir a «A
+  continuación»» last) play before the rest of the list and stay when other
+  music is chosen; the player's panel shows them (move up, down, remove,
+  «Vaciar») and what follows from the list. Closing the player empties it.
+- The next song loads in the last 30 seconds of the one playing, so none
+  waits for its link. What was playing, where it was, the list and «A
+  continuación» come back paused when the app opens again (for the same
+  account), with fresh links.
 - **Documentos** lists O2's documents wherever they are, with «Ubicación», the
   folder of each; they open and download like any file.
 - Uploads from these views go to the root, where O2 files them by kind.

@@ -402,7 +402,10 @@
            (design/prototipo/musica.html): the song and its cover, the
            controls and where it goes, and closing it. -->
       <section id="player" class="player hidden" aria-label="Reproductor de música">
+        <!-- Two: the one playing (#player-audio) and the next song, loaded
+             ahead so that none waits for its link (they swap ids). -->
         <audio id="player-audio" preload="metadata"></audio>
+        <audio id="player-audio-next" preload="none"></audio>
         <div class="player-now">
           <span id="player-art" class="player-art"></span>
           <div class="player-text">
@@ -412,9 +415,11 @@
         </div>
         <div class="player-center">
           <div class="player-buttons">
-            <button id="player-prev" class="icon-btn" aria-label="Canción anterior" title="Anterior" data-icon="skip-back"></button>
-            <button id="player-toggle" class="player-play" aria-label="Pausar" title="Reproducir o pausar" data-icon="pause"></button>
-            <button id="player-next" class="icon-btn" aria-label="Canción siguiente" title="Siguiente" data-icon="skip-forward"></button>
+            <button id="player-shuffle" class="icon-btn player-mode" type="button" aria-label="Aleatorio" aria-pressed="false" title="Aleatorio: no" data-icon="shuffle"></button>
+            <button id="player-prev" class="icon-btn" type="button" aria-label="Canción anterior" title="Anterior" data-icon="skip-back"></button>
+            <button id="player-toggle" class="player-play" type="button" aria-label="Pausar" title="Reproducir o pausar (Espacio)" aria-keyshortcuts="Space" data-icon="pause"></button>
+            <button id="player-next" class="icon-btn" type="button" aria-label="Canción siguiente" title="Siguiente" data-icon="skip-forward"></button>
+            <button id="player-repeat" class="icon-btn player-mode" type="button" aria-label="Repetir: no" aria-pressed="false" title="Repetir: no" data-icon="repeat"></button>
           </div>
           <div class="player-progress">
             <span id="player-time" class="player-time">0:00</span>
@@ -423,7 +428,26 @@
           </div>
         </div>
         <div class="player-end">
-          <button id="player-close" class="icon-btn" aria-label="Cerrar el reproductor" title="Cerrar" data-icon="x"></button>
+          <button id="player-queue-btn" class="icon-btn player-queue-btn" type="button" aria-label="A continuación" aria-expanded="false" aria-controls="player-queue" title="A continuación" data-icon="list-music"></button>
+          <button id="player-mute" class="icon-btn" type="button" aria-label="Silenciar" aria-pressed="false" title="Silenciar" data-icon="volume-2"></button>
+          <input id="player-volume" class="player-volume" type="range" min="0" max="100" step="5" value="100" aria-label="Volumen" aria-valuetext="100 %" title="Volumen" />
+          <button id="player-close" class="icon-btn" type="button" aria-label="Cerrar el reproductor" title="Cerrar: para la música y vacía «A continuación»" data-icon="x"></button>
+        </div>
+        <!-- «A continuación»: what plays next, before the rest of the list;
+             it opens over the window's right corner, above the player. -->
+        <div id="player-queue" class="player-queue hidden" role="region" aria-labelledby="player-queue-title">
+          <div class="player-queue-head">
+            <h2 id="player-queue-title" class="player-queue-title">A continuación</h2>
+            <button id="player-queue-clear" class="ghost-btn" type="button">Vaciar</button>
+            <button id="player-queue-close" class="icon-btn" type="button" aria-label="Ocultar «A continuación»" title="Ocultar (Esc)" data-icon="x"></button>
+          </div>
+          <p class="player-queue-help">Suena antes que el resto de la lista, y sigue aquí aunque elijas otra música. Añade canciones, álbumes o carpetas desde su menú (clic derecho).</p>
+          <div class="player-queue-scroll">
+            <p id="player-queue-empty" class="player-queue-empty">No hay nada en «A continuación».</p>
+            <ol id="player-queue-list" class="player-queue-list" aria-labelledby="player-queue-title"></ol>
+            <h3 id="player-queue-then" class="player-queue-subtitle"></h3>
+            <ol id="player-queue-after" class="player-queue-list player-queue-after" aria-labelledby="player-queue-then"></ol>
+          </div>
         </div>
       </section>
     </div>
@@ -874,7 +898,7 @@
             <dt data-shortcut="up">⌘↑</dt><dd>Carpeta superior</dd>
             <dt data-shortcut="back">⌘[ ⌘]</dt><dd>Atrás y adelante</dd>
             <dt data-shortcut="open">↩</dt><dd>Abrir la carpeta o la vista previa, o descargar lo seleccionado</dd>
-            <dt>Espacio</dt><dd>Vista previa de una foto, un vídeo o un PDF (← → para pasar)</dd>
+            <dt>Espacio</dt><dd>Vista previa de una foto, un vídeo o un PDF (← → para pasar); si no hay nada que previsualizar, reproducir o pausar la música</dd>
             <dt data-shortcut="selectAll">⌘A</dt><dd>Seleccionar todo</dd>
             <dt>↑ ↓</dt><dd data-shortcut-help="arrows">Moverse por la lista (con ⇧, ampliar la selección)</dd>
             <dt data-shortcut="trash">⌘⌫</dt><dd>Mover lo seleccionado a la papelera</dd>
