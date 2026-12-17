@@ -50,6 +50,24 @@
       // Carpetas (por su ruta) con un listado guardado de antes: pedidas por
       // su ruta y sin `fresh`, sus carpetas, ninguno de sus archivos y `stale`.
       staleListings: [],
+      // Carpetas (por su ruta) de las que el backend guarda un listado viejo
+      // (sin su último archivo, con `stale`): lo devuelve hasta que se pide de
+      // nuevo con `fresh`. `freshFails`: las que, pedidas de nuevo, fallan.
+      savedListings: [],
+      freshFails: [],
+      // Visor: `pdfUnsupported` (el webview no tiene lector de PDF: `navigator.pdfViewerEnabled`
+      // es false), `pdfFails` (nombres de PDF que `viewer_pdf` no consigue leer) y
+      // `pdfDelay` (ms que tarda en llegar un PDF entero).
+      pdfUnsupported: false,
+      pdfFails: [],
+      pdfDelay: 0,
+      // Duraciones de vídeo: lo que el backend guardaba de antes (`video_durations` con
+      // `cachedOnly`): "none" (nada), "all" o "missing-one" (todos menos el último vídeo de Cámara);
+      // `videoLengthsDelay`, lo que tarda `media videos` (ms); `shortVideos`, los tres
+      // más nuevos de Cámara duran 1 s y 0,4 s, y el tercero no tiene duración.
+      keptVideoLengths: "none",
+      videoLengthsDelay: 0,
+      shortVideos: false,
       // Lo que contesta el selector nativo de carpetas (`plugin:dialog|open`):
       // una ruta, o null como «Cancelar».
       openPath: null,
@@ -663,12 +681,27 @@
     if (folderId == null && !fresh && C.staleListings.includes(entry.path)) {
       return listing({ path: entry.path, folders: entry.folders.map((id) => remoteFolder(folders.get(id))), stale: true });
     }
+    if (C.savedListings.includes(entry.path)) {
+      if (fresh) {
+        if (C.freshFails.includes(entry.path)) throw "No se ha podido conectar con O2 Cloud. Comprueba la conexión.";
+        refreshedListings.add(entry.path);
+      } else if (!refreshedListings.has(entry.path)) {
+        return listing({
+          path: entry.path,
+          folders: entry.folders.map((id) => remoteFolder(folders.get(id))),
+          files: filesOf(entry).slice(0, -1),
+          stale: true,
+        });
+      }
+    }
     return listing({
       path: entry.path,
       folders: entry.folders.map((id) => remoteFolder(folders.get(id))),
       files: filesOf(entry),
     });
   }
+  /** Las carpetas de `savedListings` ya pedidas de nuevo con éxito. */
+  const refreshedListings = new Set();
 
   const normalize = (text) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
@@ -1123,13 +1156,39 @@
       return null;
     },
     music_tracks: tracks,
-    // `media videos --json`: how long each video lasts (from its ID).
-    video_durations: () => {
-      const out = [];
+    // `media videos --json`: how long each video lasts (from its ID). Con `cachedOnly`,
+    // lo que el backend guardaba de antes, sin preguntar al servicio.
+    video_durations: async ({ cachedOnly }) => {
+      // Con `shortVideos`, los tres vídeos más nuevos de Cámara duran 1 s, 0,4 s y nada.
+      const shortIds = C.shortVideos
+        ? camera()
+            .filter((c) => VIDEO.test(c.file.name))
+            .sort((a, b) => String(b.file.date ?? "").localeCompare(String(a.file.date ?? "")))
+            .slice(0, 3)
+            .map((c) => c.file.normal_id)
+        : [];
+      const all = [];
       for (const [id, { file }] of files.entries()) {
-        if (VIDEO.test(file.name)) out.push({ id, duration: 6 + ((id * 37) % 600) + ((id * 13) % 10) / 10 });
+        if (!VIDEO.test(file.name)) continue;
+        const short = shortIds.indexOf(id);
+        all.push({ id, duration: short >= 0 ? [1, 0.4, null][short] : 6 + ((id * 37) % 600) + ((id * 13) % 10) / 10 });
       }
-      return out;
+      if (cachedOnly) {
+        if (C.keptVideoLengths === "all") return all;
+        if (C.keptVideoLengths !== "missing-one") return [];
+        // Todos menos el último vídeo de Cámara (uno que llegó después de guardarlas).
+        const last = camera().filter((c) => VIDEO.test(c.file.name)).at(-1)?.file.normal_id;
+        return all.filter((video) => video.id !== last);
+      }
+      if (C.videoLengthsDelay) await new Promise((resolve) => setTimeout(resolve, C.videoLengthsDelay));
+      return all;
+    },
+    // Un PDF entero: bytes de un PDF de tres páginas (`ArrayBuffer`, como el backend).
+    viewer_pdf: async ({ id }) => {
+      if (C.pdfDelay) await new Promise((resolve) => setTimeout(resolve, C.pdfDelay));
+      const name = files.get(Number(id))?.file.name ?? "";
+      if (C.pdfFails.includes(name)) throw "No se ha podido descargar el archivo: el servicio no contesta.";
+      return tinyPdf(["Pagina uno", "Pagina dos", "Pagina tres"]);
     },
     // Los enlaces firmados para ver un vídeo en el visor: el WAV de silencio,
     // que el arnés sirve en una URL inventada (se ve el fotograma de póster).
@@ -1286,10 +1345,17 @@
           reject(C.fail[cmd]);
           return;
         }
+        const failed = (error) => reject(typeof error === "string" ? error : String(error));
         try {
-          resolve(clone(handler(args, options)));
+          // Un manejador `async` contesta cuando acaba; unos bytes (`ArrayBuffer`) pasan tal cual.
+          const result = handler(args, options);
+          if (result instanceof Promise) {
+            result.then((value) => resolve(value instanceof ArrayBuffer ? value : clone(value)), failed);
+          } else {
+            resolve(result instanceof ArrayBuffer ? result : clone(result));
+          }
         } catch (error) {
-          reject(typeof error === "string" ? error : String(error));
+          failed(error);
         }
       };
       // Los listeners se registran al momento, como en Tauri.
@@ -1306,6 +1372,45 @@
       return String(args);
     }
   }
+
+  /** Un PDF mínimo con una página por texto (`ArrayBuffer`). */
+  function tinyPdf(pages) {
+    const objects = [];
+    const add = (body) => objects.push(body);
+    add("<< /Type /Catalog /Pages 2 0 R >>");
+    add(`<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`);
+    add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    pages.forEach((text, i) => {
+      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+      const stream = `BT /F1 48 Tf 80 700 Td (${text}) Tj ET`;
+      add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    });
+    let out = "%PDF-1.4\n";
+    const offsets = [];
+    objects.forEach((body, i) => {
+      offsets.push(out.length);
+      out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    });
+    const xref = out.length;
+    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const offset of offsets) out += `${String(offset).padStart(10, "0")} 00000 n \n`;
+    out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    return new TextEncoder().encode(out).buffer;
+  }
+  if (C.pdfUnsupported) Object.defineProperty(navigator, "pdfViewerEnabled", { value: false, configurable: true });
+  // El lector de PDF de Chrome headless no sirve para capturar (se arrastra errores propios y no se
+  // dibuja igual dos veces): un PDF que la página muestra como blob se enseña como una hoja de
+  // relleno, también en un `blob:`. Lo que se comprueba es que la página pide el PDF y lo pone en un marco.
+  const createObjectURL = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = (blob) => {
+    if (!(blob instanceof Blob) || blob.type !== "application/pdf") return createObjectURL(blob);
+    const page =
+      '<!doctype html><meta charset="utf-8"><body style="margin:0;background:#d9d9de;display:grid;place-items:start center;' +
+      'padding:24px;font:16px system-ui,sans-serif;color:#222"><div style="background:#fff;width:520px;height:700px;' +
+      'box-shadow:0 2px 10px rgba(0,0,0,.25);padding:48px;box-sizing:border-box"><h1 style="font-size:34px;margin:0 0 16px">' +
+      "Pagina uno</h1><p>PDF de 3 páginas (hoja de relleno del arnés, " + blob.size + " bytes).</p></div>";
+    return createObjectURL(new Blob([page], { type: "text/html" }));
+  };
 
   window.__TAURI_INTERNALS__ = {
     invoke,

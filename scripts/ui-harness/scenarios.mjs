@@ -594,9 +594,12 @@ export const scenarios = [
   },
   {
     name: "vista-previa-pdf",
-    title: "Vista previa de un PDF (primera página)",
+    title: "Vista previa de un PDF: su primera página, mientras llega el PDF entero",
     how: "«Viajes» → seleccionar «Itinerario.pdf» → Espacio.",
-    caveat: "La página es un dibujo SVG del arnés.",
+    caveat:
+      "La primera página es un dibujo SVG del arnés; el PDF entero, una hoja de relleno (el lector de PDF del sistema no se " +
+      "captura): ver `visor-pdf-entero`. Esta captura es la primera página con «Cargando el PDF entero…», antes de que llegue.",
+    config: { pdfDelay: 60_000 },
     async run(h) {
       await viewer(h, "Itinerario.pdf");
       await h.shot();
@@ -3593,6 +3596,288 @@ export const scenarios = [
       }));
       await h.settle(300);
       await h.shot();
+    },
+  },
+  {
+    name: "listado-guardado-se-renueva",
+    title:
+      "Una carpeta con listado guardado (de antes de subir, mover o renombrar) se pide sola de nuevo y se actualiza, sin " +
+      "«Recargar» y sin aviso; si falla, queda el aviso",
+    how:
+      "«Casa» (su listado guardado no tiene el último archivo) → se actualiza sola. «Recetas» (se pide de nuevo y falla) → " +
+      "el aviso del listado guardado con lo que falló. Volver a «Recetas» enseguida: el aviso, sin pedirlo otra vez. " +
+      "«Coche» abierta y dejada a los pocos instantes: no se pide.",
+    caveat:
+      "El mock contesta el listado de esas carpetas sin `fresh` como el que guardaba el backend (sin su último archivo y con " +
+      "`stale`) hasta que se pide con `fresh`. El escenario falla si «Casa» no gana su archivo sin pulsar «Recargar», si el " +
+      "aviso sale mientras se actualiza o después, si se piden listados de más, o si un fallo de fondo sale como error.",
+    config: { savedListings: ["/Casa", "/Recetas", "/Coche"], freshFails: ["/Recetas"] },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const listCalls = (since, folder) =>
+        h.page.evaluate(
+          ([since, folder]) =>
+            window.__harness.calls
+              .slice(since)
+              .filter((call) => call.cmd === "list_dir" && call.args.path === folder)
+              .map((call) => (call.args.fresh ? "fresh" : "saved")),
+          [since, folder],
+        );
+      const mark = () => h.page.evaluate(() => window.__harness.calls.length);
+      const rows = () => h.page.locator("#file-list tr.row .name-text").allInnerTexts();
+      const warnings = () => h.page.locator("#warnings").innerText();
+      const SAVED = "último listado guardado";
+
+      // Casa: lo guardado no tiene «Manual lavadora.pdf»; sale solo, y sin aviso.
+      let since = await mark();
+      await h.row("Casa").dblclick();
+      await h.page.waitForFunction(() => document.querySelector("#file-list tr.row .name-text")?.textContent && !document.querySelector("#refresh-line").classList.contains("hidden"));
+      if ((await rows()).includes("Manual lavadora.pdf")) throw new Error("«Casa» debía empezar con el listado guardado, sin su último archivo");
+      if ((await warnings()).includes(SAVED)) throw new Error("El aviso del listado guardado sale mientras se actualiza");
+      await h.shot("guardado");
+      await h.listed();
+      if (!(await rows()).includes("Manual lavadora.pdf")) throw new Error("«Casa» no se ha actualizado sola");
+      if ((await warnings()).includes(SAVED)) throw new Error("«Casa» sigue con el aviso del listado guardado");
+      let asked = await listCalls(since, "/Casa");
+      if (asked.join() !== "saved,fresh") throw new Error(`«Casa»: se esperaba un listado guardado y otro de nuevo, y se pidió ${asked.join()}`);
+      await h.shot("al-dia");
+      await h.axe();
+
+      // Volver a «Casa»: lo pedido de nuevo ya está guardado, no se pide más.
+      await h.page.click("#back-btn");
+      await h.listed();
+      since = await mark();
+      await h.row("Casa").dblclick();
+      await h.listed();
+      await h.page.waitForTimeout(2200);
+      asked = await listCalls(since, "/Casa");
+      if (asked.join() !== "saved") throw new Error(`«Casa» ya al día no debía pedirse otra vez: ${asked.join()}`);
+
+      // Recetas: se pide de nuevo y falla; lo guardado sigue, con el aviso y lo que falló, sin ventana de error.
+      await h.page.click("#back-btn");
+      await h.listed();
+      await closeToasts(h);
+      since = await mark();
+      await h.row("Recetas").dblclick();
+      await h.listed();
+      asked = await listCalls(since, "/Recetas");
+      if (asked.join() !== "saved,fresh") throw new Error(`«Recetas»: se esperaba un listado guardado y otro de nuevo, y se pidió ${asked.join()}`);
+      if (await h.page.locator(".toast.error").count()) throw new Error("Un fallo al actualizar solo debía salir en los avisos de la lista");
+      let said = await warnings();
+      if (!said.includes("no se ha podido actualizar") || !said.includes("Comprueba la conexión")) {
+        throw new Error(`«Recetas» debía decir que no se ha podido actualizar y por qué: ${said}`);
+      }
+      if ((await rows()).includes("Pan casero.mp4")) throw new Error("«Recetas» debía seguir con lo guardado");
+      await h.shot("fallo");
+      await h.axe();
+
+      // Otra vez enseguida: el aviso de siempre, sin pedirlo de nuevo.
+      await h.page.click("#back-btn");
+      await h.listed();
+      since = await mark();
+      await h.row("Recetas").dblclick();
+      await h.listed();
+      await h.page.waitForTimeout(2200);
+      asked = await listCalls(since, "/Recetas");
+      if (asked.join() !== "saved") throw new Error(`«Recetas» no debía pedirse otra vez tan pronto: ${asked.join()}`);
+      said = await warnings();
+      if (!said.includes(SAVED) || !said.includes("Pulsa Recargar")) throw new Error(`«Recetas» debía decir que es un listado guardado: ${said}`);
+      await h.shot("aviso");
+
+      // Una carpeta que se deja a los pocos instantes no se pide: solo la que se queda a la vista.
+      await h.page.click("#back-btn");
+      await h.listed();
+      since = await mark();
+      await h.row("Coche").dblclick();
+      await h.page.waitForSelector("#file-list tr.row");
+      await h.page.click("#back-btn");
+      await h.page.waitForTimeout(2600);
+      asked = await listCalls(since, "/Coche");
+      if (asked.join() !== "saved") throw new Error(`«Coche», dejada enseguida, no debía pedirse de nuevo: ${asked.join()}`);
+    },
+  },
+  {
+    name: "visor-pdf-entero",
+    title: "Un PDF en el visor se lee entero (con el lector del sistema), no solo su primera página; los que se pasan de largo no se piden",
+    how:
+      "«Facturas 2025» → «Factura agua T1.pdf» → Espacio: su primera página y «Cargando el PDF entero…»; llega y se ve el PDF. → dos " +
+      "veces seguidas (pasa por «T2» y para en «Factura gas invierno.pdf»); ← dos veces, a la primera.",
+    caveat:
+      "El mock contesta `viewer_pdf` con un PDF de tres páginas inventado, y lo enseña el lector de Chrome headless (el de la app " +
+      "es el del sistema: PDFKit en macOS, el de Edge en Windows, ninguno en WebKitGTK). El escenario falla si se piden más PDF " +
+      "de los que se leen o si uno ya leído se vuelve a pedir.",
+    config: { pdfDelay: 600 },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Facturas 2025", "files");
+      await h.row("Factura agua T1.pdf").click();
+      const mark = () => h.page.evaluate(() => window.__harness.calls.length);
+      const pdfCalls = (since) =>
+        h.page.evaluate((since) => window.__harness.calls.slice(since).filter((call) => call.cmd === "viewer_pdf").map((call) => call.args), since);
+      const note = () => h.page.locator("#viewer-note").innerText();
+      const since = await mark();
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer:not(.hidden)");
+      await h.page.waitForFunction(() => !document.querySelector("#viewer-image").classList.contains("hidden"));
+      if (!(await note()).includes("Cargando el PDF entero")) throw new Error(`La nota debía decir que carga el PDF entero: ${await note()}`);
+      await h.settle(100);
+      await h.shot("cargando");
+      await h.page.waitForSelector("#viewer-pdf", { timeout: 8000 });
+      await h.settle(400);
+      const frame = await h.page.evaluate(() => {
+        const el = document.querySelector("#viewer-pdf");
+        return { src: el.getAttribute("src"), title: el.title, image: document.querySelector("#viewer-image").classList.contains("hidden") };
+      });
+      if (!frame.src.startsWith("blob:")) throw new Error(`El PDF debía mostrarse desde un blob: ${frame.src}`);
+      if (!frame.image) throw new Error("La primera página sigue a la vista con el PDF entero");
+      if (!frame.title.includes("Factura agua T1.pdf")) throw new Error(`El marco no dice qué PDF es: ${frame.title}`);
+      if (!(await note()).includes("El PDF entero")) throw new Error(`La nota debía decir que es el PDF entero: ${await note()}`);
+      let asked = await pdfCalls(since);
+      if (asked.length !== 1 || typeof asked[0].id !== "number" || !(asked[0].size > 0)) {
+        throw new Error(`Se esperaba un solo PDF pedido, con su ID y su tamaño: ${JSON.stringify(asked)}`);
+      }
+      await h.shot();
+      await h.axe("#viewer");
+
+      // Pasar de largo: «T2» no se pide; «Factura gas invierno.pdf», donde se para, sí.
+      await h.page.keyboard.press("ArrowRight");
+      await h.page.waitForTimeout(100);
+      await h.page.keyboard.press("ArrowRight");
+      await h.page.waitForSelector("#viewer-pdf", { timeout: 8000 });
+      await h.page.waitForFunction(() => document.querySelector("#viewer-title").textContent === "Factura gas invierno.pdf");
+      await h.page.waitForFunction(() => document.querySelector("#viewer-note").textContent.includes("El PDF entero"), null, { timeout: 8000 });
+      asked = await pdfCalls(since);
+      if (asked.length !== 2) throw new Error(`«T2», que se pasó de largo, no debía pedirse: ${JSON.stringify(asked)}`);
+
+      // Volver a «T1»: ya leído, no se pide otra vez y sale sin esperar.
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.keyboard.press("ArrowLeft");
+      await h.page.waitForFunction(() => document.querySelector("#viewer-title").textContent === "Factura agua T1.pdf");
+      await h.page.waitForSelector("#viewer-pdf", { timeout: 4000 });
+      await h.page.waitForTimeout(900);
+      asked = await pdfCalls(since);
+      if (asked.length !== 2) throw new Error(`«T1» ya leído no debía pedirse otra vez: ${JSON.stringify(asked)}`);
+
+      await h.page.keyboard.press("Escape");
+      if (await h.page.locator("#viewer-pdf").count()) throw new Error("El PDF sigue en la ventana tras cerrar el visor");
+    },
+  },
+  {
+    name: "visor-pdf-no-se-lee",
+    title: "Un PDF que no se consigue leer entero: se queda su primera página, y la nota dice que no se ha podido y qué hacer",
+    how: "«Facturas 2025» → «Factura agua T1.pdf» → Espacio (el servicio no contesta cuando se pide el PDF entero).",
+    config: { pdfFails: ["Factura agua T1.pdf"] },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Facturas 2025", "files");
+      await h.row("Factura agua T1.pdf").click();
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer:not(.hidden)");
+      await h.page.waitForFunction(() => document.querySelector("#viewer-note").textContent.includes("No se ha podido"), null, { timeout: 8000 });
+      const state = await h.page.evaluate(() => ({
+        note: document.querySelector("#viewer-note").textContent,
+        frame: !!document.querySelector("#viewer-pdf"),
+        image: !document.querySelector("#viewer-image").classList.contains("hidden"),
+        toasts: document.querySelectorAll(".toast.error").length,
+      }));
+      if (state.frame || !state.image) throw new Error(`Debía quedarse la primera página: ${JSON.stringify(state)}`);
+      if (!state.note.includes("el servicio no contesta") || !state.note.includes("Descárgalo")) throw new Error(`La nota no dice por qué ni qué hacer: ${state.note}`);
+      if (state.toasts) throw new Error("Un PDF que no se lee entero no debía sacar un error aparte");
+      await h.shot();
+      await h.axe("#viewer");
+    },
+  },
+  {
+    name: "visor-pdf-sin-lector",
+    title: "Un sistema cuyo webview no muestra PDF (WebKitGTK en Linux): la primera página, sin pedir el PDF, y la nota lo dice",
+    how: "«Facturas 2025» → «Factura agua T1.pdf» → Espacio.",
+    caveat: "El mock pone `navigator.pdfViewerEnabled` a false. El escenario falla si se pide el PDF entero.",
+    config: { pdfUnsupported: true },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Facturas 2025", "files");
+      await h.row("Factura agua T1.pdf").click();
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer:not(.hidden)");
+      await h.page.waitForFunction(() => !document.querySelector("#viewer-image").classList.contains("hidden"));
+      await h.page.waitForTimeout(1200);
+      const state = await h.page.evaluate(() => ({
+        note: document.querySelector("#viewer-note").textContent,
+        frame: !!document.querySelector("#viewer-pdf"),
+        asked: window.__harness.calls.filter((call) => call.cmd === "viewer_pdf").length,
+      }));
+      if (state.frame || state.asked) throw new Error(`Sin lector no debía pedirse ni mostrarse el PDF: ${JSON.stringify(state)}`);
+      if (!state.note.includes("no muestra PDF dentro de la app") || !state.note.includes("descárgalo")) throw new Error(`La nota no lo dice: ${state.note}`);
+      await h.shot();
+    },
+  },
+  {
+    name: "camara-video-corto",
+    title: "Cámara: un vídeo de un segundo, o de menos, dice 0:01 (no 0:00) en su miniatura y en el visor",
+    how: "Barra lateral → «Cámara» (sus tres vídeos más nuevos duran 1 s, 0,4 s y no tienen duración) → clic y Espacio en el de 1 s.",
+    caveat:
+      "Duraciones inventadas por el mock (`shortVideos`): lo que cuenta es que la app no las redondea a 0:00 ni las pierde. Lo que " +
+      "marcan los controles del reproductor del sistema (el «00:00/00:00» que se vio) lo calcula el webview, no la app.",
+    config: { shortVideos: true },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Cámara", "photos");
+      await h.page.waitForFunction(() => document.querySelectorAll(".photo-cell__badge").length > 0);
+      await h.page.waitForFunction(() => [...document.querySelectorAll(".photo-cell__badge")].some((badge) => badge.textContent.includes(":")), null, { timeout: 8000 });
+      await h.settle(300);
+      const badges = await h.page.evaluate(() =>
+        [...document.querySelectorAll(".photo-cell.is-video")].slice(0, 3).map((cell) => ({
+          text: cell.querySelector(".photo-cell__badge")?.textContent ?? "",
+          label: cell.getAttribute("aria-label"),
+        })),
+      );
+      if (badges.length < 3) throw new Error(`Se esperaban los tres vídeos más nuevos a la vista: ${JSON.stringify(badges)}`);
+      // Dos dicen 0:01 (el de 1 s y el de 0,4 s) y el que no tiene duración no dice ninguna.
+      const texts = badges.map((badge) => badge.text).sort();
+      if (texts.join("|") !== "|0:01|0:01") throw new Error(`Se esperaba 0:01, 0:01 y ninguna, y salió: ${JSON.stringify(badges)}`);
+      for (const badge of badges) {
+        const spoken = badge.label.includes(" de 0:01,");
+        if (spoken !== (badge.text === "0:01") || badge.label.includes("de 0:00")) throw new Error(`Lo que dice el lector de pantalla no sigue a la miniatura: ${JSON.stringify(badge)}`);
+      }
+      await h.shot();
+      await h.page.locator('.photo-cell.is-video[aria-label*=" de 0:01,"]').first().click();
+      await h.page.keyboard.press(" ");
+      await h.page.waitForSelector("#viewer:not(.hidden)");
+      await h.page.waitForFunction(() => document.querySelector("#viewer-note").textContent.includes("Pulsa Espacio"));
+      const note = await h.page.locator("#viewer-note").innerText();
+      if (!note.includes("(dura 0:01)")) throw new Error(`El visor debía decir que dura 0:01: ${note}`);
+      await h.shot("visor");
+    },
+  },
+  {
+    name: "camara-duraciones-guardadas",
+    title:
+      "Cámara: las duraciones guardadas de antes salen al instante; `media videos` se pide solo por un vídeo que no estaba, una vez",
+    how: "Barra lateral → «Cámara» (el backend guardaba las duraciones de todos los vídeos menos el último; `media videos` tarda 3 s).",
+    caveat:
+      "El mock contesta `video_durations` con `cachedOnly` al momento y sin él a los 3 s. El escenario falla si las duraciones no " +
+      "salen antes de que acabe la petición larga, si se pide más de una vez, o si se vuelve a pedir al entrar otra vez.",
+    config: { keptVideoLengths: "missing-one", videoLengthsDelay: 3000 },
+    async run(h) {
+      await h.ready();
+      const calls = () =>
+        h.page.evaluate(() => window.__harness.calls.filter((call) => call.cmd === "video_durations").map((call) => !!call.args.cachedOnly));
+      await h.sidebar("Cámara", "photos");
+      const started = Date.now();
+      await h.page.waitForFunction(() => [...document.querySelectorAll(".photo-cell__badge")].some((badge) => badge.textContent.includes(":")), null, { timeout: 8000 });
+      const waited = Date.now() - started;
+      if (waited > 2200) throw new Error(`Las duraciones guardadas tardaron ${waited} ms: debían salir sin esperar a \`media videos\``);
+      let asked = await calls();
+      if (asked.join() !== "true,false") throw new Error(`Se esperaba lo guardado y después \`media videos\`: ${asked.join()}`);
+      await h.shot("guardadas");
+      await h.page.waitForTimeout(3300);
+      // Otra vez a Cámara: todo lo que hay está contado, no se pide nada más.
+      await h.sidebar("Inicio", "files").catch(() => {});
+      await h.sidebar("Cámara", "photos");
+      await h.page.waitForTimeout(600);
+      asked = await calls();
+      if (asked.join() !== "true,false") throw new Error(`Al volver a Cámara no se debía pedir más: ${asked.join()}`);
     },
   },
 ];

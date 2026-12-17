@@ -706,6 +706,34 @@ What a manual run showed on 25 Oct 2026, with three videos of 4.4–7.2 GB on an
   (`ZADDITIONALASSETATTRIBUTES.ZORIGINALFILESIZE`); PhotoKit only exposes it
   through `PHAssetResource`'s undocumented `fileSize` key.
 
+## The viewer
+
+Space, a double click or Enter on a photo, a video or a PDF opens it
+(`showViewerFile` in `main.ts`).
+
+- **Photos and the first page of a PDF** come from the CLI's `thumbnails`
+  (`preview`), signed links straight from the service into an `<img>`.
+- **A video** streams from its signed link (`media videos`: `video_links`).
+  That read lists the whole account, so it is kept 90 s (`read_kept`) and the
+  length of each video (`video_durations`, for the grid's badges) is taken from
+  the same one; a link that stopped opening asks again (`fresh`).
+- **A whole PDF** (`viewer_pdf` in `viewer.rs`): once the viewer has stayed 0.4 s
+  on it, the backend has the CLI download it to `<cache>/viewer/`, reads it,
+  deletes the file and gives the page its bytes (a raw IPC response, not
+  JSON). The page makes a `Blob` and puts its URL in an `<iframe>`; the
+  CSP's `frame-src blob:` lets that frame show a document the page itself
+  made, and nothing from the network. The last two PDFs read are kept while the
+  viewer is open (← → back and forth doesn't download again) and released when
+  it closes. The first page stays on show until the PDF is there; if the PDF
+  can't be read, it stays, and the note says why. The `.pdf` name isn't
+  trusted: what doesn't start with `%PDF-` is refused.
+- **Lengths of videos** are asked for with `media videos` only when the grid
+  has a video the page hasn't been told of; they are kept in memory and in
+  `video-durations.json` (per account: service and phone), so Cámara shows its
+  badges at once from the second time, also after a restart. Logging out,
+  another account or «Vaciar caché» forget them. A clip of less than a second
+  says «0:01», not «0:00» (`formatClipTime`).
+
 ## The folder limit
 
 O2 allows about **10,000 folders per account** besides the root. Past that,
@@ -735,10 +763,14 @@ default ([features](features.md#uploading)).
   ([the folder limit](#the-folder-limit)).
 - Changes made outside the app (phone, web) show up after the reload button, or
   after 5 minutes.
-- A stale saved listing is shown with a «Pulsa Recargar» notice instead of
-  refreshing automatically. Two large listing responses in quick succession can
-  lose the second one in WKWebView, so the refresh is left to an explicit user
-  action.
+- A stale saved listing (older than 5 minutes, or made stale by an upload, a
+  move, a copy or a rename) is shown at once and asked for again in the
+  background once it has stayed on show for 1.5 s (`src/saved-listing.ts`).
+  Two large listing responses in quick succession can lose the second one in
+  WKWebView, hence the wait, and a folder left before it is never asked for.
+  Only the view on show is refreshed, and one that failed isn't asked for again
+  on its own for a minute: it keeps the rows it had, with the «Mostrando el
+  último listado guardado» notice and the reason. «Recargar» always asks.
 - O2 is eventually consistent on writes: new files can take ~10–60 s to appear
   in a listing.
 - Overwriting a file uploaded moments earlier can take up to 2 minutes per
@@ -763,8 +795,15 @@ default ([features](features.md#uploading)).
 - Downloading a folder again downloads the parts of files the app once uploaded
   in `.o2part` parts again: after each run they are joined and removed, so the
   CLI doesn't find them. Everything else already there is skipped.
-- «Enlaces compartidos» lists folder links only, and the viewer shows a video's
-  still and a PDF's first page, not the whole thing.
+- «Enlaces compartidos» lists folder links only.
+- The viewer reads a PDF whole with the web view's own PDF reader, not one of
+  the app's: macOS's WKWebView (PDFKit) and Windows's WebView2 (Edge) have one;
+  Linux's WebKitGTK doesn't (`navigator.pdfViewerEnabled` is false), so there
+  the viewer keeps the first page and tells the user to download it. A PDF over
+  64 MB is left to «Descargar». The reader is the system's: its toolbar, search
+  and zoom are what that system gives, and with the focus inside it ← → and Esc
+  go to the reader, not to the viewer (Cerrar still closes it).
+  See [the viewer](#the-viewer).
 - Syncing the upload library between two physical computers hasn't been tested
   end to end yet.
 - **Unsigned builds.** The macOS build is not notarised: release builds use the

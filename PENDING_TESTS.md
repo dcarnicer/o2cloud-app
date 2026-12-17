@@ -2163,6 +2163,38 @@ el error del CLI en inglés («Not found: there is no folder with the ID …»).
       «Actualizar y reiniciar»: vuelve a abrirse una sola Cúmulo, la nueva, con la
       sesión; anotar si macOS pide la contraseña del llavero por el CLI nuevo.
 
+### 42. Listados al día solos, PDF entero y duraciones de vídeo — rama `feat/listados-visor`
+
+Hecho (harness, tests y un WKWebView de verdad de macOS, sin la cuenta ni la app):
+
+- [x] Un listado guardado (más viejo que 5 min, o marcado así por una subida, un
+      movimiento, una copia o un renombrado) se pide solo de nuevo a los 1,5 s de
+      estar a la vista, solo el de la vista abierta, sin aviso mientras tanto; si
+      falla, queda «Mostrando el último listado guardado: no se ha podido
+      actualizar…» con el motivo, y no se vuelve a pedir solo hasta pasado un minuto
+      (escenario `listado-guardado-se-renueva`, `tests/web/saved-listing.test.ts`).
+- [x] Un PDF en un `<iframe>` con una URL `blob:` lo enseña un WKWebView de macOS
+      (probado aparte, fuera de la app, con un PDF de tres páginas): vale el enfoque.
+
+Falta, en la app de verdad:
+
+- [ ] **macOS:** abrir un PDF de una carpeta (Espacio): primero su primera página,
+      luego el PDF entero con el lector del sistema; ← → y volver a uno ya leído no lo
+      baja otra vez; cerrar el visor no deja nada en `~/Library/Caches/es.dabi.o2cloud/o2cloud/viewer/`.
+      Uno de más de 64 MB dice que se descargue. Comprobar que la CSP
+      (`frame-src blob:`) deja verlo en la app empaquetada (no solo en `tauri dev`).
+- [ ] **Windows:** lo mismo con el lector de WebView2 (Edge).
+- [ ] **Linux:** WebKitGTK no trae lector de PDF: debe quedarse la primera página y
+      decir que se descargue (`navigator.pdfViewerEnabled` false).
+- [ ] **Vídeo de un segundo:** abrirlo en el visor y reproducirlo; la nota dice
+      «(dura 0:01)». Lo que marcan los controles del reproductor del sistema (el
+      «00:00/00:00» que se vio) lo calcula el webview: anotar en qué sistema sale y si
+      el vídeo se recoge bien (duración en el `moov`, al final del archivo).
+- [ ] **Cámara › Meses:** la primera vez tarda lo que `media videos` en la cuenta;
+      cerrar y abrir la app: las duraciones salen al momento (`video-durations.json`
+      en la carpeta de caché), y subir un vídeo nuevo hace una sola petición más.
+      Cerrar sesión borra ese archivo.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

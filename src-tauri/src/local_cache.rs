@@ -1,7 +1,9 @@
 //! What the app keeps on disk in its cache folder (`transfer::app_cache_dir`),
 //! how much it takes, and how none of it grows without bound (from PR #4):
 //!
-//! - `listings.json`: the last folder listings, within `cache.rs`'s limits.
+//! - `listings.json`: the last folder listings, within `cache.rs`'s limits;
+//!   `video-durations.json`, the length of each video (`viewer.rs`).
+//! - `viewer/`: a PDF on its way to the viewer, gone as soon as it is read.
 //! - `transfers/<job>`: the parts of an upload or a download, gone when it
 //!   ends; left behind when the app closed halfway, for the job to go on
 //!   from them.
@@ -33,7 +35,8 @@ use crate::transfer;
 /// Bytes on disk, by what they are (Ajustes › Caché).
 #[derive(Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct CacheUsage {
-    /// Folder listings, to show them at once (`listings.json`).
+    /// Folder listings, to show them at once (`listings.json`), and the
+    /// length of each video (`video-durations.json`).
     pub listings: u64,
     /// Parts of uploads and downloads (`transfers/`).
     pub transfers: u64,
@@ -155,6 +158,8 @@ fn prune_cache<G>(
     freed += prune_each(&root.join("zips"), |name: &str| {
         zip_names(&jobs()).contains(name)
     });
+    // A PDF the viewer was reading when the app closed.
+    freed += prune(&root.join("viewer"), || |_: &str| false);
     if let Some(_idle) = library_idle() {
         for folder in ["manifests", "library"] {
             freed += prune(&root.join(folder), || |_: &str| false);
@@ -177,7 +182,7 @@ fn usage_of(root: &Path, jobs: &[Job], webview: u64) -> CacheUsage {
         + in_use("photos", &jobs_names)
         + in_use("zips", &zip_names(jobs));
     CacheUsage {
-        listings: dir_size(&root.join("listings.json")),
+        listings: dir_size(&root.join("listings.json")) + dir_size(&root.join("video-durations.json")),
         transfers: dir_size(&root.join("transfers")),
         photos: dir_size(&root.join("photos")),
         zips: dir_size(&root.join("zips")),

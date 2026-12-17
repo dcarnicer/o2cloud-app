@@ -1370,6 +1370,47 @@ mod tests {
         assert!(cache.get("id:2", Service::O2).is_some());
     }
 
+    /// After an upload, a move, a copy or a rename every listing kept is
+    /// stale, and the window asks again for the one it shows (and only
+    /// that one): its fresh listing replaces the saved one, and the others
+    /// stay stale until they are shown. Asking again is a listing afresh
+    /// (`keep` with what `changes` said when it was asked for), not one
+    /// asked for before the change that comes back after it.
+    #[test]
+    fn a_listing_asked_for_again_is_fresh_and_the_others_stay_stale() {
+        let cache = ListingCache::default();
+        cache.put_folder(1, with("/Casa", vec![], vec![file(10, "/Casa/a.pdf")]), Service::O2);
+        cache.put_folder(2, with("/Coche", vec![], vec![file(20, "/Coche/b.pdf")]), Service::O2);
+        let stale = |key: &str| cache.get(key, Service::O2).expect(key).stale;
+        assert!(!stale("id:1") && !stale("id:2"));
+
+        // A file is uploaded to «Casa»: both are saved copies now.
+        cache.mark_all_stale();
+        assert!(stale("id:1") && stale("id:2"));
+        assert_eq!(names(&cache, "id:1"), ["a.pdf"]);
+
+        // «Casa» is shown and listed again, with the new file.
+        let started = cache.changes();
+        let listed = with(
+            "/Casa",
+            vec![],
+            vec![file(10, "/Casa/a.pdf"), file(11, "/Casa/nuevo.pdf")],
+        );
+        cache.keep(Some(1), "id:1".into(), listed, Service::O2, started);
+        assert!(!stale("id:1") && !stale("path:/Casa"));
+        assert_eq!(names(&cache, "id:1"), ["a.pdf", "nuevo.pdf"]);
+        // «Coche» is still the saved one, until it is shown.
+        assert!(stale("id:2"));
+
+        // Another change while «Coche» is listed: what comes back isn't
+        // kept as fresh (it may not have the change), and «Casa» is stale.
+        let started = cache.changes();
+        cache.mark_all_stale();
+        let listed = with("/Coche", vec![], vec![file(20, "/Coche/b.pdf")]);
+        cache.keep(Some(2), "id:2".into(), listed, Service::O2, started);
+        assert!(stale("id:2") && stale("id:1"));
+    }
+
     /// Every upload, rename, move or copy marks the listings stale: one
     /// older than that stays as old, and goes after `MAX_DISK_AGE` as any.
     #[test]

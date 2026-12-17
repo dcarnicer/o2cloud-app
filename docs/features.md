@@ -58,7 +58,8 @@ design; each of those commits credits him.
   Startup asks the CLI for a fresh listing, which its own cache makes fast, so
   the window never waits on a stale saved copy. The last few listings are
   still saved on disk, for navigation and to keep the root visible after a
-  transfer; uploads mark that cache stale instead of deleting it.
+  transfer; uploads mark that cache stale instead of deleting it, and a
+  folder shown from its saved copy is listed again on its own a moment later.
 - Changes made elsewhere (the phone, the web) show up after the reload button,
   or after 5 minutes.
 - **The filter waits until you stop typing** (150 ms); emptying it shows
@@ -139,7 +140,10 @@ design; each of those commits credits him.
   only for the rows in view, a batch at a time, through the CLI's
   `thumbnails`). Space, a double click or Enter opens a large preview, with ← →
   to go through the folder's ones and a download button. A PDF shows its first
-  page. A video shows a still and ▶ (or Space) plays it (1.2), streamed from
+  page at once and then the whole PDF, read by the web view's own PDF reader
+  (up to 64 MB; macOS and Windows have one, Linux's WebKitGTK doesn't and keeps
+  the first page, saying so); a PDF the preview only passes through isn't
+  downloaded, and nothing of it stays on disk. A video shows a still and ▶ (or Space) plays it (1.2), streamed from
   its signed link (`media videos`), only of the session's service: nothing is
   saved to disk. Music pauses meanwhile and goes on when the preview closes. If
   it can't play, the app asks for a new link once, then says why and offers
