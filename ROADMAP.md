@@ -183,11 +183,20 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de dónde sacarlo). Cambia lo decidido en la 1.1.0, cuando la app no los pedía.
   Hoy solo se puede hacer en una terminal, y la app ya acepta esa sesión.
 
-- La pasada manual con VoiceOver, una vez resueltos los controles de
-  `scripts/ui-harness/a11y.mjs --strict`.
 - **Enlaces compartidos:** O2 no da la ruta ni los usos de un enlace a un
   archivo, ni cuándo se creó uno a una carpeta; si algún día los da, mostrarlos.
 - **Música:** una vista por artista, y el género.
+- **Reproductor tipo Winamp** (pedido el 17 dic 2026): una vista del reproductor
+  con estética retro tipo Winamp (al estilo de Solanix o MacAmp) para que
+  parezca el clásico, sin perder el reproductor actual. Un reproductor de sonido
+  algo más avanzado: que diga la calidad del archivo (formato, códec, bits,
+  frecuencia de muestreo y tasa de bits), y que permita tener listas de
+  reproducción propias (crear, guardar, abrir, renombrar, reordenar, añadir y
+  quitar canciones; importar/exportar M3U) además de la cola «A continuación».
+  Debe convivir con lo que ya hay (Aleatorio, Repetir, Espacio, restaurar al
+  reabrir y Last.fm si se integra). Falta decidir si las listas se guardan solo
+  en el equipo o también en O2, y si la vista retro es un modo conmutable o la
+  vista principal.
 - **Last.fm** (pedido el 12 dic 2026): registrar en Last.fm lo que suena en
   Cúmulo. Al empezar una canción, «Escuchando ahora»; el scrobble, cuando
   pasa de la mitad o de 4 minutos (solo canciones de más de 30 s), como pide
