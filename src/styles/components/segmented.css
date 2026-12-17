@@ -1,5 +1,7 @@
-/* Segmentado: una pista y la opción elegida en relieve sobre ella, como el
-   de macOS (24 px de botón, 28 en total, la altura de los demás controles). */
+/* Segmentado: una pista y la opción elegida en el acento sobre ella (24 px
+   de botón, 28 en total, la altura de los demás controles). El acento, no
+   el blanco en relieve de macOS: la elegida se distingue de la otra a ≥ 3:1
+   en los dos temas (1.4.11), no solo por el peso del texto. */
 
 .segmented {
   display: inline-flex;
@@ -22,30 +24,23 @@
   font-weight: var(--ui-font-weight-regular);
 }
 
-.segmented button:hover {
+.segmented button:not([aria-pressed="true"]):hover {
   color: var(--ui-text-primary);
 }
 
 .segmented button[aria-pressed="true"] {
-  background: var(--ui-control-bg);
-  color: var(--ui-text-primary);
+  background: var(--ui-segmented-selected-bg);
+  color: var(--ui-segmented-selected-fg);
   font-weight: var(--ui-font-weight-medium);
-  box-shadow:
-    0 0 0 0.5px var(--ui-border-strong),
-    var(--ui-shadow-control);
+  box-shadow: var(--ui-shadow-control);
 }
 
-/* With icons (Lugares: Lista and Mapa, in the toolbar): the chosen one's
-   icon in the accent (design/prototipo/README.md, 7). */
+/* With icons (Lugares: Lista and Mapa, in the toolbar). */
 .segmented-icons button {
   display: inline-grid;
   place-items: center;
   width: 32px;
   padding: 0;
-}
-
-.segmented-icons button[aria-pressed="true"] {
-  color: var(--ui-accent-text);
 }
 
 @media (forced-colors: active) {

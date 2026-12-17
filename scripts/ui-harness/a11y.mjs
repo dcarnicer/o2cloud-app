@@ -1862,11 +1862,23 @@ async function runNonText(t, dark) {
     const off = A.background($("#music-toggle [aria-pressed=false]")).color;
     out.push(pair("control segmentado: fondo de la opción elegida frente a la otra", on, off));
     seg.classList.add("hidden");
-    // Barras de progreso: pista frente al panel.
+    // Barras de progreso: pista frente al panel. Lo que marca dónde acaba la
+    // pista es su contorno si lo tiene (accesibilidad.md M4: «un borde de 1 px
+    // en las pistas»), o si no su fondo; el relleno se mide frente al interior.
     const track = document.createElement("div");
     track.className = "progress";
+    const fill = document.createElement("div");
+    fill.className = "progress-fill";
+    track.appendChild(fill);
     $("#activity-body").appendChild(track);
-    out.push(pair("pista de una barra de progreso frente al panel", A.background(track).color, A.parse(getComputedStyle($("#activity")).backgroundColor)));
+    const trackStyle = getComputedStyle(track);
+    const panel = A.parse(getComputedStyle($("#activity")).backgroundColor);
+    const edge =
+      parseFloat(trackStyle.borderTopWidth) >= 1 && trackStyle.borderTopStyle !== "none"
+        ? A.over(A.parse(trackStyle.borderTopColor), A.background(track.parentElement).color)
+        : A.background(track).color;
+    out.push(pair("pista de una barra de progreso frente al panel", edge, panel));
+    out.push(pair("relleno de una barra de progreso frente a su pista", A.background(fill).color, A.background(track).color));
     track.remove();
     out.push(pair("relleno de la cuota frente a su pista", A.parse(getComputedStyle($("#quota-fill")).backgroundColor), A.background($(".quota-bar")).color));
     out.push(pair("separador de la ruta «›» (texto)", A.foreground($(".crumb-sep") ?? $(".crumb")), A.background($(".crumb")).color, 4.5));

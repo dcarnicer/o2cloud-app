@@ -88,12 +88,10 @@
 }
 
 .login-service-options input:checked + span {
-  background: var(--ui-control-bg);
-  color: var(--ui-text-primary);
+  background: var(--ui-segmented-selected-bg);
+  color: var(--ui-segmented-selected-fg);
   font-weight: var(--ui-font-weight-medium);
-  box-shadow:
-    0 0 0 0.5px var(--ui-border-strong),
-    var(--ui-shadow-control);
+  box-shadow: var(--ui-shadow-control);
 }
 
 .login-service-options input:focus-visible + span {
@@ -105,6 +103,11 @@
   color: var(--ui-text-secondary);
   font-size: var(--ui-font-size-sm);
   font-weight: var(--ui-font-weight-regular);
+}
+
+/* On the accent, white as its name (the grey doesn't reach 4.5:1 there). */
+.login-service-options input:checked + span .login-service-note {
+  color: inherit;
 }
 
 @media (forced-colors: active) {

@@ -231,10 +231,13 @@
   margin-left: auto;
 }
 
+/* As Actividad's bars (components/progress.css): an outline ≥ 3:1 against
+   the sidebar, the fill inside, 4 px. */
 .quota-bar {
   display: block;
-  height: 4px;
+  height: 6px;
   overflow: hidden;
+  border: 1px solid var(--ui-progress-track-border);
   border-radius: var(--ui-radius-full);
   background: var(--ui-progress-track);
 }
