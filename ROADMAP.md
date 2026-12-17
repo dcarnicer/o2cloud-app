@@ -32,6 +32,15 @@
 - **Fotos (macOS):** la primera página de «Fotos y vídeos» cuenta la fototeca
   con `PHFetchResult.count`, filtra con predicados de `PHFetchOptions` y solo
   lee la página pedida; queda probar con una fototeca real de ~52.000 elementos.
+- **Last.fm:** «Escuchando ahora» y scrobble (solo canciones de más de 30 s, al
+  pasar de la mitad o de 4 minutos), cola offline persistente y envío en
+  segundo plano; cuenta se conecta y desconecta en Ajustes con la autorización
+  web de Last.fm y la clave de sesión se guarda en el llavero del sistema
+  (macOS, Windows y Linux con `secret-tool`). La clave de API se configura al
+  compilar (`LASTFM_API_KEY`/`LASTFM_API_SECRET`) o al ejecutar
+  (`CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET`); falta decidir si la app
+  lleva una. Queda probarlo con una cuenta real y, como extras, «Me gusta» y la
+  carátula de Last.fm para álbumes sin portada.
 - **Biblioteca de subidas:** al compactar se borran también de la papelera de O2
   las instantáneas viejas de este dispositivo (y las que ya quedaran de
   compactaciones anteriores), en lotes, sin tocar nada ajeno y sin romper la
@@ -204,15 +213,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   reabrir y Last.fm si se integra). Falta decidir si las listas se guardan solo
   en el equipo o también en O2, y si la vista retro es un modo conmutable o la
   vista principal.
-- **Last.fm** (pedido el 12 dic 2026): registrar en Last.fm lo que suena en
-  Cúmulo. Al empezar una canción, «Escuchando ahora»; el scrobble, cuando
-  pasa de la mitad o de 4 minutos (solo canciones de más de 30 s), como pide
-  Last.fm. La cuenta se conecta y desconecta en Ajustes con la autorización
-  web de Last.fm: la app guarda la clave de sesión en el llavero, nunca la
-  contraseña. Los scrobbles sin red esperan en una cola y salen al volver.
-  Quizá también «Me gusta», y la carátula de Last.fm para los álbumes sin
-  portada. Falta decidir la clave de API: una app de código abierto la lleva
-  dentro, como otros reproductores de escritorio.
 
 ## Aparcado
 
