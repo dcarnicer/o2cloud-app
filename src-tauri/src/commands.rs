@@ -1334,7 +1334,43 @@ async fn upload_own_snapshot(
         }
     }
 
-    let mut library = state.library.write().unwrap();
+    let saved = {
+        let mut library = state.library.write().unwrap();
+        record_uploaded_snapshot(
+            &mut library,
+            folder_id,
+            name,
+            reported_id,
+            size,
+            &old,
+            waiting,
+            compact,
+        );
+        library.save()
+    };
+    if compact {
+        // The old snapshots are already in O2's trash (`rm` above), and the
+        // new snapshot and the local book are saved: delete them for good,
+        // best-effort. Anything left there waits for the next compaction.
+        purge_own_trashed_snapshots(app, cli_path, &device_id, reported_id).await;
+    }
+    saved
+}
+
+/// Record in `library` a snapshot that just went up: remember it, forget the
+/// own snapshots it replaces (when compacting) and mark what waited as
+/// published.
+#[allow(clippy::too_many_arguments)]
+fn record_uploaded_snapshot(
+    library: &mut UploadLibrary,
+    folder_id: u64,
+    name: String,
+    reported_id: Option<u64>,
+    size: u64,
+    old: &[(u64, String)],
+    waiting: usize,
+    compact: bool,
+) {
     library.set_folder_id(folder_id);
     library.remember_snapshot(
         name,
@@ -1344,10 +1380,9 @@ async fn upload_own_snapshot(
         },
     );
     for (_, old_name) in old {
-        library.forget_snapshot(&old_name);
+        library.forget_snapshot(old_name);
     }
     library.mark_snapshot_done(waiting, compact);
-    library.save()
 }
 
 /// Record `uploads` in the library of `service` (the account the files
@@ -1706,8 +1741,15 @@ pub async fn library_forget(
         for_library_service(&state, async {
             ensure_session(&app, &cli_path).await?;
             let remote = library::list_snapshots(&app, &cli_path, folder_id).await?;
-            for file in library::own_snapshot_files(&remote, &device_id) {
+            let own = library::own_snapshot_files(&remote, &device_id);
+            let had_own = !own.is_empty();
+            for file in own {
                 library::delete_snapshot(&app, &cli_path, file.id).await?;
+            }
+            if had_own {
+                // They went to the trash above: delete them for good too,
+                // best-effort, as compaction does.
+                purge_own_trashed_snapshots(&app, &cli_path, &device_id, None).await;
             }
             Ok(())
         })
@@ -8089,6 +8131,15 @@ struct TrashActionSummary {
     warnings: Vec<String>,
 }
 
+/// What is in O2's trash right now (`trash --json`), as the trash view and
+/// the snapshot purge read it.
+async fn fetch_trash_listing(app: &AppHandle, cli_path: &Path) -> Result<TrashListing, String> {
+    let args = vec!["trash".to_string(), "--json".to_string()];
+    Ok(trash_listing(
+        cli::run_envelope_ok(app, cli_path, &args).await?,
+    ))
+}
+
 /// What is in O2's trash.
 #[tauri::command]
 pub async fn trash_list(
@@ -8097,10 +8148,7 @@ pub async fn trash_list(
 ) -> Result<TrashListing, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    let args = vec!["trash".to_string(), "--json".to_string()];
-    Ok(trash_listing(
-        cli::run_envelope_ok(&app, &cli_path, &args).await?,
-    ))
+    fetch_trash_listing(&app, &cli_path).await
 }
 
 /// Bring items back where they were (a folder with all it had; O2 renames
@@ -8248,6 +8296,79 @@ fn trash_outcome(run: Envelope<Item, TrashActionSummary>) -> Result<TrashOutcome
         }
     }
     Ok(outcome)
+}
+
+/// The most own snapshots one compaction deletes for good from the trash:
+/// enough to clear what old compactions left, without one clean-up running
+/// away; the next compaction carries on with the rest.
+const SNAPSHOT_TRASH_PURGE_LIMIT: usize = 1000;
+
+/// The own snapshots in a trash listing that can be deleted for good: files
+/// only, named exactly as this device names its snapshots
+/// (`is_own_snapshot_name`), and never `keep` (the snapshot just uploaded).
+/// Anything else in the trash — a folder, a file of another name, another
+/// device's snapshot — is left alone.
+fn own_snapshot_trash_refs(
+    items: &[TrashItem],
+    device_id: &str,
+    keep: Option<u64>,
+    limit: usize,
+) -> Vec<TrashRef> {
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .filter(|item| item.kind == "file")
+        .filter(|item| Some(item.id) != keep)
+        .filter(|item| library::is_own_snapshot_name(&item.name, device_id))
+        .filter(|item| seen.insert(item.id))
+        .take(limit)
+        .map(|item| TrashRef {
+            id: item.id,
+            kind: "file".into(),
+        })
+        .collect()
+}
+
+/// Delete for good the own snapshots in `items` (a trash listing), in runs
+/// of `trash rm file:<id>… -y --json` (`trash_runs`: `RM_BATCH` at a time):
+/// `run` runs one and reads it (`trash_run`). Nothing of another kind or
+/// name is ever named.
+async fn purge_trashed_snapshots<R, F>(
+    items: &[TrashItem],
+    device_id: &str,
+    keep: Option<u64>,
+    run: R,
+) -> Result<TrashOutcome, String>
+where
+    R: Fn(Vec<String>) -> F,
+    F: std::future::Future<Output = Result<TrashOutcome, String>>,
+{
+    let refs = own_snapshot_trash_refs(items, device_id, keep, SNAPSHOT_TRASH_PURGE_LIMIT);
+    if refs.is_empty() {
+        return Ok(TrashOutcome::default());
+    }
+    let runs = trash_runs("rm", &["-y", "--json"], &refs)?;
+    trash_in_runs(&refs, runs, run).await
+}
+
+/// Delete for good this device's old snapshots from O2's trash: those the
+/// compaction just took there and any left by earlier ones. Best-effort: an
+/// error listing or deleting leaves no trace, so compaction never fails nor
+/// loses its book for what is still in the trash; the next compaction tries
+/// again.
+async fn purge_own_trashed_snapshots(
+    app: &AppHandle,
+    cli_path: &Path,
+    device_id: &str,
+    keep: Option<u64>,
+) {
+    let Ok(listing) = fetch_trash_listing(app, cli_path).await else {
+        return;
+    };
+    let _ = purge_trashed_snapshots(&listing.items, device_id, keep, |args| {
+        trash_run(app, cli_path, args)
+    })
+    .await;
 }
 
 /// What emptying the trash did (`trash empty --json`), as the front reads
@@ -9931,6 +10052,219 @@ mod tests {
         let none = trash_in_runs(&refs, runs, run(1)).await;
         assert_eq!(none.unwrap_err(), SESSION_EXPIRED);
         assert_eq!(ran.get(), 1);
+    }
+
+    fn snapshot_file_name(device: &str, stamp: u64, random: &str) -> String {
+        format!("library-{device}-{stamp}-{random}.json")
+    }
+
+    fn trash_item(kind: &str, id: u64, name: &str) -> TrashItem {
+        TrashItem {
+            id,
+            kind: kind.into(),
+            name: name.into(),
+            mediatype: (kind == "file").then(|| "file".into()),
+            size: (kind == "file").then_some(100),
+            deleted: Some("2026-12-01T09:00:00Z".into()),
+            expires: Some("2026-12-31T09:00:00Z".into()),
+        }
+    }
+
+    #[test]
+    fn only_this_devices_snapshot_files_in_the_trash_are_chosen() {
+        let device = "device-a";
+        let own = snapshot_file_name(device, 1_700_000_000_000, "a1b2c3d4");
+        let own_later = snapshot_file_name(device, 1_700_000_000_001, "b2c3d4e5");
+        // Start from the CLI fixture's trash (folder 301, files 302 and
+        // 303) and add snapshots and look-alikes.
+        let fixture = cli2_fixture("trash-list.json");
+        let mut items =
+            trash_listing(crate::cli_schema::parse_envelope(&fixture).unwrap()).items;
+        items.extend([
+            trash_item("file", 401, &own),
+            // Another device, an ID that starts like this device's, a folder
+            // with a snapshot name, a user file, a bad random suffix.
+            trash_item(
+                "file",
+                402,
+                &snapshot_file_name("device-b", 1_700_000_000_002, "c3d4e5f6"),
+            ),
+            trash_item(
+                "file",
+                403,
+                &snapshot_file_name("device-a-extra", 1_700_000_000_003, "d4e5f6a7"),
+            ),
+            trash_item("folder", 404, &own_later),
+            trash_item("file", 405, "library-notes.json"),
+            trash_item(
+                "file",
+                406,
+                &snapshot_file_name(device, 1_700_000_000_005, "xyz12345"),
+            ),
+            // A folder and a file can share an ID: only the file whose own
+            // name matches is chosen, never the folder's name.
+            trash_item(
+                "folder",
+                410,
+                &snapshot_file_name(device, 1_700_000_000_006, "f6a7b8c9"),
+            ),
+            trash_item("file", 410, "a.jpg"),
+            trash_item(
+                "file",
+                411,
+                &snapshot_file_name(device, 1_700_000_000_007, "a7b8c9d0"),
+            ),
+        ]);
+        let refs = own_snapshot_trash_refs(&items, device, None, 100);
+        assert_eq!(
+            refs.iter()
+                .map(|item| (item.id, item.kind.as_str()))
+                .collect::<Vec<_>>(),
+            [(401, "file"), (411, "file")]
+        );
+        // The snapshot just uploaded is never selected, even if a listing
+        // somehow has it; and the limit caps what one clean-up takes.
+        let refs = own_snapshot_trash_refs(&items, device, Some(401), 100);
+        assert_eq!(refs.iter().map(|item| item.id).collect::<Vec<_>>(), [411]);
+        let refs = own_snapshot_trash_refs(&items, device, None, 1);
+        assert_eq!(refs.iter().map(|item| item.id).collect::<Vec<_>>(), [401]);
+    }
+
+    #[tokio::test]
+    async fn compaction_purges_own_snapshots_from_the_trash_in_typed_batches() {
+        let device = "device-a";
+        let mut items = vec![
+            // Look-alikes that must be left alone, even if the ID is a
+            // folder or another device's.
+            trash_item(
+                "folder",
+                301,
+                &snapshot_file_name(device, 1_700_000_000_999, "deadbeef"),
+            ),
+            trash_item("file", 302, "borrar.jpg"),
+            trash_item(
+                "file",
+                303,
+                &snapshot_file_name("device-b", 1_700_000_000_998, "deadbeef"),
+            ),
+        ];
+        for i in 0..450u64 {
+            items.push(trash_item(
+                "file",
+                1000 + i,
+                &snapshot_file_name(device, 1_700_000_000_000 + i, &format!("{i:08x}")),
+            ));
+        }
+        let runs = Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+        let seen = runs.clone();
+        let run = move |args: Vec<String>| {
+            seen.lock().unwrap().push(args.clone());
+            let done = args
+                .iter()
+                .filter_map(|arg| arg.strip_prefix("file:"))
+                .map(|id| TrashDone {
+                    id: id.parse().ok(),
+                    kind: "file".into(),
+                    name: String::new(),
+                })
+                .collect();
+            async move {
+                Ok(TrashOutcome {
+                    done,
+                    ..TrashOutcome::default()
+                })
+            }
+        };
+        let outcome = purge_trashed_snapshots(&items, device, None, run)
+            .await
+            .unwrap();
+        assert_eq!((outcome.done.len(), outcome.failed.len()), (450, 0));
+        let runs = runs.lock().unwrap();
+        // `RM_BATCH` (200) per run, all typed as files and never a foreign
+        // or folder ID from the trash.
+        assert_eq!(
+            runs.iter().map(Vec::len).collect::<Vec<_>>(),
+            [204, 204, 54]
+        );
+        for args in runs.iter() {
+            assert_eq!(&args[..2], ["trash", "rm"]);
+            assert_eq!(&args[args.len() - 2..], ["-y", "--json"]);
+            assert!(
+                args[2..args.len() - 2].iter().all(|arg| {
+                    arg.strip_prefix("file:")
+                        .and_then(|id| id.parse::<u64>().ok())
+                        .is_some_and(|id| (1000..1450).contains(&id))
+                }),
+                "{args:?}"
+            );
+        }
+        assert_eq!(runs[0][2], "file:1000");
+        assert_eq!(runs[2][51], "file:1449");
+    }
+
+    #[tokio::test]
+    async fn a_failed_purge_is_reported_and_does_not_touch_foreign_items() {
+        let device = "device-a";
+        let own = snapshot_file_name(device, 1_700_000_000_000, "a1b2c3d4");
+        let items = [
+            trash_item("folder", 301, "Viejo"),
+            trash_item("file", 302, "borrar.jpg"),
+            trash_item("file", 401, &own),
+        ];
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+        let seen_run = seen.clone();
+        let run = move |args: Vec<String>| {
+            seen_run.lock().unwrap().push(args);
+            async { Err(SESSION_EXPIRED.to_string()) }
+        };
+        let error = purge_trashed_snapshots(&items, device, None, run)
+            .await
+            .unwrap_err();
+        assert_eq!(error, SESSION_EXPIRED);
+        let runs = seen.lock().unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0], ["trash", "rm", "file:401", "-y", "--json"]);
+        drop(runs);
+
+        // A partial deletion is returned item by item (exit 6), not as a
+        // whole error; the failed snapshot stays for the next clean-up.
+        let items = [
+            trash_item("file", 401, &own),
+            trash_item(
+                "file",
+                402,
+                &snapshot_file_name(device, 1_700_000_000_001, "b2c3d4e5"),
+            ),
+            trash_item("file", 302, "borrar.jpg"),
+        ];
+        let raw = r#"{"schema":2,"command":"trash rm","run":"r","items":[{"kind":"file","ids":[401],"name":"library-device-a-1700000000000-a1b2c3d4.json","action":"purged"},{"kind":"file","ids":[402],"name":"library-device-a-1700000000001-b2c3d4e5.json","action":"failed","error":{"code":"server_error","message":"API error: Delete for good failed (status 500 Internal Server Error)","retryable":true,"status":500}}],"summary":{"purged":1,"failed":1,"verified":true},"error":{"code":"partial_failure","message":"1 of 2 could not be deleted for good","exit_code":6}}"#;
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+        let seen_run = seen.clone();
+        let run = move |args: Vec<String>| {
+            seen_run.lock().unwrap().push(args);
+            let outcome =
+                trash_outcome(crate::cli_schema::parse_envelope(raw).unwrap()).unwrap();
+            async move { Ok(outcome) }
+        };
+        let outcome = purge_trashed_snapshots(&items, device, None, run)
+            .await
+            .unwrap();
+        assert_eq!((outcome.done.len(), outcome.failed.len()), (1, 1));
+        assert_eq!(
+            outcome.failed[0].name,
+            "library-device-a-1700000000001-b2c3d4e5.json"
+        );
+        assert_eq!(
+            seen.lock().unwrap()[0],
+            [
+                "trash",
+                "rm",
+                "file:401",
+                "file:402",
+                "-y",
+                "--json"
+            ]
+        );
     }
 
     /// The trash with the real CLI and account: `O2CLOUD_LIVE_CLI=… cargo
@@ -12412,6 +12746,41 @@ mod tests {
         merge_synced(&mut library, Vec::new(), &remote(&["library-b-bb.json"]), 9, true);
         let kept: Vec<&String> = library.snapshots().keys().collect();
         assert_eq!(kept, ["library-b-bb.json"]);
+    }
+
+    #[test]
+    fn compaction_records_the_new_snapshot_and_forgets_the_old_ones() {
+        let file =
+            std::env::temp_dir().join(format!("o2cloud-compact-{}.json", uuid::Uuid::new_v4()));
+        let mut library = UploadLibrary::load_from(file.clone(), Service::O2);
+        let old = [
+            (101, "library-device-a-1-a1b2c3d4.json".to_string()),
+            (102, "library-device-a-2-b2c3d4e5.json".to_string()),
+        ];
+        for (id, name) in &old {
+            library.remember_snapshot(
+                name.clone(),
+                library::SnapshotState { id: *id, size: 10 },
+            );
+        }
+        let new_name = "library-device-a-3-c3d4e5f6.json".to_string();
+        record_uploaded_snapshot(
+            &mut library,
+            9,
+            new_name.clone(),
+            Some(103),
+            30,
+            &old,
+            0,
+            true,
+        );
+        let snapshots = library.snapshots();
+        assert_eq!(snapshots.len(), 1);
+        let state = &snapshots[&new_name];
+        assert_eq!((state.id, state.size), (103, 30));
+        assert_eq!(library.folder_id(), Some(9));
+        assert!(!library.pending_snapshot());
+        let _ = std::fs::remove_file(file);
     }
 
     #[test]

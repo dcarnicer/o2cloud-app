@@ -959,6 +959,28 @@ pub fn own_snapshot_files<'a>(files: &'a [RemoteFile], device_id: &str) -> Vec<&
         .collect()
 }
 
+/// Whether `name` is a snapshot named by this device, with exactly the shape
+/// `upload_snapshot` gives them: `library-<device>-<timestamp>-<8 hex>.json`.
+/// Stricter than the prefix `own_snapshot_files` uses, so a foreign snapshot
+/// whose device ID starts like this one's, or any other file with a similar
+/// name, is never taken for one of this device's when clearing the trash.
+pub fn is_own_snapshot_name(name: &str, device_id: &str) -> bool {
+    let prefix = format!("{SNAPSHOT_PREFIX}{}-", safe_component(device_id.trim()));
+    let Some(rest) = name
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_suffix(".json"))
+    else {
+        return false;
+    };
+    let Some((stamp, random)) = rest.split_once('-') else {
+        return false;
+    };
+    !stamp.is_empty()
+        && stamp.bytes().all(|byte| byte.is_ascii_digit())
+        && random.len() == 8
+        && random.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 pub fn safe_component(value: &str) -> String {
     let component: String = value
         .chars()
@@ -1066,6 +1088,38 @@ mod tests {
         )
         .unwrap();
         assert!(uploaded_id(none).is_err());
+    }
+
+    #[test]
+    fn own_snapshot_names_have_exactly_the_devices_shape() {
+        assert!(is_own_snapshot_name(
+            "library-device-a-1700000000000-a1b2c3d4.json",
+            "device-a"
+        ));
+        assert!(is_own_snapshot_name(
+            "library-device-a-1-ABCDEF12.json",
+            "device-a"
+        ));
+        // Device IDs go through `safe_component`, as when uploading one.
+        assert!(is_own_snapshot_name(
+            "library-device_a-1700000000000-a1b2c3d4.json",
+            "device/a"
+        ));
+        // Another device whose ID starts with this one's, another name, a
+        // shorter random part, a non-numeric stamp or no `.json` suffix.
+        for name in [
+            "library-device-a-extra-1700000000000-a1b2c3d4.json",
+            "library-device-b-1700000000000-a1b2c3d4.json",
+            "library-device-a-1700000000000-a1b2c3d4.json.bak",
+            "library-device-a-1700000000000-short.json",
+            "library-device-a-1700000000000-a1b2c3d4",
+            "library-device-a-abc-a1b2c3d4.json",
+            "library-device-a-1700000000000-zzzzzzzz.json",
+            "library-notes.json",
+            "Viejo",
+        ] {
+            assert!(!is_own_snapshot_name(name, "device-a"), "{name}");
+        }
     }
 
     #[test]
