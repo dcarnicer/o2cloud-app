@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-12 22:58 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-17 10:55 · Chrome 158.0.8127.38 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-246 capturas.
+253 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -267,6 +267,13 @@ idéntico al de la app.
 | [112-sesion-web-caducada-sola.png](112-sesion-web-caducada-sola.png) | La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login | Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos). | El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir `status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud. |
 | [112-sesion-web-caducada-sola-cerrado.png](112-sesion-web-caducada-sola-cerrado.png) | La sesión web caduca con la app abierta y sin usar: Ajustes y la ventana lo dicen, sin el diálogo de login — Ajustes cerrado: la ventana sin sesión | Arranque con sesión → ⚙ (sección Sesión) → el backend avisa de que el `status` que manda para mantener viva la sesión web la ha encontrado caducada (`session-ended`, keep_alive.rs), sin los servicios del CLI (como si no hubiera podido leerlos). | El diálogo de login no se abre solo: lo pide lo siguiente que se haga. El escenario falla si sale, si la app vuelve a pedir `status`, si Ajustes o la ventana siguen con sesión, o si el login ya no ofrece Movistar Cloud. |
 | [113-menu-subir-inicio.png](113-menu-subir-inicio.png) | Menú «Subir» en Inicio: lo mismo que en una carpeta, todo a la raíz | Inicio → botón «Subir». Comprueba también Recientes, Música, Documentos y Cámara, y el menú del fondo de la lista. |  |
+| [114-copiar-carpeta.png](114-copiar-carpeta.png) | «Copiar a…» de una carpeta: `cp -r` en O2; en su propia carpeta se llamará «Viajes (copia)» | «O2 Cloud» → clic derecho en «Viajes» → «Copiar a…». Luego «Copiar a O2 Cloud». |  |
+| [115-buscar-con-filtros.png](115-buscar-con-filtros.png) | Búsqueda en toda la cuenta con filtros de `find`: tipo, tamaño y fechas en un diálogo | Arranque → buscar «IMG» con Intro → «Filtros…» → tipo «Fotos», tamaño mínimo «1M» → «Aplicar filtros». |  |
+| [115-buscar-con-filtros-modal.png](115-buscar-con-filtros-modal.png) | Búsqueda en toda la cuenta con filtros de `find`: tipo, tamaño y fechas en un diálogo — modal | Arranque → buscar «IMG» con Intro → «Filtros…» → tipo «Fotos», tamaño mínimo «1M» → «Aplicar filtros». |  |
+| [116-descargar-espejo.png](116-descargar-espejo.png) | Descargar una carpeta como espejo de O2: `--update --delete`, con la vista previa de `--dry-run` | «O2 Cloud» → «Viajes» → «Descargar» → «Espejo: actualizar y quitar lo que ya no está» → «Elegir carpeta…» → «Descargar». |  |
+| [116-descargar-espejo-vista-previa.png](116-descargar-espejo-vista-previa.png) | Descargar una carpeta como espejo de O2: `--update --delete`, con la vista previa de `--dry-run` — vista-previa | «O2 Cloud» → «Viajes» → «Descargar» → «Espejo: actualizar y quitar lo que ya no está» → «Elegir carpeta…» → «Descargar». |  |
+| [117-descargar-grupo.png](117-descargar-grupo.png) | Descargar todo un grupo de O2 (un momento, lugar, persona o álbum) con `download-dir --label` | «Momentos» → «Lisboa» → «Descargar todo…» → «Elegir carpeta…» → «Descargar». |  |
+| [117-descargar-grupo-vista-previa.png](117-descargar-grupo-vista-previa.png) | Descargar todo un grupo de O2 (un momento, lugar, persona o álbum) con `download-dir --label` — vista-previa | «Momentos» → «Lisboa» → «Descargar todo…» → «Elegir carpeta…» → «Descargar». |  |
 
 ## No capturado
 

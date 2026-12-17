@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-10 21:00",
+  "generated": "2026-12-17 10:55",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -187,6 +187,30 @@
     "110-mover-carpeta": {
       "title": "«Mover a…» de una carpeta: se abre en la carpeta en la que está, sin poder entrar en ella ni moverla donde ya está; el diálogo no cambia de alto al ir de una carpeta a otra",
       "scope": "#move-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "114-copiar-carpeta": {
+      "title": "«Copiar a…» de una carpeta: `cp -r` en O2; en su propia carpeta se llamará «Viajes (copia)»",
+      "scope": "#move-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "115-buscar-con-filtros": {
+      "title": "Búsqueda en toda la cuenta con filtros de `find`: tipo, tamaño y fechas en un diálogo",
+      "scope": "#search-filters-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "116-descargar-espejo": {
+      "title": "Descargar una carpeta como espejo de O2: `--update --delete`, con la vista previa de `--dry-run`",
+      "scope": "#download-modal",
+      "violations": [],
+      "incomplete": []
+    },
+    "117-descargar-grupo": {
+      "title": "Descargar todo un grupo de O2 (un momento, lugar, persona o álbum) con `download-dir --label`",
+      "scope": "#download-modal",
       "violations": [],
       "incomplete": []
     },
