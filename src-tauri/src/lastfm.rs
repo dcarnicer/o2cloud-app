@@ -51,9 +51,11 @@ const BUILTIN_API_SECRET: &str = match option_env!("LASTFM_API_SECRET") {
 };
 
 /// Last.fm only accepts scrobbles for tracks longer than this (seconds).
+#[cfg(test)]
 pub const SCROBBLE_MIN_SECONDS: f64 = 30.0;
 /// A track is scrobbled after half its duration or four minutes, whichever
 /// comes first.
+#[cfg(test)]
 pub const SCROBBLE_AFTER_SECONDS: f64 = 240.0;
 
 /// Event sent to the window when the Last.fm state changes (status payload).
@@ -121,6 +123,7 @@ pub fn credentials() -> Option<Credentials> {
 #[derive(Clone)]
 enum CredentialsSource {
     Environment,
+    #[cfg(test)]
     Fixed(Option<Credentials>),
 }
 
@@ -128,6 +131,7 @@ enum CredentialsSource {
 
 /// The seconds of playback after which Last.fm wants the scrobble, or `None`
 /// when the track is not scrobblable (30 seconds or shorter, or no duration).
+#[cfg(test)]
 pub fn scrobble_threshold(duration: Option<f64>) -> Option<f64> {
     let duration = duration?;
     if !duration.is_finite() || duration <= SCROBBLE_MIN_SECONDS {
@@ -137,6 +141,7 @@ pub fn scrobble_threshold(duration: Option<f64>) -> Option<f64> {
 }
 
 /// Whether a track has been played far enough to scrobble it.
+#[cfg(test)]
 pub fn scrobble_due(played: f64, duration: Option<f64>) -> bool {
     if !played.is_finite() || played < 0.0 {
         return false;
@@ -1160,6 +1165,7 @@ impl Lastfm {
     fn credentials(&self) -> Option<Credentials> {
         match &self.credentials {
             CredentialsSource::Environment => credentials(),
+            #[cfg(test)]
             CredentialsSource::Fixed(credentials) => credentials.clone(),
         }
     }
