@@ -2230,6 +2230,18 @@ En la app real (macOS, `tauri dev`, cuenta real; archivos y cola de prueba borra
       nombre, tipo, duración y fecha también con VO+flechas; comprobado en Cámara, en
       Iconos de O2 Cloud y en Álbumes de Música (Personas está desactivado en la cuenta).
 - [ ] Windows/Linux: mismas comprobaciones de VoiceOver y reproductor.
+- [x] Publicada el 17 dic: el `latest.json` público da la 1.4.0; borrador verificado
+      (13 archivos con sus sumas, firmas, CLI 2.7.0 universal firmado con el
+      certificado de la app y los mismos requisitos que la 1.3.0, `.deb` `cumulo` que
+      reemplaza a `o2-cloud`). El primer intento falló en los tests de Windows al
+      cargar el binario (`STATUS_ENTRYPOINT_NOT_FOUND`: `comctl32.dll` v5 sin
+      `TaskDialogIndirect`): el manifiesto Common-Controls de `tauri-build` iba solo a
+      los ejecutables. Ahora `build.rs` lo deja fuera del recurso y lo incrusta en
+      todos los destinos con `/MANIFEST:EMBED` y `/MANIFESTINPUT` (`8360d35`); se
+      borraron borrador y etiqueta y se volvió a etiquetar.
+- [ ] Con la release: actualizar desde la app (en el Mac del dueño) con «Actualizar y
+      reiniciar»: vuelve a abrirse una sola Cúmulo, la nueva, con la sesión; anotar si
+      macOS pide la contraseña del llavero.
 
 ## Cómo limpiar después de una prueba
 

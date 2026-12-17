@@ -1,6 +1,6 @@
 # Roadmap
 
-## En main, sin publicar (17 dic 2026)
+## Ahora: Cúmulo 1.4.0, publicada (17 dic 2026)
 
 - **Filtros de `find`** en la búsqueda de toda la cuenta: patrón de nombre
   (`*`/`?`), tipo, tamaño mínimo y máximo, fechas de captura y de añadido, y
@@ -56,7 +56,7 @@
   la cola, la búsqueda y la restauración funcionan con esas vistas; el buscador
   encuentra también por género.
 
-## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
+## Cúmulo 1.3.0, publicada (13 dic 2026)
 
 Sale de una revisión de toda la app; sus arreglos se probaron en la app de
 verdad en macOS y en Windows antes de publicarla ([`PENDING_TESTS.md`](PENDING_TESTS.md) §41).
