@@ -683,9 +683,13 @@ hardened runtime, in `Entitlements.plist`.
   0.2.6 they were signed ad hoc and each update lost it, and their hardened
   runtime lacked the Photos entitlement. An ad-hoc development build (`app.sh`)
   may still ask again after a rebuild.
-- The view loads pages of 300 and asks for thumbnails for the visible rows;
-  counting the library for the summary walks every asset, so the first «Fotos y
-  vídeos» page takes about 1–2 minutes with 52,000 items.
+- The view loads pages of 300 and asks for thumbnails for the visible rows.
+  Lists use `PHFetchResult.count` for the total and PhotoKit predicates for the
+  media type, favorites and date range, then only read the requested page with
+  `objectAtIndex:`. A minimum size is not a PhotoKit predicate (it comes from
+  `PHAssetResource`'s undocumented `fileSize`), so only when `min_size` is given
+  is every matching asset scanned for its size to keep the total exact; the
+  app's view always asks with `min_size` 0.
 - An iCloud download can be cancelled, and the app checks that there is room for
   the original's size plus 128 MB before downloading it.
 
