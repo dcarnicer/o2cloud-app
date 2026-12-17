@@ -414,6 +414,10 @@
           <div class="player-text">
             <p id="player-title" class="player-title" aria-live="polite"></p>
             <p id="player-subtitle" class="player-subtitle"></p>
+            <p id="player-quality" class="player-quality"></p>
+          </div>
+          <div class="player-retro-viz" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
           </div>
         </div>
         <div class="player-center">
@@ -432,6 +436,8 @@
         </div>
         <div class="player-end">
           <button id="player-queue-btn" class="icon-btn player-queue-btn" type="button" aria-label="A continuación" aria-expanded="false" aria-controls="player-queue" title="A continuación" data-icon="list-music"></button>
+          <button id="player-playlists-btn" class="icon-btn" type="button" aria-label="Listas de reproducción" aria-haspopup="dialog" aria-controls="playlists-modal" title="Listas de reproducción" data-icon="list-plus"></button>
+          <button id="player-retro-btn" class="icon-btn player-retro-btn" type="button" aria-label="Vista retro" aria-pressed="false" title="Vista retro (Winamp)" data-icon="disc-3"></button>
           <button id="player-mute" class="icon-btn" type="button" aria-label="Silenciar" aria-pressed="false" title="Silenciar" data-icon="volume-2"></button>
           <input id="player-volume" class="player-volume" type="range" min="0" max="100" step="5" value="100" aria-label="Volumen" aria-valuetext="100 %" title="Volumen" />
           <button id="player-close" class="icon-btn" type="button" aria-label="Cerrar el reproductor" title="Cerrar: para la música y vacía «A continuación»" data-icon="x"></button>
@@ -1143,6 +1149,90 @@
         <div class="modal-actions">
           <button id="upload-conflict-overwrite" class="secondary-btn">Sobrescribir todos</button>
           <button id="upload-conflict-continue" class="primary-btn">Ignorar todos</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Listas de reproducción propias: locales al equipo, una por cuenta. -->
+    <div id="playlists-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="playlists-title">
+      <div class="modal-card wide playlists-card">
+        <div class="modal-head">
+          <h2 id="playlists-title" tabindex="-1" data-initial-focus>Listas de reproducción</h2>
+          <button id="playlists-close" class="icon-btn" type="button" aria-label="Cerrar las listas de reproducción" title="Cerrar (Esc)" data-icon="x"></button>
+        </div>
+        <p class="muted playlists-note">Se guardan en este equipo, para esta cuenta. Exporta a M3U para llevarlas a otro sitio.</p>
+        <div class="playlists-layout">
+          <section class="playlists-side" aria-labelledby="playlists-mine-title">
+            <h3 id="playlists-mine-title" class="playlists-subtitle">Tus listas</h3>
+            <form id="playlist-create-form" class="playlists-create">
+              <label class="sr-only" for="playlist-new-name">Nombre de la lista nueva</label>
+              <input id="playlist-new-name" class="text-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Nueva lista" aria-describedby="playlist-new-error" />
+              <button id="playlist-create-btn" class="secondary-btn" type="submit">Crear</button>
+            </form>
+            <div id="playlist-new-error" class="login-status error" role="alert"></div>
+            <div class="playlists-import-row">
+              <button id="playlist-import-btn" class="secondary-btn" type="button"><span data-icon="upload"></span>Importar M3U…</button>
+            </div>
+            <p id="playlist-list-empty" class="playlists-empty">Aún no hay listas. Crea una o importa un archivo M3U.</p>
+            <ul id="playlist-list" class="playlist-list" aria-labelledby="playlists-mine-title"></ul>
+          </section>
+          <section id="playlist-detail" class="playlists-detail" aria-labelledby="playlist-detail-title">
+            <div id="playlist-detail-empty" class="playlist-detail-empty">
+              <p>Elige una lista para abrirla, o crea una nueva.</p>
+            </div>
+            <div id="playlist-detail-body" class="playlist-detail-body hidden">
+              <div class="playlist-detail-head">
+                <h3 id="playlist-detail-title" class="playlists-subtitle"></h3>
+                <span id="playlist-detail-count" class="muted"></span>
+              </div>
+              <div class="playlist-actions">
+                <button id="playlist-play" class="primary-btn" type="button"><span data-icon="play"></span>Reproducir</button>
+                <button id="playlist-add-btn" class="secondary-btn" type="button" aria-expanded="false" aria-controls="playlist-add-panel"><span data-icon="list-plus"></span>Añadir canciones…</button>
+                <button id="playlist-rename-btn" class="secondary-btn" type="button">Renombrar…</button>
+                <button id="playlist-export-btn" class="secondary-btn" type="button"><span data-icon="download"></span>Exportar M3U…</button>
+                <button id="playlist-delete-btn" class="danger-btn" type="button">Borrar lista</button>
+              </div>
+              <form id="playlist-rename-form" class="playlist-rename hidden">
+                <label class="field-label" for="playlist-rename-name">Nombre nuevo</label>
+                <div class="playlist-rename-row">
+                  <input id="playlist-rename-name" class="text-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="playlist-rename-error" />
+                  <button id="playlist-rename-save" class="primary-btn" type="submit">Guardar</button>
+                  <button id="playlist-rename-cancel" class="secondary-btn" type="button">Cancelar</button>
+                </div>
+                <div id="playlist-rename-error" class="login-status error" role="alert"></div>
+              </form>
+              <div id="playlist-add-panel" class="playlist-add-panel hidden">
+                <label class="field-label" for="playlist-add-search">Añadir canciones de la cuenta</label>
+                <input id="playlist-add-search" class="text-input" type="search" autocomplete="off" spellcheck="false" placeholder="Filtrar por título, artista o álbum" />
+                <p id="playlist-add-status" class="muted" role="status"></p>
+                <ul id="playlist-add-list" class="playlist-add-list" aria-label="Canciones para añadir"></ul>
+              </div>
+              <p id="playlist-tracks-empty" class="playlists-empty">Esta lista está vacía. Usa «Añadir canciones…» o añade desde el menú de canciones, álbumes y artistas.</p>
+              <ol id="playlist-tracks" class="playlist-tracks" aria-label="Canciones de la lista"></ol>
+              <p id="playlist-detail-status" class="sr-only" role="status"></p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Elegir lista (o crear una) al añadir desde canciones, álbumes o artistas. -->
+    <div id="playlist-pick-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="playlist-pick-title" aria-describedby="playlist-pick-what">
+      <div class="modal-card">
+        <h2 id="playlist-pick-title" tabindex="-1" data-initial-focus>Añadir a lista de reproducción</h2>
+        <p id="playlist-pick-what" class="muted"></p>
+        <p id="playlist-pick-empty" class="playlists-empty hidden">Aún no hay listas. Escribe un nombre abajo para crear una.</p>
+        <ul id="playlist-pick-list" class="playlist-list playlist-pick-list" aria-label="Listas de reproducción"></ul>
+        <form id="playlist-pick-form" class="playlists-create playlist-pick-create">
+          <label class="field-label" for="playlist-pick-new">O crea una lista nueva</label>
+          <div class="playlist-rename-row">
+            <input id="playlist-pick-new" class="text-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="playlist-pick-error" />
+            <button id="playlist-pick-create" class="primary-btn" type="submit">Crear y añadir</button>
+          </div>
+          <div id="playlist-pick-error" class="login-status error" role="alert"></div>
+        </form>
+        <div class="modal-actions">
+          <button id="playlist-pick-cancel" type="button" class="secondary-btn">Cancelar</button>
         </div>
       </div>
     </div>

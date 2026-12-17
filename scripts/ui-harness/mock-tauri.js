@@ -69,8 +69,13 @@
       videoLengthsDelay: 0,
       shortVideos: false,
       // Lo que contesta el selector nativo de carpetas (`plugin:dialog|open`):
-      // una ruta, o null como «Cancelar».
+      // una ruta, o null como «Cancelar». `savePath`, el de guardar.
       openPath: null,
+      savePath: null,
+      // Las listas M3U: lo que devuelve `playlist_read_file`, y dónde van
+      // las que se escriben con `playlist_write_file`.
+      playlistText: null,
+      quality: null,
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -85,6 +90,7 @@
   const calls = [];
   const unknown = [];
   const dialogs = [];
+  const writtenPlaylists = [];
 
   // ---------- Imágenes sintéticas (SVG en data URL) ----------
 
@@ -1116,7 +1122,7 @@
     },
     "plugin:dialog|save": (args) => {
       dialogs.push({ save: args.options });
-      return null;
+      return C.savePath ?? null;
     },
 
     // La app
@@ -1262,6 +1268,26 @@
       return null;
     },
     music_tracks: tracks,
+    // La calidad del archivo (audio_meta.rs en la app): en el arnés, por la
+    // extensión de la canción en los datos sintéticos, o `C.quality`.
+    track_quality: ({ url }) => {
+      if (C.quality && typeof C.quality === "object") return C.quality;
+      if (C.quality === "fail") throw "No se pudo leer el archivo: HTTP 404";
+      const id = Number(/\/stream\/(\d+)\./.exec(url)?.[1] ?? 0);
+      const found = tracks().find((track) => track.id === id);
+      if (/\.m4a$/i.test(found?.name ?? "")) {
+        return { format: "MP4/M4A", codec: "AAC LC", bits: null, sample_rate: 44100, bitrate_kbps: 256, channels: 2, lossless: false };
+      }
+      return { format: "MP3", codec: "MPEG-1 Layer III", bits: null, sample_rate: 44100, bitrate_kbps: 320, channels: 2, lossless: false };
+    },
+    playlist_read_file: () => {
+      if (C.playlistText == null) throw "No se pudo leer la lista: archivo no encontrado";
+      return C.playlistText;
+    },
+    playlist_write_file: ({ path, contents }) => {
+      writtenPlaylists.push({ path, contents });
+      return path;
+    },
     // `media videos --json`: how long each video lasts (from its ID). Con `cachedOnly`,
     // lo que el backend guardaba de antes, sin preguntar al servicio.
     video_durations: async ({ cachedOnly }) => {
@@ -1548,6 +1574,7 @@
     calls,
     unknown,
     dialogs,
+    writtenPlaylists,
     thumbnailIds,
     emit,
     events: () => [...listeners.entries()].filter(([, l]) => l.length).map(([e]) => e),

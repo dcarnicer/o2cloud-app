@@ -3096,6 +3096,26 @@ pub async fn music_tracks(
     Ok(tracks_of(cli_songs(&app, &cli_path).await?))
 }
 
+/// What a song's own headers say (format, codec, bit depth, sampling rate,
+/// bitrate). The backend reads a few bytes of the signed link with HTTP
+/// ranges: the page's CSP doesn't let it fetch them itself. Only the
+/// services' own HTTPS links are read.
+#[tauri::command]
+pub async fn track_quality(
+    url: String,
+    duration: Option<f64>,
+) -> Result<crate::audio_meta::TrackQuality, String> {
+    if !service::is_cloud_url(&url) {
+        return Err("Enlace de canción no válido".into());
+    }
+    tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        crate::audio_meta::fetch_quality(&url, duration),
+    )
+    .await
+    .map_err(|_| "La lectura de la calidad tardó demasiado".to_string())?
+}
+
 fn tracks_of(songs: Vec<CliSong>) -> Vec<Track> {
     // Each song's album, made from the same songs as in the list.
     let listed = shown_songs(songs.clone());

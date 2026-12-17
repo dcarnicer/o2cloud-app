@@ -271,6 +271,9 @@ Changing the pinned version (the workflow's hashes, `MIN_VERSION`):
 src/                    front end (vanilla TypeScript)
   main.ts               the app's interface
   photo-grid.ts         the photo grid (Cámara, moments, places, people)
+  player.ts             the music player's decisions (shuffle, repeat, queue, restore)
+  playlists.ts          own playlists and M3U/M3U8 import/export
+  audio-quality.ts      formatting the quality read from song headers
   icons.ts              line icons
   styles/               CSS in layers and tokens (see its README.md)
 src-tauri/src/          Rust backend
@@ -285,6 +288,8 @@ src-tauri/src/          Rust backend
   zipper.rs             «Carpeta como .zip»
   cache.rs              listing cache
   camera.rs             Cámara classification
+  audio_meta.rs         reading audio quality from song headers (ranged HTTP)
+  playlists.rs          reading/writing M3U files chosen in native dialogs
   library.rs            shared SHA-256 upload library and its O2 snapshots
   photos.rs, photos.m   Photos library and export (PhotoKit, Objective-C bridge)
   app_menu.rs           the macOS menu bar, in Spanish

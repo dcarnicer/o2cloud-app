@@ -360,6 +360,25 @@ async function mapAbove(h, selector) {
 
 // ---------- Escenarios ----------
 
+const songByTitle = (title) => FIXTURE.songs.find((song) => song.title === title);
+const songByFile = (name) => FIXTURE.songs.find((song) => song.file.name === name);
+const marDeFondo = songByTitle("Mar de fondo");
+const faro = songByTitle("Faro");
+const maqueta = songByFile("Maqueta ensayo.mp3");
+const importedM3u = [
+  "#EXTM3U",
+  `#EXTINF:${Math.round(marDeFondo.duration)},Los Ejemplos - Mar de fondo`,
+  `#CUMULO-ID:${marDeFondo.file.normal_id}`,
+  marDeFondo.path,
+  `#EXTINF:${Math.round(faro.duration)},Los Ejemplos - Faro`,
+  faro.path,
+  "#EXTINF:120,Maqueta ensayo",
+  `D:\\Musica\\Maqueta ensayo.mp3`,
+  "#EXTINF:90,No existe",
+  "/Música/No existe.mp3",
+  "",
+].join("\n");
+
 export const scenarios = [
   {
     name: "login-sin-sesion",
@@ -3906,6 +3925,191 @@ export const scenarios = [
       await h.settle();
       await h.shot();
       await h.axe();
+    },
+  },
+  {
+    name: "reproductor-retro",
+    title: "Reproductor en vista retro tipo Winamp: panel biselado, LCD verde, calidad del archivo y los mismos controles",
+    dark: true,
+    widths: [900],
+    how: "Música → «▶ Reproducir»; botón «Vista retro» del reproductor; el arnés adelanta la canción a 1:04.",
+    caveat:
+      "El audio es el WAV de silencio del arnés, quieto (velocidad 0). La calidad la devuelve el mock de `track_quality` " +
+      "(MP3 320 kbps, 44,1 kHz) como lo haría el backend al leer las cabeceras.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await startFrozen(h);
+      await closeToasts(h);
+      await h.page.click("#player-retro-btn");
+      await h.page.waitForSelector("#player.player-retro");
+      await h.settle(200);
+      const retro = await h.page.evaluate(() => ({
+        pressed: document.querySelector("#player-retro-btn").getAttribute("aria-pressed"),
+        label: document.querySelector("#player-retro-btn").getAttribute("aria-label"),
+        kept: localStorage.getItem("o2cloud.playerView"),
+        quality: document.querySelector("#player-quality").textContent,
+        qualityLabel: document.querySelector("#player-quality").getAttribute("title"),
+        title: document.querySelector("#player-title").textContent,
+        class: document.querySelector("#player").className,
+      }));
+      if (retro.pressed !== "true" || !/retro/.test(retro.label ?? "") || retro.kept !== "retro" || !/player-retro/.test(retro.class)) {
+        throw new Error(`La vista retro no se activó: ${JSON.stringify(retro)}`);
+      }
+      if (!/MP3 · MPEG-1 Layer III/.test(retro.quality) || !/44,1 kHz/.test(retro.quality) || !/sin bits/.test(retro.quality) || !/320 kbps/.test(retro.quality)) {
+        throw new Error(`La calidad no se ve en el reproductor: ${JSON.stringify(retro.quality)}`);
+      }
+      if (!/Formato: MP3/.test(retro.qualityLabel ?? "") || !/tasa de bits: 320 kbps/.test(retro.qualityLabel ?? "")) {
+        throw new Error(`La calidad no se anuncia entera: ${JSON.stringify(retro.qualityLabel)}`);
+      }
+      await h.shot();
+      await h.axe("#player");
+      // El botón vuelve al reproductor actual y lo recuerda.
+      await h.page.click("#player-retro-btn");
+      const normal = await h.page.evaluate(() => ({
+        pressed: document.querySelector("#player-retro-btn").getAttribute("aria-pressed"),
+        retro: document.querySelector("#player").classList.contains("player-retro"),
+        kept: localStorage.getItem("o2cloud.playerView"),
+      }));
+      if (normal.pressed !== "false" || normal.retro || normal.kept !== "modern") throw new Error(`No se volvió al reproductor normal: ${JSON.stringify(normal)}`);
+    },
+  },
+  {
+    name: "reproductor-calidad",
+    title: "Reproductor: calidad sin pérdida leída de las cabeceras (FLAC, 24 bits, 96 kHz y su tasa de bits)",
+    how: "Música → «▶ Reproducir» con la respuesta de `track_quality` de un FLAC de 24 bits / 96 kHz.",
+    caveat: "El audio es el WAV de silencio del arnés; la calidad es la que devuelve el mock de `track_quality`, como la del backend.",
+    config: {
+      quality: { format: "FLAC", codec: "FLAC", bits: 24, sample_rate: 96000, bitrate_kbps: 2304, channels: 2, lossless: true },
+    },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await startFrozen(h);
+      await closeToasts(h);
+      await h.settle(200);
+      const quality = await h.page.textContent("#player-quality");
+      if (quality !== "FLAC · 96 kHz · 24 bits · 2304 kbps") throw new Error(`Calidad inesperada: ${JSON.stringify(quality)}`);
+      await h.shot();
+      await h.axe("#player");
+    },
+  },
+  {
+    name: "listas-reproduccion",
+    title:
+      "Listas de reproducción propias: crear, añadir desde el menú y desde la lista, importar M3U con entradas inválidas, renombrar, reordenar, quitar, exportar y reproducir",
+    dark: true,
+    config: {
+      savePath: "/Users/usuario/Documentos/Lista viaje.m3u8",
+      openPath: "/Users/usuario/Documentos/Lista viaje.m3u8",
+      playlistText: importedM3u,
+      dialogAnswer: "Borrar lista",
+    },
+    how:
+      "Música → «▶ Reproducir»; botón «Listas de reproducción» → crear «Mis favoritas»; clic derecho en «Faro» → «Añadir a " +
+      "lista de reproducción…»; en la lista, «Añadir canciones…» → «Mar de fondo»; «Importar M3U…» → «Lista viaje» " +
+      "(se renombra, se reordena, se quita una, se exporta, se borra y se reproduce «Mis favoritas»).",
+    caveat:
+      "Los selectores nativos de abrir/guardar son del arnés (contestan las rutas de `config`); `playlist_read_file` devuelve el " +
+      "M3U de prueba con tres canciones de la cuenta y una entrada que no existe.",
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await startFrozen(h);
+      await closeToasts(h);
+      await h.page.click("#player-playlists-btn");
+      await h.page.waitForSelector("#playlists-modal:not(.hidden)");
+      await h.page.fill("#playlist-new-name", "Mis favoritas");
+      await h.page.click("#playlist-create-btn");
+      await h.page.waitForFunction(() => document.querySelectorAll("#playlist-list .playlist-pick").length === 1);
+      if ((await h.page.textContent("#playlist-detail-title")) !== "Mis favoritas") throw new Error("La lista nueva no se abrió");
+      await closeToasts(h);
+      // Cerrar y añadir «Faro» desde el menú contextual de la canción.
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#playlists-modal.hidden", { state: "attached" });
+      await contextMenu(h, "Faro");
+      await menuItem(h, "Añadir a lista de reproducción…");
+      await h.page.waitForSelector("#playlist-pick-modal:not(.hidden)");
+      await h.settle(150);
+      await h.shot("elegir");
+      await h.axe("#playlist-pick-modal");
+      await h.page.locator("#playlist-pick-list .playlist-pick", { hasText: "Mis favoritas" }).click();
+      await h.page.waitForSelector("#playlist-pick-modal.hidden", { state: "attached" });
+      await closeToasts(h);
+      // Reabrir y añadir otra desde la propia lista.
+      await h.page.click("#player-playlists-btn");
+      await h.page.waitForSelector("#playlists-modal:not(.hidden)");
+      await h.page.click("#playlist-add-btn");
+      await h.page.waitForSelector("#playlist-add-panel:not(.hidden)");
+      await h.page.fill("#playlist-add-search", "Mar de fondo");
+      await h.page.locator('#playlist-add-list button[aria-label="Añadir «Mar de fondo» a la lista"]').click();
+      await h.page.waitForFunction(() => document.querySelectorAll("#playlist-tracks .playlist-track-item").length === 2);
+      await closeToasts(h);
+      // Importar M3U: tres canciones válidas (por ID, por ruta y por nombre de archivo) y una inválida.
+      await h.page.click("#playlist-import-btn");
+      await h.page.waitForFunction(() => document.querySelector("#playlist-detail-title")?.textContent === "Lista viaje");
+      await h.page.waitForFunction(() => document.querySelectorAll("#playlist-tracks .playlist-track-item").length === 3);
+      const imported = await h.page.evaluate(() => ({
+        lists: [...document.querySelectorAll("#playlist-list .playlist-pick")].map((b) => b.textContent),
+        tracks: [...document.querySelectorAll("#playlist-tracks .playlist-track-song > span:first-child")].map((s) => s.textContent),
+        toast: [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" "),
+      }));
+      if (imported.tracks.join("|") !== "Mar de fondo|Faro|Maqueta ensayo") {
+        throw new Error(`El M3U importado no tiene las canciones esperadas: ${JSON.stringify(imported.tracks)}`);
+      }
+      if (!/1 entrada omitida/.test(imported.toast)) throw new Error(`No se avisó de la entrada inválida: ${JSON.stringify(imported.toast)}`);
+      const saved = await h.page.evaluate(() => JSON.parse(localStorage.getItem("o2cloud.playlists") ?? "null"));
+      if (saved?.playlists?.length !== 2 || saved.playlists[1].tracks.length !== 3) throw new Error("Las listas no se guardaron");
+      await closeToasts(h);
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#playlists-modal");
+      // Renombrar.
+      await h.page.click("#playlist-rename-btn");
+      await h.page.fill("#playlist-rename-name", "Viaje en coche");
+      await h.page.click("#playlist-rename-save");
+      await h.page.waitForFunction(() => document.querySelector("#playlist-detail-title")?.textContent === "Viaje en coche");
+      // Reordenar: bajar la primera; quitar la última (Maqueta ensayo).
+      const order = () =>
+        h.page.$$eval("#playlist-tracks .playlist-track-song > span:first-child", (spans) => spans.map((s) => s.textContent));
+      await h.page.click('#playlist-tracks .playlist-track-item:nth-child(1) button[data-action="down"]');
+      await h.page.waitForFunction(() => document.querySelector("#playlist-tracks .playlist-track-item .playlist-track-song > span:first-child")?.textContent === "Faro");
+      await h.page.click('#playlist-tracks .playlist-track-item:nth-child(3) button[data-action="remove"]');
+      await h.page.waitForFunction(() => document.querySelectorAll("#playlist-tracks .playlist-track-item").length === 2);
+      if ((await order()).join("|") !== "Faro|Mar de fondo") throw new Error(`Reordenar/quitar falló: ${(await order()).join("|")}`);
+      // Exportar: escribe un M3U8 con #EXTM3U, #EXTINF, el ID de O2 y la ruta.
+      await h.page.click("#playlist-export-btn");
+      await h.page.waitForFunction(() => window.__harness.writtenPlaylists.length === 1);
+      const written = await h.page.evaluate(() => window.__harness.writtenPlaylists[0]);
+      if (written.path !== "/Users/usuario/Documentos/Lista viaje.m3u8") throw new Error(`Ruta de exportación inesperada: ${written.path}`);
+      if (!/^#EXTM3U\n#EXTINF:/.test(written.contents) || !written.contents.includes(`#CUMULO-ID:${faro.file.normal_id}`) || !written.contents.includes(faro.path)) {
+        throw new Error(`M3U exportado inesperado: ${written.contents}`);
+      }
+      if (!written.contents.includes("/Música/Maqueta ensayo.mp3") && written.contents.includes("Maqueta ensayo")) {
+        throw new Error("La canción quitada sigue en el M3U exportado");
+      }
+      await closeToasts(h);
+      // Borrar la lista importada (el diálogo nativo contesta «Borrar lista»).
+      await h.page.click("#playlist-delete-btn");
+      await h.page.waitForFunction(() => document.querySelectorAll("#playlist-list .playlist-pick").length === 1);
+      const asked = await h.page.evaluate(() => JSON.stringify(window.__harness.dialogs.at(-1)?.buttons ?? null));
+      if (!/Borrar lista/.test(asked)) throw new Error(`La confirmación no tiene el botón en castellano: ${asked}`);
+      // Reproducir «Mis favoritas»: el reproductor normal la usa como lista (y «A continuación» la nombra).
+      await h.page.locator("#playlist-list .playlist-pick", { hasText: "Mis favoritas" }).click();
+      await h.page.click("#playlist-play");
+      await h.page.waitForSelector("#playlists-modal.hidden", { state: "attached" });
+      await h.page.waitForFunction(() => document.querySelector("#player-title")?.textContent === "Faro", null, { timeout: 10000 });
+      await h.page.click("#player-queue-btn");
+      await h.page.waitForSelector("#player-queue:not(.hidden)");
+      const then = await h.page.textContent("#player-queue-then");
+      if (!/la lista «Mis favoritas»/.test(then ?? "")) throw new Error(`El reproductor no nombra la lista: ${JSON.stringify(then)}`);
+      // Al cerrar sesión, las listas se borran del equipo como el resto de datos de la cuenta.
+      await h.page.click("#settings-btn");
+      await h.page.waitForSelector("#settings-modal:not(.hidden)");
+      await Promise.all([h.page.waitForEvent("load"), h.page.click("#settings-logout")]);
+      await h.ready();
+      const cleared = await h.page.evaluate(() => localStorage.getItem("o2cloud.playlists"));
+      if (cleared !== null) throw new Error(`Las listas siguen en localStorage tras cerrar sesión: ${cleared}`);
     },
   },
 ];

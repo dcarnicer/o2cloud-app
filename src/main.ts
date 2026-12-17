@@ -34,6 +34,28 @@ import {
   type SavedSource,
   type Step,
 } from "./player";
+import {
+  PLAYLISTS_STORAGE,
+  addTracksToPlaylist,
+  createPlaylist,
+  deletePlaylist,
+  movePlaylistTrack,
+  parseM3u,
+  parsePlaylistStore,
+  playlistNameError,
+  playlistNameFromPath,
+  playlistTrackFromTrack,
+  playlistTrackTitle,
+  removePlaylistTrack,
+  renamePlaylist,
+  resolveM3u,
+  serializePlaylistStore,
+  toM3u,
+  uniquePlaylistName,
+  type Playlist,
+  type PlaylistTrack,
+} from "./playlists";
+import { parseTrackQuality, qualityLabel, qualitySummary, type TrackQuality } from "./audio-quality";
 import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
@@ -6311,6 +6333,10 @@ let preloadFailedId: number | null = null;
 let playIntent = false;
 /** Last.fm: what has been sent for the song playing (`playToken`). */
 let lastfmPlay: LastfmPlayState | null = null;
+/** What each song's headers said, by service and file ID; null when it
+ * couldn't be read (not asked again in this window). */
+const qualityCache = new Map<string, TrackQuality | null>();
+let qualityRequest = 0;
 
 /** The player's settings (volume, muted, shuffle, repeat), for every account. */
 const PLAYER_PREFS_STORAGE = "o2cloud.player";
@@ -6466,9 +6492,9 @@ async function playFile(file?: LogicalFile) {
 /** Play through `found` (`source`'s songs), from the one at `index`; with
  * none, from its first, or one at random with shuffle on. «A continuación»
  * stays: it goes on after this song. */
-function startList(source: TrackSource, found: Track[], index: number | null) {
+function startList(source: TrackSource, found: Track[], index: number | null, name?: string) {
   trackSource = source;
-  trackSourceName = sourceName(source, found);
+  trackSourceName = name ?? sourceName(source, found);
   naturalTracks = found;
   tracks = playerPrefs.shuffle ? shuffled(found, index) : found;
   playListAt(playerPrefs.shuffle ? 0 : (index ?? 0));
@@ -6557,6 +6583,7 @@ function loadTrack(track: Track, { play = true, at = 0 }: { play?: boolean; at?:
   line.title = track.path ?? track.name;
   setText($("#player-subtitle"), [track.artist, track.album].filter(Boolean).join(" — "));
   $("#player-art").replaceChildren(albumCover(track.album ?? trackTitle(track), `${MUSIC_ALBUM}${track.album_key}`, track.thumbnail));
+  showTrackQuality(track);
   markPlayingRows();
   renderUpNext();
   savePlayback();
@@ -6667,6 +6694,43 @@ function lastfmInfoFor(track: Track, audioDuration?: number | null): LastfmTrack
   );
 }
 
+/** What the backend read of the song's headers, under its title: format,
+ * codec, bit depth, sampling rate and bitrate. It is asked asynchronously
+ * from the signed link; while it arrives the line says so, and if it can't
+ * be read it says that rather than guessing from the file name. */
+function showTrackQuality(track: Track | null) {
+  const line = $("#player-quality");
+  qualityRequest += 1;
+  const request = qualityRequest;
+  const showQuality = (quality: TrackQuality | null) => {
+    line.textContent = qualitySummary(quality);
+    line.title = qualityLabel(quality);
+  };
+  if (!track) {
+    line.textContent = "";
+    line.removeAttribute("title");
+    return;
+  }
+  const key = `${currentService}:${track.id}`;
+  if (qualityCache.has(key)) {
+    showQuality(qualityCache.get(key) ?? null);
+    return;
+  }
+  line.textContent = "Calidad: leyendo…";
+  line.title = "Leyendo la calidad del archivo";
+  void invoke<unknown>("track_quality", { url: track.url, duration: track.duration ?? null })
+    .then((raw) => {
+      const quality = parseTrackQuality(raw);
+      qualityCache.set(key, quality);
+      if (request === qualityRequest && currentTrack?.id === track.id) showQuality(quality);
+    })
+    .catch(() => {
+      // Not kept: the next time this song plays it asks again (the network
+      // may be back). A header we did read and couldn't understand is kept.
+      if (request === qualityRequest && currentTrack?.id === track.id) showQuality(null);
+    });
+}
+
 /** Stop and hide the player (closed, or logged out): nothing plays, «A
  * continuación» empties, and nothing is shown at the next start. */
 function stopPlayer() {
@@ -6686,6 +6750,7 @@ function stopPlayer() {
   upNext = [];
   playIntent = false;
   closeUpNext(false);
+  showTrackQuality(null);
   $("#player").classList.add("hidden");
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
   markPlayingRows();
@@ -7128,6 +7193,9 @@ function bindPlayer() {
   applyVolume();
   renderPlayerModes();
   renderUpNext();
+  applyPlayerView();
+  $("#player-playlists-btn").addEventListener("click", () => showPlaylistsModal());
+  $("#player-retro-btn").addEventListener("click", togglePlayerView);
   $("#play-music-btn").addEventListener("click", () => {
     const selected = selectedEntries().find((e): e is FileEntry => e.kind === "file");
     void playFile(selected?.file);
@@ -7290,8 +7358,739 @@ function bindPlayer() {
   }
 }
 
+// ---------- Reproductor: vista retro ----------
+
+const PLAYER_VIEW_STORAGE = "o2cloud.playerView";
+/** Modern (the default) o retro tipo Winamp. Se recuerda entre arranques. */
+let playerRetro = loadChoice(PLAYER_VIEW_STORAGE, ["modern", "retro"] as const, "modern") === "retro";
+
+function applyPlayerView() {
+  const player = $("#player");
+  player.classList.toggle("player-retro", playerRetro);
+  const button = $("#player-retro-btn");
+  button.setAttribute("aria-pressed", String(playerRetro));
+  button.setAttribute("aria-label", playerRetro ? "Vista retro, activada" : "Vista retro");
+  button.title = playerRetro
+    ? "Vista retro (Winamp): pulsa para volver al reproductor normal"
+    : "Vista retro (Winamp)";
+}
+
+/** Switch between the normal player and the retro Winamp-style skin. Both
+ * use the same audio, list, queue, shuffle, repeat, Space and Last.fm. */
+function togglePlayerView() {
+  playerRetro = !playerRetro;
+  saveChoice(PLAYER_VIEW_STORAGE, playerRetro ? "retro" : "modern");
+  applyPlayerView();
+  announce(playerRetro ? "Vista retro activada" : "Vista normal activada");
+}
+
+// ---------- Listas de reproducción propias ----------
+//
+// Se guardan en este equipo (localStorage, `src/playlists.ts`) por cuenta y
+// servicio, y se borran al cerrar sesión. Exportar e importar M3U/M3U8 es la
+// vía para llevarlas a otro equipo o cuenta; los archivos se leen y escriben
+// en el backend (`playlist_read_file` / `playlist_write_file`). Reproducir
+// una lista usa el mismo reproductor: es una lista por IDs, así que Aleatorio,
+// Repetir, Espacio, precarga, Last.fm y «A continuación» siguen igual.
+
+let playlists: Playlist[] = [];
+let playlistsLoadedFor: string | null = null;
+let selectedPlaylistId: string | null = null;
+let playlistRenaming = false;
+let playlistAddOpen = false;
+let playlistAddQuery = "";
+let playlistAddLoading = false;
+let playlistPickTracks: PlaylistTrack[] = [];
+
+function playlistsAccount(): { service: string; phone: string | null } {
+  return { service: currentService, phone: state.session?.phone ?? null };
+}
+
+function playlistsAccountKey(account: { service: string; phone: string | null }): string {
+  return `${account.service}\u0000${account.phone ?? ""}`;
+}
+
+function ensurePlaylistsLoaded() {
+  const account = playlistsAccount();
+  const key = playlistsAccountKey(account);
+  if (playlistsLoadedFor === key) return;
+  playlistsLoadedFor = key;
+  try {
+    const raw = localStorage.getItem(PLAYLISTS_STORAGE);
+    if (!raw) {
+      playlists = [];
+      return;
+    }
+    const stored = parsePlaylistStore(raw);
+    if (stored && stored.account.service === account.service && stored.account.phone === account.phone) {
+      playlists = stored.playlists;
+    } else {
+      // Another account's (or unreadable): never show it to this session.
+      playlists = [];
+      localStorage.removeItem(PLAYLISTS_STORAGE);
+    }
+  } catch {
+    playlists = [];
+  }
+}
+
+function savePlaylists() {
+  try {
+    localStorage.setItem(PLAYLISTS_STORAGE, serializePlaylistStore(playlists, playlistsAccount()));
+  } catch {
+    toast("No se pudieron guardar las listas en este equipo.", "error");
+  }
+}
+
+/** Called on logout: the lists are the account's data and don't stay. */
+function clearPlaylistsOnLogout() {
+  playlists = [];
+  playlistsLoadedFor = null;
+  selectedPlaylistId = null;
+  playlistPickTracks = [];
+  playlistRenaming = false;
+  playlistAddOpen = false;
+  try {
+    localStorage.removeItem(PLAYLISTS_STORAGE);
+  } catch {
+    // Nothing kept.
+  }
+  hidePlaylistsModal();
+  hidePlaylistPickModal();
+}
+
+function selectedPlaylist(): Playlist | null {
+  return playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null;
+}
+
+function playlistTrackMeta(track: PlaylistTrack): string {
+  return [track.artist, track.album].filter(Boolean).join(" — ");
+}
+
+function playlistTrackControl(
+  label: string,
+  glyph: IconName,
+  action: string,
+  focusKey: string,
+  disabled: boolean,
+  run: () => void,
+): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-btn";
+  button.dataset.action = action;
+  button.dataset.focusKey = focusKey;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.disabled = disabled;
+  button.append(icon(glyph));
+  button.addEventListener("click", run);
+  return button;
+}
+
+/** Keep the focus on the same control after redrawing the modal, or the
+ * nearest usable one (fallbackKey) when it disappeared (a removed row). */
+function restorePlaylistFocus(previous: HTMLElement | null, key: string | null, fallbackKey: string | null = null) {
+  if (previous && document.contains(previous)) return;
+  const controls = [...document.querySelectorAll<HTMLElement>("#playlists-modal [data-focus-key], #playlists-modal button, #playlists-modal input")];
+  const usable = (el: HTMLElement) => !(el as HTMLButtonElement).disabled && el.offsetParent !== null;
+  for (const candidate of [key, fallbackKey]) {
+    if (!candidate) continue;
+    const byKey = controls.find((el) => el.dataset.focusKey === candidate && usable(el));
+    if (byKey) {
+      byKey.focus();
+      return;
+    }
+    const byId = document.getElementById(candidate);
+    if (byId && usable(byId)) {
+      byId.focus();
+      return;
+    }
+  }
+  const playlist = selectedPlaylist();
+  const trackButtons = controls.filter((el) => el.dataset.action && usable(el));
+  if (playlist && trackButtons.length) {
+    trackButtons[0].focus();
+    return;
+  }
+  const pick = selectedPlaylistId
+    ? controls.find((el) => el.dataset.focusKey === `playlist:${selectedPlaylistId}` && usable(el))
+    : undefined;
+  (pick ?? $("#playlists-close")).focus();
+}
+
+function showPlaylistsModal() {
+  ensurePlaylistsLoaded();
+  if (!selectedPlaylistId || !playlists.some((playlist) => playlist.id === selectedPlaylistId)) {
+    selectedPlaylistId = playlists[0]?.id ?? null;
+  }
+  playlistRenaming = false;
+  playlistAddOpen = false;
+  playlistAddQuery = "";
+  playlistAddLoading = false;
+  ($("#playlist-new-name") as HTMLInputElement).value = "";
+  $("#playlist-new-error").textContent = "";
+  $("#playlist-rename-error").textContent = "";
+  $("#playlist-detail-status").textContent = "";
+  $("#playlists-modal").classList.remove("hidden");
+  renderPlaylistsModal();
+  // Its title, as the dialog's focus manager would do: the list may have
+  // tracks and restorePlaylistFocus would otherwise land on a row button.
+  ($("#playlists-title") as HTMLElement).focus();
+}
+
+function hidePlaylistsModal() {
+  $("#playlists-modal").classList.add("hidden");
+}
+
+function renderPlaylistsModal(options: { focusKey?: string | null; fallbackKey?: string | null } = {}) {
+  ensurePlaylistsLoaded();
+  if (!selectedPlaylistId || !playlists.some((playlist) => playlist.id === selectedPlaylistId)) {
+    selectedPlaylistId = playlists[0]?.id ?? null;
+  }
+  const active = document.activeElement as HTMLElement | null;
+  const previous = active && $("#playlists-modal").contains(active) ? active : null;
+  const previousKey = previous?.dataset.focusKey ?? previous?.id ?? null;
+
+  const list = $("#playlist-list");
+  list.replaceChildren(
+    ...playlists.map((playlist) => {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "playlist-pick";
+      button.dataset.playlistId = playlist.id;
+      button.dataset.focusKey = `playlist:${playlist.id}`;
+      if (playlist.id === selectedPlaylistId) button.setAttribute("aria-current", "true");
+      const name = document.createElement("span");
+      name.textContent = playlist.name;
+      const count = document.createElement("span");
+      count.className = "playlist-pick-count";
+      count.textContent = plural(playlist.tracks.length, "canción", "canciones");
+      button.append(name, count);
+      button.addEventListener("click", () => {
+        selectedPlaylistId = playlist.id;
+        playlistRenaming = false;
+        playlistAddOpen = false;
+        playlistAddQuery = "";
+        document.getElementById("playlist-rename-error")!.textContent = "";
+        renderPlaylistsModal();
+      });
+      li.append(button);
+      return li;
+    }),
+  );
+  show($("#playlist-list-empty"), playlists.length === 0);
+
+  const playlist = selectedPlaylist();
+  show($("#playlist-detail-empty"), !playlist);
+  show($("#playlist-detail-body"), !!playlist);
+  if (playlist) renderPlaylistDetail(playlist);
+  restorePlaylistFocus(previous, options.focusKey ?? previousKey, options.fallbackKey ?? null);
+}
+
+function renderPlaylistDetail(playlist: Playlist) {
+  $("#playlist-detail-title").textContent = playlist.name;
+  $("#playlist-detail-count").textContent = plural(playlist.tracks.length, "canción", "canciones");
+  const play = $("#playlist-play") as HTMLButtonElement;
+  play.disabled = playlist.tracks.length === 0;
+  play.title = playlist.tracks.length ? `Reproducir «${playlist.name}»` : "La lista no tiene canciones";
+  const exportButton = $("#playlist-export-btn") as HTMLButtonElement;
+  exportButton.disabled = playlist.tracks.length === 0;
+  exportButton.title = playlist.tracks.length
+    ? `Exportar «${playlist.name}» como M3U`
+    : "La lista no tiene canciones que exportar";
+  const add = $("#playlist-add-btn");
+  add.setAttribute("aria-expanded", String(playlistAddOpen));
+  show($("#playlist-add-panel"), playlistAddOpen);
+  show($("#playlist-rename-form"), playlistRenaming);
+  if (playlistRenaming) {
+    const input = $("#playlist-rename-name") as HTMLInputElement;
+    if (document.activeElement !== input) input.value = playlist.name;
+  }
+  if (playlistAddOpen) renderPlaylistAddList();
+
+  const knownIds = allTracks.length ? new Set(allTracks.map((track) => track.id)) : null;
+  const list = $("#playlist-tracks");
+  list.replaceChildren(
+    ...playlist.tracks.map((track, index) => {
+      const li = document.createElement("li");
+      li.className = "playlist-track-item";
+      const name = playlistTrackTitle(track);
+      const missing = !!knownIds && !knownIds.has(track.id);
+      const song = document.createElement("span");
+      song.className = "playlist-track-song";
+      const title = document.createElement("span");
+      title.textContent = name;
+      title.title = track.path ?? track.name;
+      song.append(title);
+      const metaText = [playlistTrackMeta(track), missing ? `No disponible en ${serviceName()}` : ""].filter(Boolean).join(" — ");
+      if (metaText) {
+        const meta = document.createElement("span");
+        meta.textContent = metaText;
+        if (missing) meta.className = "playlist-track-missing";
+        song.append(meta);
+      }
+      const key = (action: string) => `track:${index}:${action}`;
+      li.append(
+        song,
+        playlistTrackControl(`Reproducir «${name}» en la lista`, "play", "play", key("play"), missing, () => {
+          if (!missing) void playPlaylist(playlist, index);
+        }),
+        playlistTrackControl(`Subir «${name}» en la lista`, "arrow-up", "up", key("up"), index === 0, () =>
+          movePlaylistTrackInList(playlist.id, index, -1),
+        ),
+        playlistTrackControl(`Bajar «${name}» en la lista`, "arrow-down", "down", key("down"), index === playlist.tracks.length - 1, () =>
+          movePlaylistTrackInList(playlist.id, index, 1),
+        ),
+        playlistTrackControl(`Quitar «${name}» de la lista`, "x", "remove", key("remove"), false, () =>
+          removeTrackFromList(playlist.id, index),
+        ),
+      );
+      return li;
+    }),
+  );
+  show($("#playlist-tracks-empty"), playlist.tracks.length === 0);
+}
+
+function renderPlaylistAddList() {
+  const list = $("#playlist-add-list");
+  const status = $("#playlist-add-status");
+  if (playlistAddLoading) {
+    status.textContent = "Cargando canciones…";
+    list.replaceChildren();
+    return;
+  }
+  if (!allTracks.length) {
+    status.textContent = "No hay canciones en la cuenta.";
+    list.replaceChildren();
+    return;
+  }
+  const query = playlistAddQuery.trim().toLocaleLowerCase("es");
+  const matched = allTracks.filter((track) => {
+    if (!query) return true;
+    return [playlistTrackTitle(track), track.name, track.artist, track.album, track.genre].some((value) =>
+      (value ?? "").toLocaleLowerCase("es").includes(query),
+    );
+  });
+  const shown = matched.slice(0, 80);
+  status.textContent =
+    matched.length === 0
+      ? "Ninguna canción coincide."
+      : matched.length > shown.length
+        ? `Mostrando 80 de ${plural(matched.length, "canción", "canciones")}. Filtra para encontrar más.`
+        : plural(matched.length, "canción", "canciones");
+  list.replaceChildren(
+    ...shown.map((track) => {
+      const li = document.createElement("li");
+      li.className = "playlist-add-item";
+      const name = playlistTrackTitle(track);
+      const song = document.createElement("span");
+      song.className = "playlist-add-song";
+      const title = document.createElement("span");
+      title.textContent = name;
+      song.append(title);
+      const metaText = [track.artist, track.album].filter(Boolean).join(" — ");
+      if (metaText) {
+        const meta = document.createElement("span");
+        meta.textContent = metaText;
+        song.append(meta);
+      }
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "secondary-btn";
+      add.dataset.focusKey = `add:${track.id}`;
+      add.dataset.action = "add";
+      add.setAttribute("aria-label", `Añadir «${name}» a la lista`);
+      add.textContent = "Añadir";
+      add.addEventListener("click", () => addTrackToListFromPanel(track, add.dataset.focusKey!));
+      li.append(song, add);
+      return li;
+    }),
+  );
+}
+
+function submitPlaylistCreate(event: SubmitEvent) {
+  event.preventDefault();
+  ensurePlaylistsLoaded();
+  const input = $("#playlist-new-name") as HTMLInputElement;
+  const error = $("#playlist-new-error");
+  const name = input.value.trim();
+  const message = playlistNameError(name, playlists);
+  if (message) {
+    error.textContent = message;
+    input.focus();
+    return;
+  }
+  const created = createPlaylist(playlists, name);
+  playlists = created.playlists;
+  savePlaylists();
+  selectedPlaylistId = created.playlist.id;
+  playlistRenaming = false;
+  playlistAddOpen = false;
+  input.value = "";
+  error.textContent = "";
+  renderPlaylistsModal({ focusKey: `playlist:${created.playlist.id}` });
+  toast(`Lista «${created.playlist.name}» creada`, "success");
+  announce(`Lista «${created.playlist.name}» creada`);
+}
+
+function startPlaylistRename() {
+  const playlist = selectedPlaylist();
+  if (!playlist) return;
+  playlistRenaming = true;
+  $("#playlist-rename-error").textContent = "";
+  renderPlaylistsModal();
+  const input = $("#playlist-rename-name") as HTMLInputElement;
+  input.value = playlist.name;
+  input.focus();
+  input.setSelectionRange(0, input.value.length);
+}
+
+function cancelPlaylistRename() {
+  playlistRenaming = false;
+  $("#playlist-rename-error").textContent = "";
+  renderPlaylistsModal({ focusKey: "playlist-rename-btn" });
+}
+
+function submitPlaylistRename(event: SubmitEvent) {
+  event.preventDefault();
+  const playlist = selectedPlaylist();
+  if (!playlist) return;
+  const input = $("#playlist-rename-name") as HTMLInputElement;
+  const error = $("#playlist-rename-error");
+  const name = input.value.trim();
+  const message = playlistNameError(name, playlists, playlist.id);
+  if (message) {
+    error.textContent = message;
+    input.focus();
+    return;
+  }
+  if (name !== playlist.name) {
+    playlists = renamePlaylist(playlists, playlist.id, name);
+    savePlaylists();
+    toast(`Lista renombrada a «${name}»`, "success");
+    announce(`Lista renombrada a «${name}»`);
+  }
+  playlistRenaming = false;
+  error.textContent = "";
+  renderPlaylistsModal({ focusKey: "playlist-rename-btn" });
+}
+
+async function deleteSelectedPlaylist() {
+  const playlist = selectedPlaylist();
+  if (!playlist) return;
+  const ok = await confirmAction(
+    `¿Borrar la lista «${playlist.name}»? Se quitará de este equipo; las canciones siguen en ${serviceName()}.`,
+    { title: "Borrar lista de reproducción", ok: "Borrar lista" },
+  );
+  if (!ok) return;
+  const index = playlists.findIndex((item) => item.id === playlist.id);
+  playlists = deletePlaylist(playlists, playlist.id);
+  savePlaylists();
+  selectedPlaylistId = playlists[Math.min(Math.max(index, 0), playlists.length - 1)]?.id ?? null;
+  playlistRenaming = false;
+  playlistAddOpen = false;
+  renderPlaylistsModal();
+  toast(`Lista «${playlist.name}» borrada`, "success");
+  announce(`Lista «${playlist.name}» borrada`);
+}
+
+function movePlaylistTrackInList(playlistId: string, index: number, delta: number) {
+  const playlist = playlists.find((item) => item.id === playlistId);
+  if (!playlist) return;
+  const to = index + delta;
+  if (to < 0 || to >= playlist.tracks.length) return;
+  const moved = playlist.tracks[index];
+  playlists = movePlaylistTrack(playlists, playlistId, index, to);
+  savePlaylists();
+  const action = delta < 0 ? "up" : "down";
+  // The moved button may be disabled at the new edge: fall back to the other
+  // direction, then to play.
+  renderPlaylistsModal({
+    focusKey: `track:${to}:${action}`,
+    fallbackKey: `track:${to}:${delta < 0 ? "down" : "up"}`,
+  });
+  if (moved) announce(`«${playlistTrackTitle(moved)}», ${to + 1} de ${playlist.tracks.length}`);
+}
+
+function removeTrackFromList(playlistId: string, index: number) {
+  const playlist = playlists.find((item) => item.id === playlistId);
+  if (!playlist) return;
+  const removed = playlist.tracks[index];
+  if (!removed) return;
+  playlists = removePlaylistTrack(playlists, playlistId, index);
+  savePlaylists();
+  const remaining = playlists.find((item) => item.id === playlistId)?.tracks.length ?? 0;
+  const nextIndex = Math.min(index, Math.max(0, remaining - 1));
+  renderPlaylistsModal({
+    focusKey: remaining > 0 ? `track:${nextIndex}:remove` : "playlist-add-btn",
+  });
+  announce(`«${playlistTrackTitle(removed)}» quitada de la lista`);
+}
+
+function addTrackToListFromPanel(track: Track, focusKey: string) {
+  const playlist = selectedPlaylist();
+  if (!playlist) return;
+  ensurePlaylistsLoaded();
+  if (playlist.tracks.some((item) => item.id === track.id)) {
+    toast(`«${playlistTrackTitle(track)}» ya está en «${playlist.name}».`, "info");
+    renderPlaylistsModal({ focusKey });
+    return;
+  }
+  playlists = addTracksToPlaylist(playlists, playlist.id, [playlistTrackFromTrack(track)]);
+  savePlaylists();
+  renderPlaylistsModal({ focusKey });
+  announce(`«${playlistTrackTitle(track)}» añadida a «${playlist.name}»`);
+}
+
+function togglePlaylistAddPanel() {
+  const playlist = selectedPlaylist();
+  if (!playlist) return;
+  playlistAddOpen = !playlistAddOpen;
+  playlistAddQuery = "";
+  const search = $("#playlist-add-search") as HTMLInputElement;
+  search.value = "";
+  renderPlaylistsModal();
+  if (playlistAddOpen) {
+    search.focus();
+    if (!allTracks.length && !playlistAddLoading) {
+      playlistAddLoading = true;
+      renderPlaylistsModal();
+      void fetchTracks().finally(() => {
+        playlistAddLoading = false;
+        if (!$("#playlists-modal").classList.contains("hidden")) renderPlaylistsModal();
+      });
+    }
+  } else {
+    $("#playlist-add-btn").focus();
+  }
+}
+
+/** Play a playlist through the normal player, from `startIndex` (its position
+ * in the playlist, duplicates included). */
+async function playPlaylist(playlist: Playlist, startIndex = 0) {
+  const ids = playlist.tracks.map((track) => track.id);
+  if (!ids.length) return;
+  const found = await tracksOf({ kind: "ids", ids });
+  if (!found.length) return;
+  const safeIndex = Math.max(0, Math.min(startIndex, playlist.tracks.length - 1));
+  const startTrack = playlist.tracks[safeIndex];
+  const before = playlist.tracks.slice(0, safeIndex).filter((track) => track.id === startTrack.id).length;
+  let seen = -1;
+  let foundIndex = -1;
+  found.forEach((track, index) => {
+    if (track.id === startTrack.id) {
+      seen += 1;
+      if (seen === before) foundIndex = index;
+    }
+  });
+  if (foundIndex < 0) foundIndex = 0;
+  startList({ kind: "ids", ids }, found, foundIndex, `la lista «${playlist.name}»`);
+  if (!$("#playlists-modal").classList.contains("hidden")) hidePlaylistsModal();
+  announce(`Reproduciendo la lista «${playlist.name}»`);
+}
+
+async function exportPlaylist(playlist: Playlist) {
+  if (!playlist.tracks.length) return;
+  const base = playlist.name.replace(/[\\/:*?"<>|]/g, "_").trim() || "lista";
+  const dest = await save({
+    title: "Exportar lista como M3U",
+    defaultPath: `${base}.m3u8`,
+    filters: [{ name: "Lista M3U8", extensions: ["m3u8"] }],
+  });
+  if (!dest) return;
+  try {
+    const savedTo = await invoke<string>("playlist_write_file", { path: dest, contents: toM3u(playlist) });
+    toast(`Lista exportada en ${savedTo || dest}.`, "success", 8000);
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function importPlaylist() {
+  ensurePlaylistsLoaded();
+  const picked = await open({
+    title: "Importar lista M3U",
+    multiple: false,
+    filters: [{ name: "Listas M3U/M3U8", extensions: ["m3u", "m3u8", "M3U", "M3U8"] }],
+  });
+  if (!picked || Array.isArray(picked)) return;
+  let text: string;
+  try {
+    text = await invoke<string>("playlist_read_file", { path: picked });
+  } catch (error) {
+    reportError(error);
+    return;
+  }
+  const parsed = parseM3u(text);
+  if (!parsed.entries.length) {
+    toast("El archivo no tiene canciones M3U que importar.", "error", 8000);
+    return;
+  }
+  if (!allTracks.length) {
+    const ok = await fetchTracks();
+    if (!ok) return;
+  }
+  const resolved = resolveM3u(parsed.entries, allTracks);
+  if (!resolved.tracks.length) {
+    toast(`No se encontró ninguna canción de esa lista en ${serviceName()}.`, "error", 9000);
+    return;
+  }
+  const name = uniquePlaylistName(playlists, playlistNameFromPath(picked));
+  const created = createPlaylist(playlists, name);
+  playlists = addTracksToPlaylist(created.playlists, created.playlist.id, resolved.tracks);
+  savePlaylists();
+  selectedPlaylistId = created.playlist.id;
+  playlistRenaming = false;
+  playlistAddOpen = false;
+  playlistAddLoading = false;
+  renderPlaylistsModal({ focusKey: `playlist:${created.playlist.id}` });
+  const skipped = resolved.unmatched.length + parsed.ignored;
+  const done = `${plural(resolved.tracks.length, "canción añadida", "canciones añadidas")} a «${name}».`;
+  const rest = skipped
+    ? ` ${plural(skipped, "entrada omitida", "entradas omitidas")}: no están en ${serviceName()} o no se pudieron leer.`
+    : "";
+  toast(`${done}${rest}`, skipped ? "info" : "success", skipped ? 9000 : 6000);
+  announce(`${done}${rest}`);
+}
+
+function renderPlaylistPicker() {
+  const list = $("#playlist-pick-list");
+  list.replaceChildren(
+    ...playlists.map((playlist) => {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "playlist-pick";
+      button.dataset.focusKey = `pick:${playlist.id}`;
+      const name = document.createElement("span");
+      name.textContent = playlist.name;
+      const count = document.createElement("span");
+      count.className = "playlist-pick-count";
+      count.textContent = plural(playlist.tracks.length, "canción", "canciones");
+      button.append(name, count);
+      button.addEventListener("click", () => addPickedToPlaylist(playlist.id));
+      li.append(button);
+      return li;
+    }),
+  );
+  show($("#playlist-pick-empty"), playlists.length === 0);
+}
+
+function openPlaylistPicker(tracks: (Track | PlaylistTrack)[]) {
+  ensurePlaylistsLoaded();
+  playlistPickTracks = tracks.map((track) => playlistTrackFromTrack(track));
+  if (!playlistPickTracks.length) return;
+  const count = playlistPickTracks.length;
+  $("#playlist-pick-what").textContent =
+    count === 1
+      ? `¿A qué lista añadir «${playlistTrackTitle(playlistPickTracks[0])}»?`
+      : `¿A qué lista añadir ${plural(count, "canción", "canciones")}?`;
+  ($("#playlist-pick-new") as HTMLInputElement).value = "";
+  $("#playlist-pick-error").textContent = "";
+  renderPlaylistPicker();
+  $("#playlist-pick-modal").classList.remove("hidden");
+}
+
+function hidePlaylistPickModal() {
+  $("#playlist-pick-modal").classList.add("hidden");
+  playlistPickTracks = [];
+  $("#playlist-pick-error").textContent = "";
+}
+
+function addPickedToPlaylist(playlistId: string) {
+  const playlist = playlists.find((item) => item.id === playlistId);
+  if (!playlist || !playlistPickTracks.length) return;
+  const tracks = playlistPickTracks;
+  const before = playlist.tracks.length;
+  const name = playlist.name;
+  playlists = addTracksToPlaylist(playlists, playlistId, tracks);
+  savePlaylists();
+  hidePlaylistPickModal();
+  const added = (playlists.find((item) => item.id === playlistId)?.tracks.length ?? before) - before;
+  const what =
+    added === 0
+      ? `Ya estaba${tracks.length === 1 ? "" : "n"} en «${name}»`
+      : added === 1
+        ? `«${playlistTrackTitle(tracks.find((track) => !playlist.tracks.some((have) => have.id === track.id)) ?? tracks[0])}» añadida a «${name}»`
+        : `${plural(added, "canción añadida", "canciones añadidas")} a «${name}»`;
+  toast(`${what}.`, "success");
+  announce(what);
+  if (!$("#playlists-modal").classList.contains("hidden")) renderPlaylistsModal();
+}
+
+function submitPlaylistPick(event: SubmitEvent) {
+  event.preventDefault();
+  if (!playlistPickTracks.length) return;
+  const input = $("#playlist-pick-new") as HTMLInputElement;
+  const error = $("#playlist-pick-error");
+  const name = input.value.trim();
+  const message = playlistNameError(name, playlists);
+  if (message) {
+    error.textContent = message;
+    input.focus();
+    return;
+  }
+  const tracks = playlistPickTracks;
+  const count = tracks.length;
+  const created = createPlaylist(playlists, name);
+  playlists = addTracksToPlaylist(created.playlists, created.playlist.id, tracks);
+  savePlaylists();
+  hidePlaylistPickModal();
+  const what = count === 1 ? `«${playlistTrackTitle(tracks[0])}» añadida` : `${plural(count, "canción añadida", "canciones añadidas")}`;
+  toast(`${what} a «${created.playlist.name}».`, "success");
+  announce(`${what} a «${created.playlist.name}»`);
+}
+
+/** From selected songs (in their order on screen) to the playlist picker. */
+async function pickPlaylistForFiles(files: FileEntry[]) {
+  const ids = files.flatMap((entry) => (entry.file.normal_id !== null ? [entry.file.normal_id] : []));
+  const found = await tracksOf({ kind: "ids", ids });
+  if (!found.length) return;
+  if (found.length < files.length) {
+    toast(
+      `${plural(files.length - found.length, "archivo no se puede", "archivos no se pueden")} reproducir aquí (por ejemplo .flac u .ogg).`,
+      "info",
+      8000,
+    );
+  }
+  openPlaylistPicker(found);
+}
+
+async function pickPlaylistForSource(source: TrackSource) {
+  const found = await tracksOf(source);
+  if (found.length) openPlaylistPicker(found);
+}
+
+function bindPlaylists() {
+  $("#playlists-close").addEventListener("click", hidePlaylistsModal);
+  $("#playlist-create-form").addEventListener("submit", submitPlaylistCreate);
+  $("#playlist-import-btn").addEventListener("click", () => void importPlaylist());
+  $("#playlist-play").addEventListener("click", () => {
+    const playlist = selectedPlaylist();
+    if (playlist) void playPlaylist(playlist, 0);
+  });
+  $("#playlist-add-btn").addEventListener("click", togglePlaylistAddPanel);
+  $("#playlist-add-search").addEventListener("input", (event) => {
+    playlistAddQuery = (event.target as HTMLInputElement).value;
+    renderPlaylistAddList();
+  });
+  $("#playlist-rename-btn").addEventListener("click", startPlaylistRename);
+  $("#playlist-rename-cancel").addEventListener("click", cancelPlaylistRename);
+  $("#playlist-rename-form").addEventListener("submit", submitPlaylistRename);
+  $("#playlist-export-btn").addEventListener("click", () => {
+    const playlist = selectedPlaylist();
+    if (playlist) void exportPlaylist(playlist);
+  });
+  $("#playlist-delete-btn").addEventListener("click", () => void deleteSelectedPlaylist());
+  $("#playlist-pick-cancel").addEventListener("click", hidePlaylistPickModal);
+  $("#playlist-pick-form").addEventListener("submit", submitPlaylistPick);
+}
+
 function bindLabelViews() {
   bindPlayer();
+  bindPlaylists();
   bindViewer();
   bindGridSize();
   for (const button of document.querySelectorAll<HTMLButtonElement>("#layout-toggle button")) {
@@ -7657,8 +8456,15 @@ function selectionMenu(): MenuEntry[] {
     items.push({ label: "Reproducir", icon: "play", hint: "↩", run: () => void playFile(files[0].file) });
   }
   // Songs only (one or several): to «A continuación».
-  if (files.length && files.length === entries.length && files.every((entry) => inMusic() || isAudio(entry.file))) {
+  const songFiles =
+    files.length && files.length === entries.length && files.every((entry) => inMusic() || isAudio(entry.file));
+  if (songFiles) {
     items.push(...upNextMenu((where) => void queueFiles(files, where)));
+    items.push({
+      label: "Añadir a lista de reproducción…",
+      icon: "list-plus",
+      run: () => void pickPlaylistForFiles(files),
+    });
   }
   // A file of a view that gathers them (Recientes, Documentos, a search): its folder.
   if (entries.length === 1 && files.length === 1 && files[0].file.folder_path != null) {
@@ -7841,6 +8647,11 @@ function rowMenu(entry: Entry): MenuEntry[] {
       "separator",
       { label: "Reproducir", icon: "play", run: () => void playSource(source) },
       ...upNextMenu((where) => void queueSource(source, where)),
+      {
+        label: "Añadir a lista de reproducción…",
+        icon: "list-plus",
+        run: () => void pickPlaylistForSource(source),
+      },
     ];
   }
   if (!state.selected.has(entry.key)) {
@@ -15419,6 +16230,7 @@ async function logout() {
   // Signed links play without a session: nothing goes on after logout.
   if (slideshowOpen()) closeSlideshow();
   stopPlayer();
+  clearPlaylistsOnLogout();
   // Nothing of the account stays, on screen or kept by the window: it
   // loads again, signed out (and asks for a login, as at the start).
   reloadSaying("Sesión cerrada");
@@ -15576,6 +16388,8 @@ function closeDialogs() {
     hidePersonPicker();
     hideShare();
     hidePhotos();
+    hidePlaylistsModal();
+    hidePlaylistPickModal();
     if (state.session?.logged_in) hideLoginModal();
   }
 }
@@ -16465,6 +17279,8 @@ async function bootstrap() {
       void refreshTrashCount();
       // What was playing when the app closed, paused where it was.
       void restorePlayback();
+      // The account's playlists (and forgetting another account's, if any).
+      ensurePlaylistsLoaded();
     }
   } else if (state.cli?.available) {
     showSettings();

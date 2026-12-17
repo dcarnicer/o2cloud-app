@@ -54,6 +54,22 @@
   --ui-player-height: 64px; /* el reproductor, a lo ancho de la ventana */
   --ui-player-art: 44px; /* su portada */
 
+  /* Reproductor retro (components/winamp.css): piel fija, como las portadas
+     hechas con el nombre de un álbum; sus pares de texto y fondo están
+     medidos para ≥ 4,5:1 y el foco para ≥ 3:1 */
+  --ui-retro-panel: #2b2f36;
+  --ui-retro-panel-raised: #3a4049;
+  --ui-retro-panel-hover: #4a515c;
+  --ui-retro-edge-light: #7b8491;
+  --ui-retro-edge-dark: #090b0e;
+  --ui-retro-lcd-bg: #07140b;
+  --ui-retro-lcd-fg: #8dffa3;
+  --ui-retro-lcd-dim: #b7e9c3;
+  --ui-retro-text: #f4f6f9;
+  --ui-retro-muted: #cbd3dc;
+  --ui-retro-focus: #ffe066;
+  --ui-retro-pressed: #0a64e0;
+
   /* Iconos (components/icon.css), las medidas del prototipo */
   --ui-icon-size-xs: 12px;
   --ui-icon-size-sm: 16px;

@@ -2243,6 +2243,36 @@ En la app real (macOS, `tauri dev`, cuenta real; archivos y cola de prueba borra
       reiniciar»: vuelve a abrirse una sola Cúmulo, la nueva, con la sesión; anotar si
       macOS pide la contraseña del llavero.
 
+### 44. Reproductor tipo Winamp, calidad del archivo y listas propias — rama `feat/reproductor-winamp` (17 dic 2026)
+
+Comprobado en el worktree, sin cuenta real de O2 (arnés con IPC simulado y tests):
+
+- [x] `npm run build` y `npm run test:web` (127 tests, incluidos `playlists.test.ts` y
+      `audio-quality.test.ts`).
+- [x] `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 458 pasan, 10
+      ignorados (incluidos los parsers de `audio_meta.rs`: MP3 con ID3v2 y Xing, FLAC,
+      Ogg Vorbis/Opus, WAV, AAC ADTS, MP4/M4A AAC y ALAC; y los archivos M3U de
+      `playlists.rs`).
+- [x] Arnés visual y axe: escenarios nuevos `reproductor-retro`, `reproductor-calidad`
+      y `listas-reproduccion` (sin violaciones ni incompletos de axe); la vista retro se
+      probó a 1280, 900 y 550 px y en claro/oscuro.
+- [x] `a11y.mjs --no-build --out ... --baseline design/diagnostico/a11y.json`: 0 fallos,
+      0 empeoran, 0 mejoran.
+- [ ] En la app real: escuchar canciones MP3, FLAC, M4A, Ogg/Opus y WAV reales de O2 y
+      comprobar la calidad que muestran (y que un enlace caducado o un formato no
+      soportado dice «Calidad no disponible»).
+- [ ] VoiceOver con la vista retro, el diálogo de listas y el selector de lista; y las
+      mismas comprobaciones en Windows y Linux.
+- [ ] Probar «Importar M3U…» y «Exportar M3U…» con un archivo elegido en los
+      selectores nativos reales de los tres sistemas, y el cierre de sesión con listas
+      guardadas.
+
+Nota: la línea base de capturas de `design/diagnostico/capturas` es anterior a la
+1.4.0 y a Chrome 159 (faltan login de app y Música por artistas/géneros, entre otros);
+`compare.mjs` muestra esas diferencias antiguas además de las de esta rama. Dos
+escenarios que no tocan el reproductor (`102-inicio` y `125-camara-video-corto`) ya
+fallan en el arnés por selectores de la cuadrícula de Cámara.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

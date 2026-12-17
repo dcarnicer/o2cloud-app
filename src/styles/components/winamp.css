@@ -1,0 +1,222 @@
+/* Reproductor en vista retro, al estilo de Winamp: una piel fija de panel
+   gris biselado y pantallas LCD verdes, como conmutable (`#player.player-retro`,
+   main.ts applyPlayerView). Conserva los mismos controles y etiquetas que el
+   reproductor normal: solo cambia su aspecto. */
+
+.player.player-retro {
+  height: 112px;
+  padding: 10px 14px 12px;
+  gap: 14px;
+  border-top: 2px solid var(--ui-retro-edge-dark);
+  background: linear-gradient(180deg, #3b4048 0%, var(--ui-retro-panel) 46%, #1f2328 100%);
+  color: var(--ui-retro-text);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+}
+
+.player-retro .player-now {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 30px;
+  gap: 10px;
+  min-height: 60px;
+  padding: 5px 8px;
+  border: 1px solid var(--ui-retro-edge-dark);
+  border-radius: 2px;
+  background: var(--ui-retro-lcd-bg);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.player-retro .player-art {
+  width: 40px;
+  height: 40px;
+  align-self: center;
+  border: 1px solid var(--ui-retro-edge-dark);
+}
+
+.player-retro .player-text {
+  align-content: center;
+}
+
+.player-retro .player-title {
+  color: var(--ui-retro-lcd-fg);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-semibold);
+  letter-spacing: 0.01em;
+}
+
+.player-retro .player-subtitle {
+  color: var(--ui-retro-lcd-dim);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-font-size-xs);
+}
+
+.player-retro .player-quality {
+  color: var(--ui-retro-lcd-dim);
+  font-family: var(--ui-font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.01em;
+  -webkit-line-clamp: 3;
+}
+
+.player-retro .player-retro-viz {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 30px;
+  align-self: center;
+}
+
+.player-retro .player-retro-viz span {
+  width: 3px;
+  background: var(--ui-retro-lcd-fg);
+  box-shadow: 0 0 4px rgba(141, 255, 163, 0.35);
+  opacity: 0.85;
+}
+
+.player-retro .player-retro-viz span:nth-child(1) { height: 35%; }
+.player-retro .player-retro-viz span:nth-child(2) { height: 70%; }
+.player-retro .player-retro-viz span:nth-child(3) { height: 45%; }
+.player-retro .player-retro-viz span:nth-child(4) { height: 90%; }
+.player-retro .player-retro-viz span:nth-child(5) { height: 60%; }
+.player-retro .player-retro-viz span:nth-child(6) { height: 80%; }
+.player-retro .player-retro-viz span:nth-child(7) { height: 50%; }
+.player-retro .player-retro-viz span:nth-child(8) { height: 30%; }
+
+.player-retro .player-buttons {
+  gap: 5px;
+}
+
+.player-retro .icon-btn,
+.player-retro .player-play {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ui-retro-edge-dark);
+  border-top-color: var(--ui-retro-edge-light);
+  border-left-color: var(--ui-retro-edge-light);
+  border-radius: 2px;
+  background: var(--ui-retro-panel-raised);
+  color: var(--ui-retro-text);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.player-retro .player-play {
+  width: 32px;
+  height: 32px;
+  background: var(--ui-retro-panel-raised);
+  color: var(--ui-retro-lcd-fg);
+}
+
+.player-retro .icon-btn:hover:not(:disabled),
+.player-retro .player-play:hover {
+  background: var(--ui-retro-panel-hover);
+  color: #ffffff;
+}
+
+.player-retro .icon-btn:active:not(:disabled),
+.player-retro .player-play:active {
+  background: #2c3138;
+}
+
+.player-retro .player-play {
+  color: var(--ui-retro-lcd-fg);
+}
+
+.player-retro .player-mode[aria-pressed="true"],
+.player-retro .player-queue-btn[aria-expanded="true"] {
+  background: var(--ui-retro-pressed);
+  color: #ffffff;
+}
+
+.player-retro .player-mode[aria-pressed="true"]::after {
+  background: #ffffff;
+}
+
+.player-retro .player-progress {
+  gap: 6px;
+}
+
+.player-retro .player-time {
+  min-width: 5ch;
+  padding: 1px 4px;
+  border: 1px solid var(--ui-retro-edge-dark);
+  border-radius: 2px;
+  background: var(--ui-retro-lcd-bg);
+  color: var(--ui-retro-lcd-fg);
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-font-size-sm);
+  font-weight: var(--ui-font-weight-semibold);
+  text-align: center;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.player-retro .player-progress input,
+.player-retro .player-volume {
+  accent-color: var(--ui-retro-lcd-fg);
+}
+
+.player-retro .player-end {
+  gap: 5px;
+}
+
+.player-retro .player-volume {
+  width: 72px;
+}
+
+.player-retro :is(button, input):focus-visible {
+  outline: 2px solid var(--ui-retro-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 979px) {
+  .player-retro .player-volume {
+    width: 52px;
+  }
+}
+
+@media (max-width: 759px) {
+  .player.player-retro {
+    height: 104px;
+    padding: 8px 10px 10px;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 1.1fr) auto;
+  }
+
+  .player-retro .player-now {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .player-retro .player-retro-viz {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-retro .player-retro-viz span {
+    box-shadow: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .player.player-retro {
+    border-top: 1px solid CanvasText;
+  }
+
+  .player-retro .player-now,
+  .player-retro .icon-btn,
+  .player-retro .player-play,
+  .player-retro .player-time {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+
+  .player-retro :is(button, input):focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
