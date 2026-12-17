@@ -2243,7 +2243,7 @@ En la app real (macOS, `tauri dev`, cuenta real; archivos y cola de prueba borra
       reiniciar»: vuelve a abrirse una sola Cúmulo, la nueva, con la sesión; anotar si
       macOS pide la contraseña del llavero.
 
-### 44. Reproductor tipo Winamp, calidad del archivo y listas propias — rama `feat/reproductor-winamp` (17 dic 2026)
+### 44. Reproductor tipo Winamp, calidad del archivo y listas propias — en `main` (17 dic 2026)
 
 Comprobado en el worktree, sin cuenta real de O2 (arnés con IPC simulado y tests):
 

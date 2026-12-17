@@ -1,6 +1,6 @@
 # Roadmap
 
-## En curso: reproductor tipo Winamp (rama `feat/reproductor-winamp`, 17 dic 2026)
+## En main, sin publicar (17 dic 2026)
 
 - **Vista retro tipo Winamp:** modo conmutable desde el reproductor (el actual
   sigue siendo la vista por defecto), con la misma reproducción, Aleatorio,
