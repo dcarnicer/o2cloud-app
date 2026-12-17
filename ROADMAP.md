@@ -32,6 +32,10 @@
 - **Fotos (macOS):** la primera página de «Fotos y vídeos» cuenta la fototeca
   con `PHFetchResult.count`, filtra con predicados de `PHFetchOptions` y solo
   lee la página pedida; queda probar con una fototeca real de ~52.000 elementos.
+- **Biblioteca de subidas:** al compactar se borran también de la papelera de O2
+  las instantáneas viejas de este dispositivo (y las que ya quedaran de
+  compactaciones anteriores), en lotes, sin tocar nada ajeno y sin romper la
+  compactación si la limpieza falla.
 
 ## Ahora: Cúmulo 1.3.0, publicada (13 dic 2026)
 
@@ -209,8 +213,6 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   Quizá también «Me gusta», y la carátula de Last.fm para los álbumes sin
   portada. Falta decidir la clave de API: una app de código abierto la lleva
   dentro, como otros reproductores de escritorio.
-- **Biblioteca de subidas:** vaciar de la papelera de O2 las instantáneas viejas
-  que deja la compactación.
 
 ## Aparcado
 
