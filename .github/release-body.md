@@ -2,12 +2,58 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.5.0
+
+This release turns the retro player into real Winamp windows, replaces
+Last.fm with ListenBrainz, shows each song's real quality and adds your own
+playlists with M3U.
+
+- **Vista Winamp.** The player's «Vista Winamp» button opens
+  [Webamp](https://github.com/captbaritone/webamp)'s windows over the app
+  (Winamp 2.9 rebuilt in HTML5, MIT): main window, 10-band equalizer and
+  playlist, draggable, with classic `.wsz` skins (pick one and it is kept;
+  «Skin original de Webamp» goes back) and double size. Cúmulo's player is
+  still the one playing: Webamp's playlist is its list in the order it plays,
+  with «A continuación» right after the song; previous, next, shuffle,
+  repeat, volume and double-click go to it; ListenBrainz, preloading and
+  restoring work as before. Editing the list from Webamp is refused with a
+  notice, and eject opens your playlists. The equalizer, balance and spectrum
+  work on the real sound: in this view songs go through Web Audio, served by
+  the app itself with CORS headers (`cumulo-media://`, only for the service's
+  own links, nothing kept on disk). The equalizer, balance and size are
+  remembered. Closing Webamp goes back to the normal player without stopping
+  the music. Milkdrop is not included (it would need `unsafe-eval`). It
+  replaces the retro look that only recoloured the player bar.
+- **ListenBrainz replaces Last.fm.** Ajustes › ListenBrainz takes your own
+  user token («Obtener token en ListenBrainz» opens the page where it is),
+  checks it and keeps it only in the system keychain. «Escuchando ahora» when
+  a song starts and a listen once it passes half its length or 4 minutes;
+  listens wait in an offline queue and go out when the network returns. No
+  application key is needed. Last.fm is gone: since 1 December 2026 it
+  requires a Pro subscription to create an API key, and 1.4.0 shipped
+  without one, so «Conectar con Last.fm» never connected. The queue it may
+  have left is deleted at startup.
+- **The file's real quality.** The player shows the format, codec, bits,
+  sampling rate and bitrate of the song playing, read from the file's own
+  headers (MP3, FLAC, Ogg Vorbis/Opus, MP4/M4A, WAV, AAC), never guessed
+  from the extension; what can't be read says so.
+- **Your own playlists.** Create, open, rename, delete and reorder playlists,
+  and add or remove songs from Canciones, albums, artists, genres, folders
+  and the playlist itself («Añadir canciones…»). They are kept on this
+  computer for each account and cleared when you log out; import and export
+  M3U/M3U8 to take them elsewhere (entries that can't be matched are listed).
+  A song already in a playlist isn't added twice.
+- **CLI 2.7.0** remains bundled and required.
+
+Coming from 1.4.0? That's all. Coming from 1.3.0 or older? The sections below
+apply too, down to your version.
+
 ## 1.4.0
 
 This release adds search filters, folder sizes, downloads that mirror O2,
 whole PDFs in the viewer, a fuller music player, Música by artist and genre,
 Last.fm scrobbling (which couldn't connect, and is replaced by ListenBrainz
-after 1.4.0), the CLI's self-renewing app login, a faster Fotos list and a
+in 1.5.0), the CLI's self-renewing app login, a faster Fotos list and a
 tidier upload library, plus accessibility fixes and the VoiceOver pass.
 
 - **Search with filters.** The whole-account search (`find`) now takes a name
@@ -52,11 +98,11 @@ tidier upload library, plus accessibility fixes and the VoiceOver pass.
   to the CLI in its environment, never in the command line, are redacted from
   logs and errors, and are cleared when you close the dialog or finish.
   Cúmulo does not include any credentials, and the default web login remains.
-- **Last.fm (removed after 1.4.0).** This release added «Escuchando ahora»
+- **Last.fm (removed in 1.5.0).** This release added «Escuchando ahora»
   and scrobbles for Last.fm, but it shipped without the Last.fm API key they
   need, so «Conectar con Last.fm» couldn't connect; since 1 December 2026
-  Last.fm requires a Pro subscription to create one. The next release
-  replaces it with ListenBrainz, which needs no application key: you paste
+  Last.fm requires a Pro subscription to create one. 1.5.0 replaces
+  it with ListenBrainz, which needs no application key: you paste
   your own ListenBrainz user token in Ajustes and it is kept in the system
   keychain.
 - **Fotos (macOS) opens faster.** The first «Fotos y vídeos» page counts the

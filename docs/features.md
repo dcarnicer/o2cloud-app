@@ -451,7 +451,7 @@ and folders onto the window.
   a genre opens its songs. A sortable **Género** column appears in Canciones
   when songs have tags, and the search also finds by genre. Playing, «A
   continuación», searching and restoring work with these sources.
-- **ListenBrainz (1.4+, replaces Last.fm):** «Escuchando ahora»
+- **ListenBrainz (1.5, replaces Last.fm):** «Escuchando ahora»
   (`playing_now`) when a song really starts playing, and a listen once it
   passes half its length or 4 minutes, whichever is lower (ListenBrainz's
   guideline; with an unknown length, at 4 minutes, so a song of unknown length
@@ -475,7 +475,7 @@ and folders onto the window.
   instead, but it shipped without the Last.fm API key, so it couldn't connect
   (since 1 December 2026 Last.fm requires a Pro subscription to create one);
   Last.fm is gone, and the queue file it may have left is deleted at startup.
-- **Vista Winamp:** the player's «Vista Winamp» button (`aria-pressed`,
+- **Vista Winamp (1.5):** the player's «Vista Winamp» button (`aria-pressed`,
   remembered between runs; the normal player stays the default) opens
   [Webamp](https://github.com/captbaritone/webamp)'s windows over the app (a
   reimplementation of Winamp 2.9 in HTML5, MIT): main window, 10-band
@@ -513,7 +513,7 @@ and folders onto the window.
   - Not included: Milkdrop (it compiles presets at run time and would need
     `unsafe-eval` in the CSP). Webamp loads only when the view first opens (a
     separate chunk of about 300 KB compressed).
-- **Calidad del archivo:** el reproductor muestra formato, códec, profundidad
+- **Calidad del archivo (1.5):** el reproductor muestra formato, códec, profundidad
   (bits), frecuencia de muestreo y tasa de bits de la canción en reproducción.
   La lee el backend (`audio_meta.rs`) de las cabeceras del propio archivo con
   peticiones HTTP `Range` al enlace firmado (la CSP no deja que la página las
@@ -522,7 +522,7 @@ and folders onto the window.
   extensión: si una cabecera no se entiende o no está, la línea dice «sin
   datos» o «desconocida»; en códecs con pérdida la profundidad se muestra como
   «sin bits». El detalle completo va en el `title` y el `aria-label`.
-- **Listas de reproducción propias (1.4+):** además de «A continuación»,
+- **Listas de reproducción propias (1.5):** además de «A continuación»,
   crear, abrir, renombrar, borrar, reordenar, añadir y quitar canciones en
   listas guardadas en este equipo (`localStorage`, clave `o2cloud.playlists`),
   una por cuenta y servicio; sobreviven al reinicio y se borran al cerrar
