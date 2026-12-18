@@ -335,6 +335,13 @@ and folders onto the window.
   stops them; on the next start the queue carries on by itself where it was (a
   file in parts resumes from its parts, a folder skips what's already in O2, a
   folder download continues).
+- **Big queues (1.6):** with 1,000 jobs or more (a whole Photos library
+  selected), `queue.json` is written at most once a second, the newest state
+  each time, and the window is told of the queue at most once a second, as
+  it is then (never an older state after a newer one): with 40,000 jobs the
+  file takes some 11 MB and each start or end of a job changed it. Quitting
+  still writes it at once. A smaller queue is written and told on every
+  change, as before.
 - «Pausar»/«Reanudar» everything (the running job waits again at its place),
   «Cancelar» the running job, «Quitar» any other, «Reintentar» a failed one (it
   goes to the end of the queue; the button survives a restart) or all of them.

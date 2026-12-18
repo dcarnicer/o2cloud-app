@@ -50,6 +50,33 @@ pub fn shut_down() {
     }
 }
 
+/// A queue saved this big or more (about 1,000 jobs) is written at most
+/// every `SAVE_PAUSE`: one of tens of thousands of Photos items takes
+/// megabytes, and each job that starts or ends changes it. What changes
+/// meanwhile waits for the next write, as the newest snapshot; a flush
+/// (the app quitting) doesn't wait. A smaller queue is written as before,
+/// as soon as the writer is free.
+const BIG_SAVE: usize = 256 * 1024;
+const SAVE_PAUSE: Duration = Duration::from_secs(1);
+
+/// A queue of this many jobs or more is told to the window at most every
+/// `TELL_PAUSE` (`Queue::tell`): it reads the whole queue each time.
+const BIG_QUEUE: usize = 1_000;
+const TELL_PAUSE: Duration = Duration::from_secs(1);
+
+/// A message for the writer: a snapshot replaces the one waiting, a flush
+/// waits for the write.
+fn take_write(
+    msg: WriteMsg,
+    latest: &mut Option<Vec<u8>>,
+    acks: &mut Vec<std::sync::mpsc::Sender<()>>,
+) {
+    match msg {
+        WriteMsg::Save(json) => *latest = Some(json),
+        WriteMsg::Flush(ack) => acks.push(ack),
+    }
+}
+
 /// What the writer thread is asked.
 enum WriteMsg {
     /// The queue as it must be on disk now.
@@ -78,19 +105,35 @@ impl SaveWriter {
         let spawned = std::thread::Builder::new()
             .name("queue-writer".into())
             .spawn(move || {
+                // When the last big snapshot was written (`BIG_SAVE`).
+                let mut big_written: Option<Instant> = None;
                 while let Ok(first) = rx.recv() {
                     let mut latest = None;
                     let mut acks = Vec::new();
                     // The newest snapshot among those already waiting; the
                     // flushes are answered once it is written.
-                    for msg in std::iter::once(first).chain(rx.try_iter()) {
-                        match msg {
-                            WriteMsg::Save(json) => latest = Some(json),
-                            WriteMsg::Flush(ack) => acks.push(ack),
+                    take_write(first, &mut latest, &mut acks);
+                    for msg in rx.try_iter() {
+                        take_write(msg, &mut latest, &mut acks);
+                    }
+                    // After a big one, the next waits out `SAVE_PAUSE`
+                    // (taking the newer ones that come), unless flushed.
+                    if let Some(at) = big_written {
+                        loop {
+                            let left = SAVE_PAUSE.saturating_sub(at.elapsed());
+                            if left.is_zero() || !acks.is_empty() {
+                                break;
+                            }
+                            match rx.recv_timeout(left) {
+                                Ok(msg) => take_write(msg, &mut latest, &mut acks),
+                                Err(_) => break,
+                            }
                         }
                     }
                     if let Some(json) = latest {
+                        let big = json.len() >= BIG_SAVE;
                         done(write_json(&file, &json).map_err(|error| error.to_string()));
+                        big_written = big.then(Instant::now);
                     }
                     for ack in acks {
                         let _ = ack.send(());
@@ -954,7 +997,10 @@ fn waiting_message(spec: &JobSpec) -> String {
 
 /// The queue, shared by the app.
 pub struct Queue {
-    view: Mutex<QueueView>,
+    view: Arc<Mutex<QueueView>>,
+    /// When the window was last told, and whether a telling waits
+    /// (`tell`).
+    told: Arc<Mutex<Told>>,
     file: Option<PathBuf>,
     /// The job each lane runs now, to stop it.
     running: Mutex<HashMap<Lane, (String, tokio::task::AbortHandle)>>,
@@ -969,6 +1015,12 @@ pub struct Queue {
     unsaved: Arc<Mutex<Option<std::time::Instant>>>,
     /// Writes `file` off the thread that changes the queue.
     writer: Option<SaveWriter>,
+}
+
+#[derive(Default)]
+struct Told {
+    at: Option<Instant>,
+    due: bool,
 }
 
 /// The queue saved in `file`, and whether it couldn't be read: such a
@@ -1105,10 +1157,11 @@ impl Queue {
             SaveWriter::spawn(file, move |saved| tell_unsaved(&app, &unsaved, saved))
         });
         Self {
-            view: Mutex::new(QueueView {
+            view: Arc::new(Mutex::new(QueueView {
                 started: Some(Instant::now()),
                 ..view
-            }),
+            })),
+            told: Arc::new(Mutex::new(Told::default())),
             file,
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
@@ -1143,7 +1196,7 @@ impl Queue {
             let (result, stopped) = view.change(Instant::now(), f);
             let saved = self.save(&view);
             self.tell_if_unsaved(app, saved);
-            let _ = app.emit("queue-changed", &*view);
+            self.tell(app, &view);
             (result, stopped)
         };
         if !stopped.is_empty() {
@@ -1155,6 +1208,47 @@ impl Queue {
         }
         self.wake.notify_waiters();
         result
+    }
+
+    /// Tell the window how the queue is (`queue-changed`), under the queue's
+    /// lock. At once; a big one (`BIG_QUEUE`), at most every `TELL_PAUSE`:
+    /// a change within it is told at its end, with the queue as it is
+    /// then. Each telling is of the queue as it is when told, so the
+    /// window never gets an older one after a newer one.
+    fn tell(&self, app: &AppHandle, view: &QueueView) {
+        let app = app.clone();
+        self.tell_with(
+            view,
+            Arc::new(move |view: &QueueView| {
+                let _ = app.emit("queue-changed", view);
+            }),
+        );
+    }
+
+    /// `tell`, with `emit` doing the telling.
+    fn tell_with(&self, view: &QueueView, emit: Arc<dyn Fn(&QueueView) + Send + Sync>) {
+        let mut told = self.told.lock().unwrap();
+        let since = told.at.map(|at| at.elapsed());
+        if view.jobs.len() < BIG_QUEUE || since.is_none_or(|since| since >= TELL_PAUSE) {
+            told.at = Some(Instant::now());
+            emit(view);
+            return;
+        }
+        if told.due {
+            return;
+        }
+        told.due = true;
+        let wait = TELL_PAUSE.saturating_sub(since.unwrap_or_default());
+        let (queue, told) = (self.view.clone(), self.told.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            // The same order as `change`: the queue's lock, then this.
+            let view = queue.lock().unwrap();
+            let mut told = told.lock().unwrap();
+            told.due = false;
+            told.at = Some(Instant::now());
+            emit(&view);
+        });
     }
 
     /// The session's service, as the queue last heard it.
@@ -2816,20 +2910,110 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn what_happens_as_the_app_quits_is_still_saved() {
-        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
-        let file = dir.join("queue.json");
-        let queue = Queue {
-            view: Mutex::new(QueueView::default()),
-            file: Some(file.clone()),
-            writer: Some(SaveWriter::spawn(file.clone(), |_| {})),
+    /// A queue built by hand, saving in `file` (or nowhere).
+    fn bare_queue(file: Option<PathBuf>) -> Queue {
+        Queue {
+            view: Arc::new(Mutex::new(QueueView::default())),
+            told: Arc::new(Mutex::new(Told::default())),
+            writer: file.clone().map(|file| SaveWriter::spawn(file, |_| {})),
+            file,
             running: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
             set_aside: false,
             in_the_way: false,
             unsaved: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn many_uploads(count: usize) -> Vec<Job> {
+        (0..count).map(|i| upload(&format!("j{i}"), "/a")).collect()
+    }
+
+    #[test]
+    fn a_big_queue_is_told_at_most_every_pause_as_it_is_then() {
+        let queue = bare_queue(None);
+        let told: Arc<Mutex<Vec<usize>>> = Arc::new(Mutex::new(Vec::new()));
+        let emit = {
+            let told = told.clone();
+            Arc::new(move |view: &QueueView| told.lock().unwrap().push(view.jobs.len()))
+                as Arc<dyn Fn(&QueueView) + Send + Sync>
         };
+        let tell = |queue: &Queue| {
+            let view = queue.view.lock().unwrap();
+            queue.tell_with(&view, emit.clone());
+        };
+
+        // A small queue: every change, at once.
+        queue.view.lock().unwrap().jobs = many_uploads(10);
+        tell(&queue);
+        tell(&queue);
+        assert_eq!(*told.lock().unwrap(), [10, 10]);
+
+        // A big one within the pause: told once, at its end, as it is then.
+        told.lock().unwrap().clear();
+        queue.view.lock().unwrap().jobs = many_uploads(BIG_QUEUE + 500);
+        tell(&queue);
+        tell(&queue);
+        assert!(told.lock().unwrap().is_empty());
+        queue.view.lock().unwrap().jobs.pop();
+        std::thread::sleep(TELL_PAUSE + Duration::from_millis(400));
+        assert_eq!(*told.lock().unwrap(), [BIG_QUEUE + 499]);
+
+        // Past the pause, at once again.
+        std::thread::sleep(TELL_PAUSE);
+        tell(&queue);
+        assert_eq!(*told.lock().unwrap(), [BIG_QUEUE + 499, BIG_QUEUE + 499]);
+    }
+
+    /// `shut_down` flushes every writer, those of the other tests too: the
+    /// tests that time a writer don't run beside it.
+    static WRITERS_TIMED: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_big_queue_is_written_at_most_every_pause_but_a_flush_writes_at_once() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let writer = SaveWriter::spawn(file.clone(), |_| {});
+        let big = |tag: u8| vec![tag; BIG_SAVE];
+        let first_byte = || std::fs::read(&file).ok().and_then(|raw| raw.first().copied());
+
+        writer.save(big(b'1'));
+        writer.flush(Duration::from_secs(5));
+        assert_eq!(first_byte(), Some(b'1'));
+
+        // Within the pause: not yet, and only the newest is written.
+        writer.save(big(b'2'));
+        writer.save(big(b'3'));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(first_byte(), Some(b'1'));
+        std::thread::sleep(SAVE_PAUSE);
+        assert_eq!(first_byte(), Some(b'3'));
+
+        // A flush (the app quitting) doesn't wait out the pause.
+        writer.save(big(b'4'));
+        let asked = Instant::now();
+        writer.flush(Duration::from_secs(5));
+        assert!(asked.elapsed() < SAVE_PAUSE / 2, "{:?}", asked.elapsed());
+        assert_eq!(first_byte(), Some(b'4'));
+
+        // A small queue after it is written as soon as the pause allows,
+        // and the ones after it at once.
+        std::thread::sleep(SAVE_PAUSE);
+        writer.save(b"[1]".to_vec());
+        writer.flush(Duration::from_secs(5));
+        writer.save(b"[2]".to_vec());
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(std::fs::read(&file).unwrap(), b"[2]");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_happens_as_the_app_quits_is_still_saved() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("queue.json");
+        let queue = bare_queue(Some(file.clone()));
         let mut view = QueueView {
             jobs: vec![upload("a", "/a"), download("d")],
             ..QueueView::default()

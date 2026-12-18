@@ -2325,9 +2325,15 @@ Hecho (arnés y pruebas):
 - [x] Arnés `lista-larga-al-bajar` (carpeta de 1.300): 500 filas, al bajar las 1.300,
       ⌘A elige las 1.300. Los escenarios de listas, búsqueda, selección, Papelera,
       Enlaces, Música, Cámara y Fotos siguen pasando.
-- [x] Medido en el arnés: con 40.000 trabajos en la cola, la ventana tarda ~150 ms en
-      cada `queue-changed` (10.000: ~34 ms; 2.000: ~9 ms), y la cola guardada ocupa
-      ~11 MB (se serializa en ~10 ms en release).
+- [x] Medido en el arnés: con 40.000 trabajos en la cola, cada `queue-changed` costaba
+      ~150 ms en la página (10.000: ~34 ms; 2.000: ~9 ms), la mayor parte del arnés al
+      pasarla; el perfil da ~20-40 ms de la app. La cola guardada ocupa ~11 MB (se
+      serializa en ~10 ms en release) y se escribía en cada cambio.
+- [x] Colas de 1.000 trabajos o más: se escriben y se cuentan a la ventana como mucho
+      una vez por segundo (pruebas `a_big_queue_is_told_at_most_every_pause_as_it_is_then`
+      y `a_big_queue_is_written_at_most_every_pause_but_a_flush_writes_at_once`: la
+      ventana recibe la cola de ese momento, el disco la más nueva, y cerrar la app
+      escribe sin esperar). Las colas pequeñas, igual que antes.
 
 Pendiente en la app real (macOS, fototeca de ~52.000 elementos):
 - [ ] Abrir «Subir desde Fotos» con «Fotos y vídeos»: la primera página sale enseguida;
@@ -2338,6 +2344,8 @@ Pendiente en la app real (macOS, fototeca de ~52.000 elementos):
 - [ ] Editar una foto en Fotos y volver a abrir: sale con el nombre y tamaño nuevos.
 - [ ] Ajustes › Caché cuenta `photos-details.json` con los listados; «Vaciar caché» lo borra.
 - [ ] Una carpeta o vista con más de 500 elementos: al bajar salen todos; Fin y ⌘A.
+- [ ] Subir unos miles de elementos de Fotos de una vez: Actividad avanza y la app no
+      va pesada; cerrar la app a mitad y volver a abrirla: la cola sigue donde iba.
 
 ## Cómo limpiar después de una prueba
 

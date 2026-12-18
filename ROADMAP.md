@@ -15,6 +15,11 @@
   primera vez tarda lo de siempre (1-2 min con ~52.000 elementos), después
   solo se leen los nuevos o editados. «Vaciar caché» lo borra. Queda probarlo
   con la fototeca real.
+- **Colas grandes:** con 1.000 trabajos o más (toda una fototeca
+  seleccionada), `queue.json` se escribe como mucho una vez por segundo (el
+  estado más nuevo; al cerrar la app, al momento) y la ventana recibe la cola
+  como mucho una vez por segundo, tal como está entonces. Con 40.000 trabajos
+  la cola ocupa ~11 MB y cada trabajo que empieza o acaba la cambiaba.
 
 ## Ahora: Cúmulo 1.5.0, publicada (18 dic 2026)
 
