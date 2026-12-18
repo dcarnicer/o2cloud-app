@@ -1,5 +1,21 @@
 # Roadmap
 
+## En main, sin publicar (18 dic 2026)
+
+- **Listas largas sin «Mostrar más»:** la lista dibuja 500 filas y las
+  siguientes al acercarse al final; el filtro, el orden y ⌘A ya iban por la
+  carpeta entera, que O2 da completa.
+- **Subir desde Fotos, con toda la fototeca:** la primera página sale al
+  momento y el resto se lee en segundo plano en lotes de 1.000, cotejado con
+  la biblioteca de subidas; el filtro por nombre, «Solo más de 4 GB»,
+  «Ocultar los ya subidos», «Seleccionar pendientes» y «Todo» van por toda
+  ella (pulsados antes de acabar, esperan y seleccionan al terminar). Las
+  filas salen al bajar. El nombre y el tamaño de cada elemento se guardan en
+  `photos-details.json` (caché de la app) por su fecha de modificación: la
+  primera vez tarda lo de siempre (1-2 min con ~52.000 elementos), después
+  solo se leen los nuevos o editados. «Vaciar caché» lo borra. Queda probarlo
+  con la fototeca real.
+
 ## Ahora: Cúmulo 1.5.0, publicada (18 dic 2026)
 
 - **Vista Winamp (Webamp):** sustituye a la vista retro (que solo cambiaba los

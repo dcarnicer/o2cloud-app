@@ -2312,6 +2312,33 @@ Nota: la línea base de capturas de `design/diagnostico/capturas` es anterior a 
 escenarios que no tocan el reproductor (`102-inicio` y `125-camara-video-corto`) ya
 fallan en el arnés por selectores de la cuadrícula de Cámara.
 
+### 46. Listas largas al bajar y toda la fototeca en «Subir desde Fotos» — en `main` (18 dic 2026)
+
+Hecho (arnés y pruebas):
+- [x] Rust: 477 pruebas, entre ellas las de `photo_cache` (solo se leen los nuevos o
+      editados, se guarda entre arranques, escribe cada 10 s o al acabar, un archivo
+      dañado o de otra versión no cuenta, una lectura entera olvida lo que salió de la
+      fototeca). Web: 139 pruebas. Clippy sin avisos en lo tocado.
+- [x] Arnés `fotos-biblioteca-entera` (2.600 elementos, lotes de 700 ms): «Seleccionar
+      pendientes» pulsado mientras lee dice «Seleccionando pendientes…» y al acabar elige
+      los 1.782 pendientes de toda la fototeca; al bajar salen más filas; axe sin fallos.
+- [x] Arnés `lista-larga-al-bajar` (carpeta de 1.300): 500 filas, al bajar las 1.300,
+      ⌘A elige las 1.300. Los escenarios de listas, búsqueda, selección, Papelera,
+      Enlaces, Música, Cámara y Fotos siguen pasando.
+- [x] Medido en el arnés: con 40.000 trabajos en la cola, la ventana tarda ~150 ms en
+      cada `queue-changed` (10.000: ~34 ms; 2.000: ~9 ms), y la cola guardada ocupa
+      ~11 MB (se serializa en ~10 ms en release).
+
+Pendiente en la app real (macOS, fototeca de ~52.000 elementos):
+- [ ] Abrir «Subir desde Fotos» con «Fotos y vídeos»: la primera página sale enseguida;
+      anotar cuánto tarda en leerla entera la primera vez y la segunda (con
+      `photos-details.json`); que el progreso avanza y la ventana se puede usar mientras.
+- [ ] «Seleccionar pendientes» antes de acabar: selecciona al terminar, y el número
+      cuadra con lo que falta por subir. Subir unos pocos y comprobar que van bien.
+- [ ] Editar una foto en Fotos y volver a abrir: sale con el nombre y tamaño nuevos.
+- [ ] Ajustes › Caché cuenta `photos-details.json` con los listados; «Vaciar caché» lo borra.
+- [ ] Una carpeta o vista con más de 500 elementos: al bajar salen todos; Fin y ⌘A.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

@@ -895,9 +895,19 @@ const state = {
     selected: new Set<string>(),
     matches: new Map<string, PhotoLibraryMatch>(),
     loading: false,
+    /** The rest of the library is being read, a batch at a time, after
+     * the first page (`readRestOfPhotos`). */
+    reading: false,
+    /** Where the next batch starts in PhotoKit's list. */
+    nextOffset: 0,
     syncingLibrary: false,
-    /** Resolves when the current library match finishes; uploads wait for it. */
+    /** Library matches of read batches still to come back. */
+    matching: 0,
+    /** Resolves when the matches asked for so far are in; uploads wait for it. */
     matchPromise: null as Promise<void> | null,
+    /** «Seleccionar pendientes» or «Todo» pressed before everything was
+     * read and matched: done as soon as it is. */
+    selectWhenRead: null as "pending" | "all" | null,
     uploading: false,
     filter: "",
     mediaType: "video",
@@ -3223,7 +3233,7 @@ function renderWarnings() {
   box.append(title, ul);
 }
 
-function describeListing(entries: Entry[], shown: number): string {
+function describeListing(entries: Entry[]): string {
   const listing = state.listing;
   if (!listing) return state.loading ? "Cargando…" : "";
   const filtered = state.filter.trim();
@@ -3308,7 +3318,6 @@ function describeListing(entries: Entry[], shown: number): string {
           : virtual.filter((f) => f.kind === musicKind).length;
     parts.push(`de ${total.toLocaleString("es-ES")}`);
   }
-  if (shown < entries.length) parts.push(`mostrando ${shown.toLocaleString("es-ES")}`);
   if (view && !nouns[view] && !view.startsWith("label") && !view.startsWith("media:") && view !== RECENT.virtual) {
     parts.push("vista virtual");
   }
@@ -3466,6 +3475,28 @@ function signedOutShown(entries: number): boolean {
   return !!state.session && !state.session.logged_in && !state.loading && !entries;
 }
 
+/** The list was scrolled near its end: the next page of its rows, after
+ * the ones on show (a list is drawn a page at a time; a grid draws only
+ * what is in view). */
+function showMoreListingRows() {
+  if (gridKind()) return;
+  const entries = visibleEntries();
+  const shown = rowByKey.size;
+  if (shown >= entries.length) return;
+  const more = entries.slice(shown, shown + PAGE);
+  state.visibleLimit = shown + more.length;
+  const tbody = $("#file-list") as HTMLTableSectionElement;
+  const rows = more.map((entry) => {
+    const tr = renderRow(entry);
+    rowByKey.set(entry.key, tr);
+    return tr;
+  });
+  tbody.append(...rows);
+  markEmptyColumns([...tbody.rows]);
+  syncSortStop();
+  updateSelection();
+}
+
 function renderListing() {
   const listing = state.listing;
   const tbody = $("#file-list");
@@ -3518,8 +3549,7 @@ function renderListing() {
     }
   }
   renderEmptyAction(empty);
-  $("#load-more-wrap").classList.toggle("hidden", shown.length >= entries.length);
-  status.listing = describeListing(entries, shown.length);
+  status.listing = describeListing(entries);
   // Papelera's rules, above its list.
   const days = listing?.trash?.trash_expiry_minutes ? Math.round(listing.trash.trash_expiry_minutes / 1440) : null;
   const rules = $("#viewbar-text");
@@ -5187,7 +5217,6 @@ function renderLabelViews() {
   // A place's card doesn't wait, open, for the map to come back.
   if (!showMap || statesOnly) closePlaceCard();
   $("#home").classList.toggle("hidden", !home);
-  if (special) $("#load-more-wrap").classList.add("hidden");
   if (moments && !statesOnly) renderCards();
   if (showMap && !statesOnly) renderMap();
   if (home) renderHome();
@@ -12858,6 +12887,12 @@ function createPhotoRow(
   check.addEventListener("change", () => {
     if (check.checked) state.photos.selected.add(asset.id);
     else state.photos.selected.delete(asset.id);
+    if (state.photos.selectWhenRead) {
+      // What is chosen by hand wins over a selection still to come.
+      state.photos.selectWhenRead = null;
+      renderPhotos();
+      return;
+    }
     updatePhotosSelection();
   });
 
@@ -12914,37 +12949,52 @@ function renderPhotos() {
   ).length;
 
   $("#photos-loading").classList.toggle("hidden", !state.photos.loading);
-  $("#photos-empty").classList.toggle("hidden", state.photos.loading || visible.length > 0);
+  $("#photos-empty").classList.toggle(
+    "hidden",
+    state.photos.loading || visible.length > 0 || (state.photos.reading && !photoFilterOn()),
+  );
 
   const library = state.photos.syncingLibrary
     ? " · sincronizando biblioteca…"
     : state.libraryStats
       ? ` · biblioteca: ${plural(state.libraryStats.files, "archivo", "archivos")}`
       : "";
+  const read = Math.min(state.photos.assets.length, state.photos.total).toLocaleString("es-ES");
+  const total = state.photos.total.toLocaleString("es-ES");
+  const progress = state.photos.reading
+    ? ` · leyendo Fotos: ${read} de ${total}`
+    : state.photos.truncated
+      ? ` · leídos ${read} de ${total}`
+      : "";
+  const waiting = state.photos.selectWhenRead ? " · se seleccionarán al acabar de leer" : "";
   $("#photos-summary").textContent = state.photos.loading
     ? "Leyendo Fotos…"
     : `${plural(visible.length, noun.one, noun.many)} · ${formatSize(totalBytes)}${
         onO2 ? ` · ${onO2} ya en ${serviceShort()}` : ""
-      }${state.photos.truncated ? ` · ${state.photos.assets.length} de ${state.photos.total}` : ""}${library}`;
+      }${progress}${library}${waiting}`;
 
-  const shown = visible.slice(0, state.photos.visibleLimit);
-  $("#photos-list").replaceChildren(
-    ...shown.map((asset) =>
-      createPhotoRow(asset, photoInTarget(asset, existing), photoMatch(asset)),
-    ),
-  );
+  renderPhotoRows(visible.slice(0, state.photos.visibleLimit), existing);
+  // Only when a read stopped halfway (it failed): it goes on from there.
   $("#photos-more-wrap").classList.toggle(
     "hidden",
-    !state.photos.truncated && visible.length <= shown.length,
+    !state.photos.truncated || state.photos.reading || state.photos.loading,
   );
   $("#photos-dates-clear").classList.toggle("hidden", !state.photos.dateFilter);
+  const ready = photosReady();
   const pending = visible.filter(
     (asset) => !photoInTarget(asset, existing) && !(photoMatch(asset)?.copies.length ?? 0),
   ).length;
-  ($("#photos-select-pending") as HTMLButtonElement).disabled =
-    pending === 0 || state.photos.syncingLibrary;
-  ($("#photos-select-all") as HTMLButtonElement).disabled = visible.length === 0;
-  ($("#photos-select-none") as HTMLButtonElement).disabled = state.photos.selected.size === 0;
+  const pendingButton = $("#photos-select-pending") as HTMLButtonElement;
+  const allButton = $("#photos-select-all") as HTMLButtonElement;
+  const waitingFor = state.photos.selectWhenRead;
+  pendingButton.disabled = state.photos.loading || (ready && pending === 0);
+  allButton.disabled = state.photos.loading || (ready && visible.length === 0);
+  setText(pendingButton, waitingFor === "pending" ? "Seleccionando pendientes…" : "Seleccionar pendientes");
+  setText(allButton, waitingFor === "all" ? "Seleccionando todo…" : "Todo");
+  pendingButton.setAttribute("aria-busy", String(waitingFor === "pending"));
+  allButton.setAttribute("aria-busy", String(waitingFor === "all"));
+  ($("#photos-select-none") as HTMLButtonElement).disabled =
+    state.photos.selected.size === 0 && !waitingFor;
   updatePhotosSelection();
 
   if (!state.photos.loading && visible.length === 0) {
@@ -12955,8 +13005,72 @@ function renderPhotos() {
   }
 }
 
+/** A filter of the window's own (name, size, already uploaded) is on. */
+function photoFilterOn(): boolean {
+  return !!state.photos.filter.trim() || state.photos.onlyLarge || state.photos.hideExisting;
+}
+
+/** Everything of the list asked for is read, and matched with the
+ * upload library: «pendiente» and «ya en O2» are known for all of it. */
+function photosReady(): boolean {
+  return (
+    !state.photos.loading &&
+    !state.photos.reading &&
+    !state.photos.syncingLibrary &&
+    state.photos.matching === 0
+  );
+}
+
+/** The rows on show, by asset, in order. While what is shown only grows
+ * at the end (a batch read, more rows as the list scrolls), the new rows
+ * are added after them; anything else (a filter, a match, a selection of
+ * many) draws them all again (`photoRowsStale`). */
+let photoRowIds: string[] = [];
+let photoRowsStale = true;
+let photoRowsFilter = "";
+
+function renderPhotoRows(shown: PhotoAsset[], existing: Set<string>) {
+  const list = $("#photos-list");
+  const filter = JSON.stringify([state.photos.filter, state.photos.onlyLarge, state.photos.hideExisting]);
+  if (filter !== photoRowsFilter) {
+    photoRowsFilter = filter;
+    photoRowsStale = true;
+  }
+  const row = (asset: PhotoAsset) => createPhotoRow(asset, photoInTarget(asset, existing), photoMatch(asset));
+  const grows =
+    !photoRowsStale &&
+    photoRowIds.length <= shown.length &&
+    photoRowIds.every((id, index) => shown[index].id === id);
+  if (grows) {
+    if (shown.length > photoRowIds.length) list.append(...shown.slice(photoRowIds.length).map(row));
+  } else {
+    list.replaceChildren(...shown.map(row));
+  }
+  photoRowIds = shown.map((asset) => asset.id);
+  photoRowsStale = false;
+}
+
+/** How near its end a list is scrolled for more of its rows to be drawn. */
+const LIST_END_MARGIN = 800;
+
+function nearListEnd(list: HTMLElement): boolean {
+  return list.scrollTop + list.clientHeight >= list.scrollHeight - LIST_END_MARGIN;
+}
+
+/** The list was scrolled near its end: a page more of rows, as soon as
+ * they are read. */
+function showMorePhotoRows() {
+  if (state.photos.visibleLimit > photoRowIds.length) return;
+  state.photos.visibleLimit = photoRowIds.length + PHOTO_PAGE;
+  renderPhotos();
+}
+
 function hidePhotos() {
   $("#photos-modal").classList.add("hidden");
+  // What was being read or matched for it is of no use any more.
+  photosSeq++;
+  state.photos.reading = false;
+  state.photos.selectWhenRead = null;
 }
 
 interface ConflictItem {
@@ -13185,113 +13299,151 @@ function showPhotosPermission(status: string) {
 // replace the rows.
 let photosSeq = 0;
 
+/** How many items each read after the first page asks PhotoKit for. */
+const PHOTO_BATCH = 1000;
+
+/** The first page at once; then the rest of the library in the background
+ * (`readRestOfPhotos`), so filters and «Seleccionar pendientes» go by all
+ * of it. Names and sizes come from the app's cache when it has them
+ * (`photo_cache.rs`): the first time, some 1-2 minutes for 50,000 items;
+ * after that, seconds. */
 async function loadPhotos() {
   const seq = ++photosSeq;
   state.photos.loading = true;
+  state.photos.reading = false;
   state.photos.syncingLibrary = true;
-  state.photos.matchPromise = null;
+  state.photos.matching = 0;
+  state.photos.selectWhenRead = null;
   state.photos.assets = [];
+  state.photos.total = 0;
+  state.photos.truncated = false;
+  state.photos.nextOffset = 0;
   state.photos.matches.clear();
   state.photos.visibleLimit = PHOTO_PAGE;
+  photoRowsStale = true;
   renderPhotos();
 
+  // Matches wait for the library sync, then go one batch after another.
   const libraryPromise = invoke<LibraryStats>("library_sync", { force: false })
     .then((stats) => {
-      state.libraryStats = stats;
+      if (seq === photosSeq) state.libraryStats = stats;
     })
     .catch((error) => {
       console.error(error);
-    });
-
-  const listPromise = (async () => {
-    try {
-      const list = await invoke<PhotoList>("photos_list", photoListArgs(0));
+    })
+    .finally(() => {
       if (seq !== photosSeq) return;
-      state.photos.assets = list.assets;
-      state.photos.total = list.total;
-      state.photos.truncated = list.truncated;
-      state.photos.visibleLimit = list.assets.length;
+      state.photos.syncingLibrary = false;
+      renderPhotos();
+      selectWhenReady();
+    });
+  state.photos.matchPromise = libraryPromise;
+
+  try {
+    const list = await invoke<PhotoList>("photos_list", photoListArgs(0));
+    if (seq !== photosSeq) return;
+    state.photos.assets = list.assets;
+    state.photos.total = list.total;
+    state.photos.truncated = list.truncated;
+    state.photos.nextOffset = PHOTO_PAGE;
+    matchPhotoBatch(seq, list.assets);
+  } catch (error) {
+    if (seq !== photosSeq) return;
+    state.photos.assets = [];
+    state.photos.total = 0;
+    state.photos.truncated = false;
+    reportError(error);
+  } finally {
+    if (seq === photosSeq) {
+      state.photos.loading = false;
+      renderPhotos();
+    }
+  }
+  // The rest in the background: the window is usable meanwhile.
+  if (seq === photosSeq) void readRestOfPhotos(seq);
+}
+
+/** The rest of the list, a batch at a time, while the window is open and
+ * its filters the same. A batch that fails stops it; «Seguir leyendo»
+ * goes on from there. */
+async function readRestOfPhotos(seq: number) {
+  if (!state.photos.truncated || state.photos.reading) return;
+  state.photos.reading = true;
+  renderPhotos();
+  const ids = new Set(state.photos.assets.map((asset) => asset.id));
+  while (seq === photosSeq && state.photos.truncated) {
+    const offset = state.photos.nextOffset;
+    let list: PhotoList;
+    try {
+      list = await invoke<PhotoList>("photos_list", { ...photoListArgs(offset), limit: PHOTO_BATCH });
     } catch (error) {
       if (seq !== photosSeq) return;
-      state.photos.assets = [];
-      state.photos.total = 0;
-      state.photos.truncated = false;
+      state.photos.reading = false;
+      renderPhotos();
+      selectWhenReady();
       reportError(error);
-    } finally {
-      if (seq === photosSeq) {
-        state.photos.loading = false;
-        renderPhotos();
-      }
+      return;
     }
-  })();
+    if (seq !== photosSeq) return;
+    // An item added to Fotos meanwhile moves the rest one place: the one
+    // read twice is kept once.
+    const fresh = list.assets.filter((asset) => !ids.has(asset.id));
+    for (const asset of fresh) ids.add(asset.id);
+    state.photos.assets.push(...fresh);
+    state.photos.total = list.total;
+    state.photos.truncated = list.truncated;
+    state.photos.nextOffset = offset + PHOTO_BATCH;
+    matchPhotoBatch(seq, fresh);
+    renderPhotos();
+  }
+  if (seq !== photosSeq) return;
+  state.photos.reading = false;
+  renderPhotos();
+  selectWhenReady();
+}
 
-  // This runs in the background: the list is usable as soon as the assets
-  // arrive, and the upload button only waits for it when it is pressed.
-  const matchPromise = (async () => {
-    await Promise.all([libraryPromise, listPromise]);
+/** Ask whether these items are already in the account (the upload
+ * library), after the batches before them. */
+function matchPhotoBatch(seq: number, assets: PhotoAsset[]) {
+  if (!assets.length) return;
+  state.photos.matching += 1;
+  const previous = state.photos.matchPromise ?? Promise.resolve();
+  state.photos.matchPromise = previous.then(async () => {
     if (seq !== photosSeq) return;
     try {
       const crumb = PHOTOS_TARGET;
       const matches = await invoke<PhotoLibraryMatch[]>("library_match_photos", {
-        assets: state.photos.assets,
+        assets,
         folderId: crumb.id,
         folderPath: crumb.path,
       });
       if (seq !== photosSeq) return;
-      state.photos.matches = new Map(matches.map((match) => [match.asset_id, match]));
+      for (const match of matches) state.photos.matches.set(match.asset_id, match);
+      // Rows on show may now say «ya en O2», or go with «Ocultar…».
+      const shown = new Set(photoRowIds);
+      if (state.photos.hideExisting || matches.some((match) => shown.has(match.asset_id))) {
+        photoRowsStale = true;
+      }
     } catch (error) {
-      if (seq !== photosSeq) return;
       console.error(error);
     } finally {
       if (seq === photosSeq) {
-        state.photos.syncingLibrary = false;
+        state.photos.matching -= 1;
         renderPhotos();
+        selectWhenReady();
       }
     }
-  })();
-
-  state.photos.matchPromise = matchPromise;
-  await matchPromise;
+  });
 }
 
-function matchPhotoAssets(assets: PhotoAsset[]) {
-  if (!assets.length) return;
-  const crumb = PHOTOS_TARGET;
-  void invoke<PhotoLibraryMatch[]>("library_match_photos", {
-    assets,
-    folderId: crumb.id,
-    folderPath: crumb.path,
-  })
-    .then((matches) => {
-      for (const match of matches) state.photos.matches.set(match.asset_id, match);
-      renderPhotos();
-    })
-    .catch((error) => console.error(error));
-}
-
-async function loadMorePhotos() {
-  if (state.photos.loading || !state.photos.truncated) return;
-  // A filter changed meanwhile asks for another list (loadPhotos): this
-  // page is then of the one before, and what is loading is the new one.
-  const seq = photosSeq;
-  state.photos.loading = true;
-  renderPhotos();
-  try {
-    const list = await invoke<PhotoList>("photos_list", photoListArgs(state.photos.assets.length));
-    if (seq !== photosSeq) return;
-    state.photos.assets.push(...list.assets);
-    state.photos.total = list.total;
-    state.photos.truncated = list.truncated;
-    state.photos.visibleLimit = state.photos.assets.length;
-    state.photos.loading = false;
-    renderPhotos();
-    matchPhotoAssets(list.assets);
-  } catch (error) {
-    if (seq !== photosSeq) return;
-    state.photos.loading = false;
-    renderPhotos();
-    reportError(error);
-  }
+/** «Seleccionar pendientes» or «Todo» asked for before all was read:
+ * done now that it is. */
+function selectWhenReady() {
+  const wanted = state.photos.selectWhenRead;
+  if (!wanted || !photosReady()) return;
+  state.photos.selectWhenRead = null;
+  if (wanted === "pending") selectPendingPhotos();
+  else selectAllPhotos();
 }
 
 async function openPhotos() {
@@ -13388,8 +13540,14 @@ async function handlePhotosPermission() {
 }
 
 function selectPendingPhotos() {
+  if (!photosReady()) {
+    state.photos.selectWhenRead = "pending";
+    renderPhotos();
+    return;
+  }
   const existing = existingPhotoKeys();
   state.photos.selected.clear();
+  photoRowsStale = true;
   for (const asset of visiblePhotos(existing)) {
     if (!photoInTarget(asset, existing) && !photoMatch(asset)?.copies.length) {
       state.photos.selected.add(asset.id);
@@ -13399,7 +13557,13 @@ function selectPendingPhotos() {
 }
 
 function selectAllPhotos() {
+  if (!photosReady()) {
+    state.photos.selectWhenRead = "all";
+    renderPhotos();
+    return;
+  }
   state.photos.selected.clear();
+  photoRowsStale = true;
   for (const asset of visiblePhotos(existingPhotoKeys())) {
     state.photos.selected.add(asset.id);
   }
@@ -13408,6 +13572,8 @@ function selectAllPhotos() {
 
 function clearPhotoSelection() {
   state.photos.selected.clear();
+  state.photos.selectWhenRead = null;
+  photoRowsStale = true;
   renderPhotos();
 }
 
@@ -13432,7 +13598,7 @@ async function uploadPhotos(assets: PhotoAsset[]) {
   try {
     // The library check runs in the background; wait for it so the
     // "already in O2" question is based on the latest shared snapshots.
-    if (state.photos.syncingLibrary) {
+    if (state.photos.syncingLibrary || state.photos.matching > 0) {
       uploadButton.textContent = "Comprobando duplicados…";
       if (state.photos.matchPromise) await state.photos.matchPromise;
       uploadButton.textContent = uploadLabel;
@@ -17264,11 +17430,15 @@ async function bootstrap() {
       renderListing();
     });
   }
-  $("#load-more").addEventListener("click", () => {
-    state.visibleLimit += PAGE;
-    renderListing();
-  });
   const tableWrap = $("#table-wrap");
+  // More rows as the list nears its end, instead of a «Mostrar más».
+  tableWrap.addEventListener(
+    "scroll",
+    () => {
+      if (nearListEnd(tableWrap)) showMoreListingRows();
+    },
+    { passive: true },
+  );
   tableWrap.addEventListener("click", (event) => {
     if (!(event.target as HTMLElement).closest("tr, .photo-grid__cell, .photo-grid__rail")) clearSelection();
   });
@@ -17494,7 +17664,15 @@ async function bootstrap() {
   $("#photos-select-pending").addEventListener("click", selectPendingPhotos);
   $("#photos-select-all").addEventListener("click", selectAllPhotos);
   $("#photos-select-none").addEventListener("click", clearPhotoSelection);
-  $("#photos-more").addEventListener("click", () => void loadMorePhotos());
+  $("#photos-more").addEventListener("click", () => void readRestOfPhotos(photosSeq));
+  const photosList = $("#photos-list");
+  photosList.addEventListener(
+    "scroll",
+    () => {
+      if (nearListEnd(photosList)) showMorePhotoRows();
+    },
+    { passive: true },
+  );
   $("#photos-upload").addEventListener("click", photosUploadSelected);
 
   // Upload-library conflicts

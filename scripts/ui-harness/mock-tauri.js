@@ -33,6 +33,10 @@
       settings: null,
       latency: 25,
       cameraCount: null,
+      // A bigger Photos library than the fixture's 64 items (`photos_list`).
+      photoCount: null,
+      // A generated folder (by path) with more files than fixture.mjs gives it.
+      folderCounts: {},
       emptyCamera: false,
       // CLI 2.3: the session's service, the services the CLI can log in
       // to, face recognition (`faces`) and a session that renews itself.
@@ -269,7 +273,8 @@
     const r = rng(entry.id);
     const list = [];
     const start = Date.UTC(2023 + (entry.id % 3), entry.id % 11, 2);
-    for (let i = 0; i < entry.count; i++) {
+    const count = C.folderCounts[entry.path] ?? entry.count;
+    for (let i = 0; i < count; i++) {
       const when = madridIso(start + i * 3_600_000 * (2 + Math.floor(r() * 30)));
       if (entry.gen === "photos") {
         const video = i % 9 === 4;
@@ -1001,8 +1006,32 @@
     });
   }
 
+  /** The fixture's items, and with `photoCount` as many more as it says
+   * (named on from theirs, a day apart, every third one a photo). */
+  let photoLibrary = null;
+  function photoAssets() {
+    if (photoLibrary) return photoLibrary;
+    photoLibrary = [...F.photos.assets];
+    const last = photoLibrary[photoLibrary.length - 1];
+    for (let i = photoLibrary.length; i < (Number(C.photoCount) || 0); i++) {
+      const video = i % 3 !== 1;
+      const n = 4100 + i;
+      photoLibrary.push({
+        id: `ASSET-${String(i).padStart(5, "0")}/L0/001`,
+        name: video ? `IMG_${n}.MOV` : `IMG_${n}.HEIC`,
+        size: video ? 20_000_000 + (i % 50) * 3_000_000 : 1_500_000 + (i % 30) * 100_000,
+        date: last.date - (i - F.photos.assets.length + 1) * 86_400_000,
+        duration: video ? 10 + (i % 120) : 0,
+        media_type: video ? "video" : "photo",
+        width: video ? 1920 : 4032,
+        height: video ? 1080 : 3024,
+      });
+    }
+    return photoLibrary;
+  }
+
   function photosList(args) {
-    let list = F.photos.assets;
+    let list = photoAssets();
     if (args.mediaType === "video") list = list.filter((a) => a.media_type === "video");
     else if (args.mediaType === "photo") list = list.filter((a) => a.media_type === "photo");
     if (args.albumId) list = list.filter((_, i) => i % 4 === 1);
@@ -1420,7 +1449,7 @@
     photos_albums: () => ({ albums: F.photos.albums }),
     photos_list: photosList,
     photos_thumbnail: ({ assetId }) => {
-      const index = F.photos.assets.findIndex((a) => a.id === assetId);
+      const index = photoAssets().findIndex((a) => a.id === assetId);
       return { data: F.photos.pngs[Math.max(0, index) % F.photos.pngs.length] };
     },
     // La cola cambia como en el backend (src-tauri/src/queue.rs) y lo avisa

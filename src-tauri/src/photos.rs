@@ -222,7 +222,12 @@ fn media_type_code(media_type: &str) -> i32 {
     }
 }
 
+/// A page of the library's items (with `media_type` and the filters), newest
+/// first. Without `min_size`, names and sizes come from `details` when kept
+/// there (`photo_cache`): only new or changed items are read.
+#[allow(clippy::too_many_arguments)]
 pub async fn list(
+    details: std::sync::Arc<crate::photo_cache::PhotoDetails>,
     media_type: &str,
     min_size: u64,
     album_id: Option<String>,
@@ -241,6 +246,31 @@ pub async fn list(
                 std::ffi::CString::new(id).map_err(|_| "Álbum de Fotos inválido.".to_string())
             })
             .transpose()?;
+        let whole_library = media_type == 0
+            && album.is_none()
+            && !favorites_only
+            && start_ms.is_none()
+            && end_ms.is_none();
+        if min_size == 0 {
+            let page_album = album.clone();
+            let raw = tokio::task::spawn_blocking(move || unsafe {
+                take_string(ffi::o2_photos_page_json(
+                    media_type,
+                    limit,
+                    offset,
+                    page_album.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()),
+                    if favorites_only { 1 } else { 0 },
+                    start_ms.unwrap_or(0),
+                    end_ms.unwrap_or(0),
+                ))
+            })
+            .await
+            .map_err(|err| err.to_string())??;
+            let page: CheapPage = parse_payload(&raw)?;
+            if !page.fallback {
+                return cached_page(details, page, whole_library, offset).await;
+            }
+        }
         let raw = tokio::task::spawn_blocking(move || unsafe {
             take_string(ffi::o2_photos_list_json(
                 media_type,
@@ -262,6 +292,7 @@ pub async fn list(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (
+            details,
             media_type,
             min_size,
             album_id,
@@ -273,6 +304,62 @@ pub async fn list(
         );
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
+}
+
+/// A page as `o2_photos_page_json` lists it: without names nor sizes, or
+/// `fallback` when this macOS can't filter in the fetch.
+#[cfg(target_os = "macos")]
+#[derive(Deserialize)]
+struct CheapPage {
+    #[serde(default)]
+    fallback: bool,
+    #[serde(default)]
+    assets: Vec<crate::photo_cache::CheapAsset>,
+    #[serde(default)]
+    total: u64,
+    #[serde(default)]
+    truncated: bool,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Deserialize)]
+struct DetailsRead {
+    details: Vec<crate::photo_cache::AssetDetails>,
+}
+
+/// `page` with the names and sizes kept in `details`, reading those of the
+/// items it doesn't have (or has from before they changed).
+#[cfg(target_os = "macos")]
+async fn cached_page(
+    details: std::sync::Arc<crate::photo_cache::PhotoDetails>,
+    page: CheapPage,
+    whole_library: bool,
+    offset: u32,
+) -> Result<PhotoList, String> {
+    let missing = details.missing(&page.assets);
+    if !missing.is_empty() {
+        let ids = serde_json::to_string(&missing).map_err(|err| err.to_string())?;
+        let ids = std::ffi::CString::new(ids).map_err(|_| "Elemento de Fotos inválido.".to_string())?;
+        let raw = tokio::task::spawn_blocking(move || unsafe {
+            take_string(ffi::o2_photos_details_json(ids.as_ptr()))
+        })
+        .await
+        .map_err(|err| err.to_string())??;
+        let read: DetailsRead = parse_payload(&raw)?;
+        details.learn(read.details);
+    }
+    let last = !page.truncated;
+    let ids: Vec<String> = page.assets.iter().map(|asset| asset.id.clone()).collect();
+    details.note_page(whole_library, offset, &ids, page.total, last);
+    let mut assets = details.assets(page.assets);
+    assets.iter_mut().for_each(PhotoAsset::name_after_original);
+    let saver = details.clone();
+    tokio::task::spawn_blocking(move || saver.save_if_due(last));
+    Ok(PhotoList {
+        assets,
+        total: page.total,
+        truncated: page.truncated,
+    })
 }
 
 pub async fn albums() -> Result<PhotoAlbums, String> {
@@ -529,6 +616,16 @@ mod ffi {
             start_ms: i64,
             end_ms: i64,
         ) -> *mut c_char;
+        pub fn o2_photos_page_json(
+            media_type: c_int,
+            limit: u32,
+            offset: u32,
+            album_id: *const c_char,
+            favorites_only: c_int,
+            start_ms: i64,
+            end_ms: i64,
+        ) -> *mut c_char;
+        pub fn o2_photos_details_json(ids_json: *const c_char) -> *mut c_char;
         pub fn o2_photos_asset_json(identifier: *const c_char) -> *mut c_char;
         pub fn o2_photos_extras_json(identifier: *const c_char) -> *mut c_char;
         pub fn o2_photos_export(

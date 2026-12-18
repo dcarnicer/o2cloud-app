@@ -747,6 +747,163 @@ char *o2_photos_list_json(
     }
 }
 
+/// What PhotoKit says of an asset without reading its resources: cheap for
+/// any number of assets. `modified` (Unix ms, 0 when unknown) changes when
+/// the item is edited, which is what tells the app's cache (photos.rs) that
+/// the name and size it kept are stale.
+static NSDictionary *O2PhotosCheapDictionary(PHAsset *asset) {
+    long long date = 0;
+    if (asset.creationDate != nil) {
+        date = (long long)llround(asset.creationDate.timeIntervalSince1970 * 1000.0);
+    }
+    long long modified = 0;
+    if (asset.modificationDate != nil) {
+        modified = (long long)llround(asset.modificationDate.timeIntervalSince1970 * 1000.0);
+    }
+    NSString *media_type = @"other";
+    if (asset.mediaType == PHAssetMediaTypeVideo) {
+        media_type = @"video";
+    } else if (asset.mediaType == PHAssetMediaTypeImage) {
+        media_type = @"photo";
+    }
+    return @{
+        @"id": asset.localIdentifier ?: @"",
+        @"modified": @(modified),
+        @"date": date > 0 ? @(date) : [NSNull null],
+        @"duration": @(asset.mediaType == PHAssetMediaTypeVideo ? asset.duration : 0.0),
+        @"media_type": media_type,
+        @"width": @(asset.pixelWidth),
+        @"height": @(asset.pixelHeight),
+    };
+}
+
+/// A page of the same fetch as `o2_photos_list_json`'s fast path, without
+/// names or sizes (those need the asset's resources, the slow part; see
+/// `o2_photos_details_json`). `{"fallback": true}` when this macOS rejects
+/// the fetch's predicate: the caller then lists with `o2_photos_list_json`.
+char *o2_photos_page_json(
+    int media_type,
+    unsigned int limit,
+    unsigned int offset,
+    const char *album_id,
+    int favorites_only,
+    long long start_ms,
+    long long end_ms
+) {
+    @autoreleasepool {
+        if (!O2PhotosHasAccess()) {
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
+        }
+        if (limit == 0) {
+            limit = 10000;
+        }
+        NSString *album_identifier = nil;
+        if (album_id != NULL) {
+            album_identifier = [NSString stringWithUTF8String:album_id];
+        }
+        PHAssetCollection *album = nil;
+        if (album_identifier.length > 0) {
+            PHFetchResult<PHAssetCollection *> *collections =
+                [PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:@[album_identifier]
+                                                                      options:nil];
+            album = collections.firstObject;
+        }
+        PHFetchResult<PHAsset *> *fetch = nil;
+        @try {
+            fetch = O2PhotosFetchAssets(album, media_type, favorites_only, start_ms, end_ms, YES);
+        } @catch (NSException *exception) {
+            fetch = nil;
+        }
+        if (fetch == nil) {
+            return O2PhotosCopyString(O2PhotosJSONString(@{@"fallback": @YES}));
+        }
+
+        NSUInteger total = fetch.count;
+        unsigned long long page_start = 0;
+        unsigned long long page_count = 0;
+        int page_truncated = 0;
+        o2_photos_page_bounds(
+            (unsigned long long)total,
+            offset,
+            limit,
+            &page_start,
+            &page_count,
+            &page_truncated
+        );
+        NSMutableArray<NSDictionary *> *assets = [NSMutableArray arrayWithCapacity:page_count];
+        for (unsigned long long index = 0; index < page_count; index++) {
+            @autoreleasepool {
+                PHAsset *asset = [fetch objectAtIndex:(NSUInteger)(page_start + index)];
+                if (asset != nil) {
+                    [assets addObject:O2PhotosCheapDictionary(asset)];
+                }
+            }
+        }
+        return O2PhotosCopyString(O2PhotosJSONString(@{
+            @"assets": assets,
+            @"total": @(total),
+            @"truncated": @(page_truncated ? YES : NO),
+        }));
+    }
+}
+
+/// The name, size and unedited name of each asset in `ids_json` (a JSON
+/// array of `localIdentifier`s), from its resources as `o2_photos_list_json`
+/// reads them. Assets that no longer exist are left out.
+char *o2_photos_details_json(const char *ids_json) {
+    @autoreleasepool {
+        if (!O2PhotosHasAccess()) {
+            return O2PhotosJSONError(@"Cúmulo no tiene permiso para leer Fotos.");
+        }
+        if (ids_json == NULL) {
+            return O2PhotosJSONError(@"Faltan los elementos de Fotos.");
+        }
+        NSData *data = [NSData dataWithBytes:ids_json length:strlen(ids_json)];
+        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![parsed isKindOfClass:[NSArray class]]) {
+            return O2PhotosJSONError(@"Los elementos de Fotos pedidos no son una lista.");
+        }
+        NSMutableArray<NSString *> *ids = [NSMutableArray array];
+        for (id value in (NSArray *)parsed) {
+            if ([value isKindOfClass:[NSString class]] && [value length] > 0) {
+                [ids addObject:value];
+            }
+        }
+        NSMutableArray<NSDictionary *> *details = [NSMutableArray arrayWithCapacity:ids.count];
+        if (ids.count > 0) {
+            PHFetchOptions *options = [[PHFetchOptions alloc] init];
+            options.includeHiddenAssets = YES;
+            options.includeAllBurstAssets = YES;
+            PHFetchResult<PHAsset *> *fetch =
+                [PHAsset fetchAssetsWithLocalIdentifiers:ids options:options];
+            NSUInteger count = fetch.count;
+            for (NSUInteger index = 0; index < count; index++) {
+                @autoreleasepool {
+                    PHAsset *asset = [fetch objectAtIndex:index];
+                    if (asset == nil) {
+                        continue;
+                    }
+                    NSDictionary *full = O2PhotosAssetDictionary(asset);
+                    long long modified = 0;
+                    if (asset.modificationDate != nil) {
+                        modified = (long long)llround(
+                            asset.modificationDate.timeIntervalSince1970 * 1000.0
+                        );
+                    }
+                    [details addObject:@{
+                        @"id": full[@"id"],
+                        @"modified": @(modified),
+                        @"name": full[@"name"],
+                        @"size": full[@"size"],
+                        @"original_name": full[@"original_name"],
+                    }];
+                }
+            }
+        }
+        return O2PhotosCopyString(O2PhotosJSONString(@{@"details": details}));
+    }
+}
+
 char *o2_photos_asset_json(const char *identifier) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {

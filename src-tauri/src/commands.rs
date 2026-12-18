@@ -80,6 +80,9 @@ pub struct AppState {
     /// ListenBrainz: the user token in the keychain, the offline listen
     /// queue and the background sender (`listenbrainz`).
     pub listenbrainz: Arc<crate::listenbrainz::ListenBrainz>,
+    /// The name and size of each item of the Photos library, kept between
+    /// launches (`photo_cache`). Not the account's: a login keeps it.
+    pub photo_details: Arc<crate::photo_cache::PhotoDetails>,
 }
 
 impl AppState {
@@ -109,6 +112,11 @@ impl AppState {
             phone: RwLock::new(None),
             session_watch: crate::keep_alive::SessionWatch::default(),
             listenbrainz: crate::listenbrainz::ListenBrainz::new(app),
+            photo_details: Arc::new(crate::photo_cache::PhotoDetails::new(
+                transfer::app_cache_dir(app)
+                    .ok()
+                    .map(|dir| dir.join(crate::photo_cache::FILE)),
+            )),
         }
     }
 
@@ -4875,7 +4883,9 @@ pub async fn photos_request_access() -> Result<PhotosAccess, String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn photos_list(
+    state: State<'_, AppState>,
     media_type: Option<String>,
     min_size: Option<u64>,
     album_id: Option<String>,
@@ -4886,6 +4896,7 @@ pub async fn photos_list(
     limit: Option<u32>,
 ) -> Result<photos::PhotoList, String> {
     photos::list(
+        state.photo_details.clone(),
         media_type.as_deref().unwrap_or("video"),
         min_size.unwrap_or(0),
         album_id,

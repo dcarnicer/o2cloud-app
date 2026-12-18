@@ -5,7 +5,7 @@ cambio), hecha con el arnés `scripts/ui-harness/` (Chrome headless + IPC de Tau
 + datos sintéticos). Para regenerarlas: `node scripts/ui-harness/capture.mjs` (ver
 `scripts/ui-harness/README.md`).
 
-Última ejecución: 2026-12-18 09:26 · Chrome 159.0.8154.108 · escala 1× · app 0.5.6.
+Última ejecución: 2026-12-18 12:25 · Chrome 159.0.8154.108 · escala 1× · app 0.5.6.
 Reloj de la página fijo en el 7 dic 2026, 15:20 (Madrid); animaciones paradas al capturar; teselas del mapa de relleno del arnés.
 Todo lo que se ve es inventado: nombres de carpetas y archivos, «Persona N», el teléfono
 +34600000000 y las miniaturas (degradados SVG/PNG generados por el arnés).
@@ -17,7 +17,7 @@ las de Windows y Linux no dibujan la barra de título del sistema. Advertencia c
 las fuentes son las del Chrome del Mac (San Francisco, como WKWebView), pero el render no es
 idéntico al de la app.
 
-279 capturas.
+282 capturas.
 
 | Archivo | Qué muestra | Cómo se llega | Advertencias |
 | --- | --- | --- | --- |
@@ -300,6 +300,9 @@ idéntico al de la app.
 | [131-listas-reproduccion-elegir.png](131-listas-reproduccion-elegir.png) | Listas de reproducción propias: crear, añadir desde el menú y desde la lista, importar M3U con entradas inválidas, renombrar, reordenar, quitar, exportar y reproducir — elegir | Música → «▶ Reproducir»; botón «Listas de reproducción» → crear «Mis favoritas»; clic derecho en «Faro» → «Añadir a lista de reproducción…»; en la lista, «Añadir canciones…» → «Mar de fondo»; «Importar M3U…» → «Lista viaje» (se renombra, se reordena, se quita una, se exporta, se borra y se reproduce «Mis favoritas»). | Los selectores nativos de abrir/guardar son del arnés (contestan las rutas de `config`); `playlist_read_file` devuelve el M3U de prueba con tres canciones de la cuenta y una entrada que no existe. |
 | [131-listas-reproduccion-elegir-dark.png](131-listas-reproduccion-elegir-dark.png) | Listas de reproducción propias: crear, añadir desde el menú y desde la lista, importar M3U con entradas inválidas, renombrar, reordenar, quitar, exportar y reproducir — elegir (modo oscuro) | Música → «▶ Reproducir»; botón «Listas de reproducción» → crear «Mis favoritas»; clic derecho en «Faro» → «Añadir a lista de reproducción…»; en la lista, «Añadir canciones…» → «Mar de fondo»; «Importar M3U…» → «Lista viaje» (se renombra, se reordena, se quita una, se exporta, se borra y se reproduce «Mis favoritas»). | Los selectores nativos de abrir/guardar son del arnés (contestan las rutas de `config`); `playlist_read_file` devuelve el M3U de prueba con tres canciones de la cuenta y una entrada que no existe. |
 | [132-reproductor-winamp-skin.png](132-reproductor-winamp-skin.png) | Vista Winamp con una skin .wsz guardada (la ventana principal, de la skin) y vuelta a la de Webamp | Con una skin elegida antes: botón «Vista Winamp»; luego, botón de la skin → «Skin original de Webamp». | La skin es un .wsz mínimo del arnés (solo MAIN.BMP, magenta); lo demás sale de la de Webamp, como con cualquier skin incompleta. |
+| [133-fotos-biblioteca-entera.png](133-fotos-biblioteca-entera.png) | «Subir desde Fotos» con una fototeca grande: se lee entera en segundo plano y «Seleccionar pendientes» elige los de toda ella — leída entera, con los pendientes de toda ella elegidos, tras bajar por la lista | Raíz → «＋ Subir ▾» → «Desde Fotos…» → «Fotos y vídeos»; «Seleccionar pendientes» mientras aún lee; al acabar, bajar por la lista hasta el final. | 2.600 elementos inventados por el mock (`photoCount`), y cada lote de `photos_list` tarda 700 ms para verlo leer; «Ya en O2» según library_match_photos simulado (los números múltiplos de 5 o de 7). El escenario falla si la selección no es la de todos los pendientes de la fototeca o si al bajar no salen más filas. |
+| [133-fotos-biblioteca-entera-leyendo.png](133-fotos-biblioteca-entera-leyendo.png) | «Subir desde Fotos» con una fototeca grande: se lee entera en segundo plano y «Seleccionar pendientes» elige los de toda ella — «Seleccionar pendientes» pulsado mientras aún lee: espera a tenerla entera | Raíz → «＋ Subir ▾» → «Desde Fotos…» → «Fotos y vídeos»; «Seleccionar pendientes» mientras aún lee; al acabar, bajar por la lista hasta el final. | 2.600 elementos inventados por el mock (`photoCount`), y cada lote de `photos_list` tarda 700 ms para verlo leer; «Ya en O2» según library_match_photos simulado (los números múltiplos de 5 o de 7). El escenario falla si la selección no es la de todos los pendientes de la fototeca o si al bajar no salen más filas. |
+| [134-lista-larga-al-bajar.png](134-lista-larga-al-bajar.png) | Una carpeta de 1.300 archivos: las filas siguientes salen al bajar, sin «Mostrar más» | «Viajes» → «Roma 2023» (con 1.300 archivos); bajar por la lista hasta el final; ⌘A. | El mock da a «Roma 2023» 1.300 fotos (`folderCounts`). La lista se dibuja de 500 en 500 filas; el escenario falla si al bajar no salen las 1.300 o si ⌘A no elige las 1.300. |
 
 ## No capturado
 
@@ -310,3 +313,7 @@ idéntico al de la app.
 - **Barras de desplazamiento**: Chrome headless las oculta; en macOS suelen ser superpuestas y tampoco se ven hasta desplazar.
 - **Windows y Linux, salvo las variantes -windows y -linux**: Chrome en macOS hace que la app se crea en Mac (atajos con ⌘, «Desde Fotos…» disponible). Las variantes con `platforms` cambian el agente de usuario: la ventana sin semáforos, con atajos de Ctrl, pero con las fuentes del Mac.
 - **Permiso de Fotos denegado o restringido**: Solo se captura el estado «sin decidir»; los otros cambian solo el texto del mismo panel.
+
+## Fallos en la última ejecución
+
+- 135-zz-sonda-cola (1280): 

@@ -48,6 +48,11 @@ design; each of those commits credits him.
   toolbar, and the date columns give way to the names.
 - Columns sortable by name, size, date or «Añadido», when each file was added
   to the account (CLI 1.9's `added`, which a rename or move doesn't change).
+- **Long lists scroll on (1.6):** O2 gives a folder's listing whole, and the
+  filter, the sort and ⌘A go by all of it; the list draws 500 rows at a time
+  and the next ones as it nears its end (the «Mostrar más» button is gone).
+  The arrow keys and End go past the rows drawn too. Grids draw only what is
+  in view.
 - Multiple selection with click, ⌘/Ctrl-click, ⇧-click and ⌘A/Ctrl+A, to
   download, move or send to the O2 trash at once; a context menu on every row;
   keyboard shortcuts, listed in Settings with the right symbols on each
@@ -400,8 +405,8 @@ and folders onto the window.
   account, Ajustes says that and the switch is disabled.
 - **Subir desde Fotos (macOS):** a view of the Photos library lists its videos,
   photos or both; filters by name, type, album, favourites, date range and size
-  (including «más de 4 GB»); loads thumbnails and pages of 300; marks what is
-  already in O2; can select only the pending ones; and exports the selected
+  (including «más de 4 GB»); marks what is already in O2; can select only the
+  pending ones; and exports the selected
   originals (iCloud-only ones included) straight into the upload in parts. The
   date range is prefilled with the last month and enabled with the «Por fecha»
   checkbox; «Limpiar» removes it. Files already in the target folder with the
@@ -414,6 +419,28 @@ and folders onto the window.
   everything from Fotos goes to one folder, so a different photo no longer
   finds its name taken. A Live Photo takes its video along, and a RAW+JPEG
   pair both files. It needs permission to read the Photos library.
+  - **The whole library, not a page of it (1.6):** the first 300 items show
+    at once, and the rest is read in the background in batches of 1,000
+    («leyendo Fotos: 12.000 de 52.017»), each matched with the upload library
+    as it comes. The name filter, «Solo más de 4 GB», «Ocultar los ya
+    subidos», «Seleccionar pendientes» and «Todo» go by all of it: pressed
+    before it is all read and matched, «Seleccionar pendientes» and «Todo»
+    say «Seleccionando…» and select once it is (a row ticked by hand
+    meanwhile cancels that). Rows are drawn 300 at a time as the list
+    scrolls. Album, favourites, type and dates filter in PhotoKit's fetch, and
+    changing them reads again; closing the window stops the read. If a batch
+    fails, «Seguir leyendo» goes on from it.
+  - **Kept between launches:** an item's name and size come from its
+    resources, the slow part (some 1-2 minutes for 50,000 items); the cheap
+    page (`o2_photos_page_json`: identifier, dates, type, size in pixels)
+    comes first, and only the items the app hasn't kept, or kept from before
+    they changed (`modificationDate`), are read (`o2_photos_details_json`).
+    They are kept in `photos-details.json` in the app's cache folder
+    (`photo_cache.rs`), written every 10 s while reading and at the end;
+    what left the library goes when a read of the whole library (no filter)
+    sees all the rest. It is the Mac's library, not the account's: logging
+    in or out keeps it, and «Vaciar caché» (Ajustes › Caché, counted with
+    the listings) removes it.
 
 ## Music and documents
 

@@ -216,13 +216,6 @@ body:has(.sidebar :focus, .activity :focus, #search:focus)
   outline-offset: calc(-1 * var(--ui-focus-width));
 }
 
-.load-more-wrap {
-  display: flex;
-  justify-content: center;
-  padding: var(--ui-space-2) 0 var(--ui-space-3);
-  flex: 0 0 auto;
-}
-
 /* ---- Column priority ----
    Measured inside the rows' inset (the list's width less 20 px). Fixed
    columns: checkbox 28 + size 88 + date 148 + added 148 + the actions' 8.

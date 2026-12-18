@@ -12,6 +12,7 @@ mod library;
 mod listenbrainz;
 mod local_cache;
 mod media_proxy;
+mod photo_cache;
 mod move_parts;
 mod people;
 mod photos;

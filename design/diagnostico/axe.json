@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18 09:26",
+  "generated": "2026-12-18 12:25",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -418,6 +418,154 @@
       "scope": "#playlists-modal",
       "violations": [],
       "incomplete": []
+    },
+    "133-fotos-biblioteca-entera": {
+      "title": "«Subir desde Fotos» con una fototeca grande: se lee entera en segundo plano y «Seleccionar pendientes» elige los de toda ella",
+      "scope": "#photos-modal",
+      "violations": [],
+      "incomplete": [
+        {
+          "id": "color-contrast",
+          "impact": "serious",
+          "help": "Elements must meet minimum color contrast ratio thresholds",
+          "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/color-contrast?application=axeAPI",
+          "count": 21,
+          "targets": [
+            "label[title=\"IMG_5283.HEIC\"] > .photos-name",
+            "label[title=\"IMG_5283.HEIC\"] > .photos-meta",
+            "label[title=\"IMG_5283.HEIC\"] > .photos-size",
+            "label[title=\"IMG_5284.MOV\"] > .photos-name",
+            "label[title=\"IMG_5284.MOV\"] > .photos-meta",
+            "label[title=\"IMG_5284.MOV\"] > .photos-size",
+            "label[title=\"IMG_5285.MOV — /\"] > .photos-name",
+            "label[title=\"IMG_5285.MOV — /\"] > .photos-meta",
+            "label[title=\"IMG_5285.MOV — /\"] > .photos-size",
+            "label[title=\"IMG_5286.HEIC\"] > .photos-name"
+          ],
+          "nodes": [
+            {
+              "target": "label[title=\"IMG_5283.HEIC\"] > .photos-name",
+              "html": "<span class=\"photos-name\">IMG_5283.HEIC</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5283.HEIC\"] > .photos-meta",
+              "html": "<span class=\"photos-meta\">02/09/2023, 17:00</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5283.HEIC\"] > .photos-size",
+              "html": "<span class=\"photos-size\">2,7 MB</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5284.MOV\"] > .photos-name",
+              "html": "<span class=\"photos-name\">IMG_5284.MOV</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5284.MOV\"] > .photos-meta",
+              "html": "<span class=\"photos-meta\">01/09/2023, 17:00 · 1:54</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5284.MOV\"] > .photos-size",
+              "html": "<span class=\"photos-size\">116 MB</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5285.MOV — /\"] > .photos-name",
+              "html": "<span class=\"photos-name\">IMG_5285.MOV</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5285.MOV — /\"] > .photos-meta",
+              "html": "<span class=\"photos-meta\">31/08/2023, 17:00 · 1:55</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5285.MOV — /\"] > .photos-size",
+              "html": "<span class=\"photos-size\">119 MB</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            },
+            {
+              "target": "label[title=\"IMG_5286.HEIC\"] > .photos-name",
+              "html": "<span class=\"photos-name\">IMG_5286.HEIC</span>",
+              "failure": "Fix any of the following: Element's background color could not be determined because it's partially obscured by another element",
+              "contrast": {
+                "contrastRatio": 0,
+                "expectedContrastRatio": "4.5:1",
+                "fontSize": "9.0pt (12px)",
+                "fontWeight": "normal",
+                "messageKey": "elmPartiallyObscured"
+              }
+            }
+          ]
+        }
+      ]
     },
     "15-vista-previa-foto": {
       "title": "Vista previa (Quick Look) de una foto",

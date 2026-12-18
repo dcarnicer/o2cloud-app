@@ -4237,6 +4237,93 @@ export const scenarios = [
       if (!back || JSON.stringify(back) === "[255,0,255]") throw new Error(`No vuelve la skin de Webamp: ${JSON.stringify(back)}`);
     },
   },
+  {
+    name: "fotos-biblioteca-entera",
+    title:
+      "«Subir desde Fotos» con una fototeca grande: se lee entera en segundo plano y «Seleccionar pendientes» elige los de toda ella",
+    how:
+      "Raíz → «＋ Subir ▾» → «Desde Fotos…» → «Fotos y vídeos»; «Seleccionar pendientes» mientras aún lee; al acabar, " +
+      "bajar por la lista hasta el final.",
+    caveat:
+      "2.600 elementos inventados por el mock (`photoCount`), y cada lote de `photos_list` tarda 700 ms para verlo leer; «Ya en O2» " +
+      "según library_match_photos simulado (los números múltiplos de 5 o de 7). El escenario falla si la selección no es la de " +
+      "todos los pendientes de la fototeca o si al bajar no salen más filas.",
+    config: { photoCount: 2600, delays: { photos_list: 700 } },
+    parts: {
+      leyendo: "«Seleccionar pendientes» pulsado mientras aún lee: espera a tenerla entera",
+      "": "leída entera, con los pendientes de toda ella elegidos, tras bajar por la lista",
+    },
+    async run(h) {
+      await h.ready();
+      await h.page.click("#upload-btn");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await menuItem(h, "Desde Fotos…");
+      await h.page.waitForSelector("#photos-list .photos-row");
+      await h.page.selectOption("#photos-media", "all");
+      await h.page.waitForFunction(() => /leyendo Fotos/.test(document.querySelector("#photos-summary")?.textContent ?? ""));
+      await h.page.click("#photos-select-pending");
+      const waiting = await h.page.textContent("#photos-select-pending");
+      if (!/Seleccionando pendientes/.test(waiting ?? "")) throw new Error(`«Seleccionar pendientes» no espera: «${waiting}»`);
+      // Not `settle`: it would wait for the read to end.
+      await h.wait(150);
+      await h.shot("leyendo");
+
+      await h.page.waitForFunction(
+        () =>
+          !/leyendo|se seleccionarán/.test(document.querySelector("#photos-summary")?.textContent ?? "") &&
+          !/Seleccionando/.test(document.querySelector("#photos-select-pending")?.textContent ?? ""),
+        null,
+        { timeout: 30_000 },
+      );
+      let expected = 0;
+      for (let i = 0; i < 2600; i++) if ((4100 + i) % 5 && (4100 + i) % 7) expected++;
+      const selection = (await h.page.textContent("#photos-selection")) ?? "";
+      const chosen = Number(selection.match(/^([\d.]+) seleccionados/)?.[1].replace(/\./g, ""));
+      if (chosen !== expected) throw new Error(`Seleccionados ${chosen} (${selection}); deberían ser los ${expected} pendientes`);
+
+      const rows = () => h.page.locator("#photos-list .photos-row").count();
+      const before = await rows();
+      for (let i = 0; i < 4; i++) {
+        await h.page.locator("#photos-list").evaluate((list) => list.scrollTo(0, list.scrollHeight));
+        await h.wait(120);
+      }
+      const after = await rows();
+      if (after <= before) throw new Error(`Al bajar no salen más filas (${before} → ${after})`);
+      await h.settle(200);
+      await h.shot();
+      await h.axe("#photos-modal");
+    },
+  },
+  {
+    name: "lista-larga-al-bajar",
+    title: "Una carpeta de 1.300 archivos: las filas siguientes salen al bajar, sin «Mostrar más»",
+    how: "«Viajes» → «Roma 2023» (con 1.300 archivos); bajar por la lista hasta el final; ⌘A.",
+    caveat:
+      "El mock da a «Roma 2023» 1.300 fotos (`folderCounts`). La lista se dibuja de 500 en 500 filas; el escenario falla si al " +
+      "bajar no salen las 1.300 o si ⌘A no elige las 1.300.",
+    config: { folderCounts: { "/Viajes/Roma 2023": 1300 } },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Viajes", "files");
+      await h.open("Roma 2023");
+      const rows = () => h.page.locator("#file-list tr").count();
+      const first = await rows();
+      if (first !== 500) throw new Error(`Primero deberían dibujarse 500 filas, no ${first}`);
+      for (let i = 0; i < 12 && (await rows()) < 1300; i++) {
+        await h.page.locator("#table-wrap").evaluate((wrap) => wrap.scrollTo(0, wrap.scrollHeight));
+        await h.wait(120);
+      }
+      const all = await rows();
+      if (all !== 1300) throw new Error(`Al bajar hasta el final hay ${all} filas, no 1.300`);
+      await h.page.locator("#file-list tr").last().click();
+      await h.page.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a");
+      await h.wait(150);
+      const status = (await h.page.textContent("#status-text")) ?? "";
+      if (!/1\.?300 seleccionados/.test(status)) throw new Error(`⌘A no elige las 1.300: «${status}»`);
+      await h.settle(200);
+      await h.shot();
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

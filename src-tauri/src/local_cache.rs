@@ -2,7 +2,9 @@
 //! how much it takes, and how none of it grows without bound (from PR #4):
 //!
 //! - `listings.json`: the last folder listings, within `cache.rs`'s limits;
-//!   `video-durations.json`, the length of each video (`viewer.rs`).
+//!   `video-durations.json`, the length of each video (`viewer.rs`);
+//!   `photos-details.json`, the name and size of each item of the Photos
+//!   library (`photo_cache.rs`).
 //! - `viewer/`: a PDF on its way to the viewer, gone as soon as it is read.
 //! - `transfers/<job>`: the parts of an upload or a download, gone when it
 //!   ends; left behind when the app closed halfway, for the job to go on
@@ -35,8 +37,9 @@ use crate::transfer;
 /// Bytes on disk, by what they are (Ajustes › Caché).
 #[derive(Serialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct CacheUsage {
-    /// Folder listings, to show them at once (`listings.json`), and the
-    /// length of each video (`video-durations.json`).
+    /// Folder listings, to show them at once (`listings.json`), the
+    /// length of each video (`video-durations.json`) and the name and size
+    /// of each item of the Photos library (`photos-details.json`).
     pub listings: u64,
     /// Parts of uploads and downloads (`transfers/`).
     pub transfers: u64,
@@ -182,7 +185,9 @@ fn usage_of(root: &Path, jobs: &[Job], webview: u64) -> CacheUsage {
         + in_use("photos", &jobs_names)
         + in_use("zips", &zip_names(jobs));
     CacheUsage {
-        listings: dir_size(&root.join("listings.json")) + dir_size(&root.join("video-durations.json")),
+        listings: dir_size(&root.join("listings.json"))
+            + dir_size(&root.join("video-durations.json"))
+            + dir_size(&root.join(crate::photo_cache::FILE)),
         transfers: dir_size(&root.join("transfers")),
         photos: dir_size(&root.join("photos")),
         zips: dir_size(&root.join("zips")),
@@ -238,6 +243,7 @@ pub async fn cache_usage(app: AppHandle) -> Result<CacheUsage, String> {
 #[tauri::command]
 pub async fn clear_cache(app: AppHandle, state: State<'_, AppState>) -> Result<CacheUsage, String> {
     state.forget_listings();
+    state.photo_details.clear();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let root = transfer::app_cache_dir(&app)?;
