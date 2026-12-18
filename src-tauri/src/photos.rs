@@ -253,22 +253,32 @@ pub async fn list(
             && end_ms.is_none();
         if min_size == 0 {
             let page_album = album.clone();
-            let raw = tokio::task::spawn_blocking(move || unsafe {
-                take_string(ffi::o2_photos_page_json(
-                    media_type,
-                    limit,
-                    offset,
-                    page_album.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()),
-                    if favorites_only { 1 } else { 0 },
-                    start_ms.unwrap_or(0),
-                    end_ms.unwrap_or(0),
-                ))
-            })
-            .await
-            .map_err(|err| err.to_string())??;
-            let page: CheapPage = parse_payload(&raw)?;
-            if !page.fallback {
-                return cached_page(details, page, whole_library, offset).await;
+            let listed = async {
+                let raw = tokio::task::spawn_blocking(move || unsafe {
+                    take_string(ffi::o2_photos_page_json(
+                        media_type,
+                        limit,
+                        offset,
+                        page_album.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()),
+                        if favorites_only { 1 } else { 0 },
+                        start_ms.unwrap_or(0),
+                        end_ms.unwrap_or(0),
+                    ))
+                })
+                .await
+                .map_err(|err| err.to_string())??;
+                let page: CheapPage = parse_payload(&raw)?;
+                if page.fallback {
+                    return Ok(None);
+                }
+                cached_page(details, page, whole_library, offset).await.map(Some)
+            };
+            // Whatever goes wrong this way, the page is still listed the
+            // way it was before the cache (below), which says its own error.
+            match listed.await {
+                Ok(Some(list)) => return Ok(list),
+                Ok(None) => {}
+                Err(error) => eprintln!("Fotos: lista sin la caché de nombres y tamaños: {error}"),
             }
         }
         let raw = tokio::task::spawn_blocking(move || unsafe {
