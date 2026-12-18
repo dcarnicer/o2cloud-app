@@ -2267,6 +2267,38 @@ Comprobado en el worktree, sin cuenta real de O2 (arnés con IPC simulado y test
       selectores nativos reales de los tres sistemas, y el cierre de sesión con listas
       guardadas.
 
+### 45. Vista Winamp (Webamp) y ListenBrainz en lugar de Last.fm — en `main` (18 dic 2026)
+
+Comprobado sin la app real (tests, arnés con IPC simulado y una app de prueba aparte):
+
+- [x] `npm run build`; `npm run test:web` (139 tests, incluidos `winamp.test.ts` y
+      `listenbrainz.test.ts`).
+- [x] `cargo test --locked`: 471 pasan, 10 ignorados (incluidos `media_proxy.rs`:
+      rangos, trozos de 2 MB, servidor que ignora `Range`, errores del servicio,
+      CORS y solo enlaces de O2/Movistar; `winamp_skin.rs`; y los de ListenBrainz).
+- [x] En macOS (WKWebView de Tauri 2.12), con una app de prueba desechable: audio por
+      un protocolo propio con `Access-Control-Allow-Origin`, servido en trozos de
+      256 KB con `206`, llega a un `AnalyserNode` (RMS 0,346 de un seno de 0,49) y se
+      puede saltar a mitad.
+- [x] Arnés: escenario `reproductor-winamp` (1280 y 900) con la CSP de la app y un
+      tono: lista de Webamp = la del reproductor, calidad real (320 kbps, 44 kHz),
+      espectro con sonido, Siguiente, Aleatorio y Repetir sincronizados, «A
+      continuación» detrás de la canción, ecualizador guardado, expulsar abre las
+      listas, cerrar vuelve al reproductor normal sin parar la música; axe sin
+      violaciones en la tira.
+- [ ] En la app real con O2: abrir la vista Winamp con una canción sonando (debe
+      seguir desde donde iba), comprobar que suena, que el ecualizador y el balance se
+      oyen y que el espectro se mueve; saltar a mitad de una canción larga (FLAC
+      incluido), pasar de canción sola (precarga) y dejarla un buen rato (enlace
+      caducado: debe pedir enlaces nuevos y seguir).
+- [ ] Elegir una skin `.wsz` real (p. ej. del Winamp Skin Museum), cerrar y abrir la
+      app (debe seguir), y volver a la original.
+- [ ] Windows (WebView2, `http://cumulo-media.localhost`) y Linux (WebKitGTK): que
+      suene y que el espectro se mueva en la vista Winamp.
+- [ ] ListenBrainz con una cuenta real: conectar con el token, «Escuchando ahora», una
+      escucha al pasar la mitad, la cola sin red y el botón que abre los ajustes de
+      ListenBrainz.
+
 Nota: la línea base de capturas de `design/diagnostico/capturas` es anterior a la
 1.4.0 y a Chrome 159 (faltan login de app y Música por artistas/géneros, entre otros);
 `compare.mjs` muestra esas diferencias antiguas además de las de esta rama. Dos

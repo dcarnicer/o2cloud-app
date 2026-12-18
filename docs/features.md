@@ -475,14 +475,44 @@ and folders onto the window.
   instead, but it shipped without the Last.fm API key, so it couldn't connect
   (since 1 December 2026 Last.fm requires a Pro subscription to create one);
   Last.fm is gone, and the queue file it may have left is deleted at startup.
-- **Vista retro tipo Winamp:** conmutable desde el botón de la barra del
-  reproductor (`Vista retro`, con `aria-pressed` y recordada entre arranques;
-  el reproductor actual sigue siendo la vista por defecto). La piel clásica
-  (panel biselado, pantalla LCD verde, controles cuadrados y vúmetro estático)
-  usa los mismos controles y estados que el reproductor normal: Aleatorio,
-  Repetir, Espacio, «A continuación», precarga, ListenBrainz, restauración de lo que
-  sonaba y calidad del archivo siguen funcionando igual; el foco se ve en
-  amarillo sobre el panel y respeta colores forzados y movimiento reducido.
+- **Vista Winamp:** the player's «Vista Winamp» button (`aria-pressed`,
+  remembered between runs; the normal player stays the default) opens
+  [Webamp](https://github.com/captbaritone/webamp)'s windows over the app (a
+  reimplementation of Winamp 2.9 in HTML5, MIT): main window, 10-band
+  equalizer and playlist, draggable, first stacked at the bottom right. The
+  player bar shrinks to a strip with the song, «A continuación», the
+  playlists, the skin button and the way back; Space and the media keys keep
+  working.
+  - **Cúmulo's player stays in charge** (`src/winamp.ts`): Webamp's media is
+    an adapter over it. Its playlist is the player's list in the order it
+    plays, with «A continuación» right after the song playing; previous,
+    next, play, pause, stop, seeking, volume, shuffle, repeat (on = the list or
+    this song) and double-clicking a row go to the player, and what the player
+    does comes back (song, time, shuffle, repeat, volume). The main window
+    shows the file's real bitrate, sampling rate and channels. Editing
+    Webamp's playlist (removing, sorting, adding files) is refused with a
+    notice; eject, «Load list» and «Save list» open Cúmulo's playlists.
+    Closing or minimizing Webamp goes back to the normal player; the music
+    goes on.
+  - **Real equalizer, balance and spectrum:** from the first time the view
+    shows (and for the rest of the run), both audio elements go through a Web
+    Audio graph (preamp, ten bands as Winamp's, balance, analyser, volume),
+    flat outside the view. A media element of another origin only reaches Web
+    Audio with CORS headers, which the services' signed links don't send, so
+    in this view the songs come through the app: `cumulo-media://localhost/
+    <signed link>` (`http://cumulo-media.localhost/…` on Windows), which
+    `media_proxy.rs` answers with the range asked for (2 MB at most per
+    answer), only for the services' own links, without caching anything. An
+    expired link answers as the service does, so the player asks for fresh
+    links as usual. The equalizer, balance and double size are kept
+    (`localStorage`, `o2cloud.winamp`).
+  - **Skins:** the strip's skin button picks a classic `.wsz` (checked to be a
+    zip, up to 16 MB), copied to the app's config folder (`winamp/skin.wsz`) so
+    it is there at the next start; «Skin original de Webamp» goes back to the
+    default one. Thousands are at the Winamp Skin Museum (skins.webamp.org).
+  - Not included: Milkdrop (it compiles presets at run time and would need
+    `unsafe-eval` in the CSP). Webamp loads only when the view first opens (a
+    separate chunk of about 300 KB compressed).
 - **Calidad del archivo:** el reproductor muestra formato, códec, profundidad
   (bits), frecuencia de muestreo y tasa de bits de la canción en reproducción.
   La lee el backend (`audio_meta.rs`) de las cabeceras del propio archivo con

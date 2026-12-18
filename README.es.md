@@ -62,7 +62,9 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
   iCloud, sin repetir lo que ya está en O2.
 - **Música y documentos.** Música por título, artista, álbum, artista o género,
   con portadas y un reproductor a lo ancho de la ventana (volumen y silencio,
-  aleatorio, repetir, cola «A continuación», teclas multimedia). ListenBrainz
+  aleatorio, repetir, cola «A continuación», teclas multimedia), o las ventanas
+  de Winamp sobre la app (Webamp, con ecualizador, espectro y skins `.wsz`
+  clásicas). ListenBrainz
   opcional con tu token de usuario (guardado en el llavero del sistema) y cola
   offline. Documentos lista todos los documentos y la carpeta en la que está
   cada uno.

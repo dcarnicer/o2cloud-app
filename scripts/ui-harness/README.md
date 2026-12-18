@@ -165,6 +165,7 @@ Lo que un escenario puede configurar (`config`):
 | `openPath` | Ruta que contesta el selector nativo de carpetas (`plugin:dialog\|open`): p. ej. `/Users/usuario/Downloads` para los escenarios de descarga; sin ella, «Cancelar». |
 | `homeDu` | Lo que devuelve `home_du` (`du -d 1`): por defecto, las carpetas de primer nivel de la cuenta sintética con su tamaño, archivos y subcarpetas. |
 | `downloadPlan` | Lo que devuelve `download_plan` (el `--dry-run`): por defecto, un plan de ejemplo con lo que descargaría, actualizaría y apartaría la carpeta o etiqueta elegida. |
+| `tone` | El audio de las canciones es un tono de 440 Hz en lugar del silencio (para ver el espectro de la vista Winamp). Se sirve siempre con rangos y `Access-Control-Allow-Origin`, como lo sirve la app a esa vista (`cumulo-media://`). |
 
 Y lo que deja en `window.__harness` para el guion:
 
@@ -194,6 +195,7 @@ así que mejor al final para no renumerar los demás):
   platforms: ["linux"],  // variantes en Windows o Linux, opcional (-linux, -windows)
   size: { width: 550, height: 360 }, // otro tamaño de ventana para todas, opcional
   variant: { dark: true },  // una sola ventana: sin las demás variantes ni las partes, opcional
+  csp: true,             // la página con la CSP de la app (tauri.conf.json), opcional
   config: { emptyTrash: true },
   async run(h) {
     await h.ready();                       // arranque terminado

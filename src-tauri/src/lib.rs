@@ -11,6 +11,7 @@ mod keep_alive;
 mod library;
 mod listenbrainz;
 mod local_cache;
+mod media_proxy;
 mod move_parts;
 mod people;
 mod photos;
@@ -23,6 +24,7 @@ mod target;
 mod transfer;
 mod types;
 mod viewer;
+mod winamp_skin;
 mod zipper;
 
 use tauri::Manager;
@@ -103,6 +105,13 @@ pub fn run() {
         // after one.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // The player's songs through the app for the Winamp view (its
+        // equalizer and spectrum need them with CORS headers).
+        .register_asynchronous_uri_scheme_protocol(media_proxy::SCHEME, |_ctx, request, responder| {
+            tauri::async_runtime::spawn(async move {
+                responder.respond(media_proxy::serve(request).await);
+            });
+        })
         .setup(|app| {
             let state = commands::AppState::new(app.handle());
             // The theme chosen in Ajustes, as the window first shows: a
@@ -158,6 +167,9 @@ pub fn run() {
             commands::video_durations,
             commands::video_links,
             viewer::viewer_pdf,
+            winamp_skin::winamp_skin_get,
+            winamp_skin::winamp_skin_set,
+            winamp_skin::winamp_skin_clear,
             commands::create_folder,
             commands::photos_access_status,
             commands::photos_request_access,

@@ -60,7 +60,9 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
   the Photos library, iCloud originals included, skipping what is already in O2.
 - **Music and documents.** Música by title, artist, album, artist or genre,
   with covers and a player across the window (volume and mute, shuffle, repeat,
-  «A continuación» queue, media keys). Optional ListenBrainz listens with your
+  «A continuación» queue, media keys), or Winamp's windows over the app
+  (Webamp, with a working equalizer, spectrum and classic `.wsz` skins).
+  Optional ListenBrainz listens with your
   own user token (kept in the system keychain) and an offline queue.
   Documentos lists every document and the folder it is in.
 - **Transfers and the Actividad panel.** Every upload and download is a job in a

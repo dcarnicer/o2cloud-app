@@ -61,7 +61,7 @@
 }
 
 .playlist-list,
-.playlist-tracks,
+.playlist-song-list,
 .playlist-add-list {
   margin: 0;
   padding: 0;
@@ -232,7 +232,7 @@
   flex: none;
 }
 
-.playlist-tracks {
+.playlist-song-list {
   display: flex;
   flex-direction: column;
   gap: var(--ui-space-0-5);

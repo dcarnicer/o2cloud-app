@@ -194,6 +194,11 @@ async function activityButton(h, name) {
   await h.wait(200);
 }
 
+/** Un .wsz mínimo (solo MAIN.BMP, 275×116 en magenta), en base64: la skin
+ * «guardada» de `reproductor-winamp-skin`. */
+const WINAMP_TEST_SKIN =
+  "UEsDBBQAAAAIAKlSkl2l9lk/cwEAAGZ3AQAIAAAATUFJTi5CTVDt07ENwjAQQFGnpkzDCJRUDECfNTIBEuMHE4kB+PU7vZNlu/7PbX8v4zuPube567y+5rmM6/l+n//rZZz7m2McwL+0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONNqBRjvQaAca7UCjHWi0A412oNEONLOdD1BLAQIUAxQAAAAIAKlSkl2l9lk/cwEAAGZ3AQAIAAAAAAAAAAAAAACAAQAAAABNQUlOLkJNUFBLBQYAAAAAAQABADYAAACZAQAAAAA=";
+
 async function closeToasts(h) {
   for (const close of await h.page.locator(".toast .toast-close").all()) await close.click().catch(() => {});
   await h.page.waitForFunction(() => !document.querySelector(".toast"), null, { timeout: 12000 }).catch(() => {});
@@ -3928,50 +3933,127 @@ export const scenarios = [
     },
   },
   {
-    name: "reproductor-retro",
-    title: "Reproductor en vista retro tipo Winamp: panel biselado, LCD verde, calidad del archivo y los mismos controles",
-    dark: true,
+    name: "reproductor-winamp",
+    title: "Reproductor en vista Winamp: las ventanas de Webamp (principal, ecualizador y lista) sobre la app, con la tira del reproductor",
     widths: [900],
-    how: "Música → «▶ Reproducir»; botón «Vista retro» del reproductor; el arnés adelanta la canción a 1:04.",
+    how: "Música → «▶ Reproducir»; botón «Vista Winamp» del reproductor; el arnés adelanta la canción a 1:04 para la captura.",
     caveat:
-      "El audio es el WAV de silencio del arnés, quieto (velocidad 0). La calidad la devuelve el mock de `track_quality` " +
-      "(MP3 320 kbps, 44,1 kHz) como lo haría el backend al leer las cabeceras.",
+      "El audio es un tono de 440 Hz del arnés (para ver el espectro), servido con CORS como lo sirve la app (`cumulo-media://`), " +
+      "y la página lleva la CSP de la app. La calidad la devuelve el mock de `track_quality` (MP3 320 kbps, 44,1 kHz). " +
+      "La skin es la de Webamp (el mock no tiene una guardada).",
+    csp: true,
+    config: { tone: true },
     async run(h) {
       await h.ready();
       await h.sidebar("Música", "library");
-      await startFrozen(h);
+      await h.page.click("#play-music-btn");
+      await h.page.waitForSelector("#player:not(.hidden)");
+      await h.page.waitForFunction(() => !document.querySelector("#player-audio").paused, null, { timeout: 10000 });
       await closeToasts(h);
-      await h.page.click("#player-retro-btn");
-      await h.page.waitForSelector("#player.player-retro");
-      await h.settle(200);
-      const retro = await h.page.evaluate(() => ({
-        pressed: document.querySelector("#player-retro-btn").getAttribute("aria-pressed"),
-        label: document.querySelector("#player-retro-btn").getAttribute("aria-label"),
-        kept: localStorage.getItem("o2cloud.playerView"),
-        quality: document.querySelector("#player-quality").textContent,
-        qualityLabel: document.querySelector("#player-quality").getAttribute("title"),
-        title: document.querySelector("#player-title").textContent,
-        class: document.querySelector("#player").className,
-      }));
-      if (retro.pressed !== "true" || !/retro/.test(retro.label ?? "") || retro.kept !== "retro" || !/player-retro/.test(retro.class)) {
-        throw new Error(`La vista retro no se activó: ${JSON.stringify(retro)}`);
+      await h.page.click("#player-winamp-btn");
+      await h.page.waitForSelector("#webamp #main-window", { timeout: 15000 });
+      await h.page.waitForFunction(() => document.querySelector("#webamp #kbps")?.textContent === "320", null, { timeout: 10000 });
+      const state = () =>
+        h.page.evaluate(() => {
+          const cells = [...document.querySelectorAll("#webamp .track-cell")];
+          return {
+            pressed: document.querySelector("#player-winamp-btn").getAttribute("aria-pressed"),
+            kept: localStorage.getItem("o2cloud.playerView"),
+            strip: document.querySelector("#player").classList.contains("player-winamp"),
+            skinButton: !document.querySelector("#player-skin-btn").classList.contains("hidden"),
+            title: document.querySelector("#player-title").textContent,
+            rows: cells.length,
+            current: document.querySelector("#webamp .track-cell.current")?.textContent.trim() ?? null,
+            afterCurrent: cells[cells.findIndex((c) => c.classList.contains("current")) + 1]?.textContent.trim() ?? null,
+            kbps: document.querySelector("#webamp #kbps")?.textContent,
+            khz: document.querySelector("#webamp #khz")?.textContent,
+            webampShuffle: document.querySelector("#webamp #shuffle")?.classList.contains("selected"),
+            shuffle: document.querySelector("#player-shuffle").getAttribute("aria-pressed"),
+            repeat: document.querySelector("#player-repeat").getAttribute("aria-label"),
+            playing: !document.querySelector("#player-audio").paused,
+          };
+        });
+      const fail = (what, value) => {
+        throw new Error(`${what}: ${JSON.stringify(value)}`);
+      };
+      let now = await state();
+      if (now.pressed !== "true" || now.kept !== "winamp" || !now.strip || !now.skinButton) fail("La vista Winamp no se activó", now);
+      if (now.rows < 2 || !now.current?.includes(now.title)) fail("La lista de Webamp no es la del reproductor", now);
+      if (now.kbps !== "320" || now.khz !== "44") fail("Webamp no muestra la calidad del archivo", now);
+      // El espectro se mueve con el sonido (pasa por Web Audio).
+      const frames = await h.page.evaluate(async () => {
+        const canvas = document.querySelector("#webamp #visualizer");
+        const grab = () => {
+          const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+          let lit = 0;
+          for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] > 60) lit += 1;
+          return lit;
+        };
+        const first = grab();
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return [first, grab()];
+      });
+      if (Math.max(...frames) < 20) fail("El espectro de Webamp no recibe el sonido", frames);
+      // «Siguiente» de Webamp: el del reproductor.
+      const before = now.title;
+      await h.page.click("#webamp #next");
+      await h.page.waitForFunction((title) => document.querySelector("#player-title").textContent !== title, before);
+      now = await state();
+      if (!now.current?.includes(now.title)) fail("Webamp no sigue a la canción siguiente", now);
+      // Aleatorio y Repetir de Webamp: los del reproductor, y al revés.
+      await h.page.click("#webamp #shuffle");
+      await h.wait(100);
+      now = await state();
+      if (now.shuffle !== "true" || !now.webampShuffle) fail("El aleatorio de Webamp no es el del reproductor", now);
+      await h.page.click("#webamp #shuffle");
+      await h.page.click("#webamp #repeat");
+      await h.wait(100);
+      now = await state();
+      if (now.shuffle !== "false" || now.webampShuffle || now.repeat !== "Repetir: la lista") fail("Aleatorio o Repetir no siguen", now);
+      // «A continuación» va detrás de la que suena, en la lista de Webamp.
+      await contextMenu(h, "Neón");
+      await h.page.locator("#menu").getByRole("menuitem", { name: /Reproducir a continuación/ }).click();
+      await h.wait(150);
+      now = await state();
+      if (!/Neón/.test(now.afterCurrent ?? "")) {
+        const debug = await h.page.evaluate(() => ({
+          queue: document.querySelector("#player-queue-btn").getAttribute("aria-label"),
+          cells: [...document.querySelectorAll("#webamp .track-cell")].slice(0, 5).map((c) => c.textContent),
+          menu: [...document.querySelectorAll("#menu [role=menuitem]")].map((m) => m.textContent),
+        }));
+        fail("«A continuación» no aparece tras la canción en Webamp", { now, debug });
       }
-      if (!/MP3 · MPEG-1 Layer III/.test(retro.quality) || !/44,1 kHz/.test(retro.quality) || !/sin bits/.test(retro.quality) || !/320 kbps/.test(retro.quality)) {
-        throw new Error(`La calidad no se ve en el reproductor: ${JSON.stringify(retro.quality)}`);
-      }
-      if (!/Formato: MP3/.test(retro.qualityLabel ?? "") || !/tasa de bits: 320 kbps/.test(retro.qualityLabel ?? "")) {
-        throw new Error(`La calidad no se anuncia entera: ${JSON.stringify(retro.qualityLabel)}`);
-      }
+      // El ecualizador se guarda (60 Hz arriba del todo).
+      const band = await h.page.locator("#webamp #band-60").boundingBox();
+      await h.page.mouse.click(band.x + band.width / 2, band.y + 2);
+      await h.wait(100);
+      const kept = await h.page.evaluate(() => JSON.parse(localStorage.getItem("o2cloud.winamp") ?? "null"));
+      if (!kept || kept.bands[0] < 90) fail("El ecualizador no se guarda", kept);
+      // Expulsar abre las listas de Cúmulo.
+      await h.page.click("#webamp #eject");
+      await h.page.waitForSelector("#playlists-modal:not(.hidden)");
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#playlists-modal.hidden", { state: "attached" });
+      await closeToasts(h);
+      // Para la captura: quieta en 1:04.
+      await h.page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const audio = document.querySelector("#player-audio");
+            audio.playbackRate = 0;
+            audio.addEventListener("seeked", resolve, { once: true });
+            audio.currentTime = 64;
+          }),
+      );
+      await h.settle(300);
       await h.shot();
       await h.axe("#player");
-      // El botón vuelve al reproductor actual y lo recuerda.
-      await h.page.click("#player-retro-btn");
-      const normal = await h.page.evaluate(() => ({
-        pressed: document.querySelector("#player-retro-btn").getAttribute("aria-pressed"),
-        retro: document.querySelector("#player").classList.contains("player-retro"),
-        kept: localStorage.getItem("o2cloud.playerView"),
-      }));
-      if (normal.pressed !== "false" || normal.retro || normal.kept !== "modern") throw new Error(`No se volvió al reproductor normal: ${JSON.stringify(normal)}`);
+      // Cerrar Webamp (×): vuelve el reproductor normal, y la música sigue.
+      await h.page.click("#webamp #main-window #close");
+      await h.page.waitForFunction(() => !document.querySelector("#player").classList.contains("player-winamp"));
+      now = await state();
+      const gone = await h.page.evaluate(() => !document.querySelector("#webamp #main-window"));
+      if (now.pressed !== "false" || now.kept !== "modern" || !gone || !now.playing) fail("Cerrar Webamp no vuelve al reproductor normal", { ...now, gone });
     },
   },
   {
@@ -4110,6 +4192,49 @@ export const scenarios = [
       await h.ready();
       const cleared = await h.page.evaluate(() => localStorage.getItem("o2cloud.playlists"));
       if (cleared !== null) throw new Error(`Las listas siguen en localStorage tras cerrar sesión: ${cleared}`);
+    },
+  },
+  {
+    name: "reproductor-winamp-skin",
+    title: "Vista Winamp con una skin .wsz guardada (la ventana principal, de la skin) y vuelta a la de Webamp",
+    how: "Con una skin elegida antes: botón «Vista Winamp»; luego, botón de la skin → «Skin original de Webamp».",
+    caveat: "La skin es un .wsz mínimo del arnés (solo MAIN.BMP, magenta); lo demás sale de la de Webamp, como con cualquier skin incompleta.",
+    csp: true,
+    config: { winampSkin: WINAMP_TEST_SKIN },
+    async run(h) {
+      await h.ready();
+      await h.sidebar("Música", "library");
+      await h.page.click("#play-music-btn");
+      await h.page.waitForSelector("#player:not(.hidden)");
+      await closeToasts(h);
+      await h.page.click("#player-winamp-btn");
+      await h.page.waitForSelector("#webamp #main-window", { timeout: 15000 });
+      // El color de la imagen de fondo de la ventana principal (la de la skin).
+      const mainColor = () =>
+        h.page.evaluate(async () => {
+          const url = /url\("?(.*?)"?\)/.exec(getComputedStyle(document.querySelector("#webamp #main-window")).backgroundImage)?.[1];
+          if (!url) return null;
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return [...context.getImageData(40, 60, 1, 1).data.slice(0, 3)];
+        });
+      await h.page.waitForFunction(() => /url\(/.test(getComputedStyle(document.querySelector("#webamp #main-window")).backgroundImage));
+      const kept = await mainColor();
+      if (JSON.stringify(kept) !== "[255,0,255]") throw new Error(`La skin guardada no se usa: ${JSON.stringify(kept)}`);
+      await h.shot();
+      await h.page.click("#player-skin-btn");
+      await h.page.waitForSelector("#menu:not(.hidden)");
+      await h.page.locator("#menu").getByRole("menuitem", { name: "Skin original de Webamp" }).click();
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "winamp_skin_clear"));
+      await h.wait(300);
+      const back = await mainColor();
+      if (!back || JSON.stringify(back) === "[255,0,255]") throw new Error(`No vuelve la skin de Webamp: ${JSON.stringify(back)}`);
     },
   },
 ];

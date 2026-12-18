@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { join } from "@tauri-apps/api/path";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -56,6 +56,7 @@ import {
   type PlaylistTrack,
 } from "./playlists";
 import { parseTrackQuality, qualityLabel, qualitySummary, type TrackQuality } from "./audio-quality";
+import { AudioGraph, WinampView, currentSlotKey, parseWinampPrefs, playlistSlots, type SlotSong, type WinampEngine } from "./winamp";
 import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
@@ -6529,7 +6530,7 @@ function loadTrack(track: Track, { play = true, at = 0 }: { play?: boolean; at?:
   playIntent = play;
   let audio = playerAudio();
   const spare = spareAudio();
-  const ahead = spare.dataset.track === String(track.id) && spare.getAttribute("src") === track.url && !spare.error;
+  const ahead = spare.dataset.track === String(track.id) && spare.getAttribute("src") === mediaUrl(track) && !spare.error;
   if (ahead) {
     // Its turn: the one loaded ahead plays, the other waits for the next.
     emptyAudio(audio);
@@ -6542,7 +6543,7 @@ function loadTrack(track: Track, { play = true, at = 0 }: { play?: boolean; at?:
   } else {
     // What was loaded ahead isn't next any more (another song was chosen).
     if (spare.dataset.track) emptyAudio(spare);
-    audio.src = track.url;
+    audio.src = mediaUrl(track);
     audio.dataset.track = String(track.id);
     if (at > 0) {
       audio.addEventListener("loadedmetadata", () => {
@@ -6567,7 +6568,7 @@ function loadTrack(track: Track, { play = true, at = 0 }: { play?: boolean; at?:
           emptyAudio(audio);
           audio.id = "player-audio-next";
           other.id = "player-audio";
-          other.src = track.url;
+          other.src = mediaUrl(track);
           other.dataset.track = String(track.id);
           other.currentTime = at;
           void other.play().catch(() => {}).finally(updatePlayButton);
@@ -6667,10 +6668,10 @@ function preloadNext() {
   const next = upcomingTrack();
   if (!next || next.id === currentTrack?.id || next.id === preloadFailedId) return;
   const spare = spareAudio();
-  if (spare.dataset.track === String(next.id) && spare.getAttribute("src") === next.url) return;
+  if (spare.dataset.track === String(next.id) && spare.getAttribute("src") === mediaUrl(next)) return;
   spare.preload = "auto";
   spare.dataset.track = String(next.id);
-  spare.src = next.url;
+  spare.src = mediaUrl(next);
   spare.load();
 }
 
@@ -6712,6 +6713,7 @@ function showTrackQuality(track: Track | null) {
   const showQuality = (quality: TrackQuality | null) => {
     line.textContent = qualitySummary(quality);
     line.title = qualityLabel(quality);
+    winamp?.sync();
   };
   if (!track) {
     line.textContent = "";
@@ -6771,6 +6773,7 @@ function togglePlayback() {
   if (!audio.getAttribute("src")) return;
   if (audio.paused) {
     playIntent = true;
+    audioGraph?.resume();
     void audio.play().catch(() => {});
   } else {
     playIntent = false;
@@ -6794,10 +6797,14 @@ function updatePlayButton() {
 /** The volume and muted on both elements, and on their controls. */
 function applyVolume() {
   const { volume, muted } = playerPrefs;
+  // With the songs through Web Audio (the Winamp view), the graph sets the
+  // volume: the elements play at full.
   for (const audio of [playerAudio(), spareAudio()]) {
-    audio.volume = volume;
-    audio.muted = muted;
+    audio.volume = audioGraph ? 1 : volume;
+    audio.muted = audioGraph ? false : muted;
   }
+  audioGraph?.setVolume(muted ? 0 : volume);
+  winamp?.sync();
   const slider = $("#player-volume") as HTMLInputElement;
   const percent = Math.round(volume * 100);
   if (slider.value !== String(percent)) slider.value = String(percent);
@@ -6834,6 +6841,7 @@ function renderPlayerModes() {
   repeat.setAttribute("aria-pressed", String(playerPrefs.repeat !== "off"));
   repeat.setAttribute("aria-label", REPEAT_LABELS[playerPrefs.repeat].label);
   repeat.title = REPEAT_LABELS[playerPrefs.repeat].title;
+  winamp?.sync();
 }
 
 /** Shuffle on or off. On, the rest of the list in a random order after the
@@ -6984,6 +6992,9 @@ function renderUpNext() {
     if (count) badge.textContent = count > 99 ? "99+" : String(count);
     else badge.remove();
   }
+  // Webamp follows (its playlist, the song, shown or hidden), the panel
+  // open or not.
+  followWinamp();
   if (!upNextOpen()) return;
 
   const list = $("#player-queue-list");
@@ -7202,7 +7213,11 @@ function bindPlayer() {
   renderUpNext();
   applyPlayerView();
   $("#player-playlists-btn").addEventListener("click", () => showPlaylistsModal());
-  $("#player-retro-btn").addEventListener("click", togglePlayerView);
+  $("#player-winamp-btn").addEventListener("click", togglePlayerView);
+  $("#player-skin-btn").addEventListener("click", (event) => {
+    showMenuFrom(event.currentTarget as HTMLElement, skinMenu(), "end", event.detail === 0);
+  });
+  bindWinamp();
   $("#play-music-btn").addEventListener("click", () => {
     const selected = selectedEntries().find((e): e is FileEntry => e.kind === "file");
     void playFile(selected?.file);
@@ -7367,30 +7382,288 @@ function bindPlayer() {
   }
 }
 
-// ---------- Reproductor: vista retro ----------
+// ---------- Reproductor: vista Winamp ----------
+//
+// Las ventanas de Webamp (Winamp 2.9 en HTML5, `src/winamp.ts`) flotan sobre
+// la app con el reproductor de Cúmulo detrás: la misma lista, «A
+// continuación», Aleatorio, Repetir, Espacio, precarga, scrobbles y
+// restauración. La barra se queda en una tira con la canción, «A
+// continuación», las listas, la skin y el botón para volver. Para el
+// ecualizador, el balance y el espectro, las canciones pasan por Web Audio
+// desde que la vista se muestra por primera vez (y el resto de la sesión),
+// servidas por la propia app con cabeceras CORS (`cumulo-media://`,
+// media_proxy.rs).
 
 const PLAYER_VIEW_STORAGE = "o2cloud.playerView";
-/** Modern (the default) o retro tipo Winamp. Se recuerda entre arranques. */
-let playerRetro = loadChoice(PLAYER_VIEW_STORAGE, ["modern", "retro"] as const, "modern") === "retro";
+/** The Winamp view's equalizer, balance and double size. */
+const WINAMP_PREFS_STORAGE = "o2cloud.winamp";
+/** The normal player (the default) or Winamp's windows; kept between runs. */
+let playerWinamp = loadChoice(PLAYER_VIEW_STORAGE, ["modern", "winamp"] as const, "modern") === "winamp";
+/** The songs through Web Audio: from the first time the Winamp view shows,
+ * for the rest of the run (an element can't leave the graph). */
+let audioGraph: AudioGraph | null = null;
+let winamp: WinampView | null = null;
+let winampShowing: Promise<void> | null = null;
+/** The skin chosen (a blob URL of its bytes) or null for Webamp's own;
+ * asked for once. */
+let winampSkin: { url: string | null } | null = null;
 
-function applyPlayerView() {
-  const player = $("#player");
-  player.classList.toggle("player-retro", playerRetro);
-  const button = $("#player-retro-btn");
-  button.setAttribute("aria-pressed", String(playerRetro));
-  button.setAttribute("aria-label", playerRetro ? "Vista retro, activada" : "Vista retro");
-  button.title = playerRetro
-    ? "Vista retro (Winamp): pulsa para volver al reproductor normal"
-    : "Vista retro (Winamp)";
+/** What an audio element plays for `track`: its signed link, or the same
+ * through the app once the songs go through Web Audio. */
+function mediaUrl(track: Track): string {
+  return audioGraph ? convertFileSrc(track.url, "cumulo-media") : track.url;
 }
 
-/** Switch between the normal player and the retro Winamp-style skin. Both
- * use the same audio, list, queue, shuffle, repeat, Space and ListenBrainz. */
+function slotSong(track: Track): SlotSong {
+  return { id: track.id, title: trackTitle(track), artist: track.artist, album: track.album, duration: track.duration };
+}
+
+/** «Anterior»/«Siguiente» and the rest, from Webamp: as the bar's buttons. */
+const winampEngine: WinampEngine = {
+  audio: playerAudio,
+  slots: () =>
+    playlistSlots({ list: tracks, index: trackIndex, current: currentTrack, fromQueue: currentFromQueue, queue: upNext }).map(
+      (slot) => ({ key: slot.key, track: slotSong(slot.track) }),
+    ),
+  currentKey: () => currentSlotKey({ list: tracks, index: trackIndex, current: currentTrack, fromQueue: currentFromQueue }),
+  playing: () => !playerAudio().paused,
+  quality: () => (currentTrack ? (qualityCache.get(`${currentService}:${currentTrack.id}`) ?? null) : null),
+  volume: () => (playerPrefs.muted ? 0 : playerPrefs.volume * 100),
+  shuffle: () => playerPrefs.shuffle,
+  repeat: () => playerPrefs.repeat,
+  play: () => {
+    if (playerHasSong() && playerAudio().paused) togglePlayback();
+  },
+  pause: () => {
+    if (!playerAudio().paused) togglePlayback();
+  },
+  stop: () => {
+    const audio = playerAudio();
+    if (!audio.paused) togglePlayback();
+    if (audio.getAttribute("src")) audio.currentTime = 0;
+    savePlayback();
+  },
+  next: () => {
+    if (playerHasSong()) advance(false);
+  },
+  previous: () => {
+    if (playerHasSong()) playPrevious();
+  },
+  playKey: playWinampRow,
+  seek: (seconds) => {
+    playerAudio().currentTime = seconds;
+    savePlayback();
+  },
+  setVolume: (percent) => {
+    playerPrefs.volume = Math.min(1, Math.max(0, percent / 100));
+    if (playerPrefs.volume > 0) playerPrefs.muted = false;
+    applyVolume();
+    savePlayerPrefs();
+  },
+  toggleShuffle: () => setShuffle(!playerPrefs.shuffle),
+  cycleRepeat,
+  openLists: () => showPlaylistsModal(),
+  leave: () => {
+    if (playerWinamp) togglePlayerView();
+  },
+  notify: (message) => toast(message, "info"),
+  savePrefs: (prefs) => saveChoice(WINAMP_PREFS_STORAGE, JSON.stringify(prefs)),
+};
+
+/** A row of Webamp's playlist, double-clicked (or chosen while stopped): the
+ * list's song at its place, or one of «A continuación» (out of it, as when
+ * its turn comes); the song playing, from its start. */
+function playWinampRow(key: string, play: boolean) {
+  if (key === winampEngine.currentKey()) {
+    restartCurrent(play);
+    return;
+  }
+  const listed = /^l(\d+)-(\d+)$/.exec(key);
+  if (listed) {
+    const index = Number(listed[1]);
+    if (tracks[index]?.id === Number(listed[2])) playListAt(index, play);
+    return;
+  }
+  const queued = /^q(\d+)$/.exec(key);
+  const item = queued ? upNext.find((entry) => entry.key === Number(queued[1])) : undefined;
+  if (!item) return;
+  upNext = upNext.filter((entry) => entry !== item);
+  currentFromQueue = true;
+  loadTrack(item.track, { play });
+}
+
+/** Both audio elements into Web Audio (once): the song playing goes on
+ * through the app, from where it was and as it was. */
+function ensureAudioGraph(): AudioGraph {
+  if (audioGraph) return audioGraph;
+  const graph = new AudioGraph();
+  const audio = playerAudio();
+  const spare = spareAudio();
+  const at = audio.currentTime;
+  const wasPlaying = !audio.paused;
+  for (const element of [audio, spare]) {
+    element.crossOrigin = "anonymous";
+    graph.attach(element);
+  }
+  audioGraph = graph;
+  // What was loaded ahead came by its signed link: it loads again in time.
+  if (spare.dataset.track) emptyAudio(spare);
+  if (currentTrack && audio.getAttribute("src")) {
+    const token = playToken;
+    audio.src = mediaUrl(currentTrack);
+    audio.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (token !== playToken) return;
+        audio.currentTime = at;
+        if (wasPlaying) void audio.play().catch(() => {}).finally(updatePlayButton);
+      },
+      { once: true },
+    );
+  }
+  applyVolume();
+  return graph;
+}
+
+/** The skin kept in Ajustes' folder, as a blob URL (asked for once). */
+async function winampSkinUrl(): Promise<string | null> {
+  if (!winampSkin) {
+    let url: string | null = null;
+    try {
+      const bytes = await invoke<ArrayBuffer>("winamp_skin_get");
+      if (bytes.byteLength) url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    } catch {
+      // Webamp's own skin.
+    }
+    winampSkin = { url };
+  }
+  return winampSkin.url;
+}
+
+function winampWanted(): boolean {
+  return playerWinamp && !$("#player").classList.contains("hidden");
+}
+
+/** Webamp's windows while the Winamp view is on and the player has a song;
+ * hidden otherwise. And what the player does, into them. */
+function followWinamp() {
+  if (winampWanted()) {
+    if (!winamp?.shown) void showWinamp();
+  } else if (winamp?.shown) {
+    winamp.hide();
+  }
+  winamp?.sync();
+}
+
+function showWinamp(): Promise<void> {
+  winampShowing ??= (async () => {
+    try {
+      const graph = ensureAudioGraph();
+      graph.resume();
+      winamp ??= new WinampView(winampEngine, graph, parseWinampPrefs(localStorage.getItem(WINAMP_PREFS_STORAGE)));
+      await winamp.show($("#winamp-anchor"), await winampSkinUrl());
+      // Turned off, or the player closed, meanwhile.
+      if (!winampWanted()) winamp.hide();
+    } catch (error) {
+      playerWinamp = false;
+      saveChoice(PLAYER_VIEW_STORAGE, "modern");
+      applyPlayerView();
+      toast(`No se pudo abrir la vista Winamp: ${error instanceof Error ? error.message : String(error)}`, "error");
+    } finally {
+      winampShowing = null;
+    }
+  })();
+  return winampShowing;
+}
+
+function applyPlayerView() {
+  $("#player").classList.toggle("player-winamp", playerWinamp);
+  const button = $("#player-winamp-btn");
+  button.setAttribute("aria-pressed", String(playerWinamp));
+  button.title = playerWinamp ? "Vista Winamp: pulsa para volver al reproductor normal" : "Vista Winamp";
+  $("#player-skin-btn").classList.toggle("hidden", !playerWinamp);
+  followWinamp();
+}
+
+/** The normal player, or Winamp's windows. Both play the same. */
 function togglePlayerView() {
-  playerRetro = !playerRetro;
-  saveChoice(PLAYER_VIEW_STORAGE, playerRetro ? "retro" : "modern");
+  playerWinamp = !playerWinamp;
+  saveChoice(PLAYER_VIEW_STORAGE, playerWinamp ? "winamp" : "modern");
   applyPlayerView();
-  announce(playerRetro ? "Vista retro activada" : "Vista normal activada");
+  announce(playerWinamp ? "Vista Winamp activada" : "Reproductor normal");
+}
+
+/** The skin button's menu (Winamp view). */
+function skinMenu(): MenuEntry[] {
+  return [
+    { label: "Elegir skin (.wsz)…", run: () => void chooseWinampSkin() },
+    { label: "Skin original de Webamp", disabled: !winampSkin?.url, run: () => void clearWinampSkin() },
+    "separator",
+    { label: winamp?.doubled ? "Tamaño normal" : "Tamaño doble", run: () => winamp?.toggleDoubled() },
+  ];
+}
+
+async function chooseWinampSkin() {
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    title: "Elegir una skin de Winamp",
+    filters: [{ name: "Skins de Winamp", extensions: ["wsz", "zip"] }],
+  });
+  if (typeof picked !== "string") return;
+  try {
+    const bytes = await invoke<ArrayBuffer>("winamp_skin_set", { path: picked });
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    const old = winampSkin?.url;
+    winampSkin = { url };
+    winamp?.setSkin(url);
+    if (old) URL.revokeObjectURL(old);
+    toast("Skin cambiada.", "success");
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+  }
+}
+
+async function clearWinampSkin() {
+  try {
+    await invoke("winamp_skin_clear");
+  } catch (error) {
+    toast(error instanceof Error ? error.message : String(error), "error");
+    return;
+  }
+  const old = winampSkin?.url;
+  winampSkin = { url: null };
+  winamp?.setSkin(null);
+  if (old) URL.revokeObjectURL(old);
+  toast("Vuelve la skin original de Webamp.", "success");
+}
+
+/** What Webamp's media hears of the element playing (they swap). */
+function bindWinamp() {
+  for (const element of [playerAudio(), spareAudio()]) {
+    const playing = () => element === playerAudio();
+    element.addEventListener("timeupdate", () => {
+      if (playing()) winamp?.emit("timeupdate");
+    });
+    element.addEventListener("waiting", () => {
+      if (playing()) winamp?.emit("waiting");
+    });
+    element.addEventListener("playing", () => {
+      if (!playing()) return;
+      winamp?.emit("stopWaiting");
+      winamp?.emit("playing");
+      winamp?.sync();
+    });
+    for (const type of ["pause", "loadedmetadata", "durationchange", "seeked"]) {
+      element.addEventListener(type, () => {
+        if (playing()) winamp?.sync();
+      });
+    }
+  }
+  // Web Audio may start suspended until a click or a key.
+  const wake = () => audioGraph?.resume();
+  document.addEventListener("pointerdown", wake, true);
+  document.addEventListener("keydown", wake, true);
 }
 
 // ---------- Listas de reproducción propias ----------

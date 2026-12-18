@@ -79,10 +79,6 @@
   -webkit-line-clamp: 2;
 }
 
-.player-retro-viz {
-  display: none;
-}
-
 .player-center {
   display: grid;
   justify-items: center;

@@ -1289,6 +1289,17 @@
       }
       return { format: "MP3", codec: "MPEG-1 Layer III", bits: null, sample_rate: 44100, bitrate_kbps: 320, channels: 2, lossless: false };
     },
+    // La skin de la vista Winamp (winamp_skin.rs): la de `C.winampSkin`
+    // (un .wsz en base64) o ninguna (la de Webamp); elegir otra falla.
+    winamp_skin_get: () => {
+      if (!C.winampSkin) return new ArrayBuffer(0);
+      const bytes = atob(C.winampSkin);
+      return Uint8Array.from(bytes, (c) => c.charCodeAt(0)).buffer;
+    },
+    winamp_skin_set: () => {
+      throw "Ese archivo no es una skin de Winamp (.wsz).";
+    },
+    winamp_skin_clear: () => null,
     playlist_read_file: () => {
       if (C.playlistText == null) throw "No se pudo leer la lista: archivo no encontrado";
       return C.playlistText;

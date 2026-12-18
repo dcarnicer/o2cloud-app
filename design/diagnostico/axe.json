@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-17 11:13",
+  "generated": "2026-12-18 09:26",
   "tool": "axe-core 4.14.1",
   "tags": [
     "wcag2a",
@@ -395,9 +395,27 @@
         }
       ]
     },
+    "129-reproductor-winamp": {
+      "title": "Reproductor en vista Winamp: las ventanas de Webamp (principal, ecualizador y lista) sobre la app, con la tira del reproductor",
+      "scope": "#player",
+      "violations": [],
+      "incomplete": []
+    },
     "13-camara-anos": {
       "title": "Cámara como lista: sus años (la alternativa a la cuadrícula, que es lo de serie)",
       "scope": "document",
+      "violations": [],
+      "incomplete": []
+    },
+    "130-reproductor-calidad": {
+      "title": "Reproductor: calidad sin pérdida leída de las cabeceras (FLAC, 24 bits, 96 kHz y su tasa de bits)",
+      "scope": "#player",
+      "violations": [],
+      "incomplete": []
+    },
+    "131-listas-reproduccion": {
+      "title": "Listas de reproducción propias: crear, añadir desde el menú y desde la lista, importar M3U con entradas inválidas, renombrar, reordenar, quitar, exportar y reproducir",
+      "scope": "#playlists-modal",
       "violations": [],
       "incomplete": []
     },

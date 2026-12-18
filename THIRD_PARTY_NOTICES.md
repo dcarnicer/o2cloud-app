@@ -37,6 +37,18 @@ Volodymyr Agafonkin and Copyright (c) 2010-2011 CloudMade, distributed under
 the BSD 2-Clause License:
 <https://github.com/Leaflet/Leaflet/blob/main/LICENSE>.
 
+## Webamp
+
+The player's Winamp view uses [Webamp](https://github.com/captbaritone/webamp)
+2.3.1 (the `webamp` npm package), by Jordan Eldredge and its contributors,
+distributed under the MIT License
+(<https://github.com/captbaritone/webamp/blob/master/LICENSE.txt>), together
+with the libraries its bundle includes (React, Redux, JSZip and others, under
+their own permissive licences). Its default skin is the classic Winamp base
+skin that Webamp ships. Winamp is a trademark of its owners; Cúmulo is not
+affiliated with or endorsed by them. Skins (`.wsz`) chosen by the user belong
+to their authors and are only kept on the user's computer.
+
 ## OpenStreetMap
 
 Map tiles come from [OpenStreetMap](https://www.openstreetmap.org/). The map

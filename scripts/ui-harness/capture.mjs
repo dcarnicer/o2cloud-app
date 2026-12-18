@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 
 import { buildFixture } from "./fixture.mjs";
-import { placeholderTile, silentWav } from "./media.mjs";
+import { placeholderTile, silentWav, toneWav } from "./media.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
@@ -190,6 +190,13 @@ const STABLE = readFileSync(join(HERE, "stable.js"), "utf8");
 const TILE = placeholderTile();
 const AXE_SOURCE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const WAV = silentWav(230);
+const TONE = toneWav(230);
+/** The app's CSP (tauri.conf.json), for the scenarios that ask for it
+ * (`csp: true`), with the harness's fake audio host allowed as media. */
+const APP_CSP = (() => {
+  const conf = JSON.parse(readFileSync(join(REPO, "src-tauri", "tauri.conf.json"), "utf8"));
+  return String(conf.app?.security?.csp ?? "").replace("media-src", "media-src https://media.harness.invalid");
+})();
 
 /** Las variantes que se capturan de un escenario: 1280 claro y las que pida. */
 function variantsOf(scenario) {
@@ -214,11 +221,14 @@ function variantsOf(scenario) {
   return list;
 }
 
-/** El «enlace firmado» de una canción: el WAV de silencio, con rangos para poder saltar. */
-function serveAudio(route) {
+/** El «enlace firmado» de una canción: el WAV de silencio (o el tono), con
+ * rangos para poder saltar y CORS, como lo sirve la app a la vista Winamp. */
+function serveAudio(route, wav = WAV) {
+  const WAV = wav;
+  const cors = { "accept-ranges": "bytes", "access-control-allow-origin": "*" };
   const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? "");
   if (!range) {
-    return route.fulfill({ status: 200, contentType: "audio/wav", body: WAV, headers: { "accept-ranges": "bytes" } });
+    return route.fulfill({ status: 200, contentType: "audio/wav", body: WAV, headers: cors });
   }
   const start = Number(range[1]);
   const end = range[2] ? Math.min(Number(range[2]), WAV.length - 1) : WAV.length - 1;
@@ -226,7 +236,7 @@ function serveAudio(route) {
     status: 206,
     contentType: "audio/wav",
     body: WAV.subarray(start, end + 1),
-    headers: { "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${WAV.length}` },
+    headers: { ...cors, "content-range": `bytes ${start}-${end}/${WAV.length}` },
   });
 }
 
@@ -257,8 +267,16 @@ async function runScenario(browser, scenario, variant, report) {
   const blocked = new Set();
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === "media.harness.invalid") return serveAudio(route);
-    if (url.origin === new URL(BASE_URL).origin) return route.continue();
+    if (url.hostname === "media.harness.invalid") return serveAudio(route, scenario.config?.tone ? TONE : WAV);
+    if (url.origin === new URL(BASE_URL).origin) {
+      // The page with the app's CSP, as in the webview.
+      if (scenario.csp && route.request().resourceType() === "document") {
+        return route.fetch().then((response) =>
+          route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": APP_CSP } }),
+        );
+      }
+      return route.continue();
+    }
     // El PDF entero del visor: un blob: que hace la propia página, y el lector de PDF de
     // Chrome (una extensión suya, local): nada de eso sale a la red.
     if (["blob:", "chrome-extension:", "chrome:", "chrome-untrusted:"].includes(url.protocol)) return route.continue();

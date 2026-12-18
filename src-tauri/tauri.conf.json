@@ -28,7 +28,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://cloud.o2online.es https://micloud.movistar.es https://tile.openstreetmap.org; media-src 'self' https://cloud.o2online.es https://micloud.movistar.es; frame-src blob:"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://cloud.o2online.es https://micloud.movistar.es https://tile.openstreetmap.org; media-src 'self' https://cloud.o2online.es https://micloud.movistar.es cumulo-media: http://cumulo-media.localhost; frame-src blob:"
     }
   },
   "bundle": {

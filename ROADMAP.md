@@ -1,10 +1,22 @@
 # Roadmap
 
-## En main, sin publicar (17 dic 2026)
+## En main, sin publicar (18 dic 2026)
 
-- **Vista retro tipo Winamp:** modo conmutable desde el reproductor (el actual
-  sigue siendo la vista por defecto), con la misma reproducción, Aleatorio,
-  Repetir, Espacio, «A continuación», precarga, ListenBrainz y restauración.
+- **Vista Winamp (Webamp):** sustituye a la vista retro (que solo cambiaba los
+  colores de la barra). El botón «Vista Winamp» del reproductor abre las
+  ventanas de [Webamp](https://github.com/captbaritone/webamp) (Winamp 2.9 en
+  HTML5, MIT) sobre la app: principal, ecualizador de 10 bandas y lista,
+  arrastrables, con skins `.wsz` clásicas (se elige una y se guarda; tamaño
+  doble) y la tasa de bits y frecuencia reales del archivo. Detrás sigue el
+  reproductor de Cúmulo: la lista de Webamp es la suya en el orden en que
+  suena, con «A continuación» tras la canción; Anterior, Siguiente, Aleatorio,
+  Repetir, volumen y doble clic van a él; ListenBrainz, precarga y
+  restauración siguen igual; editar la lista desde Webamp no se deja. El
+  ecualizador, el balance y el espectro trabajan sobre el audio real: en esta
+  vista las canciones pasan por Web Audio, servidas por la propia app con
+  cabeceras CORS (`cumulo-media://`, en trozos de 2 MB con `Range`). Sin
+  Milkdrop (necesitaría `unsafe-eval` en la CSP). La barra se queda en una tira
+  con la canción, «A continuación», listas, skin y volver.
 - **Calidad del archivo:** formato, códec, bits, frecuencia de muestreo y tasa
   de bits leídos de las cabeceras reales (MP3, FLAC, Ogg/Opus, MP4/M4A, WAV,
   AAC ADTS), sin adivinar por la extensión; lo que no se puede leer se dice.

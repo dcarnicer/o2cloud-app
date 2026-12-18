@@ -130,3 +130,13 @@ export function silentWav(seconds) {
   header.writeUInt32LE(samples, 40);
   return Buffer.concat([header, Buffer.alloc(samples, 128)]);
 }
+
+/** A WAV of `seconds` of a 440 Hz tone (8 kHz, 8 bits, mono): for the
+ * scenarios that look at the spectrum (`config.tone`). */
+export function toneWav(seconds) {
+  const wav = silentWav(seconds);
+  for (let i = 44; i < wav.length; i++) {
+    wav[i] = 128 + Math.round(90 * Math.sin((2 * Math.PI * 440 * (i - 44)) / 8000));
+  }
+  return wav;
+}

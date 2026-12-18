@@ -404,6 +404,9 @@
       <!-- The music player, across the window under the sidebar too
            (design/prototipo/musica.html): the song and its cover, the
            controls and where it goes, and closing it. -->
+      <!-- Where Webamp's windows first appear (src/winamp.ts): they are
+           centred over this invisible box, at the bottom right. -->
+      <div id="winamp-anchor" aria-hidden="true"></div>
       <section id="player" class="player hidden" aria-label="Reproductor de música">
         <!-- Two: the one playing (#player-audio) and the next song, loaded
              ahead so that none waits for its link (they swap ids). -->
@@ -415,9 +418,6 @@
             <p id="player-title" class="player-title" aria-live="polite"></p>
             <p id="player-subtitle" class="player-subtitle"></p>
             <p id="player-quality" class="player-quality"></p>
-          </div>
-          <div class="player-retro-viz" aria-hidden="true">
-            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
           </div>
         </div>
         <div class="player-center">
@@ -437,7 +437,8 @@
         <div class="player-end">
           <button id="player-queue-btn" class="icon-btn player-queue-btn" type="button" aria-label="A continuación" aria-expanded="false" aria-controls="player-queue" title="A continuación" data-icon="list-music"></button>
           <button id="player-playlists-btn" class="icon-btn" type="button" aria-label="Listas de reproducción" aria-haspopup="dialog" aria-controls="playlists-modal" title="Listas de reproducción" data-icon="list-plus"></button>
-          <button id="player-retro-btn" class="icon-btn player-retro-btn" type="button" aria-label="Vista retro" aria-pressed="false" title="Vista retro (Winamp)" data-icon="disc-3"></button>
+          <button id="player-skin-btn" class="icon-btn hidden" type="button" aria-label="Skin de Winamp" aria-haspopup="menu" aria-expanded="false" title="Skin de Winamp y tamaño de sus ventanas" data-icon="palette"></button>
+          <button id="player-winamp-btn" class="icon-btn" type="button" aria-label="Vista Winamp" aria-pressed="false" title="Vista Winamp" data-icon="disc-3"></button>
           <button id="player-mute" class="icon-btn" type="button" aria-label="Silenciar" aria-pressed="false" title="Silenciar" data-icon="volume-2"></button>
           <input id="player-volume" class="player-volume" type="range" min="0" max="100" step="5" value="100" aria-label="Volumen" aria-valuetext="100 %" title="Volumen" />
           <button id="player-close" class="icon-btn" type="button" aria-label="Cerrar el reproductor" title="Cerrar: para la música y vacía «A continuación»" data-icon="x"></button>
@@ -1227,7 +1228,7 @@
                 <ul id="playlist-add-list" class="playlist-add-list" aria-label="Canciones para añadir"></ul>
               </div>
               <p id="playlist-tracks-empty" class="playlists-empty">Esta lista está vacía. Usa «Añadir canciones…» o añade desde el menú de canciones, álbumes y artistas.</p>
-              <ol id="playlist-tracks" class="playlist-tracks" aria-label="Canciones de la lista"></ol>
+              <ol id="playlist-tracks" class="playlist-song-list" aria-label="Canciones de la lista"></ol>
               <p id="playlist-detail-status" class="sr-only" role="status"></p>
             </div>
           </section>
