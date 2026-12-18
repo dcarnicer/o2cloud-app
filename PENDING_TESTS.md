@@ -2298,6 +2298,13 @@ Comprobado sin la app real (tests, arnés con IPC simulado y una app de prueba a
 - [ ] ListenBrainz con una cuenta real: conectar con el token, «Escuchando ahora», una
       escucha al pasar la mitad, la cola sin red y el botón que abre los ajustes de
       ListenBrainz.
+- [x] Publicada el 18 dic como 1.5.0: el `latest.json` público da la 1.5.0; borrador
+      verificado (13 archivos con sus sumas, `latest.json` apuntando a los de la
+      1.5.0, app y CLI universales firmados con el certificado de la app y los mismos
+      requisitos que la 1.4.0, CLI 2.7.0 idéntico al de la 1.4.0 sin la firma, `.deb`
+      `cumulo` que reemplaza a `o2-cloud`).
+- [ ] Con la release: actualizar desde la app (en el Mac del dueño) con «Actualizar y
+      reiniciar» y hacer las pruebas de arriba en la app real.
 
 Nota: la línea base de capturas de `design/diagnostico/capturas` es anterior a la
 1.4.0 y a Chrome 159 (faltan login de app y Música por artistas/géneros, entre otros);

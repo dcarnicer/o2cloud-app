@@ -1,6 +1,6 @@
 # Roadmap
 
-## En main, sin publicar (18 dic 2026)
+## Ahora: Cúmulo 1.5.0, publicada (18 dic 2026)
 
 - **Vista Winamp (Webamp):** sustituye a la vista retro (que solo cambiaba los
   colores de la barra). El botón «Vista Winamp» del reproductor abre las
@@ -40,7 +40,7 @@
   La cola que dejara Last.fm se borra al arrancar. Queda probarlo con una
   cuenta real de ListenBrainz.
 
-## Ahora: Cúmulo 1.4.0, publicada (17 dic 2026)
+## Cúmulo 1.4.0, publicada (17 dic 2026)
 
 - **Filtros de `find`** en la búsqueda de toda la cuenta: patrón de nombre
   (`*`/`?`), tipo, tamaño mínimo y máximo, fechas de captura y de añadido, y
