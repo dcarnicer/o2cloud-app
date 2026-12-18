@@ -77,9 +77,9 @@ pub struct AppState {
     /// The session the last `status` found, and the logins and logouts
     /// under way: what keeping a web session alive goes by (`keep_alive`).
     pub session_watch: crate::keep_alive::SessionWatch,
-    /// Last.fm: the session in the keychain, the offline scrobble queue and
-    /// the background sender (`lastfm`).
-    pub lastfm: Arc<crate::lastfm::Lastfm>,
+    /// ListenBrainz: the user token in the keychain, the offline listen
+    /// queue and the background sender (`listenbrainz`).
+    pub listenbrainz: Arc<crate::listenbrainz::ListenBrainz>,
 }
 
 impl AppState {
@@ -108,7 +108,7 @@ impl AppState {
             service: RwLock::new(None),
             phone: RwLock::new(None),
             session_watch: crate::keep_alive::SessionWatch::default(),
-            lastfm: crate::lastfm::Lastfm::new(app),
+            listenbrainz: crate::listenbrainz::ListenBrainz::new(app),
         }
     }
 

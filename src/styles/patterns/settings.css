@@ -70,3 +70,8 @@
   margin: 0;
   color: var(--ui-text-secondary);
 }
+
+/* Ajustes › ListenBrainz: el token y sus botones, solo sin conectar. */
+.settings-listenbrainz-form {
+  margin-top: var(--ui-space-2);
+}

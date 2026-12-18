@@ -60,8 +60,9 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
   the Photos library, iCloud originals included, skipping what is already in O2.
 - **Music and documents.** Música by title, artist, album, artist or genre,
   with covers and a player across the window (volume and mute, shuffle, repeat,
-  «A continuación» queue, media keys). Optional Last.fm scrobbling with an
-  offline queue. Documentos lists every document and the folder it is in.
+  «A continuación» queue, media keys). Optional ListenBrainz listens with your
+  own user token (kept in the system keychain) and an offline queue.
+  Documentos lists every document and the folder it is in.
 - **Transfers and the Actividad panel.** Every upload and download is a job in a
   queue that survives closing the app: it carries on where it was, waits for a
   disk that isn't connected or for a new login, pauses and retries. Actividad

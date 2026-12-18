@@ -451,22 +451,36 @@ and folders onto the window.
   a genre opens its songs. A sortable **Género** column appears in Canciones
   when songs have tags, and the search also finds by genre. Playing, «A
   continuación», searching and restoring work with these sources.
-- **Last.fm (1.4):** «Escuchando ahora» when a song starts and a scrobble
-  when it passes half its length or 4 minutes (only songs over 30 seconds),
-  sent in the background. Scrobbles wait in a persistent offline queue and go
-  out when the network returns. Ajustes connects or disconnects the account
-  through Last.fm's web authorization; the session key goes to the system
-  keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service
-  through `secret-tool`), never the password. The Last.fm API key is not
-  bundled: set `LASTFM_API_KEY`/`LASTFM_API_SECRET` at build time or
-  `CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET` at run time. «Me gusta»
-  and Last.fm artwork for albums without a cover are not implemented yet.
+- **ListenBrainz (1.4+, replaces Last.fm):** «Escuchando ahora»
+  (`playing_now`) when a song really starts playing, and a listen once it
+  passes half its length or 4 minutes, whichever is lower (ListenBrainz's
+  guideline; with an unknown length, at 4 minutes, so a song of unknown length
+  that ends earlier isn't sent). Each play is sent at most once, with
+  `listened_at` set to when that play started; pausing, resuming or seeking
+  doesn't send it again. Only artist, title, album, track number and duration
+  go, with Cúmulo as `media_player`/`submission_client` and the app's version.
+  Listens wait in a persistent offline queue (`listenbrainz-queue.json` in the
+  app's config folder) and go out in the background when the network returns:
+  one as `single`, a backlog as `import` in batches of 50. A listen
+  ListenBrainz refuses (400) is dropped, a rate limit (429) waits as long as
+  `X-RateLimit-Reset-In` says, and a token it no longer accepts (401) is
+  forgotten, keeping the queue for when you connect again. Ajustes connects
+  with your own user token, pasted from
+  [your ListenBrainz settings](https://listenbrainz.org/settings/) («Obtener
+  token en ListenBrainz» opens that page): Cúmulo checks it with
+  `validate-token` and keeps it only in the system keychain (macOS Keychain,
+  Windows Credential Manager, Linux Secret Service through `secret-tool`),
+  never in a file, log or message. «Desconectar» forgets the token and the
+  listens still waiting. No application key is needed. 1.4.0 had Last.fm
+  instead, but it shipped without the Last.fm API key, so it couldn't connect
+  (since 1 December 2026 Last.fm requires a Pro subscription to create one);
+  Last.fm is gone, and the queue file it may have left is deleted at startup.
 - **Vista retro tipo Winamp:** conmutable desde el botón de la barra del
   reproductor (`Vista retro`, con `aria-pressed` y recordada entre arranques;
   el reproductor actual sigue siendo la vista por defecto). La piel clásica
   (panel biselado, pantalla LCD verde, controles cuadrados y vúmetro estático)
   usa los mismos controles y estados que el reproductor normal: Aleatorio,
-  Repetir, Espacio, «A continuación», precarga, Last.fm, restauración de lo que
+  Repetir, Espacio, «A continuación», precarga, ListenBrainz, restauración de lo que
   sonaba y calidad del archivo siguen funcionando igual; el foco se ve en
   amarillo sobre el panel y respeta colores forzados y movimiento reducido.
 - **Calidad del archivo:** el reproductor muestra formato, códec, profundidad
@@ -493,7 +507,7 @@ and folders onto the window.
   (BOM, CRLF/LF, UTF-8 o Windows-1252), casa primero por ID y después por ruta
   o nombre de archivo único, y crea la lista con las canciones encontradas
   avisando de las entradas inválidas u omitidas. Reproducir una lista usa el
-  reproductor normal (con Aleatorio, Repetir, Espacio, precarga, Last.fm y la
+  reproductor normal (con Aleatorio, Repetir, Espacio, precarga, ListenBrainz y la
   restauración), y «A continuación» sigue funcionando por encima.
 - **Documentos** lists O2's documents wherever they are, with «Ubicación», the
   folder of each; they open and download like any file.
@@ -552,8 +566,9 @@ How it matches files, and its limits:
 - **Biblioteca de subidas**, **Personas** (face recognition, above),
   **Sesión** (active, or expired and renewing itself; the service; the phone
   and the space; «Iniciar sesión» or «Cerrar sesión», one at a time; and the
-  login de app block with client id and secret), **Last.fm** (connect,
-  disconnect, status and pending scrobbles) and **Atajos de teclado**.
+  login de app block with client id and secret), **ListenBrainz** (the user
+  token field, «Obtener token en ListenBrainz», disconnect, status and pending
+  listens) and **Atajos de teclado**.
   Logging out reloads the window, with nothing of the account left.
 
 ## Updates

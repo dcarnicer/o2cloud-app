@@ -6,8 +6,9 @@
 
 This release adds search filters, folder sizes, downloads that mirror O2,
 whole PDFs in the viewer, a fuller music player, Música by artist and genre,
-Last.fm scrobbling, the CLI's self-renewing app login, a faster Fotos list and
-a tidier upload library, plus accessibility fixes and the VoiceOver pass.
+Last.fm scrobbling (which couldn't connect, and is replaced by ListenBrainz
+after 1.4.0), the CLI's self-renewing app login, a faster Fotos list and a
+tidier upload library, plus accessibility fixes and the VoiceOver pass.
 
 - **Search with filters.** The whole-account search (`find`) now takes a name
   pattern (`*` and `?`), kind (folders, photos, videos, music, documents),
@@ -51,15 +52,13 @@ a tidier upload library, plus accessibility fixes and the VoiceOver pass.
   to the CLI in its environment, never in the command line, are redacted from
   logs and errors, and are cleared when you close the dialog or finish.
   Cúmulo does not include any credentials, and the default web login remains.
-- **Last.fm.** «Escuchando ahora» when a song starts and a scrobble when it
-  passes half its length or 4 minutes (only songs over 30 seconds), sent in
-  the background. Scrobbles wait in a persistent offline queue when the
-  network is down and go out when it returns. Connect or disconnect in
-  Ajustes with Last.fm's web authorization; the session key is kept in the
-  system keychain (never your password). The Last.fm API key is not bundled:
-  configure `LASTFM_API_KEY`/`LASTFM_API_SECRET` at build time or
-  `CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET` at run time. «Me gusta»
-  and Last.fm artwork for albums without a cover are not in this release yet.
+- **Last.fm (removed after 1.4.0).** This release added «Escuchando ahora»
+  and scrobbles for Last.fm, but it shipped without the Last.fm API key they
+  need, so «Conectar con Last.fm» couldn't connect; since 1 December 2026
+  Last.fm requires a Pro subscription to create one. The next release
+  replaces it with ListenBrainz, which needs no application key: you paste
+  your own ListenBrainz user token in Ajustes and it is kept in the system
+  keychain.
 - **Fotos (macOS) opens faster.** The first «Fotos y vídeos» page counts the
   library with `PHFetchResult.count`, filters with `PHFetchOptions`
   predicates and only reads the requested page, instead of walking all 52,000

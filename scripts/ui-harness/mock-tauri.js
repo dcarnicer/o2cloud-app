@@ -1083,11 +1083,11 @@
 
   // ---------- Comandos ----------
 
-  let lastfmState = Object.assign(
-    { configured: true, connected: false, username: null, pending: 0, error: null },
-    C.lastfm ?? {},
+  let listenBrainzState = Object.assign(
+    { connected: false, username: null, pending: 0, error: null },
+    C.listenbrainz ?? {},
   );
-  const lastfmStatus = () => clone(lastfmState);
+  const listenBrainzStatus = () => clone(listenBrainzState);
 
   const handlers = {
     // Tauri y sus plugins
@@ -1180,17 +1180,26 @@
       if (queue.paused === "session_unreadable") resumeQueue();
       return null;
     },
-    lastfm_status: () => lastfmStatus(),
-    lastfm_begin_auth: () => "https://www.last.fm/api/auth/?api_key=prueba&token=prueba",
-    lastfm_complete_auth: () => null,
-    lastfm_cancel_auth: () => null,
-    lastfm_disconnect: () => {
-      lastfmState = { ...lastfmState, connected: false, username: null, pending: 0, error: null };
-      return lastfmStatus();
+    listenbrainz_status: () => listenBrainzStatus(),
+    // Any token is valid except "invalido" (to see the error); the user is
+    // always the same stand-in.
+    listenbrainz_connect: ({ token }) => {
+      if (!String(token ?? "").trim()) throw "Pega tu token de usuario de ListenBrainz.";
+      if (String(token).trim() === "invalido") {
+        throw "ListenBrainz no reconoce ese token. Cópialo otra vez de tu página de ajustes de ListenBrainz.";
+      }
+      listenBrainzState = { ...listenBrainzState, connected: true, username: "oyente", error: null };
+      emit("listenbrainz-changed", listenBrainzStatus());
+      return listenBrainzStatus();
     },
-    lastfm_now_playing: () => null,
-    lastfm_scrobble: () => false,
-    lastfm_flush: () => null,
+    listenbrainz_disconnect: () => {
+      listenBrainzState = { ...listenBrainzState, connected: false, username: null, pending: 0, error: null };
+      return listenBrainzStatus();
+    },
+    listenbrainz_now_playing: () => null,
+    listenbrainz_listen: () => listenBrainzState.connected,
+    listenbrainz_flush: () => null,
+    listenbrainz_open_settings: () => null,
     get_faces: () => facesState(),
     set_faces: setFaces,
     check_cli_update: () =>

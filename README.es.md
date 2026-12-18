@@ -62,9 +62,10 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
   iCloud, sin repetir lo que ya está en O2.
 - **Música y documentos.** Música por título, artista, álbum, artista o género,
   con portadas y un reproductor a lo ancho de la ventana (volumen y silencio,
-  aleatorio, repetir, cola «A continuación», teclas multimedia). Last.fm
-  opcional con cola offline. Documentos lista todos los documentos y la carpeta
-  en la que está cada uno.
+  aleatorio, repetir, cola «A continuación», teclas multimedia). ListenBrainz
+  opcional con tu token de usuario (guardado en el llavero del sistema) y cola
+  offline. Documentos lista todos los documentos y la carpeta en la que está
+  cada uno.
 - **Transferencias y el panel Actividad.** Cada subida y cada descarga es un
   trabajo de una cola que sobrevive al cierre de la app: sigue donde se quedó,
   espera a un disco que no está conectado o a que vuelvas a iniciar sesión, se

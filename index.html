@@ -934,25 +934,44 @@
         </section>
 
         <section class="settings-section">
-          <h3>Last.fm</h3>
-          <div id="settings-lastfm" class="cli-details" aria-live="polite"></div>
-          <div class="modal-actions left">
-            <button id="settings-lastfm-connect" class="secondary-btn" type="button">Conectar con Last.fm</button>
-            <button id="settings-lastfm-cancel" class="secondary-btn hidden" type="button">Cancelar</button>
-            <button id="settings-lastfm-disconnect" class="danger-btn hidden" type="button">Desconectar</button>
+          <h3>ListenBrainz</h3>
+          <div id="settings-listenbrainz" class="cli-details" aria-live="polite"></div>
+          <div id="settings-listenbrainz-form" class="settings-listenbrainz-form">
+            <div class="app-login-field">
+              <label class="field-label" for="settings-listenbrainz-token">Token de usuario de ListenBrainz</label>
+              <input
+                id="settings-listenbrainz-token"
+                class="text-input"
+                type="password"
+                autocomplete="off"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
+                aria-describedby="settings-listenbrainz-error settings-listenbrainz-help"
+              />
+            </div>
+            <div id="settings-listenbrainz-error" class="login-status error" role="alert"></div>
+            <div class="modal-actions left">
+              <button id="settings-listenbrainz-connect" class="secondary-btn" type="button">Conectar</button>
+              <button id="settings-listenbrainz-open" class="secondary-btn" type="button">
+                Obtener token en ListenBrainz
+              </button>
+            </div>
           </div>
-          <p class="help">
-            Registra en Last.fm lo que suena en el reproductor: «Escuchando ahora» al
-            empezar una canción y un scrobble al pasar de la mitad o de 4 minutos
-            (solo canciones de más de 30 s). Al conectar se abre la página de
-            autorización de Last.fm en el navegador; Cúmulo guarda la clave de sesión
-            en el llavero del sistema, nunca tu contraseña. Sin conexión, los scrobbles
-            esperan en una cola y se envían al volver la red.
-          </p>
-          <p class="help">
-            La clave de API de Last.fm no viene incluida en Cúmulo: se configura al
-            compilar (LASTFM_API_KEY y LASTFM_API_SECRET) o al ejecutar
-            (CUMULO_LASTFM_API_KEY y CUMULO_LASTFM_API_SECRET).
+          <div id="settings-listenbrainz-connected" class="modal-actions left hidden">
+            <button id="settings-listenbrainz-disconnect" class="danger-btn" type="button">Desconectar</button>
+          </div>
+          <p id="settings-listenbrainz-help" class="help">
+            Registra en ListenBrainz lo que suena en el reproductor: «Escuchando ahora»
+            al empezar una canción y una escucha al pasar de la mitad o de 4 minutos (a
+            los 4 minutos si no se sabe cuánto dura). Se envían solo el artista, el título,
+            el álbum, el número de pista y la duración de la canción, y que suena en
+            Cúmulo. «Obtener token en ListenBrainz» abre en el
+            navegador tu página de ajustes de ListenBrainz, donde está tu token de
+            usuario: cópialo y pégalo aquí. Cúmulo lo comprueba con ListenBrainz y lo
+            guarda en el llavero del sistema, nunca en un archivo. Sin conexión, las
+            escuchas esperan en una cola y se envían al volver la red; desconectar borra
+            el token y las escuchas que esperaban.
           </p>
         </section>
 

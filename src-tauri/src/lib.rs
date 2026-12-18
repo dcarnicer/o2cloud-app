@@ -8,8 +8,8 @@ mod commands;
 mod download_dir;
 mod home;
 mod keep_alive;
-mod lastfm;
 mod library;
+mod listenbrainz;
 mod local_cache;
 mod move_parts;
 mod people;
@@ -120,22 +120,22 @@ pub fn run() {
             }
             // A web session is kept alive while the app is open.
             tauri::async_runtime::spawn(keep_alive::run(app.handle().clone()));
-            // Scrobbles waiting for the network go out by themselves.
-            tauri::async_runtime::spawn(lastfm::run_worker(app.handle().clone()));
+            // ListenBrainz listens waiting for the network go out by
+            // themselves.
+            tauri::async_runtime::spawn(listenbrainz::run_worker(app.handle().clone()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_cli_info,
             commands::get_settings,
             commands::save_settings,
-            lastfm::lastfm_status,
-            lastfm::lastfm_begin_auth,
-            lastfm::lastfm_complete_auth,
-            lastfm::lastfm_cancel_auth,
-            lastfm::lastfm_disconnect,
-            lastfm::lastfm_now_playing,
-            lastfm::lastfm_scrobble,
-            lastfm::lastfm_flush,
+            listenbrainz::listenbrainz_status,
+            listenbrainz::listenbrainz_connect,
+            listenbrainz::listenbrainz_disconnect,
+            listenbrainz::listenbrainz_now_playing,
+            listenbrainz::listenbrainz_listen,
+            listenbrainz::listenbrainz_flush,
+            listenbrainz::listenbrainz_open_settings,
             commands::get_session_status,
             commands::login,
             commands::logout,

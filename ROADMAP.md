@@ -4,7 +4,7 @@
 
 - **Vista retro tipo Winamp:** modo conmutable desde el reproductor (el actual
   sigue siendo la vista por defecto), con la misma reproducción, Aleatorio,
-  Repetir, Espacio, «A continuación», precarga, Last.fm y restauración.
+  Repetir, Espacio, «A continuación», precarga, ListenBrainz y restauración.
 - **Calidad del archivo:** formato, códec, bits, frecuencia de muestreo y tasa
   de bits leídos de las cabeceras reales (MP3, FLAC, Ogg/Opus, MP4/M4A, WAV,
   AAC ADTS), sin adivinar por la extensión; lo que no se puede leer se dice.
@@ -13,6 +13,20 @@
   y quitar canciones desde canciones, álbumes, artistas y la propia lista;
   importar y exportar M3U/M3U8 con `#EXTINF` e IDs/rutas de O2, avisando de las
   entradas inválidas. Los detalles, en [`docs/features.md`](docs/features.md).
+- **ListenBrainz sustituye a Last.fm:** desde el 1 de diciembre de 2026 Last.fm
+  exige una suscripción Pro para crear una clave de API, y la 1.4.0 salió sin
+  ninguna, así que «Conectar con Last.fm» no podía conectar. Se quita Last.fm
+  entero (ni clave incluida ni clave propia) y se usa ListenBrainz: gratis, sin
+  clave de la app, con el token de usuario de cada uno. Ajustes › ListenBrainz
+  pide el token (con un botón que abre la página de ajustes de ListenBrainz),
+  lo comprueba con `validate-token` y lo guarda solo en el llavero del sistema.
+  «Escuchando ahora» al empezar una canción y una escucha al pasar de la mitad
+  o de 4 minutos (a los 4 minutos si no se sabe cuánto dura), con la hora en
+  que empezó; cola offline persistente con envío en segundo plano (`single`
+  para una, `import` en lotes de 50), 400 descarta la escucha, 429 espera lo
+  que diga `X-RateLimit-Reset-In`, 401 olvida el token y conserva la cola.
+  La cola que dejara Last.fm se borra al arrancar. Queda probarlo con una
+  cuenta real de ListenBrainz.
 
 ## Ahora: Cúmulo 1.4.0, publicada (17 dic 2026)
 
@@ -46,15 +60,11 @@
 - **Fotos (macOS):** la primera página de «Fotos y vídeos» cuenta la fototeca
   con `PHFetchResult.count`, filtra con predicados de `PHFetchOptions` y solo
   lee la página pedida; queda probar con una fototeca real de ~52.000 elementos.
-- **Last.fm:** «Escuchando ahora» y scrobble (solo canciones de más de 30 s, al
-  pasar de la mitad o de 4 minutos), cola offline persistente y envío en
-  segundo plano; cuenta se conecta y desconecta en Ajustes con la autorización
-  web de Last.fm y la clave de sesión se guarda en el llavero del sistema
-  (macOS, Windows y Linux con `secret-tool`). La clave de API se configura al
-  compilar (`LASTFM_API_KEY`/`LASTFM_API_SECRET`) o al ejecutar
-  (`CUMULO_LASTFM_API_KEY`/`CUMULO_LASTFM_API_SECRET`); falta decidir si la app
-  lleva una. Queda probarlo con una cuenta real y, como extras, «Me gusta» y la
-  carátula de Last.fm para álbumes sin portada.
+- **Last.fm (ya no está: en main lo sustituye ListenBrainz, ver arriba):**
+  «Escuchando ahora» y scrobble con cola offline, conectando la cuenta en
+  Ajustes con la autorización web de Last.fm. La 1.4.0 salió sin clave de API
+  de Last.fm (la CI no la tenía), así que no podía conectar, y desde el 1 de
+  diciembre de 2026 Last.fm exige Pro para crear una.
 - **Biblioteca de subidas:** al compactar se borran también de la papelera de O2
   las instantáneas viejas de este dispositivo (y las que ya quedaran de
   compactaciones anteriores), en lotes, sin tocar nada ajeno y sin romper la
