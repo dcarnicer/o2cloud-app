@@ -2,6 +2,39 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.6.0
+
+No more «Mostrar más»: lists scroll on, and «Subir desde Fotos» works with
+the whole Photos library, not with the pages loaded so far.
+
+- **Long lists scroll on.** A folder (or Música, Documentos, Papelera…) draws
+  500 rows and the next ones as you near the end; the arrow keys and End go
+  past them too. O2 already gave each listing whole, so the filter, the sort
+  and ⌘A already went by all of it.
+- **The whole library in «Subir desde Fotos».** The first 300 items show at
+  once and the rest is read in the background in batches of 1,000, with its
+  progress («leyendo Fotos: 12.000 de 52.017»), each batch checked against
+  what is already in the account. The name filter, «Solo más de 4 GB»,
+  «Ocultar los ya subidos», «Seleccionar pendientes» and «Todo» go by the
+  whole library: pressed before it is all read, «Seleccionar pendientes» and
+  «Todo» say «Seleccionando…» and select once it is. Rows appear as you
+  scroll. If a batch fails, «Seguir leyendo» goes on from it.
+- **Fotos remembers names and sizes.** Reading an item's name and size is
+  the slow part (some 1-2 minutes for 50,000 items). They are now kept in the
+  app's cache, by each item's modification date: the next time, only new or
+  edited items are read. It is the Mac's library, not the account's, so
+  logging in or out keeps it; «Vaciar caché» in Ajustes removes it. If
+  reading this way fails, the window lists the library as before.
+- **Big queues stay light.** With 1,000 jobs or more (a whole library
+  selected), the queue is saved and shown to the window at most once a
+  second, always as it is then; quitting still saves it at once. With 40,000
+  jobs the saved queue takes some 11 MB, and every job that started or ended
+  rewrote it. Smaller queues work as before.
+- **CLI 2.7.0** remains bundled and required.
+
+Coming from 1.5.0? That's all. Coming from 1.4.0 or older? The sections below
+apply too, down to your version.
+
 ## 1.5.0
 
 This release turns the retro player into real Winamp windows, replaces
