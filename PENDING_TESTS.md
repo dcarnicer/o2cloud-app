@@ -2312,7 +2312,7 @@ Nota: la línea base de capturas de `design/diagnostico/capturas` es anterior a 
 escenarios que no tocan el reproductor (`102-inicio` y `125-camara-video-corto`) ya
 fallan en el arnés por selectores de la cuadrícula de Cámara.
 
-### 46. Listas largas al bajar y toda la fototeca en «Subir desde Fotos» — en `main` (18 dic 2026)
+### 46. Listas largas al bajar y toda la fototeca en «Subir desde Fotos» — 1.6.0 (18 dic 2026)
 
 Hecho (arnés y pruebas):
 - [x] Rust: 477 pruebas, entre ellas las de `photo_cache` (solo se leen los nuevos o
@@ -2346,6 +2346,13 @@ Pendiente en la app real (macOS, fototeca de ~52.000 elementos):
 - [ ] Una carpeta o vista con más de 500 elementos: al bajar salen todos; Fin y ⌘A.
 - [ ] Subir unos miles de elementos de Fotos de una vez: Actividad avanza y la app no
       va pesada; cerrar la app a mitad y volver a abrirla: la cola sigue donde iba.
+- [x] Publicada el 18 dic como 1.6.0: el `latest.json` público da la 1.6.0; borrador
+      verificado (13 archivos con sus sumas, `latest.json` apuntando a los de la 1.6.0,
+      app y CLI universales firmados con el certificado de la app y los mismos requisitos
+      que la 1.5.0, CLI 2.7.0 idéntico sin la firma, `.deb` `cumulo` que reemplaza a
+      `o2-cloud`).
+- [ ] Con la release: actualizar desde la app con «Actualizar y reiniciar» y hacer las
+      pruebas de arriba en la app real.
 
 ## Cómo limpiar después de una prueba
 

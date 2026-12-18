@@ -1,6 +1,6 @@
 # Roadmap
 
-## En main, sin publicar (18 dic 2026)
+## Ahora: Cúmulo 1.6.0, publicada (18 dic 2026)
 
 - **Listas largas sin «Mostrar más»:** la lista dibuja 500 filas y las
   siguientes al acercarse al final; el filtro, el orden y ⌘A ya iban por la
@@ -21,7 +21,7 @@
   como mucho una vez por segundo, tal como está entonces. Con 40.000 trabajos
   la cola ocupa ~11 MB y cada trabajo que empieza o acaba la cambiaba.
 
-## Ahora: Cúmulo 1.5.0, publicada (18 dic 2026)
+## Cúmulo 1.5.0, publicada (18 dic 2026)
 
 - **Vista Winamp (Webamp):** sustituye a la vista retro (que solo cambiaba los
   colores de la barra). El botón «Vista Winamp» del reproductor abre las
