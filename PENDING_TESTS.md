@@ -2378,6 +2378,16 @@ grandes, no hacerlo solo por probar):
 - [ ] Un archivo de entre 4000 MiB y 4 GiB: sube entero, Actividad lo da por hecho y la
       biblioteca guarda su SHA-256; volver a subirlo dice que ya estaba.
 - [ ] Uno de más de 4 GiB: en partes con su manifiesto, y se descarga unido.
+- [x] Publicada el 22 dic como 1.6.1: el `latest.json` público da la 1.6.1; borrador
+      verificado (13 archivos con sus sumas, las cinco firmas del actualizador válidas con
+      la clave de la app y las mismas del `latest.json`, app y CLI universales firmados
+      con los mismos requisitos que la 1.6.0, CLI 2.7.1 con el código del oficial, `.deb`
+      `cumulo` que reemplaza a `o2-cloud`, con el CLI de Linux idéntico al oficial).
+      macOS se compiló al tercer intento: GitHub no asignaba máquina.
+- [ ] `live_cli` con el CLI firmado de la release (archivos pequeños): no se pudo, la
+      sesión web de la cuenta estaba caducada (`session_expired` en el primer paso).
+- [ ] Con la release: actualizar desde la app con «Actualizar y reiniciar»; Ajustes dice
+      CLI 2.7.1 y la sesión sigue sin que macOS pida la contraseña del llavero.
 
 ## Cómo limpiar después de una prueba
 

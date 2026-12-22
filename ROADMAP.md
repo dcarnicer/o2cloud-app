@@ -1,6 +1,6 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.6.1 (22 dic 2026)
+## Ahora: Cúmulo 1.6.1, publicada (22 dic 2026)
 
 - **CLI 2.7.1**, exigido e incluido: sube enteros los archivos de hasta 4 GiB
   exactos (antes los partía desde 4000 MiB) y no deja una segunda copia si se
