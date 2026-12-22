@@ -1,6 +1,18 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.6.0, publicada (18 dic 2026)
+## Ahora: Cúmulo 1.6.1 (22 dic 2026)
+
+- **CLI 2.7.1**, exigido e incluido: sube enteros los archivos de hasta 4 GiB
+  exactos (antes los partía desde 4000 MiB) y no deja una segunda copia si se
+  repite una subida recién hecha.
+- **La app decide igual que el CLI qué va en partes:** con la 2.7.1 instalada
+  desde Ajustes, la 1.6.0 (Windows y Linux) daba por fallido un archivo de
+  entre 4000 MiB y 4 GiB que había subido bien. Los que otra versión ya partió
+  se quedan en partes, y una subida a medias sigue desde ellas.
+- **Volúmenes ajenos (`.001`, `.002`…)** de 4 GiB, como los de `split -b 4G`:
+  se ven como lo que son, no juntos como si los hubiera partido el CLI.
+
+## Cúmulo 1.6.0, publicada (18 dic 2026)
 
 - **Listas largas sin «Mostrar más»:** la lista dibuja 500 filas y las
   siguientes al acercarse al final; el filtro, el orden y ⌘A ya iban por la

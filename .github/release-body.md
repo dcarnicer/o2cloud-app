@@ -2,6 +2,30 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.6.1
+
+Files of up to 4 GiB go up whole, with the new CLI 2.7.1.
+
+- **Whole up to 4 GiB.** O2's limit is 4 GiB to the byte (4,294,967,296), but
+  files went up in parts from 4000 MiB on. Now they go in parts only above the
+  limit, so the 4 GiB pieces `split -b 4G` makes go up as they are. A file
+  that an earlier version already put in parts stays so: it is found as
+  uploaded, and an upload cut short goes on from its parts.
+- **Fixes 1.6.0 with CLI 2.7.1 (Windows and Linux).** Settings already offered
+  that CLI. With it, a file between 4000 MiB and 4 GiB went up well but ended
+  in error («El CLI devolvió 0 partes y la app esperaba 2»), also on retry.
+  The file is in your account: with this version, retrying says it was
+  already there.
+- **Your own `.001`, `.002`… volumes of 4 GiB** are shown as the files they
+  are, not joined as if the CLI had split them, which could leave the `.000`
+  out.
+- **No second copy after a retry.** An upload repeated right after another is
+  no longer sent again when O2 is slow to list it.
+- **CLI 2.7.1** is bundled and required.
+
+Coming from 1.6.0? That's all. Coming from 1.5.0 or older? The sections below
+apply too, down to your version.
+
 ## 1.6.0
 
 No more «Mostrar más»: lists scroll on, and «Subir desde Fotos» works with
@@ -407,7 +431,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 since 1.3.0). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 in 1.3.0, 2.7.1 since 1.6.1). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -447,7 +471,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.7.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.7.1 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.
