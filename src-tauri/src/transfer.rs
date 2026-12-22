@@ -17,16 +17,20 @@ use crate::types::{
 
 pub(crate) const READ_BUFFER: usize = 1024 * 1024;
 
-/// A CLI split without a manifest is only grouped when its first part is
-/// large enough to be a real split (the CLI uses 4000 MiB). This keeps
-/// ordinary `photo.001` files from being treated as one file.
-const CLI_SPLIT_MIN_FIRST_PART: u64 = 3_900 * 1024 * 1024;
-
-/// The CLI's split part size in 0.9/0.10: 4000 MiB. The app uses the same
-/// layout to write the manifest that turns a CLI split into a verified
+/// The CLI's split part size, the same since 0.9: 4000 MiB. The app uses the
+/// same layout to write the manifest that turns a CLI split into a verified
 /// logical file. Keep this in sync with `o2cloud-cli`'s `DEFAULT_PART_SIZE`.
-const CLI_PART_SIZE: u64 = 4000 * 1024 * 1024;
-pub(crate) const CLI_SPLIT_THRESHOLD: u64 = CLI_PART_SIZE;
+pub(crate) const CLI_PART_SIZE: u64 = 4000 * 1024 * 1024;
+
+/// The largest file the CLI sends whole: O2's own limit, 4 GiB to the byte
+/// (its `MAX_WHOLE_SIZE`, since 2.7.1). Up to 2.7.0 it split them from
+/// `CLI_PART_SIZE` on (see `goes_in_parts`).
+const CLI_MAX_WHOLE_SIZE: u64 = 4096 * 1024 * 1024;
+
+/// How much smaller than `CLI_PART_SIZE` the CLI's full parts may be: it
+/// takes some bytes off when the file is an exact multiple of it (its
+/// `PART_SHRINK_MAX`).
+const CLI_PART_SHRINK_MAX: u64 = 64;
 const CLI_MAX_PARTS: u64 = 999;
 
 /// Fallback part size for the app's own `.o2part` chunking if
@@ -34,7 +38,7 @@ const CLI_MAX_PARTS: u64 = 999;
 /// chunk-size setting was removed because the CLI owns that decision.
 pub const APP_CHUNK_SIZE: u64 = 3500 * 1024 * 1024;
 
-/// Prototype switch: files above 4 GiB are split by the CLI and get an
+/// Prototype switch: files over 4 GiB are split by the CLI and get an
 /// `o2split.json` manifest from the app; smaller files go up as a single
 /// file. Set this to false to return to the app's own `.o2part` chunking.
 const PREFER_CLI_SPLIT: bool = true;
@@ -1273,8 +1277,8 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
 
     // CLI-native split: `name.001`, `name.002`, … plus an optional
     // `name.o2split.json` written by the app. Without a manifest, only group
-    // parts large enough to be a real CLI split, so ordinary `photo.001`
-    // files are not mistaken for one.
+    // parts of the size the CLI makes them, so someone's own `photo.001`
+    // files, or 4 GiB volumes, are not mistaken for one.
     for ((folder, base), mut entries) in cli_candidates {
         entries.sort_by_key(|(number, _)| *number);
         let manifest = cli_manifests.remove(&(folder.clone(), base.clone()));
@@ -1299,17 +1303,17 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
             .flatten()
             .is_some_and(|last| last < first_size);
         let base_exists = normal_keys.contains(&(folder, base.clone()));
-        let large_enough = first_size >= CLI_SPLIT_MIN_FIRST_PART;
+        let cli_sized = is_cli_part_size(first_size);
         let valid = entries.len() >= 2
             && numbers_ok
             && sizes_known
             && non_last_equal
             && last_ok
             && !base_exists
-            && (has_manifest || large_enough);
+            && (has_manifest || cli_sized);
 
         if !valid {
-            if has_manifest || (large_enough && entries.len() >= 2) {
+            if has_manifest || (cli_sized && entries.len() >= 2) {
                 warnings.push(format!(
                     "'{base}' tiene partes .001 que no forman un conjunto completo; se muestran por separado."
                 ));
@@ -1478,6 +1482,34 @@ pub(crate) fn cli_part_name(name: &str) -> Option<(String, u64)> {
     }
     let number = number.parse().ok()?;
     (number > 0).then(|| (base.to_string(), number))
+}
+
+/// Whether `size` is that of a full part of the CLI's, as the CLI itself
+/// tells its parts (`cli_part_size`). Someone's own volumes (`photo.001`,
+/// or the 4 GiB ones of `split -b 4G`, which go up whole) aren't.
+fn is_cli_part_size(size: u64) -> bool {
+    (CLI_PART_SIZE - CLI_PART_SHRINK_MAX..=CLI_PART_SIZE).contains(&size)
+}
+
+/// Whether the CLI will send the file `name` in parts to a folder that has
+/// `existing` (its `file_pieces`): one over O2's limit; or one between
+/// `CLI_PART_SIZE` and that limit whose parts are there from a CLI up to
+/// 2.7.0, with no whole copy, which it goes on from instead of sending it
+/// whole next to them. The app's manifest of such a file counts as its
+/// parts: without them, `upload_cli_split` says what is wrong.
+fn goes_in_parts(existing: &ExistingFiles, name: &str, size: u64) -> bool {
+    if size > CLI_MAX_WHOLE_SIZE {
+        return true;
+    }
+    let first_part = || {
+        existing
+            .get(&name_key(&format!("{name}.001")))
+            .and_then(|sizes| sizes.iter().max())
+            .is_some_and(|size| is_cli_part_size(*size))
+    };
+    size > CLI_PART_SIZE
+        && !has_name(existing, name)
+        && (has_name(existing, &format!("{name}.o2split.json")) || first_part())
 }
 
 /// The CLI's layout for a file (`name`, offset, length per part). It mirrors
@@ -1661,7 +1693,7 @@ async fn upload_file(
         .to_string();
 
     if PREFER_CLI_SPLIT {
-        if size > CLI_SPLIT_THRESHOLD {
+        if goes_in_parts(existing, &name, size) {
             return upload_cli_split(
                 app,
                 cli_path,
@@ -1759,6 +1791,36 @@ async fn upload_file(
         },
     )
     .await?;
+    // In parts after all: the CLI found there parts of it the app's
+    // listing, older, didn't have (see `goes_in_parts`).
+    if !uploaded.parts.is_empty() && size > CLI_PART_SIZE {
+        return finish_cli_split(
+            app,
+            cli_path,
+            path,
+            &name,
+            size,
+            folder_id,
+            transfer_id,
+            known_sha256,
+            uploaded,
+        )
+        .await;
+    }
+    finish_whole(app, path, name, size, transfer_id, known_sha256, uploaded).await
+}
+
+/// The end of the upload of a file the CLI sent whole (`uploaded`): its
+/// SHA-256 and its receipt.
+async fn finish_whole(
+    app: &AppHandle,
+    path: &Path,
+    name: String,
+    size: u64,
+    transfer_id: &str,
+    known_sha256: Option<&str>,
+    uploaded: UploadOutput,
+) -> Result<UploadReceipt, String> {
     let id = uploaded.single_id()?;
     // O2 had it, with that size (the CLI looked; the app's listing was
     // older): its copy's ID.
@@ -1841,8 +1903,9 @@ fn sent_sha256(known: Option<&str>, sent: Option<String>) -> Option<String> {
     sent.or_else(|| known.map(str::to_string))
 }
 
-/// Upload a file above the CLI's split threshold with the CLI's own split,
-/// then add `name.o2split.json` with the whole-file and per-part SHA-256.
+/// Upload a file that goes in parts (`goes_in_parts`) with the CLI's own
+/// split, then add `name.o2split.json` with the whole-file and per-part
+/// SHA-256.
 /// This keeps the CLI as the only split/join implementation while preserving
 /// the app's verifiable, content-addressed manifest.
 #[allow(clippy::too_many_arguments)]
@@ -1858,7 +1921,7 @@ async fn upload_cli_split(
     known_sha256: Option<&str>,
     on_conflict: OnConflict,
 ) -> Result<UploadReceipt, String> {
-    let (part_size, pieces) = cli_split_layout(name, size)?;
+    let (_, pieces) = cli_split_layout(name, size)?;
     let total_parts = pieces.len() as u64;
     let manifest_name = format!("{name}.o2split.json");
 
@@ -1943,6 +2006,43 @@ async fn upload_cli_split(
         },
     )
     .await?;
+    // Whole after all: its parts left the folder, or a whole copy got
+    // there, since the app listed it (see `goes_in_parts`).
+    if output.id.is_some() && size <= CLI_MAX_WHOLE_SIZE {
+        let name = name.to_string();
+        return finish_whole(app, path, name, size, transfer_id, known_sha256, output).await;
+    }
+    finish_cli_split(
+        app,
+        cli_path,
+        path,
+        name,
+        size,
+        folder_id,
+        transfer_id,
+        known_sha256,
+        output,
+    )
+    .await
+}
+
+/// The end of the upload of a file the CLI sent in parts (`output`): its
+/// hashes, its manifest and its receipt.
+#[allow(clippy::too_many_arguments)]
+async fn finish_cli_split(
+    app: &AppHandle,
+    cli_path: &Path,
+    path: &Path,
+    name: &str,
+    size: u64,
+    folder_id: Option<u64>,
+    transfer_id: &str,
+    known_sha256: Option<&str>,
+    output: UploadOutput,
+) -> Result<UploadReceipt, String> {
+    let (part_size, pieces) = cli_split_layout(name, size)?;
+    let total_parts = pieces.len() as u64;
+    let manifest_name = format!("{name}.o2split.json");
     if output.parts.len() != pieces.len() {
         return Err(format!(
             "El CLI devolvió {} partes y la app esperaba {total_parts}; actualiza la app.",
@@ -3211,6 +3311,61 @@ mod tests {
     }
 
     #[test]
+    fn tells_as_the_cli_does_which_files_go_in_parts() {
+        // CLI 2.7.1's runs with these files in the folder (MANIFEST.md):
+        // one ID for a file sent whole, the parts' for one in parts.
+        let gib_4 = CLI_MAX_WHOLE_SIZE;
+        let between = CLI_PART_SIZE + 1000;
+        for (fixture, name, size, folder, ids) in [
+            (
+                "upload-4gib-same.jsonl",
+                "copia.tar.000",
+                gib_4,
+                vec![file(301, "copia.tar.000", gib_4)],
+                vec![301],
+            ),
+            (
+                "upload-old-parts-same.jsonl",
+                "video.mov",
+                between,
+                vec![
+                    file(201, "video.mov.001", CLI_PART_SIZE),
+                    file(202, "video.mov.002", 1000),
+                ],
+                vec![201, 202],
+            ),
+            (
+                "upload-old-parts-resume.jsonl",
+                "video.mov",
+                between,
+                vec![file(201, "video.mov.001", CLI_PART_SIZE)],
+                vec![201, 212],
+            ),
+            (
+                "upload-own-volume-same.jsonl",
+                "copia.tar",
+                between,
+                vec![
+                    file(301, "copia.tar", between),
+                    file(302, "copia.tar.001", gib_4),
+                ],
+                vec![301],
+            ),
+        ] {
+            let up = upload(fixture, 0).unwrap();
+            let sent: Vec<u64> = up.id.into_iter().chain(up.parts.clone()).collect();
+            assert_eq!(sent, ids, "{fixture}");
+            let in_parts = goes_in_parts(&existing_files(&folder), name, size);
+            assert_eq!(in_parts, !up.parts.is_empty(), "{fixture}");
+            if in_parts {
+                // As many as the app writes in its manifest.
+                let (_, pieces) = cli_split_layout(name, size).unwrap();
+                assert_eq!(pieces.len(), up.parts.len(), "{fixture}");
+            }
+        }
+    }
+
+    #[test]
     fn a_file_already_there_is_the_clouds_copy() {
         let up = upload("upload-same.jsonl", 0).unwrap();
         assert_eq!((up.id, up.reason), (Some(50), Some(Reason::Same)));
@@ -4268,6 +4423,53 @@ mod tests {
         assert!(cli_split_layout_with("x", 2_001, 2).is_err());
     }
 
+    #[test]
+    fn goes_whole_up_to_4_gib_and_in_parts_above() {
+        let none = ExistingFiles::new();
+        assert_eq!(CLI_MAX_WHOLE_SIZE, 4_294_967_296);
+        for size in [0, CLI_PART_SIZE, CLI_PART_SIZE + 1, CLI_MAX_WHOLE_SIZE] {
+            assert!(!goes_in_parts(&none, "copia.tar.000", size), "{size}");
+        }
+        assert!(goes_in_parts(&none, "copia.tar.000", CLI_MAX_WHOLE_SIZE + 1));
+        // Over the limit, the parts are as they were: 4000 MiB and the rest.
+        let (part, pieces) = cli_split_layout("movie.mkv", CLI_MAX_WHOLE_SIZE + 1).unwrap();
+        assert_eq!(part, CLI_PART_SIZE);
+        let sizes: Vec<u64> = pieces.iter().map(|(_, _, len)| *len).collect();
+        assert_eq!(sizes, [CLI_PART_SIZE, 96 * 1024 * 1024 + 1]);
+        // Whatever the folder has of it.
+        let whole = existing_files(&[file(1, "movie.mkv", CLI_MAX_WHOLE_SIZE + 1)]);
+        assert!(goes_in_parts(&whole, "movie.mkv", CLI_MAX_WHOLE_SIZE + 1));
+    }
+
+    #[test]
+    fn goes_on_from_the_parts_an_older_cli_left_of_a_file_up_to_4_gib() {
+        let size = CLI_PART_SIZE + 1000;
+        let first = |size| file(1, "movie.mkv.001", size);
+        // All its parts, or the first only (an upload cut short).
+        let all = existing_files(&[first(CLI_PART_SIZE), file(2, "movie.mkv.002", 1000)]);
+        assert!(goes_in_parts(&all, "movie.mkv", size));
+        let cut = existing_files(&[first(CLI_PART_SIZE)]);
+        assert!(goes_in_parts(&cut, "movie.mkv", size));
+        assert!(goes_in_parts(&cut, "movie.mkv", CLI_MAX_WHOLE_SIZE));
+        // Not another file's, nor a file that never went in parts.
+        assert!(!goes_in_parts(&cut, "other.mkv", size));
+        assert!(!goes_in_parts(&cut, "movie.mkv", CLI_PART_SIZE));
+        // The whole copy wins, whatever its size.
+        let both = existing_files(&[first(CLI_PART_SIZE), file(2, "movie.mkv", 10)]);
+        assert!(!goes_in_parts(&both, "movie.mkv", size));
+        // Someone's own `.001`: another size than the CLI's parts.
+        for own in [100, CLI_PART_SIZE - CLI_PART_SHRINK_MAX - 1, CLI_MAX_WHOLE_SIZE] {
+            let own = existing_files(&[first(own)]);
+            assert!(!goes_in_parts(&own, "movie.mkv", size));
+        }
+        // The app's manifest: not sent whole next to it.
+        let manifest = existing_files(&[file(3, "movie.mkv.o2split.json", 200)]);
+        assert!(goes_in_parts(&manifest, "movie.mkv", size));
+        // The name with its accents as the disk has them, O2's composed.
+        let cloud = existing_files(&[file(1, "canci\u{f3}n.mkv.001", CLI_PART_SIZE)]);
+        assert!(goes_in_parts(&cloud, "cancio\u{301}n.mkv", size));
+    }
+
     #[tokio::test]
     async fn hashes_the_whole_file_and_each_cli_part_in_one_pass() {
         let path = std::env::temp_dir().join(format!("o2-split-hash-{}", std::process::id()));
@@ -4378,7 +4580,7 @@ mod tests {
 
     #[test]
     fn keeps_when_each_file_was_added() {
-        let mut first = file(1, "movie.mkv.001", CLI_SPLIT_MIN_FIRST_PART);
+        let mut first = file(1, "movie.mkv.001", CLI_PART_SIZE);
         first.added = Some("2026-12-01T10:00:00Z".into());
         let mut second = file(2, "movie.mkv.002", 100);
         second.added = Some("2026-12-01T10:05:00Z".into());
@@ -4394,7 +4596,7 @@ mod tests {
     #[test]
     fn groups_large_cli_parts_without_a_manifest() {
         let files = vec![
-            file(1, "movie.mkv.001", CLI_SPLIT_MIN_FIRST_PART),
+            file(1, "movie.mkv.001", CLI_PART_SIZE),
             file(2, "movie.mkv.002", 100),
         ];
         let (logical, warnings) = group_logical_files(files);
@@ -4403,6 +4605,45 @@ mod tests {
         assert!(logical[0].cli_split);
         assert_eq!(logical[0].manifest_id, None);
         assert!(!logical[0].incomplete);
+    }
+
+    #[test]
+    fn does_not_group_someones_own_4_gib_volumes() {
+        // `split -b 4G -d -a 3`: whole files since CLI 2.7.1. Grouped, they
+        // hid `.000` left out of the file they seemed to make.
+        let volumes = |size| {
+            vec![
+                file(1, "2018.tar.gpg.000", size),
+                file(2, "2018.tar.gpg.001", size),
+                file(3, "2018.tar.gpg.002", size),
+                file(4, "2018.tar.gpg.003", 1000),
+            ]
+        };
+        // And 7-Zip's «4092M», bigger than the CLI's parts too.
+        for size in [CLI_MAX_WHOLE_SIZE, 4092 * 1024 * 1024] {
+            let (logical, warnings) = group_logical_files(volumes(size));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(logical.len(), 4);
+            assert!(logical.iter().all(|file| !file.cli_split));
+        }
+    }
+
+    #[test]
+    fn groups_the_cli_parts_made_some_bytes_smaller() {
+        // A file that is an exact multiple of the part size.
+        let (part, pieces) = cli_split_layout("movie.mkv", CLI_PART_SIZE * 2).unwrap();
+        assert_eq!(part, CLI_PART_SIZE - 1);
+        let files: Vec<RemoteFile> = pieces
+            .iter()
+            .zip(1..)
+            .map(|((name, _, len), id)| file(id, name, *len))
+            .collect();
+        let (logical, _) = group_logical_files(files);
+        assert_eq!(logical.len(), 1);
+        assert!(logical[0].cli_split);
+        assert_eq!(logical[0].size, CLI_PART_SIZE * 2);
+        assert!(!is_cli_part_size(CLI_PART_SIZE - CLI_PART_SHRINK_MAX - 1));
+        assert!(!is_cli_part_size(CLI_PART_SIZE + 1));
     }
 
     #[test]
@@ -4441,7 +4682,7 @@ mod tests {
     fn does_not_group_cli_parts_when_the_base_file_exists() {
         let files = vec![
             file(1, "movie.mkv", 10),
-            file(2, "movie.mkv.001", CLI_SPLIT_MIN_FIRST_PART),
+            file(2, "movie.mkv.001", CLI_PART_SIZE),
             file(3, "movie.mkv.002", 100),
         ];
         let (logical, warnings) = group_logical_files(files);
@@ -4453,7 +4694,7 @@ mod tests {
     #[test]
     fn does_not_group_cli_parts_across_folders() {
         let files = vec![
-            file_at(1, "movie.001", CLI_SPLIT_MIN_FIRST_PART, "/A/movie.001"),
+            file_at(1, "movie.001", CLI_PART_SIZE, "/A/movie.001"),
             file_at(2, "movie.002", 100, "/B/movie.002"),
         ];
         let (logical, warnings) = group_logical_files(files);

@@ -5552,7 +5552,9 @@ impl<'a> PartialTracker<'a> {
         folder_path: &str,
     ) {
         self.current = None;
-        if size <= transfer::CLI_SPLIT_THRESHOLD.min(transfer::APP_CHUNK_SIZE) {
+        // Up to 4 GiB it may go whole or in parts (`transfer::goes_in_parts`):
+        // noted all the same, as a whole file is never taken for its parts.
+        if size <= transfer::CLI_PART_SIZE.min(transfer::APP_CHUNK_SIZE) {
             return;
         }
         if self

@@ -598,9 +598,9 @@ pub struct UploadConflict {
 }
 
 /// What an upload did with a file, as the app keeps it (`UploadItem` read
-/// into the app's terms). The app sends files over the CLI's 4 GB limit
-/// for the CLI to split, and expects their `parts`; any other file has one
-/// `id`.
+/// into the app's terms). A file the CLI split (one over 4 GiB, or one whose
+/// parts from an older CLI were there: `transfer::goes_in_parts`) has its
+/// `parts`; any other has one `id`.
 #[derive(Debug, Clone, Default)]
 pub struct UploadOutput {
     /// A whole file's ID.

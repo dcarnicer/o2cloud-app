@@ -158,16 +158,19 @@ layer of parts**:
 
 ```
 movie.mkv                         -> logical file shown in the app
-movie.mkv.001 / .002              -> CLI-split parts for new files over 4 GB
+movie.mkv.001 / .002              -> CLI-split parts for new files over 4 GiB
 movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
 ```
 
-- **New files over 4 GB** are split by the CLI (its native split since 0.9.0:
+- **New files over 4 GiB** are split by the CLI (its native split since 0.9.0:
   parts of 4000 MiB, `name.001`, `name.002`, …, joined again by
   `o2cloud download name`). The app adds `name.o2split.json` with the
   whole-file and per-part SHA-256, using the CLI's part layout, so the shared
-  upload library and the Photos duplicate check keep working. Files up to 4 GB
-  go up as a single file.
+  upload library and the Photos duplicate check keep working. Files up to
+  4 GiB (4,294,967,296 bytes, as `split -b 4G` makes them) go up as a single
+  file. Up to 1.6.0, with CLI 2.7.0, those from 4000 MiB on went in parts: one
+  whose parts are in the folder stays so, or is resumed from them, instead of
+  going up whole next to them (`goes_in_parts`).
 - Each part is a normal object below O2's limit. `cat` or 7-Zip can rebuild the
   file without the app.
 - On download the CLI joins the parts and the app checks the result against
@@ -189,9 +192,10 @@ movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
 - **Both formats coexist:** the app decides per file from the part names, so
   both can be in the same folder, and the shared library indexes both manifest
   types. A file uploaded from the CLI in parts is grouped by the app when it has
-  a `name.o2split.json` manifest or its first part is large enough to be a real
-  split (3,900 MiB or more); otherwise it appears as its individual `.001`
-  files, so ordinary `photo.001` files aren't taken for one.
+  a `name.o2split.json` manifest or its first part is of the size the CLI makes
+  them (4000 MiB, or up to 64 bytes less); otherwise it appears as its
+  individual `.001` files, so ordinary `photo.001` files, or someone's own
+  4 GiB volumes, aren't taken for one.
 - The O2 web UI and apps show the parts and the manifest; the app hides them
   behind a single logical file. Don't rename or delete individual parts there.
 - Deleting a file in parts costs one `rm` per part (until the CLI can delete a
@@ -263,8 +267,8 @@ failed item is named, and the notice says how many were moved.
 
 ### Version and output
 
-The app requires `o2cloud` **2.7.0 or newer within 2.x**; release builds bundle
-**2.7.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
+The app requires `o2cloud` **2.7.1 or newer within 2.x**; release builds bundle
+**2.7.1**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
 moved the session's secrets to the system's keychain
 ([Session and keychain](#session-and-keychain)).
 
@@ -274,7 +278,7 @@ each item's `ids`; with `--json-lines` (`--format jsonl`), one event per line,
 the last always `end`. Errors are typed and carry O2's HTTP status and SAPI
 code, so the app tells retries and O2's refusals by those rather than by a
 message's text; cancelling ends with exit code 130. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.7.0/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.7.1/docs/SCHEMA.md)).
 
 Everything the app names by its ID goes with its kind (2.5.0's typed IDs,
 `src-tauri/src/target.rs`): `file:<id>`, `folder:<id>` (also as a path's
@@ -318,12 +322,12 @@ In this order:
 3. `o2cloud` in `PATH`.
 4. `~/.local/bin` and `~/.cargo/bin`.
 
-A 1.x CLI, or a 2.x older than 2.7.0, is detected but not used; an older CLI is
+A 1.x CLI, or a 2.x older than 2.7.1, is detected but not used; an older CLI is
 kept only as a last resort, so the app can show which version needs updating.
 
 ### The bundled CLI
 
-Release builds bundle `o2cloud` **2.7.0** on every platform, the official
+Release builds bundle `o2cloud` **2.7.1** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -339,7 +343,8 @@ release binaries, each checked against the SHA-256 in the CLI release's
   or later, so it runs on Ubuntu 22.04 and later; it is built on Ubuntu 24.04,
   and its only GLIBC 2.39 references are weak ones that the loader skips when
   they're missing (earlier notes gave GLIBC 2.39 for 0.13 and later; on 1.9.1,
-  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0 and 2.7.0 that figure comes only from those weak references). The
+  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0 and 2.7.1 that
+  figure comes only from those weak references). The
   release workflow checks it before bundling it. Up to 0.5.x the app compiled
   the CLI from source for this; the published 0.9.0–0.12.0 binaries did need
   GLIBC 2.43. Not the static `-musl` builds, which have no keychain or login
@@ -442,6 +447,13 @@ first (`-y` without a terminal).
   (the folders a level at a time, then the files, `-j` at a time), which
   «Copiar a…» uses for folders too. It also adds `download-dir --label` for
   labels; nothing else the app reads changed.
+- **2.7.1**: a file of up to 4 GiB to the byte goes up whole (up to 4000 MiB
+  before), and one that an older CLI put in parts stays in them
+  ([o2cloud-cli#113](https://github.com/danielperez9430/o2cloud-cli/issues/113)).
+  The app tells the same way which files go in parts
+  ([above](#the-4-gb-limit-and-files-in-parts)). What the CLI sent to a folder
+  in the last minutes counts as there though O2 doesn't list it yet, so a
+  retry right after an upload doesn't leave a second copy.
 
 Before 2.0, in the order the app came to rely on them:
 

@@ -18,6 +18,8 @@
 //! The `cli25_` tests need tag v2.5.0 (`cargo test --test
 //! zz_fixtures_transfers cli25_ -- --test-threads=1`).
 //!
+//! The `cli271_` tests need tag v2.7.1, the same way.
+//!
 //! Each test writes the run's stdout, normalized (see `normalize`), to
 //! `$O2_FIXTURES_OUT/<name>`, and its arguments, environment, exit code
 //! and stderr to `$O2_FIXTURES_OUT/_meta/<name>.json` (for the manifest;
@@ -1917,4 +1919,95 @@ async fn cli25_upload_503_looked_for() {
         "the upload answered 503 once sent: a waiting event (unanswered), not found in the folder after waiting, failed (server_error, retryable; exit 7); never sent twice",
         &r,
     );
+}
+
+// ---------------------------------------------------------------------
+// Since CLI 2.7.1 (generated from tag v2.7.1, `cli271_` tests): files go up
+// whole up to 4 GiB, and one between 4000 MiB and that whose parts are
+// there, from an older CLI, stays in parts. With the real sizes (no
+// `O2CLOUD_PART_SIZE`): the local file is sparse, and at most 1000 bytes
+// are sent.
+// ---------------------------------------------------------------------
+
+/// The CLI's part size: 4000 MiB.
+const PART: u64 = 4000 * 1024 * 1024;
+
+/// A sparse local file of `size` bytes, dated `T`.
+fn sparse(o2: &O2, name: &str, size: u64) -> PathBuf {
+    let path = o2.local().join(name);
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(size).unwrap();
+    file.set_modified(UNIX_EPOCH + Duration::from_millis(T)).unwrap();
+    path
+}
+
+/// `upload` as the app runs it, into `folder:2`.
+async fn save_271(files: Value, name: &str, policy: &str, size: u64, fixture: &str, what: &str) {
+    if out_dir().is_none() {
+        return;
+    }
+    let o2 = O2::start().await;
+    fotos(&o2, files).await;
+    upload_ok(&o2, &format!("{name}.002"), 212, 0).await;
+    let f = sparse(&o2, name, size);
+    let r = run(&o2, typed(upload_args(&[&f], &["--on-conflict", policy])), &[]);
+    save(&o2, fixture, what, &r);
+}
+
+#[tokio::test]
+async fn cli271_whole_4_gib_there() {
+    save_271(
+        json!([media(301, "copia.tar.000", FOTOS, 4096 * 1024 * 1024, T)]),
+        "copia.tar.000",
+        "fail",
+        4096 * 1024 * 1024,
+        "upload-4gib-same.jsonl",
+        "a file of exactly 4 GiB, there whole: skipped, reason same, one id",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn cli271_old_parts_there() {
+    save_271(
+        json!([
+            media(201, "video.mov.001", FOTOS, PART, T),
+            media(202, "video.mov.002", FOTOS, 1000, T),
+        ]),
+        "video.mov",
+        "skip",
+        PART + 1000,
+        "upload-old-parts-same.jsonl",
+        "a file of 4000 MiB + 1000 bytes an older CLI put in parts: skipped, ids lists the parts",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn cli271_old_parts_resumed() {
+    save_271(
+        json!([media(201, "video.mov.001", FOTOS, PART, T)]),
+        "video.mov",
+        "skip",
+        PART + 1000,
+        "upload-old-parts-resume.jsonl",
+        "the same with part 1 only: part 2 sent, not the file whole",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn cli271_someones_own_volume_there() {
+    save_271(
+        json!([
+            media(301, "copia.tar", FOTOS, PART + 1000, T),
+            media(302, "copia.tar.001", FOTOS, 4096 * 1024 * 1024, T),
+        ]),
+        "copia.tar",
+        "fail",
+        PART + 1000,
+        "upload-own-volume-same.jsonl",
+        "a file of 4000 MiB + 1000 bytes there whole, next to someone's own 4 GiB `.001`: one id",
+    )
+    .await;
 }

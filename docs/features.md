@@ -246,9 +246,9 @@ and folders onto the window.
   the app shows both sizes and dates and asks, per file, whether to overwrite
   (the old copy goes to O2's trash) or skip, instead of silently creating
   `name (1)`.
-- **Files over 4 GB** go up in parts, automatically: the CLI splits them
+- **Files over 4 GiB** go up in parts, automatically: the CLI splits them
   (`name.001`, `name.002`, …) and the app adds `name.o2split.json` with the
-  whole-file and per-part SHA-256. Files up to 4 GB go up as a single file. An
+  whole-file and per-part SHA-256. Files up to 4 GiB go up as a single file. An
   interrupted upload resumes from the parts already in O2
   ([files in parts](how-it-works.md#the-4-gb-limit-and-files-in-parts)).
 - **Nothing left half-uploaded:** cancelling or removing an upload of a big file

@@ -1,0 +1,3 @@
+{"event":"start","schema":2,"command":"upload","run":"00000000","files":1,"bytes":4294967296}
+{"event":"item","kind":"file","action":"skipped","reason":"same","ids":[301],"name":"copia.tar.000","path":"/Fotos/copia.tar.000","folderid":2,"local":"/fixture/local/copia.tar.000","size":4294967296}
+{"event":"end","summary":{"files":1,"uploaded":0,"updated":0,"skipped":1,"conflict":0,"failed":0,"bytes":0}}

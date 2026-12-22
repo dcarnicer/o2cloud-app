@@ -2354,6 +2354,31 @@ Pendiente en la app real (macOS, fototeca de ~52.000 elementos):
 - [ ] Con la release: actualizar desde la app con «Actualizar y reiniciar» y hacer las
       pruebas de arriba en la app real.
 
+### 47. CLI 2.7.1: archivos enteros hasta 4 GiB — 1.6.1 (22 dic 2026)
+
+**CLI 2.7.1, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
+- [x] Los cuatro archivos que usa la release coinciden con el `SHA256SUMS` de la 2.7.1 y
+      pasan `gh attestation verify`. `release.yml` con esos hashes; `MIN_VERSION = "2.7.1"`.
+- [x] El universal de macOS del repo lleva las dos arquitecturas idénticas a las
+      oficiales; `--version` da 2.7.1. Linux: pide GLIBC_2.34.
+- [x] El JSON no cambia (`docs/SCHEMA.md`, igual que en la 2.7.0).
+
+**Qué va en partes** (`transfer::goes_in_parts`)
+- [x] Salidas de la 2.7.1 grabadas con su servidor simulado y los tamaños de verdad
+      (`cli271_`): 4 GiB exactos ya subidos, un ID; 4000 MiB + 1000 bytes en partes de
+      otra versión, los IDs de las partes; con solo la primera, sigue desde ella; entero
+      junto a un `.001` ajeno, un ID. La app decide lo mismo en los cuatro casos.
+- [x] Límites: 4000 MiB, 4 GiB exactos y un byte más; partes unos bytes menores (tamaño
+      múltiplo exacto); manifiesto sin partes; acentos NFD/NFC.
+- [x] Volúmenes de 4 GiB (`split -b 4G -d`) y de 4092 MiB (7-Zip) no se juntan; las
+      partes del CLI sin manifiesto, sí.
+
+Pendiente con una cuenta real (sube 4 GiB o más; ojo con los límites de O2 a las subidas
+grandes, no hacerlo solo por probar):
+- [ ] Un archivo de entre 4000 MiB y 4 GiB: sube entero, Actividad lo da por hecho y la
+      biblioteca guarda su SHA-256; volver a subirlo dice que ya estaba.
+- [ ] Uno de más de 4 GiB: en partes con su manifiesto, y se descarga unido.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

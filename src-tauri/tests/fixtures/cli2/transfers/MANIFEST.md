@@ -1,6 +1,7 @@
 # CLI 2.x transfer fixtures (schema 2)
 
-Real stdout of `o2cloud` 2.2.0 (tag `v2.2.0`; the last section's, 2.5.0)
+Real stdout of `o2cloud` 2.2.0 (tag `v2.2.0`; the last sections', 2.5.0 and
+2.7.1)
 for `upload`, `upload-zip`, `upload-dir`, `download` and `download-dir`,
 captured by running the CLI's
 debug build against the mock O2 Cloud of its own integration tests
@@ -194,6 +195,21 @@ limits the size of this account's uploads…", a `network` error, 2.4.1):
 it takes the CLI's 120 s without a byte moving. The app's test builds
 the error from the CLI's words (`transfer.rs`).
 
+### Since CLI 2.7.1 (`cli271_` tests, tag `v2.7.1`)
+
+Files go up whole up to 4 GiB (to 4000 MiB before), and one between those
+sizes whose parts are in the folder, from an older CLI, stays in parts:
+what `transfer.rs::goes_in_parts` tells beforehand. With the real sizes, no
+`O2CLOUD_PART_SIZE`: the local files are sparse, and only
+`upload-old-parts-resume.jsonl` sends anything (1000 bytes).
+
+| File | Args | Scenario | Exit | Source |
+|---|---|---|---|---|
+| `upload-4gib-same.jsonl` | `upload /fixture/local/copia.tar.000 --json-lines --on-conflict fail --folder folder:2` | exactly 4 GiB, there whole: skipped, reason same, one id | 0 | mock run (`cli271_whole_4_gib_there`) |
+| `upload-old-parts-same.jsonl` | `upload /fixture/local/video.mov --json-lines --on-conflict skip --folder folder:2` | 4000 MiB + 1000 bytes, there in an older CLI's parts: skipped, `ids` lists the parts | 0 | mock run (`cli271_old_parts_there`) |
+| `upload-old-parts-resume.jsonl` | `upload /fixture/local/video.mov --json-lines --on-conflict skip --folder folder:2` | the same with part 1 only: part 2 sent, not the file whole | 0 | mock run (`cli271_old_parts_resumed`) |
+| `upload-own-volume-same.jsonl` | `upload /fixture/local/copia.tar --json-lines --on-conflict fail --folder folder:2` | 4000 MiB + 1000 bytes there whole, next to someone's own 4 GiB `copia.tar.001`: one id | 0 | mock run (`cli271_someones_own_volume_there`) |
+
 ## Not covered, and why
 
 - `retry` with `reason: "outage"` (folder list answering 200 + `FOL-1000`):
@@ -212,7 +228,8 @@ the error from the CLI's words (`transfer.rs`).
 - A SIGKILL'd run (what the app's watchdog `child.kill()` and `kill_on_drop`
   send): stdout keeps every line written so far and there is no `end`
   (`docs/SCHEMA.md`); nothing to capture.
-- Files over 4 GB: shapes are those of the `O2CLOUD_PART_SIZE` runs.
+- Files over 4 GB, and one between 4000 MiB and 4 GiB sent whole: shapes are
+  those of the `O2CLOUD_PART_SIZE` runs and of `upload-one.jsonl`.
 
 ## Regenerate
 
@@ -234,4 +251,5 @@ cp /tmp/fx/out/*.jsonl /tmp/fx/out/*.json /tmp/fx/out/*.txt \
 stderr (normalized), from which the tables above were made.
 
 The `cli25_` tests need tag `v2.5.0` (`cargo test --test
-zz_fixtures_transfers cli25_ -- --test-threads=1`).
+zz_fixtures_transfers cli25_ -- --test-threads=1`), and the `cli271_` ones
+tag `v2.7.1`.
