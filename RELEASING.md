@@ -229,7 +229,7 @@ git log --oneline v0.1.0..v0.2.0
 Smoke-test the installers when possible:
 
 - macOS: mount the `.dmg`, open the app, accept the Gatekeeper prompt, check
-  that Settings shows the bundled CLI 2.7.1.
+  that Settings shows the bundled CLI 2.8.0.
 - Windows: install the `.msi` or `-setup.exe`, accept the SmartScreen prompt,
   check the same.
 - Linux: run the `.AppImage` or install the `.deb`, check the same.
@@ -336,15 +336,16 @@ release. Bump the version.
 
 ## Changing the bundled CLI
 
-The workflow pins `o2cloud` 2.7.1 (JSON schema 2) in three places, all
+The workflow pins `o2cloud` 2.8.0 (JSON schema 2) in three places, all
 official release assets checked by SHA-256:
 
 - macOS: the Apple Silicon and Intel archives, combined with `lipo` into one
   universal `bin/macos/o2cloud` (no Intel-only component in the universal app);
 - Windows: the `x86_64-pc-windows-msvc` zip;
-- Linux: the `x86_64-unknown-linux-gnu` archive. The step fails if its firm
+- Linux: the `x86_64-linux-desktop` archive (`x86_64-unknown-linux-gnu` before
+  2.8.0). The step fails if its firm
   glibc needs (not counting weak references) go past Ubuntu 22.04's
-  GLIBC_2.35; 2.7.1 needs GLIBC_2.34. Never the `-musl` builds: they have no
+  GLIBC_2.35; 2.8.0 needs GLIBC_2.34. Never the `-headless` builds: they have no
   keychain and no login window.
 
 The repo also tracks the universal macOS CLI at `src-tauri/bin/macos/o2cloud`
@@ -380,6 +381,9 @@ To change the CLI version:
    the CLI's release workflow from the tag). Update the version and hashes in
    `.github/workflows/release.yml`, and rebuild `src-tauri/bin/macos/o2cloud`
    as in [`docs/development.md`](docs/development.md#building-the-bundled-cli).
+   If the release names its files another way, change `asset_name` in
+   `src-tauri/src/cli.rs` too: Settings looks for them by name (a test checks
+   that both agree).
 2. Set `MIN_VERSION` in `src-tauri/src/cli.rs` to the version being bundled:
    the app always requires the latest CLI, so a CLI updated from Settings or
    `O2CLOUD_CLI` that is older isn't used, and Settings offers the update

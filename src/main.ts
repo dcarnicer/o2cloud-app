@@ -62,6 +62,7 @@ import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { transferVerb } from "./activity";
 import { cleanupNotices, type Cleanup } from "./cleanup";
+import { cliReleaseText, installable } from "./cli-release";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
 import { formatClipTime, playedLength } from "./clip-time";
@@ -16379,14 +16380,11 @@ function showCliRelease(release: CliRelease) {
   const result = $("#cli-update-result");
   const install = $("#settings-install-update");
   state.pendingRelease = release;
-  if (release.update_available && release.latest && release.asset_url) {
-    result.textContent = `Hay una versión nueva: ${release.latest} (actual: ${release.current}).`;
+  result.textContent = cliReleaseText(release);
+  if (installable(release)) {
     install.textContent = `Actualizar CLI a ${release.latest}`;
     install.classList.remove("hidden");
   } else {
-    result.textContent = release.latest
-      ? `Estás al día (${release.current}). Última publicada: ${release.latest}.`
-      : "No se pudo determinar la última versión.";
     install.classList.add("hidden");
   }
 }
@@ -16420,7 +16418,7 @@ async function notifyCliUpdate() {
     return;
   }
   showCliRelease(release);
-  if (!release.update_available || !release.latest || !release.asset_url) return;
+  if (!installable(release)) return;
   // Settings is already open (no CLI yet, or too old) with the button ready.
   if (!$("#settings-modal").classList.contains("hidden")) return;
   const current = state.cli?.available ? ` (tienes la ${release.current})` : "";

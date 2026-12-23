@@ -2389,6 +2389,19 @@ grandes, no hacerlo solo por probar):
 - [ ] Con la release: actualizar desde la app con «Actualizar y reiniciar»; Ajustes dice
       CLI 2.7.1 y la sesión sigue sin que macOS pida la contraseña del llavero.
 
+### 48. CLI 2.8.0: descargas de Linux renombradas — 1.6.2 (23 dic 2026)
+
+- [x] De la 2.7.1 a la 2.8.0 no cambia nada en `src/`, `docs/` ni `tests/` del CLI: solo
+      los nombres de los archivos de Linux (`linux-desktop`, `linux-headless`).
+- [x] Los cuatro archivos que usa la release coinciden con el `SHA256SUMS` de la 2.8.0 y
+      pasan `gh attestation verify` para la etiqueta `v2.8.0`. El universal del repo, con
+      las dos arquitecturas idénticas a las oficiales. Linux: pide GLIBC_2.34.
+- [x] La app y `release.yml` usan los mismos nombres y la misma versión (prueba
+      `settings_installs_the_same_files_the_releases_bundle`).
+- [x] Ajustes con un CLI más nuevo sin archivo para el sistema: lo dice en vez de «Estás
+      al día» (`tests/web/cli-release.test.ts`).
+- [ ] En Linux, con un CLI posterior a la 2.8.0 publicado: Ajustes lo ofrece y lo instala.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

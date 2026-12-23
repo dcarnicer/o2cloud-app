@@ -236,6 +236,8 @@ eventos.
   los archivos de hasta 4 GiB (antes, de hasta 4000 MiB) y deja en partes los
   que otra versión ya partió; la app decide igual (`transfer::goes_in_parts`).
   El JSON no cambia; las salidas nuevas son las `cli271_` del arnés.
+- **CLI 2.8.0** (22 dic, para Cúmulo 1.6.2): exigida e incluida. El mismo código
+  que la 2.7.1; solo cambian los nombres de las descargas de Linux.
 - **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
   él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
   macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una

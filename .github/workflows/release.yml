@@ -200,7 +200,7 @@ jobs:
       - name: Bundle the o2cloud CLI (macOS)
         if: matrix.platform == 'macos-latest'
         env:
-          CLI_VERSION: 2.7.1
+          CLI_VERSION: 2.8.0
         run: |
           set -euo pipefail
           base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
@@ -212,9 +212,9 @@ jobs:
           curl -fsSL "$base/o2cloud-x86_64-apple-darwin.tar.gz" \
             -o "$RUNNER_TEMP/o2cloud-x86_64.tar.gz"
 
-          echo "4cfcc9e9bc018c435c554714a438f7ef1b9c63f47b4e7db7db426b1c13e663a5  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
+          echo "02fc7bd8486048e4de1ca156e9d7cfeda7cae55841928ede3c31682cb01e4b9a  $RUNNER_TEMP/o2cloud-aarch64.tar.gz" \
             | shasum -a 256 -c -
-          echo "a8d5a6ff647067de1d55c72aa71df16dca56d56f54478506c976813f6f0c5936  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
+          echo "9cb0855b2d23e81e51fdb7a9ca116614d4c4d54502dd8fffd03f7b8c7ebe9a18  $RUNNER_TEMP/o2cloud-x86_64.tar.gz" \
             | shasum -a 256 -c -
 
           tar -xzf "$RUNNER_TEMP/o2cloud-aarch64.tar.gz" -C "$work/aarch64"
@@ -232,8 +232,8 @@ jobs:
         if: matrix.platform == 'windows-latest'
         shell: pwsh
         env:
-          CLI_VERSION: 2.7.1
-          CLI_SHA256: 4a65460d44870a7421d22928bf94d81691055c3f9b4369ff7281821d095f4b92
+          CLI_VERSION: 2.8.0
+          CLI_SHA256: d61c070cd4a0965e11d84f4e97c7f44b3802ca145833d780fcd20adc0da82466
         run: |
           $ErrorActionPreference = "Stop"
           $zip = Join-Path $env:RUNNER_TEMP "o2cloud-windows.zip"
@@ -255,7 +255,7 @@ jobs:
             throw "the downloaded o2cloud CLI does not run"
           }
 
-      # The official glibc build, not the -musl ones (built without the
+      # The official desktop build, not the headless ones (built without the
       # keychain and the login window). It is built on Ubuntu 24.04, but its
       # firm glibc needs stop at GLIBC_2.34: its GLIBC_2.39 references are
       # weak (flag 0x02), which the loader skips when missing. So it runs on
@@ -264,15 +264,15 @@ jobs:
       - name: Bundle the o2cloud CLI (Linux)
         if: matrix.platform == 'ubuntu-22.04'
         env:
-          CLI_VERSION: 2.7.1
-          CLI_SHA256: 28acf02084b1e91694d625826f08b1470c88aab4791c5180cd8da4b2c9281893
+          CLI_VERSION: 2.8.0
+          CLI_SHA256: 4cedb4ea0e984e4aab5e259ebe387ed450619abcf720d7bf733477f87b64c120
         run: |
           set -euo pipefail
           base="https://github.com/danielperez9430/o2cloud-cli/releases/download/v${CLI_VERSION}"
           work="$RUNNER_TEMP/o2cloud-cli"
           mkdir -p "$work"
 
-          curl -fsSL "$base/o2cloud-x86_64-unknown-linux-gnu.tar.gz" \
+          curl -fsSL "$base/o2cloud-x86_64-linux-desktop.tar.gz" \
             -o "$RUNNER_TEMP/o2cloud-linux.tar.gz"
           echo "$CLI_SHA256  $RUNNER_TEMP/o2cloud-linux.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/o2cloud-linux.tar.gz" -C "$work"

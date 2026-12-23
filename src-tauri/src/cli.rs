@@ -23,7 +23,8 @@ const RELEASES_API: &str =
 const USER_AGENT: &str = "o2cloud-desktop/0.1";
 
 /// The oldest CLI the app supports: always the latest release, bundled
-/// with the app. 2.7.1 sends a file of up to 4 GiB whole (2.7.0, of up to
+/// with the app. 2.8.0 is 2.7.1 with its Linux downloads renamed
+/// (`asset_name`). 2.7.1 sends a file of up to 4 GiB whole (2.7.0, of up to
 /// 4000 MiB): `transfer::goes_in_parts` goes by it. It also counts as there
 /// what it sent to a folder in the last minutes though O2 doesn't list it
 /// yet, so a retry doesn't leave a second copy. 2.7.0 copies a folder with
@@ -89,7 +90,7 @@ const USER_AGENT: &str = "o2cloud-desktop/0.1";
 /// fast path (0.10), and the download-integrity, SAPI, fresh-ID and native
 /// split fixes (0.9). Older versions are detected but not used; Settings
 /// offers the update.
-pub const MIN_VERSION: &str = "2.7.1";
+pub const MIN_VERSION: &str = "2.8.0";
 
 /// The CLI's major version the app is written for. A new major version can
 /// change behaviour the app relies on, so Settings doesn't offer it until the
@@ -504,7 +505,7 @@ fn with_service(args: Vec<String>, service: Option<Service>) -> Vec<String> {
 
 /// A fallback for the login window the CLI opens for an expired session: it
 /// crashes on macOS before CLI 2.6.0, and the app has its own login flow, so
-/// the CLI is stopped as soon as it announces one. Since CLI 2.6.0 (2.7.1
+/// the CLI is stopped as soon as it announces one. Since CLI 2.6.0 (2.8.0
 /// is bundled) a run without a terminal fails with exit 4 instead of opening it
 /// (`CliError::ends_session`), and `run_inner` clears `O2CLOUD_LOGIN_WINDOW`
 /// so nothing forces it; this marker still catches an older CLI, or a window
@@ -1879,16 +1880,20 @@ where
 }
 
 fn asset_name_for_platform() -> Option<&'static str> {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        Some("o2cloud-aarch64-apple-darwin.tar.gz")
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Some("o2cloud-x86_64-apple-darwin.tar.gz")
-    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
-        Some("o2cloud-x86_64-pc-windows-msvc.zip")
-    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some("o2cloud-x86_64-unknown-linux-gnu.tar.gz")
-    } else {
-        None
+    asset_name(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// The CLI's download for a system, as its releases name it since 2.8.0
+/// (Linux's was `o2cloud-x86_64-unknown-linux-gnu.tar.gz`). The same ones
+/// `release.yml` bundles. Not Linux's `-headless`: they have no keychain
+/// and no login window.
+fn asset_name(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("macos", "aarch64") => Some("o2cloud-aarch64-apple-darwin.tar.gz"),
+        ("macos", "x86_64") => Some("o2cloud-x86_64-apple-darwin.tar.gz"),
+        ("windows", "x86_64") => Some("o2cloud-x86_64-pc-windows-msvc.zip"),
+        ("linux", "x86_64") => Some("o2cloud-x86_64-linux-desktop.tar.gz"),
+        _ => None,
     }
 }
 
@@ -2498,34 +2503,34 @@ mod tests {
         let some = |s: &str| Some(s.to_string());
 
         // A CLI updated from Settings once doesn't hide a newer bundled one.
-        let found = [cli("managed", "2.7.1"), cli("bundled", "2.7.2")];
-        assert_eq!(chosen(&found), some("bundled 2.7.2"));
+        let found = [cli("managed", "2.8.0"), cli("bundled", "2.8.1")];
+        assert_eq!(chosen(&found), some("bundled 2.8.1"));
         // Nor the other way round; a tie keeps the managed one.
-        let found = [cli("managed", "2.7.2"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("managed 2.7.2"));
-        let found = [cli("managed", "2.7.1"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("managed 2.7.1"));
+        let found = [cli("managed", "2.8.1"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("managed 2.8.1"));
+        let found = [cli("managed", "2.8.0"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("managed 2.8.0"));
         // O2CLOUD_CLI is an explicit choice, if supported.
-        let found = [cli("env", "2.7.1"), cli("bundled", "2.7.2")];
-        assert_eq!(chosen(&found), some("env 2.7.1"));
-        let found = [cli("env", "2.7.0"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("bundled 2.7.1"));
-        let found = [cli("env", "1.9.1"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("bundled 2.7.1"));
+        let found = [cli("env", "2.8.0"), cli("bundled", "2.8.1")];
+        assert_eq!(chosen(&found), some("env 2.8.0"));
+        let found = [cli("env", "2.7.1"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("bundled 2.8.0"));
+        let found = [cli("env", "1.9.1"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("bundled 2.8.0"));
         // Unsupported ones (too old, another major) are skipped: a 1.x
-        // left managed from an older app, a 2.7.0 (older than the bundled
+        // left managed from an older app, a 2.7.1 (older than the bundled
         // one), or a 3.x.
-        let found = [cli("managed", "1.9.1"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("bundled 2.7.1"));
-        let found = [cli("managed", "2.7.0"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("bundled 2.7.1"));
-        let found = [cli("managed", "3.0.0"), cli("bundled", "2.7.1")];
-        assert_eq!(chosen(&found), some("bundled 2.7.1"));
+        let found = [cli("managed", "1.9.1"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("bundled 2.8.0"));
+        let found = [cli("managed", "2.7.1"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("bundled 2.8.0"));
+        let found = [cli("managed", "3.0.0"), cli("bundled", "2.8.0")];
+        assert_eq!(chosen(&found), some("bundled 2.8.0"));
         // The system's only when the app has none.
-        let found = [cli("bundled", "2.7.1"), cli("system", "2.8.0")];
-        assert_eq!(chosen(&found), some("bundled 2.7.1"));
-        let found = [cli("system", "2.7.1")];
-        assert_eq!(chosen(&found), some("system 2.7.1"));
+        let found = [cli("bundled", "2.8.0"), cli("system", "2.9.0")];
+        assert_eq!(chosen(&found), some("bundled 2.8.0"));
+        let found = [cli("system", "2.8.0")];
+        assert_eq!(chosen(&found), some("system 2.8.0"));
         // An old one only if nothing is supported, to say what to update.
         let found = [cli("managed", "1.9.1"), cli("system", "0.12.0")];
         assert_eq!(chosen(&found), some("managed 1.9.1"));
@@ -3014,9 +3019,10 @@ mod tests {
         assert!(!version_supported("2.5.0"));
         assert!(!version_supported("2.6.0"));
         assert!(!version_supported("2.7.0"));
-        assert!(!version_supported("2.7.1-rc.1"));
-        assert!(version_supported("2.7.1"));
-        assert!(version_supported("2.7.2"));
+        assert!(!version_supported("2.7.1"));
+        assert!(!version_supported("2.8.0-rc.1"));
+        assert!(version_supported("2.8.0"));
+        assert!(version_supported("2.8.1"));
         assert!(version_supported("2.10.0"));
         // A new major version may change what the app relies on.
         assert!(!version_supported("3.0.0"));
@@ -3024,8 +3030,8 @@ mod tests {
 
     #[test]
     fn says_why_a_cli_is_not_used() {
-        let old = unsupported_version("El CLI", "2.7.0");
-        assert_eq!(old, "El CLI (2.7.0) es anterior a la versión mínima 2.7.1.");
+        let old = unsupported_version("El CLI", "2.7.1");
+        assert_eq!(old, "El CLI (2.7.1) es anterior a la versión mínima 2.8.0.");
         assert!(unsupported_version("El CLI", "1.9.1").contains("anterior"));
         let newer = unsupported_version("El CLI", "3.0.0");
         assert!(newer.contains("todavía no admite"), "{newer}");
@@ -3034,13 +3040,13 @@ mod tests {
 
     #[test]
     fn offers_updates_within_the_major_version() {
-        assert!(update_offered("2.7.0", "2.7.1"));
+        assert!(update_offered("2.7.1", "2.8.0"));
         // From a 1.x left over, to the 2.x the app reads.
-        assert!(update_offered("1.9.1", "2.7.1"));
-        assert!(!update_offered("2.7.1", "2.7.1"));
-        assert!(!update_offered("2.7.1", "3.0.0"));
+        assert!(update_offered("1.9.1", "2.8.0"));
+        assert!(!update_offered("2.8.0", "2.8.0"));
+        assert!(!update_offered("2.8.0", "3.0.0"));
         assert!(!update_offered("1.9.1", "1.9.2"));
-        assert!(update_offered("unknown", "2.7.1"));
+        assert!(update_offered("unknown", "2.8.0"));
     }
 
     #[test]
@@ -3059,24 +3065,24 @@ mod tests {
         };
         let releases = [
             release("v1.9.2", false, false),
-            release("v2.9.0", true, false),
+            release("v2.10.0", true, false),
             release("v3.0.0", false, false),
-            release("v2.8.0-beta.1", false, true),
-            release("v2.8.0-rc.1", false, false),
-            release("v2.7.2", false, false),
+            release("v2.9.0-beta.1", false, true),
+            release("v2.9.0-rc.1", false, false),
+            release("v2.8.1", false, false),
+            release("v2.8.0", false, false),
             release("v2.7.1", false, false),
-            release("v2.7.0", false, false),
             release("v1.9.1", false, false),
         ];
         let chosen = newest_supported_release(&releases).expect("a 2.x");
-        assert_eq!(chosen["tag_name"], "v2.7.2");
-        assert_eq!(chosen["body"], "notes v2.7.2");
+        assert_eq!(chosen["tag_name"], "v2.8.1");
+        assert_eq!(chosen["body"], "notes v2.8.1");
         // Listed in another order, the same one.
         let mut shuffled = releases.clone();
         shuffled.reverse();
         assert_eq!(
             newest_supported_release(&shuffled).unwrap()["tag_name"],
-            "v2.7.2"
+            "v2.8.1"
         );
         // None of the supported major version (or none at all): none.
         assert!(newest_supported_release(&releases[..5]).is_none());
@@ -3094,13 +3100,13 @@ mod tests {
                 "tag_name": tag,
                 "assets": [
                     asset("o2cloud-x86_64-pc-windows-msvc.zip"),
-                    asset("o2cloud-x86_64-unknown-linux-gnu.tar.gz"),
+                    asset("o2cloud-x86_64-linux-desktop.tar.gz"),
                     asset("SHA256SUMS"),
                 ],
             })
         };
         let base = "https://github.com/danielperez9430/o2cloud-cli/releases/download";
-        let linux = "o2cloud-x86_64-unknown-linux-gnu.tar.gz";
+        let linux = "o2cloud-x86_64-linux-desktop.tar.gz";
         let own = release("v2.6.0", &|name| format!("{base}/v2.6.0/{name}"));
         assert_eq!(
             release_file_url(&own, linux),
@@ -3159,11 +3165,34 @@ mod tests {
     }
 
     #[test]
+    fn settings_installs_the_same_files_the_releases_bundle() {
+        // A CLI release may name its files another way (2.8.0 did for
+        // Linux): Settings and the workflow have to follow it together.
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        for (os, arch) in [
+            ("macos", "aarch64"),
+            ("macos", "x86_64"),
+            ("windows", "x86_64"),
+            ("linux", "x86_64"),
+        ] {
+            let name = asset_name(os, arch).unwrap();
+            assert!(workflow.contains(&format!("/{name}\"")), "{name}");
+        }
+        assert_eq!(asset_name("linux", "aarch64"), None);
+        // And the version bundled is the one required.
+        let pins: Vec<&str> = workflow
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("CLI_VERSION: "))
+            .collect();
+        assert_eq!(pins, [MIN_VERSION; 3]);
+    }
+
+    #[test]
     fn checks_a_cli_download_against_the_releases_checksums() {
         use sha2::{Digest, Sha256};
         let archive = b"the archive, as the release has it";
         let hash = hex::encode(Sha256::digest(archive));
-        let name = "o2cloud-x86_64-unknown-linux-gnu.tar.gz";
+        let name = "o2cloud-x86_64-linux-desktop.tar.gz";
         // As `sha256sum` writes SHA256SUMS: a line for each archive.
         let sums = format!(
             "{}  o2cloud-x86_64-pc-windows-msvc.zip\n{hash}  {name}\n",

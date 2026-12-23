@@ -267,8 +267,8 @@ failed item is named, and the notice says how many were moved.
 
 ### Version and output
 
-The app requires `o2cloud` **2.7.1 or newer within 2.x**; release builds bundle
-**2.7.1**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
+The app requires `o2cloud` **2.8.0 or newer within 2.x**; release builds bundle
+**2.8.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
 moved the session's secrets to the system's keychain
 ([Session and keychain](#session-and-keychain)).
 
@@ -278,7 +278,7 @@ each item's `ids`; with `--json-lines` (`--format jsonl`), one event per line,
 the last always `end`. Errors are typed and carry O2's HTTP status and SAPI
 code, so the app tells retries and O2's refusals by those rather than by a
 message's text; cancelling ends with exit code 130. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.7.1/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.8.0/docs/SCHEMA.md)).
 
 Everything the app names by its ID goes with its kind (2.5.0's typed IDs,
 `src-tauri/src/target.rs`): `file:<id>`, `folder:<id>` (also as a path's
@@ -322,12 +322,12 @@ In this order:
 3. `o2cloud` in `PATH`.
 4. `~/.local/bin` and `~/.cargo/bin`.
 
-A 1.x CLI, or a 2.x older than 2.7.1, is detected but not used; an older CLI is
+A 1.x CLI, or a 2.x older than 2.8.0, is detected but not used; an older CLI is
 kept only as a last resort, so the app can show which version needs updating.
 
 ### The bundled CLI
 
-Release builds bundle `o2cloud` **2.7.1** on every platform, the official
+Release builds bundle `o2cloud` **2.8.0** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -339,15 +339,16 @@ release binaries, each checked against the SHA-256 in the CLI release's
   on first run Settings opens and «Buscar actualización» downloads the
   `o2cloud-x86_64-pc-windows-msvc.zip` release published by `o2cloud-cli`, tests
   it against the account when there is an active session and makes it current.
-- **Linux:** the official `x86_64-unknown-linux-gnu` binary. It needs GLIBC 2.34
+- **Linux:** the official `x86_64-linux-desktop` binary
+  (`x86_64-unknown-linux-gnu` before 2.8.0). It needs GLIBC 2.34
   or later, so it runs on Ubuntu 22.04 and later; it is built on Ubuntu 24.04,
   and its only GLIBC 2.39 references are weak ones that the loader skips when
   they're missing (earlier notes gave GLIBC 2.39 for 0.13 and later; on 1.9.1,
-  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0 and 2.7.1 that
+  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0, 2.7.1 and 2.8.0 that
   figure comes only from those weak references). The
   release workflow checks it before bundling it. Up to 0.5.x the app compiled
   the CLI from source for this; the published 0.9.0–0.12.0 binaries did need
-  GLIBC 2.43. Not the static `-musl` builds, which have no keychain or login
+  GLIBC 2.43. Not the static `-headless` builds, which have no keychain or login
   window, and no Linux ARM64 build. To build it from source instead and place
   it at `src-tauri/bin/linux-x86_64/o2cloud`, see [`LINUX.md`](../LINUX.md).
 
@@ -454,6 +455,12 @@ first (`-y` without a terminal).
   ([above](#the-4-gb-limit-and-files-in-parts)). What the CLI sent to a folder
   in the last minutes counts as there though O2 doesn't list it yet, so a
   retry right after an upload doesn't leave a second copy.
+- **2.8.0**: the same code as 2.7.1; its Linux downloads are named for what
+  they are for, `linux-desktop` (the one the app uses) and `linux-headless`
+  ([o2cloud-cli#115](https://github.com/danielperez9430/o2cloud-cli/issues/115)).
+  Settings looks for this system's file by name (`cli::asset_name`), so Cúmulo
+  up to 1.6.1 on Linux can't install it from there. If a newer CLI has no file
+  under the name it knows, Settings now says so instead of «Estás al día».
 
 Before 2.0, in the order the app came to rely on them:
 
@@ -565,7 +572,7 @@ doesn't choose where the session goes; the CLI does.
   SSH), or copying a session to another machine (log in with it set). The app
   never sets it, but passes it on to the CLI when it is in the environment the
   app starts from. Where there is no keychain at all (no Secret Service running,
-  the static `-musl` builds) the CLI keeps everything in `auth.json` by itself.
+  the static `-headless` builds) the CLI keeps everything in `auth.json` by itself.
 - `o2cloud status` says where the session is (`stored` in `--json`).
 - A web session ends after a while without use. The CLI reports it with exit
   code 4 (no login window); the app maps it to its own sign-in prompt.
@@ -834,7 +841,7 @@ default ([features](features.md#uploading)).
   under WSL2, but uploads and downloads, the CLI's login window and the native
   packages still need a Linux run ([tested.md](tested.md)). The CLI publishes
   macOS, Linux x86_64 and Windows x86_64 binaries, plus static Linux x86_64 and
-  ARM64 `-musl` builds without the login window or the keychain (for a NAS or a
+  ARM64 `-headless` builds without the login window or the keychain (for a NAS or a
   server); the app doesn't ship Linux ARM64.
 - Under WSLg the CLI's login window fails; use a native Linux desktop, or copy a
   session made elsewhere with `O2CLOUD_KEYCHAIN=0`, so that its `auth.json`
