@@ -1,6 +1,14 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.6.1, publicada (22 dic 2026)
+## Ahora: Cúmulo 1.6.2 (23 dic 2026)
+
+- **CLI 2.8.0**, exigido e incluido: el mismo código que la 2.7.1, con las
+  descargas de Linux renombradas. En Linux, Ajustes vuelve a encontrar las
+  versiones nuevas del CLI: hasta la 1.6.1 busca el nombre antiguo.
+- **Ajustes ya no dice «Estás al día»** si hay un CLI más nuevo sin archivo
+  para el sistema: lo dice, y que llegará con la app.
+
+## Cúmulo 1.6.1, publicada (22 dic 2026)
 
 - **CLI 2.7.1**, exigido e incluido: sube enteros los archivos de hasta 4 GiB
   exactos (antes los partía desde 4000 MiB) y no deja una segunda copia si se

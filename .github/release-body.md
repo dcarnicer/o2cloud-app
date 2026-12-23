@@ -2,6 +2,23 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.6.2
+
+A small release for the new CLI 2.8.0. Nothing changes in how the app works
+with your files.
+
+- **CLI 2.8.0** is bundled and required. It is the same code as 2.7.1; its
+  author renamed the Linux downloads.
+- **Linux: CLI updates from Settings work again.** Up to 1.6.1 the app looks
+  for the old name, so it can't find 2.8.0 or later: Settings says you are up
+  to date while naming a newer version. Updating the app is enough.
+- **Settings says so when a newer CLI can't be installed from there** (it has
+  no file for your system under the name the app knows), instead of «Estás al
+  día».
+
+Coming from 1.6.1? That's all. Coming from 1.6.0 or older? The sections below
+apply too, down to your version.
+
 ## 1.6.1
 
 Files of up to 4 GiB go up whole, with the new CLI 2.7.1.
@@ -431,7 +448,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 in 1.3.0, 2.7.1 since 1.6.1). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 in 1.3.0, 2.7.1 in 1.6.1, 2.8.0 since 1.6.2). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -471,7 +488,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.7.1 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.8.0 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.
