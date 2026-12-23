@@ -1,6 +1,6 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.6.2 (23 dic 2026)
+## Ahora: Cúmulo 1.6.2, publicada (23 dic 2026)
 
 - **CLI 2.8.0**, exigido e incluido: el mismo código que la 2.7.1, con las
   descargas de Linux renombradas. En Linux, Ajustes vuelve a encontrar las

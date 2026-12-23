@@ -2400,6 +2400,13 @@ grandes, no hacerlo solo por probar):
       `settings_installs_the_same_files_the_releases_bundle`).
 - [x] Ajustes con un CLI más nuevo sin archivo para el sistema: lo dice en vez de «Estás
       al día» (`tests/web/cli-release.test.ts`).
+- [x] Publicada el 23 dic como 1.6.2: el `latest.json` público da la 1.6.2; borrador
+      verificado (13 archivos con sus sumas, las cinco firmas del actualizador válidas y
+      las mismas del `latest.json`, app y CLI universales firmados con los mismos
+      requisitos que la 1.6.1, CLI 2.8.0 con el código del oficial, `.deb` `cumulo` que
+      reemplaza a `o2-cloud`, con el CLI de Linux idéntico al oficial).
+- [ ] `live_cli` con el CLI firmado de la release: pendiente desde la 1.6.1, la sesión web
+      de la cuenta sigue caducada.
 - [ ] En Linux, con un CLI posterior a la 2.8.0 publicado: Ajustes lo ofrece y lo instala.
 
 ## Cómo limpiar después de una prueba
