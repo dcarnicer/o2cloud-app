@@ -32,6 +32,8 @@ interface Listing {
 interface Status {
   logged_in: boolean;
   phone: string | null;
+  /** Dónde está guardada la sesión, aunque haya caducado; null si no hay. */
+  stored: string | null;
   storage: { quota: number; used: number; nolimit: boolean } | null;
 }
 
@@ -659,13 +661,12 @@ async function start() {
   try {
     const status = await invoke<Status>("get_session_status");
     if (status.logged_in) return home();
+    // Nunca ha entrado, o cerró la sesión: que entre cuando quiera.
+    if (!status.stored) return welcome();
   } catch (error) {
     if (!isSessionError(String(error))) return welcome(String(error));
   }
-  // Quien ya entró alguna vez no vuelve a ver la bienvenida si la sesión
-  // puede renovarse sola.
-  const logins = await invoke<Login[]>("ios_logins").catch(() => []);
-  if (!logins.length) return welcome();
+  // La sesión guardada ha caducado: muchas veces se renueva sola.
   try {
     await logIn();
     home();

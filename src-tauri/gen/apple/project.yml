@@ -2,7 +2,7 @@ name: o2cloud-app
 options:
   bundleIdPrefix: es.dabi.o2cloud
   deploymentTarget:
-    iOS: 16.0
+    iOS: 17.0
 fileGroups: [../../src]
 configs:
   debug: debug

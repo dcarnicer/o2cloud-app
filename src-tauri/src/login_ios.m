@@ -40,6 +40,39 @@ static WKWebsiteDataStore *store(void) {
   return [WKWebsiteDataStore dataStoreForIdentifier:identifier];
 }
 
+/// Where the sign-in's session-only cookies are kept. WebKit drops them when
+/// the app ends, which on iOS is as soon as the system wants the memory: as
+/// if a browser closed each time the user looked away. A file and not the
+/// keychain, whose entries outlive the app.
+static NSURL *kept_file(void) {
+  NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                       inDomains:NSUserDomainMask]
+                       .firstObject;
+  return [[support URLByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier ?: @"cumulo"]
+      URLByAppendingPathComponent:@"ios-sign-in.plist"];
+}
+
+static NSArray<NSHTTPCookie *> *kept_cookies(void) {
+  NSData *data = [NSData dataWithContentsOfURL:kept_file()];
+  if (!data) return @[];
+  NSSet *classes = [NSSet setWithObjects:NSArray.class, NSDictionary.class, NSString.class, NSNumber.class,
+                                         NSDate.class, NSURL.class, nil];
+  NSArray *all = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes fromData:data error:nil];
+  NSMutableArray *cookies = [NSMutableArray array];
+  if (![all isKindOfClass:NSArray.class]) return cookies;
+  for (NSDictionary *properties in all) {
+    if (![properties isKindOfClass:NSDictionary.class]) continue;
+    NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:properties];
+    if (cookie) [cookies addObject:cookie];
+  }
+  return cookies;
+}
+
+static BOOL same_cookie(NSHTTPCookie *one, NSHTTPCookie *other) {
+  return [one.name isEqualToString:other.name] && [one.domain isEqualToString:other.domain] &&
+         [one.path isEqualToString:other.path];
+}
+
 static UIWindow *window(void) {
   for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
     if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -114,7 +147,8 @@ static void end_current(void) {
 }
 
 /// Start a login at `url`, hidden. The session cookies `host` left from the
-/// last one go first, so that the ones seen are this login's.
+/// last one go first, so that the ones seen are this login's; and the
+/// sign-in's that went with the app come back.
 void cumulo_login_start(const char *url, const char *host) {
   NSURL *address = [NSURL URLWithString:@(url)];
   NSString *service = @(host);
@@ -141,6 +175,16 @@ void cumulo_login_start(const char *url, const char *host) {
         if (!is_session_cookie(cookie) || ![cookie.domain hasSuffix:service]) continue;
         dispatch_group_enter(group);
         [cookies deleteCookie:cookie
+            completionHandler:^{
+              dispatch_group_leave(group);
+            }];
+      }
+      for (NSHTTPCookie *cookie in kept_cookies()) {
+        BOOL there = NO;
+        for (NSHTTPCookie *other in all) there = there || same_cookie(cookie, other);
+        if (there) continue;
+        dispatch_group_enter(group);
+        [cookies setCookie:cookie
             completionHandler:^{
               dispatch_group_leave(group);
             }];
@@ -213,6 +257,28 @@ void cumulo_login_free(char *text) {
   free(text);
 }
 
+/// The login worked: keep the sign-in's session-only cookies for the next
+/// one (`kept_file`). Not the service's session: the CLI has it.
+void cumulo_login_keep(void) {
+  on_main(^{
+    [store().httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *all) {
+      NSMutableArray *kept = [NSMutableArray array];
+      for (NSHTTPCookie *cookie in all) {
+        if (cookie.sessionOnly && !is_session_cookie(cookie) && cookie.properties) [kept addObject:cookie.properties];
+      }
+      NSURL *file = kept_file();
+      NSData *data = [NSKeyedArchiver archivedDataWithRootObject:kept requiringSecureCoding:YES error:nil];
+      [NSFileManager.defaultManager createDirectoryAtURL:file.URLByDeletingLastPathComponent
+                             withIntermediateDirectories:YES
+                                              attributes:nil
+                                                   error:nil];
+      // Not readable while the iPhone is locked, nor in its backups.
+      [data writeToURL:file options:NSDataWritingAtomic | NSDataWritingFileProtectionComplete error:nil];
+      [file setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    }];
+  });
+}
+
 /// The login is over: its web view goes.
 void cumulo_login_end(void) {
   on_main(^{
@@ -224,6 +290,7 @@ void cumulo_login_end(void) {
 /// Forget Telefónica's sign-in too (the user logged out).
 void cumulo_login_forget(void) {
   on_main(^{
+    [NSFileManager.defaultManager removeItemAtURL:kept_file() error:nil];
     [store() removeDataOfTypes:WKWebsiteDataStore.allWebsiteDataTypes
                  modifiedSince:NSDate.distantPast
              completionHandler:^{

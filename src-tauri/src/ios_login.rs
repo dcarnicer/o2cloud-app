@@ -21,6 +21,7 @@ unsafe extern "C" {
     fn cumulo_login_show(title: *const c_char);
     fn cumulo_login_poll() -> *mut c_char;
     fn cumulo_login_free(text: *mut c_char);
+    fn cumulo_login_keep();
     fn cumulo_login_end();
     fn cumulo_login_forget();
 }
@@ -163,6 +164,8 @@ pub async fn cookies(app: &AppHandle, service: Service) -> Result<(String, Strin
             let extra = kept.logins.len().saturating_sub(LOG_MAX);
             kept.logins.drain(..extra);
             write_kept(app, &kept);
+            // SAFETY: may be called at any time.
+            unsafe { cumulo_login_keep() };
             return Ok((jsessionid, validationkey));
         }
         if let Some(why) = now.failure.filter(|_| !shown) {
