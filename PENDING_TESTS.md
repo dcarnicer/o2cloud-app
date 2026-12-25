@@ -2258,14 +2258,29 @@ Comprobado en el worktree, sin cuenta real de O2 (arnés con IPC simulado y test
       probó a 1280, 900 y 550 px y en claro/oscuro.
 - [x] `a11y.mjs --no-build --out ... --baseline design/diagnostico/a11y.json`: 0 fallos,
       0 empeoran, 0 mejoran.
-- [ ] En la app real: escuchar canciones MP3, FLAC, M4A, Ogg/Opus y WAV reales de O2 y
-      comprobar la calidad que muestran (y que un enlace caducado o un formato no
-      soportado dice «Calidad no disponible»).
-- [ ] VoiceOver con la vista retro, el diálogo de listas y el selector de lista; y las
-      mismas comprobaciones en Windows y Linux.
-- [ ] Probar «Importar M3U…» y «Exportar M3U…» con un archivo elegido en los
-      selectores nativos reales de los tres sistemas, y el cierre de sesión con listas
-      guardadas.
+- [x] En la app real (macOS 1.6.2, cuenta real de O2, 25 dic 2026): calidad de MP3
+      (320 kbps, 48 kHz, MPEG-1 Layer III) y de M4A/ALAC (`Glamour Punks`, 44,1 kHz,
+      16 bits, 1165 kbps; `太陽を目指してる`, 706 kbps; `noise`, 722 kbps) leída de las
+      cabeceras. La carpeta «[CD FLAC]» tenía en realidad `.m4a` ALAC (comprobado con
+      `file` y `ffprobe` al descargar `noise.m4a`), así que sus pistas no eran FLAC. La
+      ventana de Winamp recorta a 3 cifras la tasa (1165 kbps); la línea del reproductor
+      normal la muestra entera.
+- [ ] FLAC, Ogg/Opus y WAV reales en reproducción: O2 no trata los `.flac` como música
+      (al pulsar uno en `/musica/Fennel - Mixed up ... [WEB FLAC]`, Cúmulo avisa «O2 no
+      trata estas canciones como música (por ejemplo .flac u .ogg)… Descárgalas para
+      oírlas»), así que no se pueden escuchar desde Música; los parsers están cubiertos
+      por tests. Tampoco se probó en vivo un enlace caducado (requiere esperar su
+      caducidad) ni un formato no soportado; los tests cubren el reintento.
+- [ ] VoiceOver con las listas y el selector de lista (y con Webamp, §45); y las mismas
+      comprobaciones en Windows y Linux.
+- [x] En la app real (macOS 1.6.2): «Exportar M3U…» con el selector nativo guarda un
+      `.m3u8` con `#EXTINF`, `#CUMULO-ID` y rutas; «Importar M3U…» con un archivo que
+      tenía una canción de la cuenta y una inexistente crea la lista con 1 canción y
+      avisa «1 entrada omitida». Crear, añadir canciones, renombrar, reordenar,
+      reproducir en el orden de la lista y borrar con confirmación, probados; las
+      listas y el orden sobreviven a cerrar y abrir la app. Queda probar en real el
+      borrado al cerrar sesión (habría que cerrar la sesión de O2; cubierto por tests)
+      y los selectores en Windows/Linux.
 
 ### 45. Vista Winamp (Webamp) y ListenBrainz en lugar de Last.fm — en `main` (18 dic 2026)
 
@@ -2286,13 +2301,21 @@ Comprobado sin la app real (tests, arnés con IPC simulado y una app de prueba a
       continuación» detrás de la canción, ecualizador guardado, expulsar abre las
       listas, cerrar vuelve al reproductor normal sin parar la música; axe sin
       violaciones en la tira.
-- [ ] En la app real con O2: abrir la vista Winamp con una canción sonando (debe
-      seguir desde donde iba), comprobar que suena, que el ecualizador y el balance se
-      oyen y que el espectro se mueve; saltar a mitad de una canción larga (FLAC
-      incluido), pasar de canción sola (precarga) y dejarla un buen rato (enlace
-      caducado: debe pedir enlaces nuevos y seguir).
-- [ ] Elegir una skin `.wsz` real (p. ej. del Winamp Skin Museum), cerrar y abrir la
-      app (debe seguir), y volver a la original.
+- [x] En la app real (macOS 1.6.2, cuenta real de O2, 25 dic 2026): abrir la vista
+      Winamp con una canción sonando (siguió desde donde iba, 3:34→3:38, y pasó sola a
+      la siguiente), tiempo, título, lista y tasa/frecuencia en sus ventanas, y el
+      espectro moviéndose entre capturas. Ecualizador (60 Hz a +12 dB) y balance (a la
+      izquierda) aplicados y guardados en `o2cloud.winamp` (no se comprobó de oído el
+      cambio de tono/balance; el espectro siguió moviéndose; luego se dejaron planos).
+      Saltar a mitad de una canción (MP3 de 4:55 a 2:16; ALAC de 3:29 a 1:37), pasar de
+      canción sola con precarga varias veces y una lista propia de 2 canciones
+      reproduciéndose en el orden de la lista (la lista de Webamp la refleja). Queda
+      sin probar en vivo el enlace caducado (haría falta esperar su caducidad).
+- [x] Skin real `.wsz` del Winamp Skin Museum (`Winamp5_Classified_v5.5.wsz`): elegida
+      con el selector nativo, aplicada, copiada a `…/es.dabi.o2cloud/winamp/skin.wsz`,
+      seguía tras cerrar y abrir la app, y «Skin original de Webamp» la quita y vuelve
+      la de Webamp. La vista Winamp, la canción restaurada en pausa y la lista propia
+      también siguieron tras reabrir.
 - [ ] Windows (WebView2, `http://cumulo-media.localhost`) y Linux (WebKitGTK): que
       suene y que el espectro se mueva en la vista Winamp.
 - [ ] ListenBrainz con una cuenta real: conectar con el token, «Escuchando ahora», una
