@@ -21,6 +21,16 @@ fn main() {
         link_compiler_rt(&compiler);
     }
 
+    if target_os == "ios" {
+        // The login's web view (ios_login.rs). UIKit and WebKit are linked
+        // by the Xcode project.
+        println!("cargo:rerun-if-changed=src/login_ios.m");
+        cc::Build::new()
+            .file("src/login_ios.m")
+            .flag("-fobjc-arc")
+            .compile("cumulo_login");
+    }
+
     if target_os == "windows" {
         // tauri-build links its resource (icon, version, manifest) only to
         // binaries; leave the manifest out of it and embed the same

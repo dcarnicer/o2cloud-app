@@ -1,0 +1,1126 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index cccd9e9..6178c8e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2500,6 +2500,7 @@ dependencies = [
+  "keyring",
+  "libc",
+  "reqwest",
++ "security-framework",
+  "serde",
+  "serde_json",
+  "sha2 0.11.3",
+diff --git a/Cargo.toml b/Cargo.toml
+index ee4407e..a428fda 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -8,17 +8,22 @@ repository = "https://github.com/danielperez9430/o2cloud-cli"
+ readme = "README.md"
+ keywords = ["o2", "cloud", "cli", "telefonica", "storage"]
+ categories = ["command-line-utilities"]
++autobins = false
++
++# The CLI, also for a program that embeds it (`Embedded`).
++[lib]
++path = "src/main.rs"
+ 
+ [[bin]]
+ name = "o2cloud"
+-path = "src/main.rs"
++path = "src/bin.rs"
+ 
+ [dependencies]
+ clap = { version = "4", features = ["derive", "env"] }
+ reqwest = { version = "0.12", features = ["json", "cookies", "multipart", "rustls-tls", "gzip", "brotli", "deflate", "stream"], default-features = false }
+ serde = { version = "1", features = ["derive"] }
+ serde_json = { version = "1", features = ["preserve_order"] }
+-tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util", "time", "signal"] }
++tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util", "time", "signal", "sync"] }
+ tokio-util = { version = "0.7", features = ["io"] }
+ futures-util = "0.3"
+ wry = { version = "0.57", optional = true }
+@@ -31,12 +36,18 @@ zip = "9"
+ aho-corasick = "1"
+ unicode-normalization = "0.1.24"
+ clap_complete = "4"
+-keyring = { version = "4.2", optional = true }
+ toml = "1"
+ 
+ [target.'cfg(unix)'.dependencies]
+ libc = "0.2"
+ 
++# The system's keychain: iOS's directly, as `keyring` has none there.
++[target.'cfg(not(target_os = "ios"))'.dependencies]
++keyring = { version = "4.2", optional = true }
++
++[target.'cfg(target_os = "ios")'.dependencies]
++security-framework = { version = "3.7", optional = true }
++
+ # The login window: GTK on Linux (WebKitGTK needs it, and it works on
+ # Wayland too); winit elsewhere.
+ [target.'cfg(target_os = "linux")'.dependencies]
+@@ -59,7 +70,7 @@ login-window = ["dep:wry", "dep:gtk", "dep:winit"]
+ # The session in the system's keychain (macOS Keychain, Windows
+ # Credential Manager, the Secret Service on Linux), with auth.json as the
+ # fallback where there is none. Without it, always auth.json.
+-keychain = ["dep:keyring"]
++keychain = ["dep:keyring", "dep:security-framework"]
+ # The test switch (src/testing.rs) in a release build, to time it against
+ # a mock account (examples/bench_server.rs). Never in a published build.
+ bench = []
+diff --git a/src/bin.rs b/src/bin.rs
+new file mode 100644
+index 0000000..2bb9243
+--- /dev/null
++++ b/src/bin.rs
+@@ -0,0 +1,3 @@
++fn main() {
++    o2cloud_cli::main();
++}
+diff --git a/src/cache.rs b/src/cache.rs
+index 0737abe..6a7707f 100644
+--- a/src/cache.rs
++++ b/src/cache.rs
+@@ -18,7 +18,6 @@
+ //! session file, and `logout` deletes them. `O2CLOUD_CACHE=0` turns it off.
+ 
+ use std::path::PathBuf;
+-use std::sync::Mutex;
+ 
+ use serde::{Deserialize, Serialize};
+ 
+@@ -185,10 +184,9 @@ const LIST: &str = "media-list.json";
+ /// The state as this run last read or wrote it, so the checks a command
+ /// makes (`pending_count`, `provisional_ids`…) read the file once:
+ /// `None` not read yet, `Some(None)` read and nothing usable there.
+-static MEMO: Mutex<Option<Option<MediaCache>>> = Mutex::new(None);
+-
+-fn memo() -> std::sync::MutexGuard<'static, Option<Option<MediaCache>>> {
+-    MEMO.lock().unwrap_or_else(|e| e.into_inner())
++/// Kept in `run::Run::cache`.
++fn memo(run: &crate::run::Run) -> std::sync::MutexGuard<'_, Option<Option<MediaCache>>> {
++    run.cache.lock().unwrap_or_else(|e| e.into_inner())
+ }
+ 
+ fn read_state() -> Option<MediaCache> {
+@@ -202,7 +200,8 @@ fn read_state() -> Option<MediaCache> {
+ /// unreadable, from another version or account, or older than
+ /// `MAX_AGE_SECS`. As this run last saw it.
+ pub fn load(account: &str) -> Option<MediaCache> {
+-    let mut memo = memo();
++    let run = crate::run::current();
++    let mut memo = memo(&run);
+     if memo.is_none() {
+         *memo = Some(read_state());
+     }
+@@ -214,7 +213,7 @@ pub fn load(account: &str) -> Option<MediaCache> {
+ /// `load`, from the file as it is now: before updating the cache, which
+ /// another run may have done meanwhile.
+ pub fn load_fresh(account: &str) -> Option<MediaCache> {
+-    *memo() = None;
++    *memo(&crate::run::current()) = None;
+     load(account)
+ }
+ 
+@@ -251,7 +250,7 @@ pub fn save(cache: &mut MediaCache, media: &[MediaItem]) {
+ /// Save `cache` (its list of files is unchanged).
+ pub fn save_state(cache: &MediaCache) {
+     if serde_json::to_vec(cache).is_ok_and(|json| write(STATE, &json)) {
+-        *memo() = Some(Some(cache.clone()));
++        *memo(&crate::run::current()) = Some(Some(cache.clone()));
+     }
+ }
+ 
+@@ -513,7 +512,7 @@ pub fn recent_in(account: &str, folder_id: u64) -> Vec<(u64, CachedItem)> {
+ 
+ /// Delete the cache, if there is one.
+ pub fn clear() -> std::io::Result<()> {
+-    *memo() = None;
++    *memo(&crate::run::current()) = None;
+     // Both services': a logout doesn't know which one the files are of.
+     let o2 = clear_in(crate::service::Service::O2);
+     clear_in(crate::service::Service::Movistar).and(o2)
+diff --git a/src/config.rs b/src/config.rs
+index 077e7d4..b456001 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -202,12 +202,10 @@ fn auth_file() -> Result<PathBuf, O2Error> {
+     Ok(config_dir()?.join("auth.json"))
+ }
+ 
+-static PROFILE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+-
+ /// The profile in use (`--profile` or `O2CLOUD_PROFILE`), if not the
+ /// default one.
+ pub fn profile() -> Option<String> {
+-    PROFILE.get().cloned().flatten()
++    crate::run::current().profile.get().cloned().flatten()
+ }
+ 
+ /// Use `name` as the profile for the rest of the run.
+@@ -220,7 +218,7 @@ pub fn set_profile(name: Option<String>) -> Result<(), O2Error> {
+             )));
+         }
+     }
+-    let _ = PROFILE.set(name);
++    let _ = crate::run::current().profile.set(name);
+     Ok(())
+ }
+ 
+diff --git a/src/events.rs b/src/events.rs
+index f70739e..501d85d 100644
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -4,7 +4,7 @@
+ //! module tracks the file being transferred (its progress and SHA-256);
+ //! `output` writes.
+ 
+-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex};
+ use std::time::{Duration, Instant};
+ 
+@@ -12,15 +12,13 @@ use sha2::{Digest, Sha256};
+ 
+ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+ 
+-static ON: AtomicBool = AtomicBool::new(false);
+-
+ /// Events are on: the output is for a program.
+ pub fn enable() {
+-    ON.store(true, Ordering::Relaxed);
++    crate::run::current().events.store(true, Ordering::Relaxed);
+ }
+ 
+ pub fn on() -> bool {
+-    ON.load(Ordering::Relaxed)
++    crate::run::current().events.load(Ordering::Relaxed)
+ }
+ 
+ /// An event, to `output`: `item` an item, `start` the run's start (with
+diff --git a/src/main.rs b/src/main.rs
+index 2188978..8c37583 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -11,6 +11,7 @@ mod ops;
+ mod output;
+ mod redact;
+ mod report;
++mod run;
+ mod secrets;
+ mod service;
+ mod settings;
+@@ -1645,8 +1646,140 @@ async fn run(cli: Cli) -> Result<(), O2Error> {
+     Ok(())
+ }
+ 
++/// The CLI's version.
++pub const VERSION: &str = env!("CARGO_PKG_VERSION");
++
++/// A run of the CLI inside another program, for one that can't start
++/// `o2cloud` as a process of its own (an iOS app). Several can go at once,
++/// each with its own service, profile and output. Dropping it stops the run
++/// where it is, with no `end` written.
++///
++/// The process's own arguments are never read; the environment is, as
++/// always. No run log is kept, and messages for people go to stderr.
++pub struct Embedded {
++    done: tokio::sync::oneshot::Receiver<i32>,
++    /// Dropped with this: the run stops.
++    _stop: tokio::sync::oneshot::Sender<()>,
++}
++
++impl Embedded {
++    /// Start `args`, as on the command line, without the program's name, and
++    /// with `--json` or `--json-lines`. What the program would write to
++    /// stdout goes to `out`, which is dropped when the run ends.
++    ///
++    /// On a thread of its own, with the 8 MB stack the program's main thread
++    /// has: the CLI's futures are large, and aren't `Send`.
++    pub fn start(
++        args: Vec<String>,
++        out: Box<dyn std::io::Write + Send>,
++    ) -> std::io::Result<Embedded> {
++        let runtime = tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()?;
++        let (done_tx, done) = tokio::sync::oneshot::channel();
++        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
++        std::thread::Builder::new()
++            .name("o2cloud".into())
++            .stack_size(8 << 20)
++            .spawn(move || {
++                let code = runtime.block_on(async {
++                    tokio::select! {
++                        code = run_embedded(args, out) => Some(code),
++                        _ = stopped => None,
++                    }
++                });
++                // A blocking task cut short doesn't keep the thread.
++                runtime.shutdown_background();
++                if let Some(code) = code {
++                    let _ = done_tx.send(code);
++                }
++            })?;
++        Ok(Embedded { done, _stop: stop })
++    }
++
++    /// The exit code the program would end with; `None` if the run crashed.
++    /// Can be called again if it was cancelled before it answered.
++    pub async fn wait(&mut self) -> Option<i32> {
++        (&mut self.done).await.ok()
++    }
++}
++
++/// An `Embedded` run's work.
++async fn run_embedded(args: Vec<String>, out: Box<dyn std::io::Write + Send>) -> i32 {
++    let args: Vec<String> = std::iter::once("o2cloud".to_string()).chain(args).collect();
++    let this_run = std::sync::Arc::new(run::Run::new(args.clone(), Some(out)));
++    run::scope(this_run, async move {
++        let cli = match Cli::try_parse_from(&args) {
++            Ok(cli) => cli,
++            Err(e) => {
++                output::init(
++                    match output::asked_in(&args[1..]) {
++                        output::Format::Human => output::Format::Json,
++                        asked => asked,
++                    },
++                    &command_name_from(&args[1..]),
++                );
++                output::end(Some(&command_line_error(&e.render().to_string())));
++                return 2;
++            }
++        };
++        let format = format_of(&cli);
++        if format == output::Format::Human {
++            // Text for people is printed to the process's stdout.
++            output::init(output::Format::Json, &command_name(&cli.command));
++            output::end(Some(&O2Error::Invalid(
++                "an embedded run needs --json or --json-lines".into(),
++            )));
++            return 2;
++        }
++        begin_output(&cli, format);
++        let result = Box::pin(run(cli)).await;
++        output::end(result.as_ref().err());
++        result.map_or_else(|e| e.exit_code(), |()| 0)
++    })
++    .await
++}
++
++/// A mistake in the command line, from clap's message.
++fn command_line_error(detail: &str) -> O2Error {
++    O2Error::Invalid(
++        detail
++            .lines()
++            .next()
++            .unwrap_or("invalid command line")
++            .trim_start_matches("error: ")
++            .to_string(),
++    )
++}
++
++/// The output format `cli` asks for.
++fn format_of(cli: &Cli) -> output::Format {
++    match (cli.format, cli.json, cli.json_lines) {
++        (Some(f), _, _) => f,
++        (None, true, _) => output::Format::Json,
++        (None, _, true) => output::Format::Jsonl,
++        _ => output::Format::Human,
++    }
++}
++
++/// Set the output up for `cli`, before it runs.
++fn begin_output(cli: &Cli, format: output::Format) {
++    output::init(format, &command_name(&cli.command));
++    // Said in the header from the start, even if the run fails early.
++    match &cli.command {
++        Commands::UploadDir { dry_run, .. } | Commands::DownloadDir { dry_run, .. } => {
++            output::set_dry_run(*dry_run)
++        }
++        _ => {}
++    }
++    if format != output::Format::Human {
++        events::enable();
++    }
++}
++
++/// The `o2cloud` program.
+ #[tokio::main]
+-async fn main() {
++pub async fn main() {
+     // Exit quietly when stdout is closed early (`o2cloud ls | head`)
+     // instead of panicking on the write: Rust ignores SIGPIPE by default.
+     #[cfg(unix)]
+@@ -1679,33 +1812,12 @@ async fn main() {
+             // A mistake in the command line, as the format asked for says.
+             output::init(asked, &command_name_from(&args[1..]));
+             let detail = e.render().to_string();
+-            let err = O2Error::Invalid(
+-                detail
+-                    .lines()
+-                    .next()
+-                    .unwrap_or("invalid command line")
+-                    .trim_start_matches("error: ")
+-                    .to_string(),
+-            );
+-            output::end(Some(&err));
++            output::end(Some(&command_line_error(&detail)));
+             eprint!("{detail}");
+             std::process::exit(2);
+         }
+     };
+-    let format = match (cli.format, cli.json, cli.json_lines) {
+-        (Some(f), _, _) => f,
+-        (None, true, _) => output::Format::Json,
+-        (None, _, true) => output::Format::Jsonl,
+-        _ => output::Format::Human,
+-    };
+-    output::init(format, &command_name(&cli.command));
+-    // Said in the header from the start, even if the run fails early.
+-    match &cli.command {
+-        Commands::UploadDir { dry_run, .. } | Commands::DownloadDir { dry_run, .. } => {
+-            output::set_dry_run(*dry_run)
+-        }
+-        _ => {}
+-    }
++    begin_output(&cli, format_of(&cli));
+     // Commands that only look don't keep a log (unless --debug): they'd
+     // push the logs of transfers out of the last ten.
+     let only_looks = matches!(
+@@ -1730,9 +1842,6 @@ async fn main() {
+     );
+     log::init(cli.debug, !only_looks);
+     ui::set_level(cli.quiet, cli.verbose);
+-    if format != output::Format::Human {
+-        events::enable();
+-    }
+     // Ctrl-C or SIGTERM: the run is cancelled; programs get its end.
+     tokio::spawn(async {
+         cancelled().await;
+diff --git a/src/ops/upload.rs b/src/ops/upload.rs
+index 6790d5b..ae3ffe0 100644
+--- a/src/ops/upload.rs
++++ b/src/ops/upload.rs
+@@ -976,14 +976,10 @@ pub(super) async fn fresh_folder_listing(
+     auth: &AuthConfig,
+     folder_id: u64,
+ ) -> Result<std::sync::Arc<Vec<crate::api::MediaItem>>, O2Error> {
+-    type Listings = HashMap<u64, std::sync::Arc<Vec<crate::api::MediaItem>>>;
+-    static LISTINGS: std::sync::OnceLock<tokio::sync::Mutex<Listings>> = std::sync::OnceLock::new();
+     // Held while listing: with -j, files of one folder wait for its
+     // listing rather than each asking for it.
+-    let mut listings = LISTINGS
+-        .get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
+-        .lock()
+-        .await;
++    let run = crate::run::current();
++    let mut listings = run.listings.lock().await;
+     if let Some(media) = listings.get(&folder_id) {
+         return Ok(media.clone());
+     }
+diff --git a/src/ops/upload_zip.rs b/src/ops/upload_zip.rs
+index cb05422..c385d42 100644
+--- a/src/ops/upload_zip.rs
++++ b/src/ops/upload_zip.rs
+@@ -11,12 +11,14 @@ where
+     F: FnOnce() -> Result<T, O2Error> + Send + 'static,
+     T: Send + 'static,
+ {
+-    tokio::task::spawn_blocking(f).await.map_err(|e| {
+-        O2Error::Io(std::io::Error::other(format!(
+-            "Background task failed: {}",
+-            e
+-        )))
+-    })?
++    tokio::task::spawn_blocking(crate::run::carried(f))
++        .await
++        .map_err(|e| {
++            O2Error::Io(std::io::Error::other(format!(
++                "Background task failed: {}",
++                e
++            )))
++        })?
+ }
+ 
+ /// Upload `files` to `folder_id` one after another (`upload`, and the zip
+diff --git a/src/output.rs b/src/output.rs
+index 61edefb..83504f8 100644
+--- a/src/output.rs
++++ b/src/output.rs
+@@ -8,11 +8,12 @@
+ //! In human format nothing here prints: commands print text themselves.
+ 
+ use std::io::Write;
+-use std::sync::atomic::{AtomicBool, Ordering};
+-use std::sync::Mutex;
++use std::sync::atomic::Ordering;
+ 
+ use serde::Serialize;
+ 
++use crate::run::{self, Run};
++
+ /// This format's version.
+ pub const SCHEMA: u64 = 2;
+ 
+@@ -27,7 +28,7 @@ pub enum Format {
+     Jsonl,
+ }
+ 
+-struct State {
++pub(crate) struct State {
+     format: Format,
+     command: String,
+     dry_run: Option<bool>,
+@@ -42,45 +43,49 @@ struct State {
+     /// stdout, buffered: `json` writes its items here and flushes at the
+     /// end (a listing of 300k files would otherwise be 300k writes);
+     /// `jsonl` flushes each line, for the program reading it as it comes.
+-    out: Option<std::io::BufWriter<std::io::Stdout>>,
++    out: Option<std::io::BufWriter<Box<dyn Write + Send>>>,
+ }
+ 
+-static STATE: Mutex<State> = Mutex::new(State {
+-    format: Format::Human,
+-    command: String::new(),
+-    dry_run: None,
+-    opened: false,
+-    items: 0,
+-    summary: None,
+-    ended: false,
+-    pending: Vec::new(),
+-    out: None,
+-});
++impl State {
++    pub(crate) fn new() -> Self {
++        State {
++            format: Format::Human,
++            command: String::new(),
++            dry_run: None,
++            opened: false,
++            items: 0,
++            summary: None,
++            ended: false,
++            pending: Vec::new(),
++            out: None,
++        }
++    }
++}
+ 
+-/// Who ends the run is decided once: the run finishing, a cancel or a
+-/// crash. The others leave the output (and the exit code) to it.
+-static CLAIMED: AtomicBool = AtomicBool::new(false);
+-/// A panic happened, on any thread: the run ends with exit code 101.
+-static CRASHED: AtomicBool = AtomicBool::new(false);
++// Of each run (`run::Run`): its `output` (the state above); `claimed`, as
++// who ends the run is decided once: the run finishing, a cancel or a crash,
++// and the others leave the output (and the exit code) to it; and `crashed`,
++// a panic on any thread: the run ends with exit code 101.
+ 
+ /// Whether a panic happened during the run (see `crash`).
+ pub fn crashed() -> bool {
+-    CRASHED.load(Ordering::SeqCst)
++    run::current().crashed.load(Ordering::SeqCst)
+ }
+ 
+-fn state() -> std::sync::MutexGuard<'static, State> {
+-    STATE.lock().unwrap_or_else(|e| e.into_inner())
++fn state(run: &Run) -> std::sync::MutexGuard<'_, State> {
++    run.output.lock().unwrap_or_else(|e| e.into_inner())
+ }
+ 
+ /// Set the format and the command's name (`ls`, `trash empty`…).
+ pub fn init(format: Format, command: &str) {
+-    let mut s = state();
++    let run = run::current();
++    let mut s = state(&run);
+     s.format = format;
+     s.command = command.to_string();
+ }
+ 
+ pub fn format() -> Format {
+-    state().format
++    state(&run::current()).format
+ }
+ 
+ /// Whether the output is for a program (`json` or `jsonl`).
+@@ -91,13 +96,22 @@ pub fn machine() -> bool {
+ /// The run is a dry run (or not): said in the header. Before anything
+ /// is written.
+ pub fn set_dry_run(dry_run: bool) {
+-    state().dry_run = Some(dry_run);
++    state(&run::current()).dry_run = Some(dry_run);
+ }
+ 
+ impl State {
+-    fn out(&mut self) -> &mut std::io::BufWriter<std::io::Stdout> {
+-        self.out
+-            .get_or_insert_with(|| std::io::BufWriter::with_capacity(1 << 16, std::io::stdout()))
++    fn out(&mut self) -> &mut std::io::BufWriter<Box<dyn Write + Send>> {
++        self.out.get_or_insert_with(|| {
++            let sink = run::current()
++                .sink
++                .lock()
++                .unwrap_or_else(|e| e.into_inner())
++                .take();
++            std::io::BufWriter::with_capacity(
++                1 << 16,
++                sink.unwrap_or_else(|| Box::new(std::io::stdout())),
++            )
++        })
+     }
+ 
+     /// `text`, flushed if `jsonl` (or `now`).
+@@ -147,7 +161,8 @@ fn open(s: &mut State, files: Option<u64>, bytes: Option<u64>) {
+ 
+ /// The run starts, on `files` files and `bytes` bytes if known: `start`.
+ pub fn start(files: Option<u64>, bytes: Option<u64>) {
+-    let mut s = state();
++    let run = run::current();
++    let mut s = state(&run);
+     if s.format != Format::Human {
+         open(&mut s, files, bytes);
+     }
+@@ -155,7 +170,8 @@ pub fn start(files: Option<u64>, bytes: Option<u64>) {
+ 
+ /// An item: written now, as an `item` event or into `items`.
+ pub fn item(item: &impl Serialize) {
+-    let mut s = state();
++    let run = run::current();
++    let mut s = state(&run);
+     if s.format == Format::Human || s.ended {
+         return;
+     }
+@@ -185,7 +201,7 @@ pub fn item(item: &impl Serialize) {
+ /// Fields of the summary, added to (or replacing) those set before.
+ pub fn summary(fields: serde_json::Value) {
+     if let serde_json::Value::Object(map) = fields {
+-        state()
++        state(&run::current())
+             .summary
+             .get_or_insert_with(Default::default)
+             .extend(map);
+@@ -194,7 +210,8 @@ pub fn summary(fields: serde_json::Value) {
+ 
+ /// An event of `jsonl` only (`progress`, `retry`, `waiting`, `phase`).
+ pub fn event(name: &str, fields: serde_json::Value) {
+-    let mut s = state();
++    let run = run::current();
++    let mut s = state(&run);
+     if s.format != Format::Jsonl || s.ended {
+         return;
+     }
+@@ -217,10 +234,14 @@ pub fn event(name: &str, fields: serde_json::Value) {
+ /// summary and error closing the object. Once: false if a cancel or a
+ /// crash ended it first (and decides the exit code).
+ pub fn end(error: Option<&crate::error::O2Error>) -> bool {
+-    if CLAIMED.swap(true, Ordering::SeqCst) {
++    let run = run::current();
++    if run.claimed.swap(true, Ordering::SeqCst) {
+         return false;
+     }
+-    write_end(&mut state(), error.map(|e| e.to_json()["error"].clone()));
++    write_end(
++        &mut state(&run),
++        error.map(|e| e.to_json()["error"].clone()),
++    );
+     true
+ }
+ 
+@@ -228,13 +249,14 @@ pub fn end(error: Option<&crate::error::O2Error>) -> bool {
+ /// first (false). Written from another thread, given 2 s: a program
+ /// that stopped reading stdout can't keep the process from exiting.
+ pub fn cancel() -> bool {
+-    if CLAIMED.swap(true, Ordering::SeqCst) {
++    let run = run::current();
++    if run.claimed.swap(true, Ordering::SeqCst) {
+         return false;
+     }
+     let (tx, rx) = std::sync::mpsc::channel();
+     std::thread::spawn(move || {
+         let error = crate::error::O2Error::Cancelled.to_json()["error"].clone();
+-        write_end(&mut state(), Some(error));
++        write_end(&mut state(&run), Some(error));
+         let _ = tx.send(());
+     });
+     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+@@ -244,11 +266,12 @@ pub fn cancel() -> bool {
+ /// A crash (a panic): its end, if the output is free (the panic may
+ /// have come while it was being written) and nothing ended it yet.
+ pub fn crash(message: &str) {
+-    CRASHED.store(true, Ordering::SeqCst);
+-    if CLAIMED.swap(true, Ordering::SeqCst) {
++    let run = run::current();
++    run.crashed.store(true, Ordering::SeqCst);
++    if run.claimed.swap(true, Ordering::SeqCst) {
+         return;
+     }
+-    let mut s = match STATE.try_lock() {
++    let mut s = match run.output.try_lock() {
+         Ok(s) => s,
+         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+         Err(std::sync::TryLockError::WouldBlock) => return,
+diff --git a/src/run.rs b/src/run.rs
+new file mode 100644
+index 0000000..333530f
+--- /dev/null
++++ b/src/run.rs
+@@ -0,0 +1,98 @@
++//! What belongs to one run of the CLI: its arguments, output, service,
++//! profile, settings, speed limit and the caches it keeps while it lasts.
++//!
++//! The `o2cloud` program is one run (`process`). A program that embeds the
++//! CLI (`run_embedded`) has as many as it wants, also at once: each is a
++//! tokio task with its own `Run` (`scope`), and `current` gives the one of
++//! the task it is called from.
++
++use std::collections::HashMap;
++use std::io::Write;
++use std::sync::atomic::{AtomicBool, AtomicU8};
++use std::sync::{Arc, Mutex, OnceLock};
++
++/// Listings of folders kept by an upload (`ops::upload::folder_listing`).
++pub(crate) type Listings = HashMap<u64, Arc<Vec<crate::api::MediaItem>>>;
++
++pub(crate) struct Run {
++    /// The command line, the program's name first.
++    pub args: Vec<String>,
++    /// Where the output for programs goes, until its first write takes it;
++    /// `None`: the process's stdout.
++    pub sink: Mutex<Option<Box<dyn Write + Send>>>,
++    /// See `output`.
++    pub output: Mutex<crate::output::State>,
++    pub claimed: AtomicBool,
++    pub crashed: AtomicBool,
++    /// See `events`.
++    pub events: AtomicBool,
++    /// See `service`.
++    pub service: AtomicU8,
++    pub service_chosen: AtomicBool,
++    /// See `config::profile`.
++    pub profile: OnceLock<Option<String>>,
++    /// See `settings`.
++    pub settings: OnceLock<crate::settings::Settings>,
++    /// See `throttle`.
++    pub limit: OnceLock<crate::throttle::Bucket>,
++    /// See `cache::load`.
++    pub cache: Mutex<Option<Option<crate::cache::MediaCache>>>,
++    pub listings: tokio::sync::Mutex<Listings>,
++}
++
++impl Run {
++    pub fn new(args: Vec<String>, sink: Option<Box<dyn Write + Send>>) -> Self {
++        Run {
++            args,
++            sink: Mutex::new(sink),
++            output: Mutex::new(crate::output::State::new()),
++            claimed: AtomicBool::new(false),
++            crashed: AtomicBool::new(false),
++            events: AtomicBool::new(false),
++            service: AtomicU8::new(0),
++            service_chosen: AtomicBool::new(false),
++            profile: OnceLock::new(),
++            settings: OnceLock::new(),
++            limit: OnceLock::new(),
++            cache: Mutex::new(None),
++            listings: tokio::sync::Mutex::new(HashMap::new()),
++        }
++    }
++}
++
++tokio::task_local! {
++    static RUN: Arc<Run>;
++}
++
++/// The process's own run: the `o2cloud` program's.
++fn process() -> Arc<Run> {
++    static PROCESS: OnceLock<Arc<Run>> = OnceLock::new();
++    PROCESS
++        .get_or_init(|| {
++            let args = std::env::args_os()
++                .map(|a| a.to_string_lossy().into_owned())
++                .collect();
++            Arc::new(Run::new(args, None))
++        })
++        .clone()
++}
++
++/// The run this code is part of.
++pub(crate) fn current() -> Arc<Run> {
++    RUN.try_with(Arc::clone).unwrap_or_else(|_| process())
++}
++
++/// `work` as part of `run`.
++pub(crate) async fn scope<F: std::future::Future>(run: Arc<Run>, work: F) -> F::Output {
++    RUN.scope(run, work).await
++}
++
++/// `f`, to be called on another thread (a blocking task) as part of the
++/// run that asks for it.
++pub(crate) fn carried<T>(f: impl FnOnce() -> T) -> impl FnOnce() -> T {
++    let run = RUN.try_with(Arc::clone).ok();
++    move || match run {
++        Some(run) => RUN.sync_scope(run, f),
++        None => f(),
++    }
++}
+diff --git a/src/secrets.rs b/src/secrets.rs
+index 1e74f71..c536465 100644
+--- a/src/secrets.rs
++++ b/src/secrets.rs
+@@ -183,7 +183,9 @@ pub fn system() -> Option<Box<dyn SecretStore>> {
+     if cfg!(test)
+         || crate::testing::active()
+         || crate::testing::config_dir() != dirs::config_dir()
+-        || (cfg!(debug_assertions) && !std::env::var("O2CLOUD_KEYCHAIN").is_ok_and(|v| v == "1"))
++        // Not on iOS: there it is the embedding app's own.
++        || (cfg!(all(debug_assertions, not(target_os = "ios")))
++            && !std::env::var("O2CLOUD_KEYCHAIN").is_ok_and(|v| v == "1"))
+     {
+         return None;
+     }
+@@ -196,7 +198,7 @@ pub fn wanted() -> bool {
+     !std::env::var("O2CLOUD_KEYCHAIN").is_ok_and(|v| v == "0")
+ }
+ 
+-#[cfg(feature = "keychain")]
++#[cfg(all(feature = "keychain", not(target_os = "ios")))]
+ fn system_store() -> Option<Box<dyn SecretStore>> {
+     match keyring::Entry::store_status() {
+         Ok(()) => Some(Box::new(Keychain(SERVICE))),
+@@ -217,10 +219,10 @@ fn system_store() -> Option<Box<dyn SecretStore>> {
+ }
+ 
+ /// The system's keychain, through `keyring`, under a service name.
+-#[cfg(feature = "keychain")]
++#[cfg(all(feature = "keychain", not(target_os = "ios")))]
+ struct Keychain(&'static str);
+ 
+-#[cfg(feature = "keychain")]
++#[cfg(all(feature = "keychain", not(target_os = "ios")))]
+ impl Keychain {
+     /// Its entry for `key`, in this profile's scope.
+     fn entry(&self, key: &str) -> Result<keyring::Entry, String> {
+@@ -238,7 +240,7 @@ fn account(key: &str) -> String {
+     }
+ }
+ 
+-#[cfg(feature = "keychain")]
++#[cfg(all(feature = "keychain", not(target_os = "ios")))]
+ impl SecretStore for Keychain {
+     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
+         match self.entry(key)?.get_secret() {
+@@ -260,6 +262,45 @@ impl SecretStore for Keychain {
+     }
+ }
+ 
++/// iOS's keychain, where what an app keeps is its own.
++#[cfg(all(feature = "keychain", target_os = "ios"))]
++mod ios {
++    use super::{account, SecretStore, SERVICE};
++    use security_framework::passwords;
++
++    /// `errSecItemNotFound`.
++    const NOT_FOUND: i32 = -25300;
++
++    pub struct Keychain;
++
++    impl SecretStore for Keychain {
++        fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
++            let options = passwords::PasswordOptions::new_generic_password(SERVICE, &account(key));
++            match passwords::generic_password(options) {
++                Ok(v) => Ok(Some(v)),
++                Err(e) if e.code() == NOT_FOUND => Ok(None),
++                Err(e) => Err(e.to_string()),
++            }
++        }
++        fn set(&self, key: &str, value: &[u8]) -> Result<(), String> {
++            passwords::set_generic_password(SERVICE, &account(key), value)
++                .map_err(|e| e.to_string())
++        }
++        fn delete(&self, key: &str) -> Result<(), String> {
++            match passwords::delete_generic_password(SERVICE, &account(key)) {
++                Ok(()) => Ok(()),
++                Err(e) if e.code() == NOT_FOUND => Ok(()),
++                Err(e) => Err(e.to_string()),
++            }
++        }
++    }
++}
++
++#[cfg(all(feature = "keychain", target_os = "ios"))]
++fn system_store() -> Option<Box<dyn SecretStore>> {
++    Some(Box::new(ios::Keychain))
++}
++
+ #[cfg(test)]
+ pub mod tests {
+     use super::*;
+diff --git a/src/service.rs b/src/service.rs
+index 739a9cb..e3b6e43 100644
+--- a/src/service.rs
++++ b/src/service.rs
+@@ -9,11 +9,12 @@
+ //! never sent to the other service: a run for one with a session of the
+ //! other is told to log in.
+ 
+-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
++use std::sync::atomic::Ordering;
+ 
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::error::O2Error;
++use crate::run;
+ 
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
+ #[serde(rename_all = "lowercase")]
+@@ -123,11 +124,9 @@ impl Service {
+     }
+ }
+ 
+-/// The service of this run (`Service` as a number).
+-static CURRENT: AtomicU8 = AtomicU8::new(0);
+-/// Whether it was chosen (`--service`, `O2CLOUD_SERVICE`, config.toml),
+-/// rather than taken from the session.
+-static CHOSEN: AtomicBool = AtomicBool::new(false);
++// Of each run (`run::Run`): `service`, the one it talks to (`Service` as a
++// number), and `service_chosen`, whether it was chosen (`--service`,
++// `O2CLOUD_SERVICE`, config.toml) rather than taken from the session.
+ 
+ fn from_u8(n: u8) -> Service {
+     match n {
+@@ -145,7 +144,7 @@ fn to_u8(s: Service) -> u8 {
+ 
+ /// The service this run talks to.
+ pub fn current() -> Service {
+-    from_u8(CURRENT.load(Ordering::Relaxed))
++    from_u8(run::current().service.load(Ordering::Relaxed))
+ }
+ 
+ /// Its name, for messages: "O2 Cloud" or "Movistar Cloud".
+@@ -156,20 +155,25 @@ pub fn name() -> &'static str {
+ /// The service chosen for this run (`--service`, `O2CLOUD_SERVICE`,
+ /// config.toml), if one was.
+ pub fn chosen() -> Option<Service> {
+-    CHOSEN.load(Ordering::Relaxed).then(current)
++    run::current()
++        .service_chosen
++        .load(Ordering::Relaxed)
++        .then(current)
+ }
+ 
+ /// The service chosen for this run, before any session is read.
+ pub fn choose(service: Service) {
+-    CURRENT.store(to_u8(service), Ordering::Relaxed);
+-    CHOSEN.store(true, Ordering::Relaxed);
++    let run = run::current();
++    run.service.store(to_u8(service), Ordering::Relaxed);
++    run.service_chosen.store(true, Ordering::Relaxed);
+ }
+ 
+ /// A stored session, made for `session`: with no service chosen, the run
+ /// is for that one; with another one chosen, the session isn't used.
+ pub fn adopt(session: Service) -> Result<(), O2Error> {
+-    if !CHOSEN.load(Ordering::Relaxed) {
+-        CURRENT.store(to_u8(session), Ordering::Relaxed);
++    let run = run::current();
++    if !run.service_chosen.load(Ordering::Relaxed) {
++        run.service.store(to_u8(session), Ordering::Relaxed);
+         return Ok(());
+     }
+     check(current(), session)
+diff --git a/src/settings.rs b/src/settings.rs
+index e82b1d2..53af6fc 100644
+--- a/src/settings.rs
++++ b/src/settings.rs
+@@ -14,7 +14,6 @@
+ //! profile's over the ones at the top.
+ 
+ use std::collections::BTreeMap;
+-use std::sync::OnceLock;
+ 
+ use serde::Deserialize;
+ 
+@@ -50,11 +49,13 @@ struct File {
+     profiles: BTreeMap<String, Table>,
+ }
+ 
+-static CURRENT: OnceLock<Settings> = OnceLock::new();
+-
+ /// The defaults of this run (none until `load`).
+ pub fn get() -> Settings {
+-    CURRENT.get().cloned().unwrap_or_default()
++    crate::run::current()
++        .settings
++        .get()
++        .cloned()
++        .unwrap_or_default()
+ }
+ 
+ /// Read `config.toml` (if there is one) for `profile`, for the rest of the
+@@ -76,7 +77,7 @@ pub fn load(profile: Option<&str>) -> Result<(), O2Error> {
+     };
+     let settings = parse(&text, profile)
+         .map_err(|e| O2Error::Invalid(format!("{}: {}", path.display(), e)))?;
+-    let _ = CURRENT.set(settings);
++    let _ = crate::run::current().settings.set(settings);
+     Ok(())
+ }
+ 
+diff --git a/src/throttle.rs b/src/throttle.rs
+index 59b14a9..9404c49 100644
+--- a/src/throttle.rs
++++ b/src/throttle.rs
+@@ -8,7 +8,7 @@
+ //! milliseconds are left to add up instead, as timers can't wait that
+ //! little, which would otherwise keep the rate well under the limit.
+ 
+-use std::sync::{Mutex, OnceLock};
++use std::sync::Mutex;
+ use std::time::Duration;
+ // tokio's clock, so a test can run it paused and fast-forward the waits.
+ use tokio::time::Instant;
+@@ -22,7 +22,7 @@ pub const MIN_RATE: u64 = 16 * 1024;
+ /// the reader's 4 KiB): fewer waits, and the rate holds.
+ pub const CHUNK: usize = 64 * 1024;
+ 
+-struct Bucket {
++pub(crate) struct Bucket {
+     /// Bytes per second.
+     rate: f64,
+     /// The most tokens that can build up.
+@@ -36,24 +36,23 @@ struct State {
+     last: Instant,
+ }
+ 
+-static LIMIT: OnceLock<Bucket> = OnceLock::new();
+-
+ /// Limit the run to `rate` bytes a second (0: no limit). Once per run.
+ pub fn set(rate: u64) {
+     if rate > 0 {
+-        let _ = LIMIT.set(Bucket::new(rate));
++        let _ = crate::run::current().limit.set(Bucket::new(rate));
+     }
+ }
+ 
+ /// Whether a limit is set.
+ pub fn limited() -> bool {
+-    LIMIT.get().is_some()
++    crate::run::current().limit.get().is_some()
+ }
+ 
+ /// Take `bytes` tokens, waiting as long as the limit says (nothing
+ /// without a limit).
+ pub async fn take(bytes: usize) {
+-    if let Some(bucket) = LIMIT.get() {
++    let run = crate::run::current();
++    if let Some(bucket) = run.limit.get() {
+         bucket.take(bytes).await;
+     }
+ }
+diff --git a/src/util.rs b/src/util.rs
+index dfd7bcd..22ec0d6 100644
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -440,11 +440,9 @@ mod match_key_tests {
+     }
+ }
+ 
+-/// The command line's arguments, the program's first, as text: one that
++/// The run's command line, the program's first, as text: an argument that
+ /// isn't valid UTF-8 (a Latin-1 file name on Linux) is shown with `�`
+ /// rather than stopping the run (`std::env::args` panics on it).
+ pub fn args_lossy() -> Vec<String> {
+-    std::env::args_os()
+-        .map(|a| a.to_string_lossy().into_owned())
+-        .collect()
++    crate::run::current().args.clone()
+ }
+diff --git a/tests/embedded.rs b/tests/embedded.rs
+new file mode 100644
+index 0000000..680663f
+--- /dev/null
++++ b/tests/embedded.rs
+@@ -0,0 +1,82 @@
++//! The CLI run inside another program (`Embedded`): each run has its
++//! own output and exit code, also several at once.
++
++use std::io::Write;
++use std::sync::{Arc, Mutex};
++
++#[derive(Clone, Default)]
++struct Out(Arc<Mutex<Vec<u8>>>);
++
++impl Write for Out {
++    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
++        self.0.lock().unwrap().extend_from_slice(buf);
++        Ok(buf.len())
++    }
++    fn flush(&mut self) -> std::io::Result<()> {
++        Ok(())
++    }
++}
++
++async fn run(args: &[&str]) -> (i32, serde_json::Value) {
++    let out = Out::default();
++    let args = args.iter().map(|a| a.to_string()).collect();
++    let mut run = o2cloud_cli::Embedded::start(args, Box::new(out.clone())).unwrap();
++    let code = run.wait().await.expect("the run crashed");
++    let bytes = out.0.lock().unwrap().clone();
++    let json = serde_json::from_slice(&bytes)
++        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&bytes)));
++    (code, json)
++}
++
++#[tokio::test]
++async fn one_after_another() {
++    for _ in 0..3 {
++        let (code, json) = run(&["capabilities", "--json"]).await;
++        assert_eq!(code, 0);
++        assert_eq!(json["schema"], 2);
++        assert_eq!(json["command"], "capabilities");
++        assert_eq!(json["summary"]["version"], o2cloud_cli::VERSION);
++        assert!(json.get("error").is_none());
++    }
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn many_at_once_keep_apart() {
++    let runs = (0..40).map(|i| {
++        tokio::spawn(async move {
++            if i % 2 == 0 {
++                let (code, json) = run(&["capabilities", "--json"]).await;
++                assert_eq!((code, json["command"].as_str()), (0, Some("capabilities")));
++                assert!(json.get("error").is_none());
++            } else {
++                // Refused before anything is sent: a wrong profile name.
++                let (code, json) = run(&["ls", "--profile", "a/b", "--json"]).await;
++                assert_eq!((code, json["command"].as_str()), (2, Some("ls")));
++                assert!(json["error"]["message"].as_str().unwrap().contains("a/b"));
++            }
++        })
++    });
++    for run in runs.collect::<Vec<_>>() {
++        run.await.unwrap();
++    }
++}
++
++#[tokio::test]
++async fn a_wrong_command_line_is_said() {
++    let (code, json) = run(&["ls", "--no-such-flag", "--json"]).await;
++    assert_eq!(code, 2);
++    assert!(json["error"]["message"]
++        .as_str()
++        .unwrap()
++        .contains("--no-such-flag"));
++}
++
++#[tokio::test]
++async fn text_for_people_is_refused() {
++    let (code, json) = run(&["capabilities"]).await;
++    assert_eq!(code, 2);
++    assert!(json["error"]["message"]
++        .as_str()
++        .unwrap()
++        .contains("--json"));
++}

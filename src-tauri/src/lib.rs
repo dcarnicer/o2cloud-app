@@ -1,3 +1,7 @@
+// What only the desktop uses stays compiled in for iOS, unused.
+#![cfg_attr(target_os = "ios", allow(dead_code, unused_imports))]
+
+#[cfg(desktop)]
 mod app_menu;
 mod audio_meta;
 mod cache;
@@ -6,7 +10,11 @@ mod cli;
 mod cli_schema;
 mod commands;
 mod download_dir;
+#[cfg(target_os = "ios")]
+mod embedded;
 mod home;
+#[cfg(target_os = "ios")]
+mod ios_login;
 mod keep_alive;
 mod library;
 mod listenbrainz;
@@ -99,13 +107,16 @@ pub fn run() {
         focus_main_window(app);
     }));
 
+    // Updates of the app itself, from the GitHub release's latest.json,
+    // checked against the public key in tauri.conf.json; and the restart
+    // after one. iOS doesn't let an app do either.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
     builder
         .plugin(tauri_plugin_dialog::init())
-        // Updates of the app itself, from the GitHub release's latest.json,
-        // checked against the public key in tauri.conf.json; and the restart
-        // after one.
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         // The player's songs through the app for the Winamp view (its
         // equalizer and spectrum need them with CORS headers).
         .register_asynchronous_uri_scheme_protocol(media_proxy::SCHEME, |_ctx, request, responder| {
@@ -216,7 +227,10 @@ pub fn run() {
             local_cache::cache_usage,
             local_cache::clear_cache,
             rename::app_copy_status,
+            #[cfg(desktop)]
             app_menu::sync_view_menu,
+            #[cfg(target_os = "ios")]
+            ios_login::ios_logins,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

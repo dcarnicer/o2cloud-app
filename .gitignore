@@ -46,3 +46,10 @@ scripts/ui-harness/out/
 # own); only the universal macOS one (src-tauri/bin/macos/) is tracked
 src-tauri/bin/windows-x86_64/
 src-tauri/bin/linux-x86_64/
+
+# The CLI as a library for iOS: vendor/fetch-cli.sh makes it
+src-tauri/vendor/o2cloud-cli/
+src-tauri/vendor/o2cloud-cli.new/
+
+# iPhone front end, built
+dist-ios

@@ -48,6 +48,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # The ListenBrainz user token in the macOS Keychain (listenbrainz.rs).
 security-framework = "3.7"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+# The CLI inside the app: vendor/fetch-cli.sh makes the folder.
+o2cloud-cli = { path = "vendor/o2cloud-cli", default-features = false, features = ["keychain"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

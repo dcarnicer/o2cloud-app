@@ -671,6 +671,28 @@ fn version_of(path: &Path) -> Option<String> {
 
 /// What the CLI at `path` says it can do, checked to write schema 2 (see
 /// `CliManager::capabilities`, which keeps it).
+#[cfg(target_os = "ios")]
+pub async fn read_capabilities(_path: &Path) -> Result<Capabilities, String> {
+    use tokio::io::AsyncReadExt;
+    let args = ["capabilities", "--json"].map(String::from).to_vec();
+    let (mut run, mut output) = crate::embedded::start(args)?;
+    let mut stdout = String::new();
+    output
+        .read_to_string(&mut stdout)
+        .await
+        .map_err(|e| e.to_string())?;
+    capabilities_from(&CliExit {
+        code: run.wait().await.unwrap_or(-1),
+        output: CliOutput {
+            stdout,
+            stderr: String::new(),
+        },
+    })
+}
+
+/// What the CLI at `path` says it can do, checked to write schema 2 (see
+/// `CliManager::capabilities`, which keeps it).
+#[cfg(not(target_os = "ios"))]
 pub async fn read_capabilities(path: &Path) -> Result<Capabilities, String> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || capabilities_of(&path))
@@ -741,6 +763,17 @@ fn system_candidates() -> Vec<(PathBuf, String)> {
     candidates
 }
 
+/// iOS: the one inside the app. Its path is only a name.
+#[cfg(target_os = "ios")]
+fn discover_cli(_app: &AppHandle) -> Result<FoundCli, String> {
+    Ok((
+        PathBuf::from("o2cloud"),
+        o2cloud_cli::VERSION.into(),
+        "bundled".into(),
+    ))
+}
+
+#[cfg(not(target_os = "ios"))]
 fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
 
@@ -1683,6 +1716,7 @@ fn with_speed_limit(args: &[String], limits: (u64, u64)) -> Vec<String> {
     args
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn run_inner(
     app: &AppHandle,
     path: &Path,
@@ -1808,6 +1842,52 @@ async fn run_inner(
         // Killed by a signal: no code, so an error.
         code: status.code().unwrap_or(-1),
         output: CliOutput { stdout, stderr },
+    })
+}
+
+/// `run_inner` on iOS: the CLI runs inside the app (`embedded`). Dropping it
+/// stops the run. What the CLI says on stderr goes to the app's own, and
+/// there is no process for `watch` to look at.
+#[cfg(target_os = "ios")]
+#[allow(clippy::too_many_arguments)]
+async fn run_inner(
+    app: &AppHandle,
+    _path: &Path,
+    args: &[String],
+    env: &[(&str, &str)],
+    _allow_cli_login_window: bool,
+    watched: Option<Arc<Watched>>,
+    events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+    _watch: impl FnMut(u32) -> ControlFlow<String>,
+) -> Result<CliExit, String> {
+    if QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("La app se está cerrando.".into());
+    }
+    let limits = *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner());
+    let line = with_service(with_speed_limit(args, limits), run_service());
+    let (mut run, output) = crate::embedded::start(crate::embedded::with_login(line, env))?;
+    let mut service_run = ServiceRun::start(args);
+    let out_task = tokio::spawn(collect_stream(
+        output,
+        app.clone(),
+        "stdout",
+        None,
+        watched,
+        events,
+        Arc::new(Vec::new()),
+    ));
+    let code = run.wait().await;
+    if service_answered(code)
+        && let Some(run) = service_run.as_mut()
+    {
+        run.answered = true;
+    }
+    Ok(CliExit {
+        code: code.unwrap_or(-1),
+        output: CliOutput {
+            stdout: drain_stream(out_task).await?,
+            stderr: String::new(),
+        },
     })
 }
 

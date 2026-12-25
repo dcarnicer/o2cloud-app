@@ -928,6 +928,7 @@ fn login_device_id() -> String {
 /// cookies. The redirect at the end of OAuth sets `JSESSIONID` and
 /// `validationKey` on the service's host; the CLI validates and saves them,
 /// so its private API handling stays in one place.
+#[cfg(not(target_os = "ios"))]
 async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, String), String> {
     let device_id = login_device_id();
     let url = tauri::Url::parse(&service.authorize_url(&device_id)).map_err(|e| e.to_string())?;
@@ -967,6 +968,12 @@ async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, Str
         let _ = window.destroy();
     }
     result
+}
+
+/// iOS: in a web view that remembers Telefónica's sign-in (`ios_login`).
+#[cfg(target_os = "ios")]
+async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, String), String> {
+    crate::ios_login::cookies(app, service).await
 }
 
 /// The session cookie `name` of `service`'s host (see `Service::cookie`).
@@ -1044,6 +1051,9 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     let logged_out = cli::run_envelope_ok::<Item, serde_json::Value>(&app, &path, &args).await;
     cli::forget_session_trust();
     logged_out?;
+    // Else the next login would come by itself, for the same account.
+    #[cfg(target_os = "ios")]
+    crate::ios_login::forget();
     state.session_watch.forget();
     state.forget_listings();
     // A queue paused because the CLI couldn't read the session goes on:
