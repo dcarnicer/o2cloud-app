@@ -199,7 +199,7 @@ index f70739e..501d85d 100644
  
  /// An event, to `output`: `item` an item, `start` the run's start (with
 diff --git a/src/main.rs b/src/main.rs
-index 2188978..8c37583 100644
+index 2188978..d1e8cab 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -11,6 +11,7 @@ mod ops;
@@ -210,7 +210,7 @@ index 2188978..8c37583 100644
  mod secrets;
  mod service;
  mod settings;
-@@ -1645,8 +1646,140 @@ async fn run(cli: Cli) -> Result<(), O2Error> {
+@@ -1645,8 +1646,141 @@ async fn run(cli: Cli) -> Result<(), O2Error> {
      Ok(())
  }
  
@@ -241,6 +241,7 @@ index 2188978..8c37583 100644
 +        args: Vec<String>,
 +        out: Box<dyn std::io::Write + Send>,
 +    ) -> std::io::Result<Embedded> {
++        testing::check().map_err(std::io::Error::other)?;
 +        let runtime = tokio::runtime::Builder::new_current_thread()
 +            .enable_all()
 +            .build()?;
@@ -352,7 +353,7 @@ index 2188978..8c37583 100644
      // Exit quietly when stdout is closed early (`o2cloud ls | head`)
      // instead of panicking on the write: Rust ignores SIGPIPE by default.
      #[cfg(unix)]
-@@ -1679,33 +1812,12 @@ async fn main() {
+@@ -1679,33 +1813,12 @@ async fn main() {
              // A mistake in the command line, as the format asked for says.
              output::init(asked, &command_name_from(&args[1..]));
              let detail = e.render().to_string();
@@ -388,7 +389,7 @@ index 2188978..8c37583 100644
      // Commands that only look don't keep a log (unless --debug): they'd
      // push the logs of transfers out of the last ten.
      let only_looks = matches!(
-@@ -1730,9 +1842,6 @@ async fn main() {
+@@ -1730,9 +1843,6 @@ async fn main() {
      );
      log::init(cli.debug, !only_looks);
      ui::set_level(cli.quiet, cli.verbose);
@@ -1038,10 +1039,10 @@ index dfd7bcd..22ec0d6 100644
  }
 diff --git a/tests/embedded.rs b/tests/embedded.rs
 new file mode 100644
-index 0000000..680663f
+index 0000000..2828dea
 --- /dev/null
 +++ b/tests/embedded.rs
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,97 @@
 +//! The CLI run inside another program (`Embedded`): each run has its
 +//! own output and exit code, also several at once.
 +
@@ -1123,4 +1124,122 @@ index 0000000..680663f
 +        .as_str()
 +        .unwrap()
 +        .contains("--json"));
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn a_dropped_run_stops() {
++    let out = Out::default();
++    let args = ["capabilities", "--json"].map(String::from).to_vec();
++    drop(o2cloud_cli::Embedded::start(args, Box::new(out.clone())).unwrap());
++    // Its output is let go of, whether it had time to write or not.
++    for _ in 0..100 {
++        if Arc::strong_count(&out.0) == 1 {
++            return;
++        }
++        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
++    }
++    panic!("the run is still going");
++}
+diff --git a/tests/embedded_at_once.rs b/tests/embedded_at_once.rs
+new file mode 100644
+index 0000000..1817833
+--- /dev/null
++++ b/tests/embedded_at_once.rs
+@@ -0,0 +1,97 @@
++//! Several embedded runs at once against a mock server, for the accounts of
++//! both services: each talks to its own, and gets its own answer. In a file
++//! (a process) of its own, as the runs share the test's environment.
++#![cfg(debug_assertions)]
++
++mod common;
++
++use std::io::Write;
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++
++use common::*;
++use serde_json::{json, Value};
++use wiremock::matchers::{header, method, path};
++use wiremock::{Mock, ResponseTemplate};
++
++const O2_CLOUD: &str = "https://cloud.o2online.es";
++const MOVISTAR: &str = "https://micloud.movistar.es";
++
++#[derive(Clone, Default)]
++struct Out(Arc<Mutex<Vec<u8>>>);
++
++impl Write for Out {
++    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
++        self.0.lock().unwrap().extend_from_slice(buf);
++        Ok(buf.len())
++    }
++    fn flush(&mut self) -> std::io::Result<()> {
++        Ok(())
++    }
++}
++
++fn session(service: &str) -> Value {
++    json!({
++        "validationkey": KEY, "jsessionid": "test-jsessionid", "platform": "web",
++        "msisdn": "600000000", "device_id": "test-device",
++        "logged_in_at": 1_700_000_000u64, "service": service,
++    })
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn runs_of_two_accounts_at_once_keep_apart() {
++    let o2 = O2::start_with(Some(session("o2"))).await;
++    let other = o2.config_dir().join("profiles").join("other");
++    std::fs::create_dir_all(&other).unwrap();
++    std::fs::write(other.join("auth.json"), session("movistar").to_string()).unwrap();
++    // Slow enough for all the runs to overlap.
++    for (origin, folder) in [(O2_CLOUD, "De O2"), (MOVISTAR, "De Movistar")] {
++        Mock::given(method("POST"))
++            .and(path("/sapi/media/folder"))
++            .and(header("origin", origin))
++            .respond_with(
++                ResponseTemplate::new(200)
++                    .set_delay(Duration::from_millis(150))
++                    .set_body_json(json!({"data": {"folders": [
++                        {"id": 1, "name": "/", "parentid": 0},
++                        {"id": 2, "name": folder, "parentid": 1},
++                    ]}})),
++            )
++            .mount(&o2.server)
++            .await;
++    }
++    o2.media(json!([])).await;
++    o2.changes().await;
++    std::env::set_var("O2CLOUD_TEST_SERVER", o2.server.uri());
++    std::env::set_var("O2CLOUD_TEST_DIR", o2.dir.path());
++
++    let mut runs = Vec::new();
++    for i in 0..16 {
++        let movistar = i % 2 == 1;
++        let args: &[&str] = if movistar {
++            &["--profile", "other", "ls", "--json"]
++        } else {
++            &["ls", "--json"]
++        };
++        let out = Out::default();
++        let run = o2cloud_cli::Embedded::start(
++            args.iter().map(|a| a.to_string()).collect(),
++            Box::new(out.clone()),
++        )
++        .unwrap();
++        runs.push((movistar, out, run));
++    }
++    for (movistar, out, mut run) in runs {
++        let code = run.wait().await;
++        let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
++        assert_eq!(code, Some(0), "{text}");
++        let json: Value = serde_json::from_str(&text).unwrap();
++        let names: Vec<_> = json["items"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|item| item["name"].as_str().unwrap())
++            .collect();
++        assert_eq!(names, [if movistar { "De Movistar" } else { "De O2" }]);
++    }
 +}

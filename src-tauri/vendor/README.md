@@ -15,7 +15,7 @@ Qué cambia el parche:
   velocidad, cachés) pasa a ser de cada ejecución: `src/run.rs`. El programa
   `o2cloud` es una ejecución, como siempre.
 - `Embedded::start(args, salida)` lanza una dentro de otro programa, en un hilo
-  propio; soltarla la para. Puede haber varias a la vez (`tests/embedded.rs`).
+  propio; soltarla la para. Puede haber varias a la vez (`tests/embedded*.rs`).
 - En iOS la sesión se guarda en el llavero del sistema.
 
 Para cambiarlo: editar `o2cloud-cli/`, pasar sus pruebas y rehacer el parche
