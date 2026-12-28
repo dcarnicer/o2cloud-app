@@ -92,6 +92,159 @@ export const scenarios = [
     },
   },
   {
+    name: "buscar-filtros",
+    title: "Buscar con filtros: la hoja, lo que se manda, quitar uno y no encontrar nada",
+    dark: true,
+    async run(h) {
+      const asked = async (wanted) => {
+        const last = (await h.calls("search_account")).at(-1)?.args.filters;
+        const sorted = (object) => JSON.stringify(Object.entries(object ?? {}).sort());
+        h.expect(sorted(last) === sorted(wanted), `se pide ${JSON.stringify(wanted)}, no ${JSON.stringify(last)}`);
+      };
+      const sheet = h.page.locator("dialog[open]");
+      const filters = h.page.getByRole("button", { name: /^Filtros/ });
+      await tab(h, "Archivos");
+      await h.page.getByRole("button", { name: "Buscar en O2 Cloud" }).click();
+      await h.wait(400);
+      await filters.click();
+      await h.settle();
+      await h.shot("hoja");
+      for (const one of await sheet.locator("button:visible, input:visible").all()) {
+        const box = await one.boundingBox();
+        h.expect(box.height >= 44, `44 px de alto: ${await one.evaluate((node) => node.outerHTML.slice(0, 80))}`);
+      }
+      // Fechas: sin ninguna y al revés no se aplica, y se dice por qué.
+      await sheetButton(h, "Entre dos fechas").click();
+      await sheetButton(h, "Aplicar").click();
+      h.expect(await sheet.getByText("Elige al menos una de las dos fechas.").isVisible(), "pide una fecha");
+      await sheet.getByLabel("Desde").fill("2026-05-01");
+      await sheet.getByLabel("Hasta").fill("2026-04-01");
+      await sheetButton(h, "Aplicar").click();
+      h.expect(await sheet.getByText("«Desde» es posterior a «Hasta».").isVisible(), "no van al revés");
+      await h.shot("hoja-fechas");
+      h.expect((await h.calls("search_account")).length === 0, "aún no se ha buscado");
+      await sheetButton(h, "Cualquiera").last().click();
+      await sheetButton(h, "Cancelar").click();
+      await h.settle();
+      h.expect(await filters.evaluate((node) => node === document.activeElement), "el foco vuelve al botón");
+
+      // Solo filtros, sin escribir: los vídeos de más de 10 MB.
+      await h.tap("Vídeos");
+      h.expect((await h.calls("search_account")).length === 0, "un tipo solo no busca");
+      await filters.click();
+      await sheetButton(h, "Más de 10 MB").click();
+      await sheet.getByRole("group", { name: "Orden" }).getByRole("button", { name: "Tamaño" }).click();
+      await sheetButton(h, "Aplicar").click();
+      await h.settle();
+      await asked({ query: "", types: ["video"], min_size: "10M", sort: "size", reverse: true });
+      h.expect((await filters.getAttribute("aria-label")) === "Filtros: 1 puesto", "cuántos hay puestos");
+      h.expect(await filters.evaluate((node) => node === document.activeElement), "el foco vuelve al botón");
+      await h.shot("resultados");
+
+      // Con nombre y fechas: nada los cumple.
+      await filters.click();
+      await sheetButton(h, "Entre dos fechas").click();
+      await sheet.getByLabel("Desde").fill("2001-03-01");
+      await sheet.getByLabel("Hasta").fill("2001-03-31");
+      await sheetButton(h, "Añadido a O2").click();
+      await sheet.getByRole("textbox", { name: "Patrón del nombre" }).fill("IMG_*.mov");
+      await sheetButton(h, "Aplicar").click();
+      await h.settle();
+      await asked({
+        query: "",
+        types: ["video"],
+        name: "IMG_*.mov",
+        min_size: "10M",
+        added_after: "2001-03-01",
+        added_before: "2001-03-31",
+        sort: "size",
+        reverse: true,
+      });
+      await h.shot("sin-resultados");
+      h.expect(await top(h).getByText("Hay 3 filtros puestos: nada los cumple.").isVisible(), "dice que hay filtros");
+      await top(h).getByRole("button", { name: "Quitar «Añadido: 1 mar 2001 – 31 mar 2001»" }).click();
+      await h.settle();
+      await asked({ query: "", types: ["video"], name: "IMG_*.mov", min_size: "10M", sort: "size", reverse: true });
+      h.expect((await filters.getAttribute("aria-label")) === "Filtros: 2 puestos", "uno menos");
+      await h.shot("quitado-uno");
+
+      // Las carpetas no tienen tamaño: no se pide lo que el CLI rechaza.
+      const before = (await h.calls("search_account")).length;
+      await h.tap("Carpetas");
+      h.expect((await h.calls("search_account")).length === before, "no se pide");
+      await h.shot("carpetas");
+      await h.tap("Quitar tamaño y fecha");
+      await asked({ query: "", types: ["folder"], name: "IMG_*.mov", sort: "size", reverse: true });
+
+      await h.tap("Quitar «Nombre: IMG_*.mov»");
+      h.expect(await top(h).getByText("Busca por nombre").isVisible(), "sin texto ni filtros, la ayuda");
+      await h.tap("Quitar «Orden: tamaño»");
+
+      // «Quitar filtros», desde el propio «Sin resultados».
+      await h.tap("Todo");
+      await h.page.getByRole("searchbox").fill("zzzz");
+      await filters.click();
+      await sheetButton(h, "Última semana").click();
+      await sheetButton(h, "Aplicar").click();
+      await h.settle();
+      await top(h).getByRole("button", { name: "Quitar filtros" }).click();
+      await h.settle();
+      await asked({ query: "zzzz" });
+    },
+  },
+  {
+    name: "buscar-filtros-pequeno",
+    title: "Los filtros en un iPhone pequeño, con la letra grande, el teclado fuera y muchos resultados",
+    size: { width: 375, height: 667 },
+    dark: true,
+    config: { searchLimit: 3 },
+    async run(h) {
+      const sheet = h.page.locator("dialog[open]");
+      await tab(h, "Archivos");
+      await h.page.getByRole("button", { name: "Buscar en O2 Cloud" }).click();
+      await h.wait(400);
+      await h.page.addStyleTag({ content: ":root { font-size: 23px !important }" });
+      await h.page.getByRole("button", { name: /^Filtros/ }).click();
+      await h.settle();
+      await h.shot("hoja");
+      await sheetButton(h, "Más de 4 GB").click();
+      await sheetButton(h, "Entre dos fechas").click();
+      await h.shot("hoja-fechas");
+      // El teclado de un iPhone pequeño: lo que queda a la vista es menos.
+      await sheet.getByRole("textbox", { name: "Patrón del nombre" }).focus();
+      await h.page.evaluate(() => {
+        Object.defineProperty(window.visualViewport, "height", { configurable: true, get: () => window.innerHeight - 290 });
+        window.visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await h.wait(400);
+      const name = sheet.getByRole("textbox", { name: "Patrón del nombre" });
+      const box = await name.boundingBox();
+      h.expect(box.y >= 0 && box.y + box.height <= 667 - 290, "el nombre queda sobre el teclado");
+      h.expect(
+        await name.evaluate((node) => {
+          const at = node.getBoundingClientRect();
+          return [at.top + 2, at.bottom - 2].every((y) => document.elementFromPoint(at.left + 20, y) === node);
+        }),
+        "y nada lo tapa",
+      );
+      await h.shot("teclado");
+      await h.page.evaluate(() => {
+        delete window.visualViewport.height;
+        window.visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await sheetButton(h, "Cualquiera").first().click();
+      await sheetButton(h, "Último mes").click();
+      await sheet.getByRole("textbox", { name: "Patrón del nombre" }).fill("*.*");
+      await sheet.getByRole("group", { name: "Orden" }).getByRole("button", { name: "Fecha" }).click();
+      await name.press("Enter");
+      await h.settle();
+      await h.shot("resultados");
+      h.expect(await top(h).getByText(/Hay más: afina la búsqueda\. El orden es solo el de estos\./).count(), "dice que hay más");
+      const wide = await h.page.evaluate(() => document.documentElement.scrollWidth);
+      h.expect(wide <= 375, "nada se sale de lado");
+    },
+  },
+  {
     name: "visor",
     title: "El visor: una foto y un vídeo",
     async run(h) {
