@@ -1,5 +1,8 @@
 name: release
 
+# Desktop only. The iPhone app has its own tags, ios-v*, which this pattern
+# doesn't match (it is the whole name, from its start), and its own workflow,
+# ios.yml.
 on:
   push:
     tags:
@@ -158,6 +161,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      # Only the iPhone app uses it, but Cargo.toml names the folder and Cargo
+      # wants it on every platform: before anything that runs Cargo (the cache
+      # does). On Windows, bash is Git's.
+      - name: Fetch the o2cloud CLI's source
+        shell: bash
+        run: sh src-tauri/vendor/fetch-cli.sh
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

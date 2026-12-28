@@ -70,6 +70,7 @@ git clone https://github.com/dcarnicer/o2cloud-app.git ~/o2cloud-app-linux
 cd ~/o2cloud-app-linux
 source "$HOME/.cargo/env"
 npm install
+sh src-tauri/vendor/fetch-cli.sh   # el CLI de la app de iPhone: Cargo pide su carpeta en todas partes
 npm run tauri build -- --debug --no-bundle
 ```
 

@@ -1,0 +1,2 @@
+# El sh de Windows también lo ejecuta.
+*.sh text eol=lf

@@ -29,6 +29,7 @@ prepare() {
   need node "Instálalo con: brew install node@22"
   need npm "Viene con Node: brew install node@22"
   need cargo "Instala Rust con: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+  need git "Instálalo con: xcode-select --install"
 
   # Install JS dependencies on the first run, or when package.json or the lockfile changed since.
   if [ ! -f node_modules/.package-lock.json ] \
@@ -37,6 +38,10 @@ prepare() {
     echo "→ Instalando dependencias…"
     npm install
   fi
+
+  # The CLI's source, for iOS: Cargo wants the folder on every platform.
+  # Nothing to do (nor to download) when it is already there.
+  sh src-tauri/vendor/fetch-cli.sh
 }
 
 dev() {

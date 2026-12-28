@@ -63,6 +63,7 @@ Or by hand:
 
 ```bash
 npm install
+sh src-tauri/vendor/fetch-cli.sh   # the iPhone app's CLI: Cargo wants its folder everywhere
 npm run tauri dev      # development
 npm run tauri build    # .app + .dmg on macOS, .exe + .msi on Windows
 ```
@@ -129,6 +130,7 @@ account, or without touching the real data, use [the UI harness](#the-ui-harness
 
 ```bash
 npm run build                          # TypeScript + Vite
+sh src-tauri/vendor/fetch-cli.sh       # Cargo wants that folder; nothing if it is there
 (cd src-tauri && cargo test --locked)  # what CI runs
 ```
 

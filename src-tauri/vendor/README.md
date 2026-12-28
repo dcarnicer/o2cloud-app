@@ -6,8 +6,16 @@ dentro de la app. `./fetch-cli.sh` baja la versión fijada de
 Pérez Fernández), comprueba su commit y le aplica `o2cloud-cli-embed.patch`.
 Lo deja en `o2cloud-cli/`, que no se guarda en git.
 
-Hay que ejecutarlo una vez antes de compilar **cualquier** plataforma en esta
-rama: Cargo pide la carpeta aunque solo iOS la use.
+Cargo pide la carpeta en **todas** las plataformas, aunque solo iOS la use: sin
+ella no compila nada. Por eso lo ejecutan solos `app.sh`, `app.ps1`,
+`release.yml` e `ios.yml`; a mano solo hace falta antes de usar Cargo o
+`npx tauri` directamente. Necesita Git y, si hay algo que bajar, red. En Windows
+va con el `sh` de Git.
+
+La carpeta lleva dentro una marca, `.fetch-cli`, con la etiqueta, el commit y el
+hash del parche con los que se hizo. Si coinciden con los del script, no hace
+nada; si cambia algo, la rehace. Lo que no hace es borrar una carpeta editada a
+mano con cambios que no están en el parche: avisa y para.
 
 Qué cambia el parche:
 
@@ -18,5 +26,9 @@ Qué cambia el parche:
   propio; soltarla la para. Puede haber varias a la vez (`tests/embedded*.rs`).
 - En iOS la sesión se guarda en el llavero del sistema.
 
-Para cambiarlo: editar `o2cloud-cli/`, pasar sus pruebas y rehacer el parche
-con un `git diff` contra la etiqueta.
+Para cambiarlo: editar `o2cloud-cli/`, pasar sus pruebas, rehacer el parche con
+un `git diff` contra la etiqueta (sin `.fetch-cli`) y volver a ejecutar el
+script, que comprueba que el parche da justo esa carpeta.
+
+Para pasar a otra versión del CLI: cambiar `TAG` y `COMMIT` en `fetch-cli.sh`
+(el commit, con `git ls-remote`) y, si el parche ya no aplica, rehacerlo.

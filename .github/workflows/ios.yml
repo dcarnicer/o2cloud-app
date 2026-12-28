@@ -1,0 +1,207 @@
+name: ios
+
+# The iPhone app, as an unsigned IPA for AltStore or SideStore, which sign it
+# with each user's own account. It has its own version (tauri.ios.conf.json)
+# and its own tags, ios-vX.Y.Z: release.yml only runs for tags that start with
+# "v". Steps: RELEASING.md.
+#
+# Started by hand (Run workflow) on a branch, it builds and checks the IPA and
+# publishes nothing.
+
+on:
+  push:
+    tags:
+      - "ios-v*"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ipa:
+    # The SDK the app was checked with: macos-latest still has Xcode 26.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check tag and version
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version src-tauri/tauri.ios.conf.json)"
+          # iOS takes three numbers and nothing else: Tauri would drop a
+          # «-beta.1» and the IPA wouldn't have the tag's version.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version in src-tauri/tauri.ios.conf.json is $version, not X.Y.Z."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "ios-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the iPhone app's version, ios-v$version."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Before anything that runs Cargo, which wants the folder.
+      - name: Fetch the o2cloud CLI's source
+        run: sh src-tauri/vendor/fetch-cli.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          # The action takes the toolchain from the ref it is used at; a
+          # commit has none, so say it.
+          toolchain: stable
+          targets: aarch64-apple-ios
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Rust writes the path of each source file into the program, for its
+      # panic messages, and those of the dependencies are in the user's
+      # folder. Tauri hands the CARGO_* variables on to the Cargo that Xcode
+      # starts.
+      - name: Build the IPA, unsigned
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+          npx tauri ios build --ci --target aarch64 --no-sign -- --locked
+          # In ASCII, as the desktop's: GitHub would rewrite the «ú» its own way.
+          ipa="Cumulo_${VERSION}_ios.ipa"
+          mv src-tauri/gen/apple/build/arm64/*.ipa "$ipa"
+          echo "IPA=$ipa" >> "$GITHUB_ENV"
+
+      # It is public and other people sign it: nothing of the machine that
+      # built it, and nothing that only its own signature could use. Each
+      # extension would take one of the few app IDs of a free Apple account.
+      - name: Check the IPA
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+          work="$RUNNER_TEMP/ipa"
+          rm -rf "$work"
+          mkdir -p "$work"
+          unzip -q "$IPA" -d "$work"
+          apps=("$work"/Payload/*.app)
+          app="${apps[0]}"
+          if [ "${#apps[@]}" -ne 1 ] || [ ! -f "$app/Info.plist" ]; then
+            fail "The IPA doesn't have one app in Payload."
+          fi
+
+          check() {
+            local value
+            value="$(/usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist")" || value=""
+            echo "$1: $value"
+            if [ "$value" != "$2" ]; then
+              fail "$1 in the IPA is '$value', not '$2'."
+            fi
+          }
+          check CFBundleIdentifier "$(jq -r .identifier src-tauri/tauri.conf.json)"
+          check CFBundleShortVersionString "$VERSION"
+          check MinimumOSVersion "$(jq -r .bundle.iOS.minimumSystemVersion src-tauri/tauri.ios.conf.json)"
+          check DTPlatformName iphoneos
+
+          found="$(find "$app" -name PlugIns -o -name Extensions -o -name Watch -o -name '*.appex')"
+          if [ -n "$found" ]; then
+            fail "The IPA has extensions: ${found//$'\n'/ }"
+          fi
+
+          found="$(find "$app" -name '*.mobileprovision')"
+          if [ -n "$found" ]; then
+            fail "The IPA has a provisioning profile."
+          fi
+          # Tauri writes the team it finds into the project before building.
+          if grep -rq DEVELOPMENT_TEAM src-tauri/gen/apple/project.yml \
+            src-tauri/gen/apple/o2cloud-app.xcodeproj/project.pbxproj; then
+            fail "The Xcode project has a DEVELOPMENT_TEAM."
+          fi
+          # codesign fails when there is no signature at all, which is fine.
+          signature="$(codesign --display --verbose=2 "$app" 2>&1 || true)"
+          if grep '^TeamIdentifier=' <<< "$signature" | grep -qv '=not set$'; then
+            fail "The IPA is signed by a team."
+          fi
+
+          # The interface goes compressed in the program: look at it before.
+          [ -f dist-ios/index.html ] || fail "The built interface isn't in dist-ios."
+          paths="$(LC_ALL=C grep -raoh -e "$HOME/[[:graph:]]*" -e "/Users/[[:graph:]]*" \
+            "$app" dist-ios || true)"
+          if [ -n "$paths" ]; then
+            sort <<< "$paths" | uniq -c | sort -rn | cut -c1-200 | sed -n '1,20p'
+            fail "The IPA has paths of the user's folder of the machine that built it."
+          fi
+
+          shasum -a 256 "$IPA" | tee SHA256SUMS.txt
+
+      # Always a prerelease, never «latest». The desktop app updates itself
+      # from releases/latest/download/latest.json in this same repository
+      # (tauri.conf.json, plugins.updater): were an iPhone release the latest,
+      # that file wouldn't be there and no desktop app would find an update.
+      # GitHub doesn't take a prerelease for the latest, whatever its date.
+      # Publish it as one too (RELEASING.md).
+      - name: Create draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          **Cúmulo** for iPhone: an unofficial client for **O2 Cloud** (Telefónica
+          España), in testing. It needs iOS 17 or later.
+
+          ## Install
+
+          The IPA is **not signed** and the app isn't on the App Store. Install it with
+          [AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) or
+          [SideStore](https://docs.sidestore.io/docs/installation/prerequisites), which
+          sign it with your own Apple account. With a free account it lasts 7 days, until
+          they renew it.
+
+          The desktop app is in
+          [the latest release](https://github.com/dcarnicer/o2cloud-app/releases/latest).
+
+          ## Credits
+
+          The CLI inside the app is
+          [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli), created by
+          [Daniel Pérez Fernández (`danielperez9430`)](https://github.com/danielperez9430)
+          and released under the MIT license. Cúmulo is not affiliated with Telefónica, O2
+          or Movistar.
+          EOF
+          if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Release $TAG is already published; refusing to replace its assets."
+              exit 1
+            fi
+            echo "Reusing the draft release"
+          else
+            gh release create "$TAG" \
+              --draft \
+              --prerelease \
+              --latest=false \
+              --verify-tag \
+              --title "Cúmulo para iPhone $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" "$IPA" SHA256SUMS.txt --clobber
+          if [ "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" != "true" ]; then
+            echo "::error::Release $TAG isn't marked as a prerelease: mark it before publishing."
+            exit 1
+          fi

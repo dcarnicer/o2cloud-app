@@ -45,6 +45,7 @@ function Invoke-Prepare {
   Require-Command node "Instálalo con: winget install OpenJS.NodeJS.LTS"
   Require-Command npm "Viene con Node: winget install OpenJS.NodeJS.LTS"
   Require-Command cargo "Instala Rust con: winget install Rustlang.Rustup"
+  Require-Command git "Instálalo con: winget install Git.Git"
 
   # Install JS dependencies on the first run, or when package.json or the
   # lockfile changed since.
@@ -61,6 +62,13 @@ function Invoke-Prepare {
     npm install
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
+
+  # The CLI's source, for iOS: Cargo wants the folder on every platform.
+  # Nothing to do (nor to download) when it is already there. An alias, so that
+  # Git runs it with its own sh: that one isn't in the PATH, and the PATH's
+  # bash may be WSL's.
+  git -c "alias.fetch-cli=!sh src-tauri/vendor/fetch-cli.sh" fetch-cli
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 function Invoke-Dev {

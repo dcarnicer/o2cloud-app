@@ -3,6 +3,9 @@
 This is the canonical release checklist. Follow it in order so every release is
 built, checked and published the same way.
 
+It is the desktop app's. The iPhone app has its own version, tags and workflow:
+see [Releasing the iPhone app](#releasing-the-iphone-app).
+
 The pipeline is tag-driven:
 
 ```
@@ -94,6 +97,7 @@ All five must show the same version.
 ```bash
 npm ci
 npm run build
+sh src-tauri/vendor/fetch-cli.sh   # Cargo wants that folder; nothing if it is there
 (cd src-tauri && cargo test --locked)
 gitleaks git --redact --no-banner --verbose .
 ```
@@ -394,8 +398,12 @@ To change the CLI version:
    [`docs/how-it-works.md`](docs/how-it-works.md#the-cli), the commands in
    `docs/development.md`, `LINUX.md` and `WINDOWS.md`, and
    `THIRD_PARTY_NOTICES.md` if licenses or notices changed.
-4. Run the smoke test and a full release build on all three platforms.
-5. If the Linux step refuses the new CLI's glibc needs, build it from source
+4. Move the iPhone app's CLI to the same version: `TAG` and `COMMIT` in
+   `src-tauri/vendor/fetch-cli.sh`, and the patch if it no longer applies (see
+   [`src-tauri/vendor/README.md`](src-tauri/vendor/README.md)). Every platform's
+   build runs that script, so a patch that fails stops them all.
+5. Run the smoke test and a full release build on all three platforms.
+6. If the Linux step refuses the new CLI's glibc needs, build it from source
    at its tag on the Ubuntu 22.04 runner instead (as 0.5.x did; see
    [`LINUX.md`](LINUX.md)), or decide to drop Ubuntu 22.04. Document the
    Linux GLIBC requirement either way.
@@ -518,6 +526,131 @@ certificate, the updater key and endpoint, the `o2cloud.*` `localStorage` keys
 (`o2cloud.resumeQueueAfterUpdate` carries the queue across the update) and the
 `/.o2cloud-gui` folder in the account.
 
+## Releasing the iPhone app
+
+The iPhone app is released apart from the desktop one, from this same
+repository, with `.github/workflows/ios.yml`. CI builds an **unsigned** IPA, which
+AltStore or SideStore sign with each user's Apple account, so there are no
+certificates and no secrets.
+
+- Its version lives only in `src-tauri/tauri.ios.conf.json`, and
+  `npm run release:version` doesn't touch it. It is `X.Y.Z` and nothing else: iOS
+  takes no `-beta.1`.
+- The tag is `ios-v` + that version (`0.1.0` -> `ios-v0.1.0`). CI rejects any
+  other. `release.yml` only runs for tags that start with `v`.
+- It is **always a prerelease and never «latest»**. The desktop updater reads
+  `latest.json` from this repository's latest release: were it an iPhone one, no
+  desktop app would find an update until the next desktop release.
+- Publish only the IPA CI built. One built on a Mac has the paths of its user's
+  folder inside and, if signed, the team and the provisioning profile.
+
+### 1. Bump the version
+
+On a clean `main` with `gitleaks` green, as in
+[step 1](#1-start-from-a-clean-main), change `version` in
+`src-tauri/tauri.ios.conf.json`, then:
+
+```bash
+npm ci
+npm run build:ios
+npm run test:web
+git add src-tauri/tauri.ios.conf.json
+git commit -m "Release iPhone 0.1.0"
+git push origin main
+```
+
+To check that CI can build it before there is a tag, run the workflow on `main`:
+it builds and checks the IPA, and publishes nothing.
+
+```bash
+gh workflow run ios.yml --ref main
+```
+
+### 2. Create and push the tag
+
+With `gitleaks` green on that commit:
+
+```bash
+git tag -a ios-v0.1.0 -m "Cúmulo para iPhone 0.1.0"
+git push origin ios-v0.1.0
+gh run list --workflow ios --limit 1
+gh run watch <run-id> --exit-status
+```
+
+The workflow:
+
+1. verifies the tag against the version;
+2. builds `Cumulo_X.Y.Z_ios.ipa` with Xcode 27, unsigned;
+3. checks it: the identifier, the version and the minimum iOS; no extensions, no
+   provisioning profile, no development team, and no paths of the runner's user
+   folder;
+4. creates the draft, already marked as a prerelease, with the IPA and
+   `SHA256SUMS.txt`.
+
+If it fails, delete the tag (and the draft, if there is one), fix and tag again,
+as in [Recovering from a failed run](#recovering-from-a-failed-run).
+
+### 3. Review the draft
+
+```bash
+mkdir -p /tmp/cumulo-ios-v0.1.0
+gh release download ios-v0.1.0 --dir /tmp/cumulo-ios-v0.1.0
+cd /tmp/cumulo-ios-v0.1.0
+shasum -a 256 -c SHA256SUMS.txt
+unzip -l Cumulo_0.1.0_ios.ipa     # one app, no PlugIns, no embedded.mobileprovision
+```
+
+Install that IPA on an iPhone with AltStore Classic or SideStore, over the
+previous version if there is one, and go through its section in
+`PENDING_TESTS.md`: another account signs it, and the keychain and the saved
+session depend on that. Add a `## Changes` section at the top of the notes.
+
+### 4. Publish
+
+```bash
+gh release edit ios-v0.1.0 --draft=false --prerelease --latest=false
+```
+
+Then check that the desktop updater still finds its own:
+
+```bash
+gh api repos/dcarnicer/o2cloud-app/releases/latest --jq .tag_name     # a v… tag
+curl -fsSL https://github.com/dcarnicer/o2cloud-app/releases/latest/download/latest.json | jq .version
+```
+
+The installed iPhone apps look at the `ios-v…` releases and say so in Ajustes.
+
+### 5. Update the AltStore source
+
+`site/altstore.json` is what tells AltStore and SideStore about a new version. Do
+it after publishing, never before: its link to the IPA has to work. On a Mac,
+with the IPA downloaded from the release:
+
+```bash
+node scripts/altstore-source.mjs /tmp/cumulo-ios-v0.1.0/Cumulo_0.1.0_ios.ipa \
+  ios-v0.1.0 "Qué cambia, en una o dos frases."
+git diff site/altstore.json
+git add site/altstore.json
+git commit -m "AltStore source: iPhone 0.1.0"
+git push origin main
+```
+
+The script reads the version, size, hash, minimum iOS and permissions from the
+IPA (AltStore refuses an app that doesn't match its source) and keeps the
+previous versions below. The push deploys the site (`pages.yml`). Check it:
+
+```bash
+gh run list --workflow pages --limit 1
+curl -fsSL https://dcarnicer.github.io/o2cloud-app/altstore.json | jq '.apps[0].versions[0]'
+curl -fsSIL "$(jq -r '.apps[0].versions[0].downloadURL' site/altstore.json)" | grep -i '^content-length'
+```
+
+People add that address, `https://dcarnicer.github.io/o2cloud-app/altstore.json`,
+in AltStore or SideStore, under Sources.
+
+**First iPhone release:** the site and both READMEs still say there is nothing to
+download; `site/PUBLICAR.md` says where.
+
 ## Checklist
 
 Copy this into the release pull request or issue:
@@ -542,5 +675,19 @@ Copy this into the release pull request or issue:
 - [ ] installers smoke-tested on macOS, Windows and Linux when available
 - [ ] release published (not draft), prerelease flag if needed
 - [ ] public download and checksum verified
+- [ ] PENDING_TESTS.md updated
+```
+
+For an iPhone release:
+
+```
+- [ ] main is clean and the latest gitleaks run is green
+- [ ] version changed in src-tauri/tauri.ios.conf.json, commit pushed to main
+- [ ] annotated tag ios-vX.Y.Z pushed; the ios run is green
+- [ ] draft: Cumulo_X.Y.Z_ios.ipa and SHA256SUMS.txt, verified
+- [ ] IPA installed with AltStore or SideStore, over the previous version
+- [ ] draft notes have a Changes section
+- [ ] published as a prerelease; releases/latest is still the desktop's
+- [ ] site/altstore.json regenerated from the published IPA and deployed
 - [ ] PENDING_TESTS.md updated
 ```

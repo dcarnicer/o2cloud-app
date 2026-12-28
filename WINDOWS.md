@@ -169,6 +169,8 @@ A mano:
 
 ```powershell
 npm install
+# El CLI de la app de iPhone: Cargo pide su carpeta en todas partes (con el sh de Git)
+git -c "alias.fetch-cli=!sh src-tauri/vendor/fetch-cli.sh" fetch-cli
 npm run tauri dev
 npm run tauri build -- --no-bundle
 npm run tauri build

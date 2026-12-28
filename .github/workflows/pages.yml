@@ -20,7 +20,7 @@ concurrency:
 
 env:
   # The site's public address, ending in "/". site/ spells it out in full
-  # (canonical, Open Graph, JSON-LD, sitemap.xml, robots.txt) as
+  # (canonical, Open Graph, JSON-LD, sitemap.xml, robots.txt, altstore.json) as
   # https://dcarnicer.github.io/o2cloud-app/, and the deploy writes this value
   # in its place: for a custom domain, change only this line.
   SITE_URL: https://dcarnicer.github.io/o2cloud-app/
@@ -90,7 +90,7 @@ jobs:
           old, new = sys.argv[1], sys.argv[2]
           if old != new:
               for path in sorted(pathlib.Path("_site").rglob("*")):
-                  if path.suffix in {".html", ".xml", ".txt"}:
+                  if path.suffix in {".html", ".xml", ".txt", ".json"}:
                       text = path.read_text(encoding="utf-8")
                       if old in text:
                           path.write_text(text.replace(old, new), encoding="utf-8")
