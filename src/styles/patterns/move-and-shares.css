@@ -153,6 +153,38 @@
   margin-top: 0.2em;
 }
 
+.download-mode:has(input:disabled) {
+  cursor: default;
+}
+
+.download-mode:has(input:disabled) strong {
+  color: var(--ui-text-secondary);
+}
+
+.download-mode-why {
+  display: block;
+  margin-top: var(--ui-space-1);
+  color: var(--ui-warning-fg);
+}
+
+/* «Qué archivos» (Sincronizar y Descargar carpeta): la lista, el campo de
+   «Otras extensiones…» y lo que entra en lo elegido. */
+.type-picker {
+  margin-bottom: var(--ui-space-3);
+}
+
+.type-picker-ext {
+  margin-top: var(--ui-space-2);
+}
+
+.type-picker .help {
+  margin: var(--ui-space-1) 0 0;
+}
+
+.type-picker .help:empty {
+  margin: 0;
+}
+
 .download-preview-row {
   display: flex;
   flex-direction: row;

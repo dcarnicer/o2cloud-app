@@ -12,6 +12,18 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
+import {
+  chosenTypes,
+  jobTypes,
+  nothingToDownload,
+  onlyTypes,
+  syncNoMatches,
+  syncUpToDate,
+  typesHint,
+  typesName,
+  typesNote,
+  type TypeChoice,
+} from "./file-types";
 import { safeDownloadName } from "./download-name";
 import { noticeText, noticeTimeout, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
@@ -9312,6 +9324,9 @@ interface ActivityItem {
   /** What the aside is, for a screen reader («, quedan»). */
   asideSpoken?: string;
   bar?: { ratio: number; label: string; text: string } | null;
+  /** What the job was asked to take, if not everything («Solo fotos y
+   * vídeos»). */
+  note?: string;
   /** One line: «Subiendo · 4,3 de 9,6 GB · 11,6 MB/s». */
   meta?: string;
   /** The whole message: two lines, and all of it with «Detalles». */
@@ -9338,6 +9353,7 @@ interface ItemView {
   action: HTMLButtonElement;
   bar: HTMLDivElement;
   fill: HTMLDivElement;
+  note: HTMLParagraphElement;
   meta: HTMLParagraphElement;
   msg: HTMLParagraphElement;
   links: HTMLDivElement;
@@ -9393,6 +9409,8 @@ function createItemView(key: string): ItemView {
   const fill = document.createElement("div");
   fill.className = "progress-fill";
   bar.appendChild(fill);
+  const note = document.createElement("p");
+  note.className = "activity-meta";
   const meta = document.createElement("p");
   meta.className = "activity-meta";
   const msg = document.createElement("p");
@@ -9408,7 +9426,7 @@ function createItemView(key: string): ItemView {
   details.className = "activity-details";
   details.id = `activity-details-${serial}`;
   more.setAttribute("aria-controls", `${msg.id} ${details.id}`);
-  li.append(iconSlot, title, actionBox, bar, meta, msg, links, details);
+  li.append(iconSlot, title, actionBox, bar, note, meta, msg, links, details);
   const view: ItemView = {
     li,
     icon: iconSlot,
@@ -9419,6 +9437,7 @@ function createItemView(key: string): ItemView {
     action,
     bar,
     fill,
+    note,
     meta,
     msg,
     links,
@@ -9504,6 +9523,8 @@ function updateItemView(view: ItemView, model: ActivityItem) {
   // The backend's and the CLI's words name O2: said as the session's
   // service, unless the row names one on purpose.
   const say = model.named ? (text: string) => text : forService;
+  setText(view.note, model.note ?? "");
+  show(view.note, !!model.note);
   setText(view.meta, say(model.meta ?? ""));
   show(view.meta, !!model.meta);
 
@@ -9593,6 +9614,12 @@ function itemIcon(item: TransferProgress): IconName {
   }
 }
 
+/** «Solo fotos y vídeos», for a row of a job of only some types: in every
+ * section, so it is known later that it didn't take everything. */
+function typesOfRow(id: string): string {
+  return onlyTypes(jobTypes(queueJobs.get(id)?.spec));
+}
+
 /** A row of «En curso». */
 function runningItem(item: TransferProgress, sub = false): ActivityItem {
   const job = sub ? undefined : queueJobs.get(item.id);
@@ -9621,6 +9648,7 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
     spin: glyph === "loader-circle",
     tone: "active",
     name: item.name,
+    note: sub ? "" : typesOfRow(item.id),
     sub,
     action: cancel,
   };
@@ -9700,6 +9728,7 @@ function queuedItem(item: TransferProgress): ActivityItem {
     tone: "quiet",
     compact: true,
     name: item.name,
+    note: typesOfRow(item.id),
     spoken: up ? "Subida: " : item.kind === "download" ? "Descarga: " : item.kind === "move" ? "Movimiento: " : "",
     aside: item.bytes_total > 0 ? formatSize(item.bytes_total) : "",
     action: job
@@ -9726,6 +9755,10 @@ function waitingMessage(job: QueueJob): string {
 
 /** A row of «Necesita tu atención»: what to choose, what failed, what waits. */
 function attentionItem(item: TransferProgress, view: ActivityView): ActivityItem {
+  return { ...attentionRow(item, view), note: typesOfRow(item.id) };
+}
+
+function attentionRow(item: TransferProgress, view: ActivityView): ActivityItem {
   const job = queueJobs.get(item.id);
   const name = item.name;
   if (job?.conflicts?.length) {
@@ -9877,6 +9910,7 @@ function doneItem(item: TransferProgress): ActivityItem {
     tone: "quiet",
     compact: true,
     name: item.name,
+    note: typesOfRow(item.id),
     aside: [verb, time].filter(Boolean).join(" · "),
     // What it says beyond «Subido» («Subidos 14; 2 ya estaban en O2»).
     msg: message && message !== verb && message !== "Hecho" ? message : "",
@@ -10758,7 +10792,8 @@ type JobSpec =
       zip?: boolean;
       /** «Sincronizar carpeta»: the CLI's `upload-dir --update`, and
        * `--delete` (up to `delete_max` items) if so. */
-      sync?: { delete: boolean; delete_max: number | null } | null;
+      /** `ext`: only those files (`--ext`), and then never `delete`. */
+      sync?: { delete: boolean; delete_max: number | null; ext?: string[] } | null;
     }
   | { kind: "upload_photo"; asset_id: string; folder_id: number | null; folder_path: string }
   | { kind: "download"; args: Record<string, unknown> }
@@ -10771,6 +10806,8 @@ type JobSpec =
       update?: boolean;
       /** `--delete` (with `update`): move local extras aside. */
       delete?: boolean;
+      /** Only those files (`--ext`), and then never `delete`. */
+      ext?: string[];
     }
   | { kind: "download_label"; label: string; name: string; dest: string }
   /** A folder O2 won't move whole (more than 1.000 items), moved in parts
@@ -11253,7 +11290,12 @@ function jobFinished(event: JobFinished) {
   }
   if (spec.kind === "upload_path" && spec.sync) {
     // Its detail is a sync's outcome, said on its own.
-    toast(`«${spec.path.split(/[\\/]/).filter(Boolean).pop()}»: ${event.message}`, event.ok ? "success" : "error", 10000);
+    const only = onlyTypes(jobTypes(spec));
+    toast(
+      `«${spec.path.split(/[\\/]/).filter(Boolean).pop()}»${only ? ` (${only.toLowerCase()})` : ""}: ${event.message}`,
+      event.ok ? "success" : "error",
+      10000,
+    );
     refreshUploadFolder(event.id, spec);
     reportTallies(event.id);
     return;
@@ -12562,14 +12604,81 @@ interface SyncPlan {
   duplicates: number;
   /** Why `--delete` can't be used here, if it can't (the CLI's words). */
   delete_refused: string | null;
+  /** With types chosen: the folder has no file of any of them. */
+  no_matches: boolean;
   warnings: string[];
+}
+
+/** «Qué archivos» of a dialog (`prefix`: "sync" or "download"): the list,
+ * «Otras extensiones…»'s field and what each choice takes. */
+function typesChoice(prefix: "sync" | "download"): TypeChoice {
+  return ($(`#${prefix}-types`) as HTMLSelectElement).value as TypeChoice;
+}
+
+function renderTypePicker(prefix: "sync" | "download") {
+  const choice = typesChoice(prefix);
+  $(`#${prefix}-ext-row`).classList.toggle("hidden", choice !== "custom");
+  $(`#${prefix}-types-hint`).textContent =
+    choice === "all" ? "" : `${typesHint(choice)} ${typesNote(prefix)}`;
+  clearTypesError(prefix);
+}
+
+function clearTypesError(prefix: "sync" | "download") {
+  $(`#${prefix}-ext`).removeAttribute("aria-invalid");
+  $(`#${prefix}-error`).textContent = "";
+}
+
+function resetTypePicker(prefix: "sync" | "download") {
+  ($(`#${prefix}-types`) as HTMLSelectElement).value = "all";
+  ($(`#${prefix}-ext`) as HTMLInputElement).value = "";
+  renderTypePicker(prefix);
+}
+
+/** The extensions chosen (none: every file), or null with the error said
+ * in the dialog and the focus in its field. */
+function readTypes(prefix: "sync" | "download"): string[] | null {
+  const field = $(`#${prefix}-ext`) as HTMLInputElement;
+  const chosen = chosenTypes(typesChoice(prefix), field.value);
+  if ("ext" in chosen) return chosen.ext;
+  field.setAttribute("aria-invalid", "true");
+  $(`#${prefix}-error`).textContent = chosen.error;
+  field.focus();
+  return null;
+}
+
+/** Answers `#sync-modal`, while it is open. */
+let syncAnswer: ((ext: string[] | null) => void) | null = null;
+
+/** Which files «Sincronizar carpeta…» takes, into `target`; null if the
+ * dialog is closed. */
+function askSyncTypes(target: string): Promise<string[] | null> {
+  finishSyncTypes(null);
+  resetTypePicker("sync");
+  $("#sync-what").textContent =
+    `Sube a ${target} lo nuevo y lo cambiado de una carpeta del disco. Antes de hacer nada se compara y verás qué va a pasar.`;
+  $("#sync-modal").classList.remove("hidden");
+  return new Promise((resolve) => (syncAnswer = resolve));
+}
+
+function finishSyncTypes(ext: string[] | null) {
+  const answer = syncAnswer;
+  syncAnswer = null;
+  $("#sync-modal").classList.add("hidden");
+  answer?.(ext);
+}
+
+function submitSyncTypes(event: SubmitEvent) {
+  event.preventDefault();
+  const ext = readTypes("sync");
+  if (ext) finishSyncTypes(ext);
 }
 
 /** «Sincronizar carpeta…»: a local folder into the folder shown, as the
  * CLI's `upload-dir --update` does it (the user's choice, 2026-12-03): new
  * and changed files go up, the old copies to O2's trash; and, if the user
  * says so after seeing the list, what the disk no longer has goes to the
- * trash too (`--delete`, at most what was shown). A dry run first. */
+ * trash too (`--delete`, at most what was shown). A dry run first. With
+ * only some types of file chosen (`--ext`) nothing is removed. */
 async function chooseSyncFolder() {
   if (!state.session?.logged_in) {
     showLoginModal();
@@ -12583,6 +12692,8 @@ async function chooseSyncFolder() {
   // root, where its uploads go.
   const here = currentCrumb();
   const crumb = here.virtual ? ROOT : here;
+  const ext = await askSyncTypes(crumb.path === "/" ? serviceName() : crumb.path);
+  if (!ext) return;
   const selected = await open({ directory: true, multiple: false, title: "Elige la carpeta que sincronizar" });
   if (!selected || Array.isArray(selected)) return;
   const repaired = await offerLocalRepairs([selected]);
@@ -12594,26 +12705,33 @@ async function chooseSyncFolder() {
   const checkId = queueOperation("cli", `Sincronizar ${name}`, `Comparando con ${serviceShort()} (ensayo: no cambia nada)…`, true);
   let plan: SyncPlan;
   try {
-    plan = await invoke<SyncPlan>("sync_plan", { path, folderId: crumb.id, delete: true });
+    plan = await invoke<SyncPlan>("sync_plan", { path, folderId: crumb.id, delete: !ext.length, ext });
     finishOperation(checkId, "Comparada");
   } catch (error) {
     finishOperation(checkId, String(error), true);
     reportError(error);
     return;
   }
+  if (plan.no_matches) {
+    toast(syncNoMatches(name, ext), "info", 8000);
+    return;
+  }
   const deletions = plan.delete_items;
   const toSend = plan.upload + plan.update + plan.resume;
   if (plan.delete_refused && !toSend) {
-    toast(`«${name}» ya está al día en ${target}.`, "success");
+    toast(syncUpToDate(name, target, ext), "success");
     return;
   }
   if (!toSend && !deletions) {
-    toast(`«${name}» ya está al día en ${target}.`, "success");
+    toast(syncUpToDate(name, target, ext), "success", ext.length ? 8000 : undefined);
     return;
   }
   const lines = [
     `Sincronizar «${name}» con ${target}:`,
     "",
+    ...(ext.length
+      ? [`${onlyTypes(ext)}: lo demás no se sube, y en ${serviceShort()} no se quita nada.`, ""]
+      : []),
     `• ${plural(plan.upload, "archivo nuevo", "archivos nuevos")} que subir${plan.new_folders ? ` (${plural(plan.new_folders, "carpeta nueva", "carpetas nuevas")})` : ""}.`,
   ];
   if (plan.update) {
@@ -12670,14 +12788,23 @@ async function chooseSyncFolder() {
           path,
           folder_id: crumb.id,
           folder_path: crumb.path,
-          sync: { delete: withDelete, delete_max: withDelete ? deletions : null },
+          sync: {
+            delete: withDelete,
+            delete_max: withDelete ? deletions : null,
+            ...(ext.length ? { ext } : {}),
+          },
         },
         name,
       },
     ],
     crumbKey(crumb),
   );
-  toast(`«${name}» se sincronizará con ${where}.`, "info");
+  toast(
+    ext.length
+      ? `«${name}» se sincronizará con ${where}: solo ${typesName(ext)}.`
+      : `«${name}» se sincronizará con ${where}.`,
+    "info",
+  );
 }
 
 /** Choose local folders and send each as .zip (several, if large) to the folder shown. */
@@ -13755,17 +13882,27 @@ type DownloadRequest =
   | { kind: "folders"; folders: RemoteFolder[]; files: LogicalFile[] }
   | { kind: "label"; label: string; name: string };
 
+/** How to download folders: what `#download-modal` says. */
+interface DownloadChoice {
+  update: boolean;
+  delete: boolean;
+  /** Only those files (`--ext`); none, everything. */
+  ext: string[];
+}
+
 let downloading:
   | {
       request: DownloadRequest;
       destination: string | null;
       plan: DownloadPlan | null;
+      /** What the plan was made with, and so what is downloaded. */
+      choice: DownloadChoice | null;
       busy: boolean;
     }
   | null = null;
 
 function openDownloadModal(request: DownloadRequest) {
-  downloading = { request, destination: null, plan: null, busy: false };
+  downloading = { request, destination: null, plan: null, choice: null, busy: false };
   const folders = request.kind === "folders";
   $("#download-title").textContent = folders
     ? request.folders.length === 1 && !request.files.length
@@ -13781,12 +13918,17 @@ function openDownloadModal(request: DownloadRequest) {
           }, cada uno como carpeta de su nombre.`
       : `Se descargarán todas las fotos y vídeos de «${request.name}» en una carpeta con su nombre.`;
   $("#download-what").textContent = what;
+  $("#download-what").dataset.all = what;
+  // A label is downloaded whole.
+  $("#download-types-box").classList.toggle("hidden", !folders);
+  resetTypePicker("download");
   $("#download-modes").classList.toggle("hidden", !folders);
   ($("#download-preview") as HTMLInputElement).checked = true;
   for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="download-mode"]')) {
     radio.checked = radio.value === "missing";
     radio.disabled = false;
   }
+  renderDownloadTypes();
   $("#download-plan").replaceChildren();
   $("#download-plan").classList.add("hidden");
   $("#download-error").textContent = "";
@@ -13803,18 +13945,55 @@ function hideDownloadModal() {
 }
 
 /** The chosen option for what to do with local files: missing (default),
- * update (`--update`) or mirror (`--update --delete`). */
-function chosenDownloadOptions(): { update: boolean; delete: boolean } {
+ * update (`--update`) or mirror (`--update --delete`), and of which files.
+ * Null, with the error said, if the extensions written aren't such. */
+function chosenDownloadOptions(): DownloadChoice | null {
+  const ext = readTypes("download");
+  if (!ext) return null;
   const mode = document.querySelector<HTMLInputElement>('input[name="download-mode"]:checked')?.value ?? "missing";
-  return { update: mode !== "missing", delete: mode === "mirror" };
+  return { update: mode !== "missing", delete: mode === "mirror", ext };
+}
+
+/** What follows from the types chosen: what the dialog says it downloads,
+ * and no mirror, which would remove from the disk. */
+function renderDownloadTypes() {
+  const request = downloading?.request;
+  if (!request) return;
+  renderTypePicker("download");
+  const choice = request.kind === "folders" ? typesChoice("download") : "all";
+  const only = choice !== "all";
+  const mirror = document.querySelector<HTMLInputElement>('input[name="download-mode"][value="mirror"]')!;
+  if (only && mirror.checked) {
+    document.querySelector<HTMLInputElement>('input[name="download-mode"][value="missing"]')!.checked = true;
+  }
+  mirror.disabled = only;
+  $("#download-mirror-why").classList.toggle("hidden", !only);
+  const what = $("#download-what");
+  if (request.kind !== "folders" || !only) {
+    what.textContent = what.dataset.all ?? "";
+    return;
+  }
+  const folder =
+    request.folders.length === 1
+      ? `De «${request.folders[0].name}» se descargará solo lo elegido abajo, en una carpeta de su nombre.`
+      : `De las ${request.folders.length} carpetas se descargará solo lo elegido abajo, cada una en una carpeta de su nombre.`;
+  what.textContent = request.files.length
+    ? `${folder} ${
+        request.files.length === 1
+          ? "El archivo que has seleccionado se descarga sea del tipo que sea."
+          : `Los ${request.files.length} archivos que has seleccionado se descargan sean del tipo que sean.`
+      }`
+    : folder;
 }
 
 /** Forget a preview when the strategy changes: the next try asks for a
  * folder and plans afresh. */
 function resetDownloadPlan() {
   if (!downloading) return;
-  downloading.plan = null;
-  downloading.destination = null;
+  // Another object, so a preview still on its way for what was chosen
+  // before is dropped.
+  downloading = { ...downloading, plan: null, choice: null, destination: null, busy: false };
+  $("#download-submit").removeAttribute("aria-busy");
   const plan = $("#download-plan");
   plan.replaceChildren();
   plan.classList.add("hidden");
@@ -13836,7 +14015,7 @@ function chooseDownloadFolder(request: DownloadRequest): Promise<string | null> 
   }).then((dir) => (typeof dir === "string" && dir ? dir : null));
 }
 
-async function addDownloadJobs(request: DownloadRequest, dest: string) {
+async function addDownloadJobs(request: DownloadRequest, dest: string, choice: DownloadChoice) {
   if (request.kind === "label") {
     await addJobs([
       {
@@ -13852,7 +14031,7 @@ async function addDownloadJobs(request: DownloadRequest, dest: string) {
     ]);
     return;
   }
-  const { update, delete: remove } = chosenDownloadOptions();
+  const { update, delete: remove, ext } = choice;
   await addJobs(
     request.folders.map((folder) => ({
       spec: {
@@ -13862,9 +14041,11 @@ async function addDownloadJobs(request: DownloadRequest, dest: string) {
         dest,
         update,
         delete: remove,
+        ...(ext.length ? { ext } : {}),
       },
       name: folder.name,
-      size: folder.size,
+      // With types, how much of it comes down isn't known.
+      size: ext.length ? 0 : folder.size,
     })),
   );
   if (request.files.length) await downloadFiles(request.files, dest);
@@ -13872,9 +14053,9 @@ async function addDownloadJobs(request: DownloadRequest, dest: string) {
 
 /** The preview is over and its «Descargar» pressed, or there was no preview:
  * queue the downloads for the chosen folder and close the dialog. */
-async function startDownload(request: DownloadRequest, dest: string) {
+async function startDownload(request: DownloadRequest, dest: string, choice: DownloadChoice) {
   hideDownloadModal();
-  await addDownloadJobs(request, dest);
+  await addDownloadJobs(request, dest, choice);
 }
 
 async function submitDownloadForm(event: SubmitEvent) {
@@ -13884,7 +14065,7 @@ async function submitDownloadForm(event: SubmitEvent) {
   const error = $("#download-error");
   const submit = $("#download-submit") as HTMLButtonElement;
 
-  if (flow.destination && flow.plan) {
+  if (flow.destination && flow.plan && flow.choice) {
     // The preview was shown: download what it said (or close if nothing).
     const empty =
       downloadPlanEmpty(flow.plan) &&
@@ -13893,15 +14074,18 @@ async function submitDownloadForm(event: SubmitEvent) {
       hideDownloadModal();
       return;
     }
-    await startDownload(flow.request, flow.destination);
+    await startDownload(flow.request, flow.destination, flow.choice);
     return;
   }
 
+  // Before the folder is asked for: what is written may not do.
+  const choice = chosenDownloadOptions();
+  if (!choice) return;
   const dest = await chooseDownloadFolder(flow.request);
   if (!dest || downloading !== flow) return;
   const preview = ($("#download-preview") as HTMLInputElement).checked;
   if (!preview) {
-    await startDownload(flow.request, dest);
+    await startDownload(flow.request, dest, choice);
     return;
   }
   flow.destination = dest;
@@ -13910,7 +14094,7 @@ async function submitDownloadForm(event: SubmitEvent) {
   submit.textContent = "Comprobando…";
   submit.setAttribute("aria-busy", "true");
   error.textContent = "";
-  const { update, delete: remove } = chosenDownloadOptions();
+  const { update, delete: remove, ext } = choice;
   try {
     let plan: DownloadPlan;
     if (flow.request.kind === "label") {
@@ -13931,6 +14115,7 @@ async function submitDownloadForm(event: SubmitEvent) {
             dest,
             update,
             delete: remove,
+            ext,
             service: currentService,
           }),
         ),
@@ -13939,9 +14124,10 @@ async function submitDownloadForm(event: SubmitEvent) {
     }
     if (downloading !== flow) return;
     flow.plan = plan;
+    flow.choice = choice;
     flow.busy = false;
     submit.removeAttribute("aria-busy");
-    renderDownloadPlan(plan, flow.request.kind === "folders" ? flow.request.files.length : 0);
+    renderDownloadPlan(plan, flow.request.kind === "folders" ? flow.request.files.length : 0, ext);
     const empty =
       downloadPlanEmpty(plan) &&
       !(flow.request.kind === "folders" && flow.request.files.length > 0);
@@ -13999,7 +14185,7 @@ function downloadPlanEmpty(plan: DownloadPlan): boolean {
   return plan.download + plan.update + plan.delete_files + plan.delete_folders === 0;
 }
 
-function renderDownloadPlan(plan: DownloadPlan, extraFiles = 0) {
+function renderDownloadPlan(plan: DownloadPlan, extraFiles = 0, ext: string[] = []) {
   const box = $("#download-plan");
   box.replaceChildren();
   box.classList.remove("hidden");
@@ -14069,7 +14255,7 @@ function renderDownloadPlan(plan: DownloadPlan, extraFiles = 0) {
     p(`Además se ${extraFiles === 1 ? "descargará 1 archivo seleccionado" : `descargarán ${extraFiles} archivos seleccionados`}.`);
   }
   if (downloadPlanEmpty(plan) && !plan.failed.length && extraFiles === 0) {
-    p("Todo está al día: no hay nada que descargar.");
+    p(nothingToDownload(plan.skipped > 0 || plan.files > 0, ext));
   }
 }
 
@@ -16822,6 +17008,7 @@ function closeDialogs() {
     hideMove();
     hideSearchFilters();
     hideDownloadModal();
+    finishSyncTypes(null);
     hidePersonPicker();
     hideShare();
     hidePhotos();
@@ -17508,10 +17695,20 @@ async function bootstrap() {
   // Changing how to download sends the preview back to choosing a folder.
   $("#download-form").addEventListener("change", (event) => {
     const target = event.target as HTMLElement;
-    if (target.id === "download-preview" || target.matches('input[name="download-mode"]')) {
+    if (target.id === "download-types") renderDownloadTypes();
+    if (target.id === "download-preview" || target.id === "download-types" || target.matches('input[name="download-mode"]')) {
       resetDownloadPlan();
     }
   });
+  // At each keystroke: a preview of other extensions is no longer it.
+  $("#download-ext").addEventListener("input", () => {
+    resetDownloadPlan();
+    clearTypesError("download");
+  });
+  $("#sync-form").addEventListener("submit", (event) => submitSyncTypes(event as SubmitEvent));
+  $("#sync-cancel").addEventListener("click", () => finishSyncTypes(null));
+  $("#sync-types").addEventListener("change", () => renderTypePicker("sync"));
+  $("#sync-ext").addEventListener("input", () => clearTypesError("sync"));
   $("#person-cancel").addEventListener("click", hidePersonPicker);
   $("#person-ok").addEventListener("click", () => void submitPersonPick());
   $("#person-filter").addEventListener("input", renderPersonOptions);

@@ -6,6 +6,7 @@ mod cli;
 mod cli_schema;
 mod commands;
 mod download_dir;
+mod file_types;
 mod home;
 mod keep_alive;
 mod library;

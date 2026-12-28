@@ -4392,6 +4392,119 @@ export const scenarios = [
       }
     },
   },
+  {
+    name: "sincronizar-tipos",
+    title: "«Sincronizar carpeta…» eligiendo los tipos: todos, fotos y vídeos, y otras extensiones con su error",
+    how: "«Viajes» → «Subir» → «Sincronizar carpeta…» → «Qué archivos» → «Elegir carpeta…» → «Sincronizar».",
+    caveat: "El selector de carpetas y el resumen con su confirmación son nativos: el arnés los anota.",
+    config: { openPath: "/Users/usuario/Pictures/Escapada", dialogAnswer: "Sincronizar" },
+    widths: [550],
+    dark: true,
+    async run(h) {
+      await h.ready();
+      const open = async () => {
+        await h.page.click("#upload-btn");
+        await h.page.waitForSelector("#menu:not(.hidden)");
+        await h.page.locator("#menu .menu-item", { hasText: "Sincronizar carpeta…" }).click();
+        await h.page.waitForSelector("#sync-modal:not(.hidden)");
+        await h.settle(150);
+      };
+      await open();
+      // Quien quiere todo: un Intro, sin tocar nada.
+      const focused = await h.page.evaluate(() => document.activeElement?.id);
+      if (focused !== "sync-submit") throw new Error(`El foco no está en «Elegir carpeta…»: ${focused}`);
+      await h.shot();
+      await h.axe("#sync-modal");
+      await h.page.selectOption("#sync-types", "media");
+      await h.shot("fotos");
+      await h.page.selectOption("#sync-types", "custom");
+      await h.page.fill("#sync-ext", "pdf, a/b");
+      await h.page.press("#sync-ext", "Enter");
+      const error = await h.page.locator("#sync-error").innerText();
+      if (!/«a\/b» no es una extensión/.test(error)) throw new Error(`Sin el error de la extensión: ${error}`);
+      await h.shot("error");
+      await h.axe("#sync-modal");
+      await h.page.keyboard.press("Escape");
+      await h.page.waitForSelector("#sync-modal.hidden", { state: "attached" });
+      await open();
+      await h.page.selectOption("#sync-types", "custom");
+      await h.page.fill("#sync-ext", "pdf, .EPUB");
+      await h.page.click("#sync-submit");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "queue_add"));
+      const { plan, job, summary } = await h.page.evaluate(() => ({
+        plan: window.__harness.calls.find((call) => call.cmd === "sync_plan").args,
+        job: window.__harness.calls.find((call) => call.cmd === "queue_add").args.jobs[0],
+        summary: window.__harness.dialogs.find((dialog) => dialog.message)?.message,
+      }));
+      const sync = job.spec.sync;
+      if (plan.delete || sync.delete || sync.ext.join() !== "pdf,epub" || plan.ext.join() !== "pdf,epub") {
+        throw new Error(`El trabajo no es lo ensayado: ${JSON.stringify({ plan, job })}`);
+      }
+      if (!/Solo archivos \.pdf, \.epub: lo demás no se sube/.test(summary)) throw new Error(`El resumen: ${summary}`);
+      // Actividad se abre sola con el primer trabajo; si no, se abre.
+      await h.settle(300);
+      if (!(await h.page.locator("#activity").isVisible())) await openActivity(h);
+      await h.settle(200);
+      const activity = await h.page.locator("#activity").innerText();
+      if (!/Solo archivos \.pdf, \.epub/.test(activity)) throw new Error(`Actividad no dice los tipos: ${activity}`);
+      await h.shot("actividad");
+    },
+  },
+  {
+    name: "descargar-tipos",
+    title: "Descargar una carpeta eligiendo los tipos: el espejo desactivado y la vista previa",
+    how: "«Viajes» → «Descargar» → «Qué archivos» → «Elegir carpeta…» → «Descargar».",
+    config: { openPath: "/Users/usuario/Downloads" },
+    widths: [550],
+    dark: true,
+    async run(h) {
+      await h.ready();
+      await h.row("Viajes").click();
+      await h.page.click("#selection-download");
+      await h.page.waitForSelector("#download-modal:not(.hidden)");
+      await h.settle(150);
+      await h.shot();
+      await h.page.check('input[name="download-mode"][value="mirror"]');
+      await h.page.selectOption("#download-types", "media");
+      const mirror = await h.page.evaluate(() => ({
+        disabled: document.querySelector('input[name="download-mode"][value="mirror"]').disabled,
+        mode: document.querySelector('input[name="download-mode"]:checked').value,
+      }));
+      if (!mirror.disabled || mirror.mode !== "missing") throw new Error(`El espejo: ${JSON.stringify(mirror)}`);
+      await h.shot("fotos");
+      await h.axe("#download-modal");
+      await h.page.selectOption("#download-types", "custom");
+      await h.page.fill("#download-ext", "*");
+      await h.page.click("#download-submit");
+      const error = await h.page.locator("#download-error").innerText();
+      if (!/no es una extensión/.test(error)) throw new Error(`Sin el error de la extensión: ${error}`);
+      await h.page.locator("#download-error").scrollIntoViewIfNeeded();
+      await h.shot("error");
+      await h.axe("#download-modal");
+      await h.page.selectOption("#download-types", "custom");
+      await h.page.fill("#download-ext", "pdf, epub");
+      await h.page.click("#download-submit");
+      await h.page.waitForSelector("#download-plan:not(.hidden)");
+      await h.settle(200);
+      await h.shot("vista-previa");
+      await h.page.click("#download-submit");
+      await h.page.waitForFunction(() => window.__harness.calls.some((call) => call.cmd === "queue_add"));
+      const { plan, job } = await h.page.evaluate(() => ({
+        plan: window.__harness.calls.find((call) => call.cmd === "download_plan").args,
+        job: window.__harness.calls.find((call) => call.cmd === "queue_add").args.jobs[0],
+      }));
+      if (plan.delete || job.spec.delete || job.spec.ext.join() !== "pdf,epub" || plan.ext.join() !== "pdf,epub") {
+        throw new Error(`El trabajo no es lo ensayado: ${JSON.stringify({ plan, job })}`);
+      }
+      // Actividad se abre sola con el primer trabajo; si no, se abre.
+      await h.settle(300);
+      if (!(await h.page.locator("#activity").isVisible())) await openActivity(h);
+      await h.settle(200);
+      const activity = await h.page.locator("#activity").innerText();
+      if (!/Solo archivos \.pdf, \.epub/.test(activity)) throw new Error(`Actividad no dice los tipos: ${activity}`);
+      await h.shot("actividad");
+    },
+  },
 ];
 
 /** What the app asked of `cmd` (people.rs's commands), in order. */

@@ -6610,6 +6610,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 dest,
                 update,
                 delete,
+                ext,
             } => {
                 ensure_session(app, &cli_path).await?;
                 let result = crate::download_dir::download_folder(
@@ -6619,9 +6620,10 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                     name,
                     Path::new(dest),
                     &job.id,
-                    crate::download_dir::DownloadOptions {
+                    &crate::download_dir::DownloadOptions {
                         update: *update,
                         delete: *delete,
+                        ext: ext.clone(),
                     },
                 )
                 .await?;
@@ -9225,10 +9227,12 @@ pub async fn sync_plan(
     path: String,
     folder_id: Option<u64>,
     delete: bool,
+    ext: Option<Vec<String>>,
 ) -> Result<crate::sync_dir::SyncPlan, String> {
     let cli_path = state.cli.path_or_err()?;
     ensure_session(&app, &cli_path).await?;
-    crate::sync_dir::plan(&app, &cli_path, Path::new(&path), folder_id, delete).await
+    let ext = ext.unwrap_or_default();
+    crate::sync_dir::plan(&app, &cli_path, Path::new(&path), folder_id, delete, &ext).await
 }
 
 /// What downloading a folder or a label into `dest` would do, without
@@ -9244,6 +9248,7 @@ pub async fn download_plan(
     dest: String,
     update: Option<bool>,
     delete: Option<bool>,
+    ext: Option<Vec<String>>,
     service: Service,
 ) -> Result<crate::download_dir::DownloadPlan, String> {
     let cli_path = state.cli.path_or_err()?;
@@ -9251,6 +9256,7 @@ pub async fn download_plan(
     let options = crate::download_dir::DownloadOptions {
         update: update.unwrap_or(false),
         delete: delete.unwrap_or(false),
+        ext: ext.unwrap_or_default(),
     };
     for_window_service(&state, service, async {
         ensure_session(&app, &cli_path).await?;
@@ -9261,7 +9267,7 @@ pub async fn download_plan(
                     &cli_path,
                     &crate::target::folder(id),
                     &dest,
-                    options,
+                    &options,
                 )
                 .await
             }
