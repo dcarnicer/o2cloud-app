@@ -102,7 +102,7 @@ export function typesNote(direction: "sync" | "download"): string {
   const folders = "Las carpetas sin archivos de esos tipos no se crean";
   return direction === "sync"
     ? `${name} ${folders}, y no se quita nada.`
-    : `${name} ${folders}, y no se quita nada del disco. Las partes .o2part, y las .001 que no formen un archivo entero, no se descargan.`;
+    : `${name} ${folders}, y no se quita nada del disco. Lo que subió en partes una versión antigua de Cúmulo no se descarga así: para eso, «Todos los archivos».`;
 }
 
 /** A sync with nothing to send: of the whole folder, or only of its types. */

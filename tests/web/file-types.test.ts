@@ -98,5 +98,5 @@ test("nothing to do with types chosen does not speak for the whole folder", () =
 
 test("the note says what the CLI does with the types", () => {
   assert.match(typesNote("sync"), /\.zip.*no se quita nada\./);
-  assert.match(typesNote("download"), /no se quita nada del disco.*\.o2part.*no se descargan\./);
+  assert.match(typesNote("download"), /no se quita nada del disco\. Lo que subió en partes una versión antigua.*«Todos los archivos»\./);
 });

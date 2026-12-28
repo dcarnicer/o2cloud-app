@@ -2945,7 +2945,7 @@ export const scenarios = [
       await first.click();
       await h.listed();
       await h.settle(300);
-      const chosen = await h.page.locator('.photo-grid__cell[aria-selected="true"]').getAttribute("aria-label");
+      const chosen = await h.page.locator('.photo-grid__cell[aria-selected="true"] > .sr-only').textContent();
       if (!chosen?.startsWith(`${name},`)) throw new Error(`Desde Inicio, Cámara debía elegir «${name}»: ${chosen}`);
       await h.shot("camara");
     },
@@ -3936,7 +3936,7 @@ export const scenarios = [
       const badges = await h.page.evaluate(() =>
         [...document.querySelectorAll(".photo-cell.is-video")].slice(0, 3).map((cell) => ({
           text: cell.querySelector(".photo-cell__badge")?.textContent ?? "",
-          label: cell.getAttribute("aria-label"),
+          label: cell.querySelector(":scope > .sr-only")?.textContent ?? "",
         })),
       );
       if (badges.length < 3) throw new Error(`Se esperaban los tres vídeos más nuevos a la vista: ${JSON.stringify(badges)}`);
@@ -3948,7 +3948,7 @@ export const scenarios = [
         if (spoken !== (badge.text === "0:01") || badge.label.includes("de 0:00")) throw new Error(`Lo que dice el lector de pantalla no sigue a la miniatura: ${JSON.stringify(badge)}`);
       }
       await h.shot();
-      await h.page.locator('.photo-cell.is-video[aria-label*=" de 0:01,"]').first().click();
+      await h.page.locator(".photo-cell.is-video", { has: h.page.locator(".sr-only", { hasText: " de 0:01," }) }).first().click();
       await h.page.keyboard.press(" ");
       await h.page.waitForSelector("#viewer:not(.hidden)");
       await h.page.waitForFunction(() => document.querySelector("#viewer-note").textContent.includes("Pulsa Espacio"));
