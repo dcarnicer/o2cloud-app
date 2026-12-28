@@ -65,6 +65,7 @@ import { cleanupNotices, type Cleanup } from "./cleanup";
 import { cliReleaseText, installable } from "./cli-release";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import { conflictQuestion, groupConflicts, type UploadConflict } from "./upload-conflicts";
 import { formatClipTime, playedLength } from "./clip-time";
 import { VideoLengths, type VideoLength } from "./video-lengths";
 import { PDF_WAIT_MS, PdfsRead, pdfNote, pdfPlan, pdfSupported } from "./viewer-pdf";
@@ -510,17 +511,6 @@ interface UploadSummary {
   /** Files O2 already has with the same name and another size. */
   conflicts?: UploadConflict[];
   library_warning?: string | null;
-}
-
-/** A file the CLI didn't upload because O2 has one of another size (exit 5). */
-interface UploadConflict {
-  local: string;
-  /** A folder that went as a .zip: uploading it again zips it again. */
-  zip?: boolean;
-  name: string;
-  size: number;
-  modified?: string | null;
-  cloud: { size: number; modified?: string | null };
 }
 
 interface LibraryStats {
@@ -9282,7 +9272,8 @@ function laneTotals(view: ActivityView) {
     const own = lane(item);
     if (!own || item.bytes_total <= 0) continue;
     own.left += item.bytes_total - (sending(item) ? Math.min(item.bytes_done, item.bytes_total) : 0);
-    const rate = transferRates.get(item.id)?.rate ?? 0;
+    // A zip being made or a hash worked out has its speed, but not the line's.
+    const rate = sending(item) ? (transferRates.get(item.id)?.rate ?? 0) : 0;
     if (rate > 0 && item.bytes_done < item.bytes_total) own.rate += rate;
   }
   // The longest lane, if each one with something left has a speed.
@@ -10763,7 +10754,7 @@ type JobSpec =
       folder_path: string;
       on_conflict?: "overwrite" | null;
       known_sha256?: string | null;
-      /** A folder sent as one .zip (`o2cloud upload-zip`). */
+      /** A folder sent as a .zip (several, if large), made by the app. */
       zip?: boolean;
       /** «Sincronizar carpeta»: the CLI's `upload-dir --update`, and
        * `--delete` (up to `delete_max` items) if so. */
@@ -12689,7 +12680,7 @@ async function chooseSyncFolder() {
   toast(`«${name}» se sincronizará con ${where}.`, "info");
 }
 
-/** Choose local folders and send each as one .zip to the folder shown. */
+/** Choose local folders and send each as .zip (several, if large) to the folder shown. */
 async function chooseZipFolders() {
   const selected = await open({
     multiple: true,
@@ -12700,9 +12691,10 @@ async function chooseZipFolders() {
   await uploadZips(Array.isArray(selected) ? selected : [selected]);
 }
 
-/** Add these local folders to the upload queue, each to go as one .zip
- * into `target` or the folder shown. A .zip takes no folders from O2's
- * limit of about 10,000; the CLI makes it on the Mac's disk first. */
+/** Add these local folders to the upload queue, each to go as a .zip (or
+ * several, of under 4 GB) into `target` or the folder shown. A .zip takes no
+ * folders from O2's limit of about 10,000; the app makes it on this disk
+ * first. */
 async function uploadZips(paths: string[], onConflict?: "overwrite", target?: Crumb) {
   if (!paths.length) return;
   if (!state.session?.logged_in) {
@@ -13178,14 +13170,12 @@ let uploadConflictResolve: ((overwrite: string[]) => void) | null = null;
 function askUploadConflicts(conflicts: UploadConflict[], destination: string): Promise<string[]> {
   if (uploadConflictResolve) uploadConflictResolve([]);
   const where = destination === "/" ? `la raíz de ${serviceName()}` : destination;
-  $("#upload-conflict-text").textContent =
-    conflicts.length === 1
-      ? `«${conflicts[0].name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de ${serviceShort()} irá a la papelera).`
-      : `${conflicts.length.toLocaleString("es-ES")} archivos ya están en ${where} con otro tamaño. Ignóralos, sobrescríbelos todos (las versiones de ${serviceShort()} irán a la papelera) o marca solo los que quieras sobrescribir.`;
-  $("#upload-conflict-overwrite").textContent = conflicts.length === 1 ? "Sobrescribir" : "Sobrescribir todos";
+  const groups = groupConflicts(conflicts);
+  $("#upload-conflict-text").textContent = conflictQuestion(groups, where, serviceShort());
+  $("#upload-conflict-overwrite").textContent = groups.length === 1 ? "Sobrescribir" : "Sobrescribir todos";
   const list = $("#upload-conflict-list");
   list.replaceChildren();
-  for (const conflict of conflicts) {
+  for (const conflict of groups) {
     const row = document.createElement("label");
     row.className = "conflict-item";
     const check = document.createElement("input");

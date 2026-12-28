@@ -220,8 +220,8 @@ pub enum JobSpec {
         /// The file's SHA-256, if the duplicate check worked it out.
         #[serde(default)]
         known_sha256: Option<String>,
-        /// A folder sent as one `.zip` (`o2cloud upload-zip`), which takes
-        /// no folders from O2's limit.
+        /// A folder sent as a `.zip` the app makes (several, if large),
+        /// which takes no folders from O2's limit.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         zip: bool,
         /// «Sincronizar carpeta»: the CLI's `upload-dir --update`, with

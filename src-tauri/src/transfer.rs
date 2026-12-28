@@ -25,7 +25,7 @@ pub(crate) const CLI_PART_SIZE: u64 = 4000 * 1024 * 1024;
 /// The largest file the CLI sends whole: O2's own limit, 4 GiB to the byte
 /// (its `MAX_WHOLE_SIZE`, since 2.7.1). Up to 2.7.0 it split them from
 /// `CLI_PART_SIZE` on (see `goes_in_parts`).
-const CLI_MAX_WHOLE_SIZE: u64 = 4096 * 1024 * 1024;
+pub(crate) const CLI_MAX_WHOLE_SIZE: u64 = 4096 * 1024 * 1024;
 
 /// How much smaller than `CLI_PART_SIZE` the CLI's full parts may be: it
 /// takes some bytes off when the file is an exact multiple of it (its
@@ -576,7 +576,8 @@ async fn upload_attempt(
 /// CLI's zip, and the session had ended when its upload began).
 pub(crate) const SESSION_KEEPALIVE: Duration = Duration::from_secs(5 * 60);
 
-/// The name of the `.zip` made of `dir`: the folder's name.
+/// The name of the `.zip` made of `dir`: the folder's name (of each, when it
+/// goes in several: `zipper::volumes`).
 pub fn zip_name(dir: &Path) -> String {
     let name = dir
         .file_name()

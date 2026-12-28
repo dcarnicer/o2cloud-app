@@ -277,16 +277,22 @@ and folders onto the window.
   row: the same check and question, then it goes again (with its new name if it
   had to change). Nothing on the disk changes without the user saying so. On a
   real backup of 12,536 media files it found 13 wrong extensions.
-- **Folders as a .zip:** «Subir › Carpeta como .zip…» sends a folder as one
-  `.zip`, which uses no folders from O2's limit of about 10,000. The app makes
+- **Folders as a .zip:** «Subir › Carpeta como .zip…» sends a folder as a
+  `.zip`, which uses no folders from O2's limit of about 10,000. A large one,
+  whose zip could pass 4 GiB, goes in several (`Fotos.001.zip`,
+  `Fotos.002.zip`…): each opens by itself, and is made, uploaded and deleted
+  before the next, so the computer needs room for one, not for the whole
+  folder. Actividad says how many are up and lists the one on its way. If one
+  fails, «Reintentar» goes on from it. To restore the folder, unzip them all into
+  the same place ([how it works](how-it-works.md#folders-as-zip)). The app makes
   the zip itself in its cache on the computer (checking first there is room),
   with progress: photos, videos, music and archives are stored as they are and
   the rest deflated at a fast level, so it goes at disk speed rather than the
   35 MB/s of the CLI's `upload-zip`; empty folders and hidden files are kept,
   links left out. It keeps the zip until it's in O2 and uploads it as any file:
-  one over 4 GB goes in parts, and O2's 504s at the end of a big part (frequent
-  on 2026-12-01; O2 lists the part minutes later) are retried, resuming from
-  the parts O2 has. The zip comes out the same if made again (entries in order
+  one with a file over 4 GB goes in parts, and O2's 504s at the end of a big part
+  (frequent on 2026-12-01; O2 lists the part minutes later) are retried, resuming
+  from the parts O2 has. The zip comes out the same if made again (entries in order
   with their files' dates, and the zip dated as the newest file), so the CLI
   takes it for the same file and resumes even then. A zip kept from an earlier
   try (a failed job retried) is sent only if the folder hasn't changed since

@@ -3811,7 +3811,7 @@ pub async fn create_folder(
     Ok(CreatedFolder { folder, created })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 pub struct UploadSummary {
     pub uploaded: u64,
     /// Already in O2 with the same name and size, so not uploaded again.
@@ -4469,15 +4469,7 @@ async fn upload_paths(
     };
     let cli_path = state.cli.path_or_err()?;
     ensure_session(app, &cli_path).await?;
-    let mut summary = UploadSummary {
-        uploaded: 0,
-        skipped: 0,
-        left_out: 0,
-        links: 0,
-        failed: Vec::new(),
-        conflicts: Vec::new(),
-        library_warning: None,
-    };
+    let mut summary = UploadSummary::default();
     let mut sent = SentFiles::new(app, &cli_path, job_service(state));
     let skip_known = skip_known.unwrap_or(false);
     let skip_empty = state.settings.read().unwrap().skip_empty_folders;
@@ -5954,11 +5946,262 @@ impl Drop for ZipRun {
     }
 }
 
+/// What `send_zips` needs of the app: what the cloud has, and making and
+/// uploading each zip, with its row.
+trait ZipRoute {
+    /// Whether the folder of the cloud has the file `name` of `size` bytes.
+    async fn has(&mut self, name: &str, size: u64) -> bool;
+    /// The zip `index` (from 0) is next: those before it are up, or asked
+    /// about.
+    fn at(&self, index: usize);
+    /// Make the zip of `volume` at `zip`.
+    async fn make(&mut self, index: usize, volume: zipper::Volume, zip: &Path)
+    -> Result<(), String>;
+    /// Upload it. An error is the session's; the summary says the file's.
+    async fn upload(&mut self, index: usize, zip: &Path) -> Result<UploadSummary, String>;
+}
+
+/// What `send_zips` did.
+#[derive(Default)]
+struct ZipsSent {
+    summary: UploadSummary,
+    /// Why a zip couldn't be made: the folder can't be read, no room.
+    unmade: Option<String>,
+}
+
+/// Upload the zips of a folder to `folder_id`, each made in `work` and
+/// deleted once up, before the next. It stops at the first that fails, which
+/// is kept: the next run goes on from it, without those already up
+/// (`SentVolumes`), unless their files changed or the cloud no longer has
+/// them. One the cloud has in another version is asked about at the end, as
+/// a folder's files are, and the rest go on.
+async fn send_zips(
+    work: &Path,
+    volumes: Vec<zipper::Volume>,
+    folder_id: Option<u64>,
+    route: &mut impl ZipRoute,
+) -> Result<ZipsSent, String> {
+    let mut done = ZipsSent::default();
+    let mut up = zipper::SentVolumes::read(work);
+    for (index, volume) in volumes.into_iter().enumerate() {
+        route.at(index);
+        let zip = work.join(&volume.name);
+        if let Some(size) = up.size_of(&volume, folder_id)
+            && route.has(&volume.name, size).await
+        {
+            done.summary.skipped += 1;
+            continue;
+        }
+        let (name, made_of) = (volume.name.clone(), volume.plan.fingerprint());
+        // A zip kept from an earlier try (the job failed and is retried, or
+        // asks to overwrite) is sent as it is only while it is still the
+        // folder's: the folder may have changed since, days ago by now.
+        let kept = zip.clone();
+        let (volume, reuse) = tokio::task::spawn_blocking(move || {
+            let reuse = zipper::made_from(&volume.plan, &kept);
+            (volume, reuse)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if !reuse {
+            zipper::clear(work);
+            if let Err(err) = route.make(index, volume, &zip).await {
+                done.unmade = Some(err);
+                break;
+            }
+        }
+        let size = std::fs::metadata(&zip).map_or(0, |meta| meta.len());
+        let sent = route.upload(index, &zip).await?;
+        let (failed, asked) = (!sent.failed.is_empty(), !sent.conflicts.is_empty());
+        done.summary.uploaded += sent.uploaded;
+        done.summary.skipped += sent.skipped;
+        done.summary.conflicts.extend(sent.conflicts);
+        // By the zip's name: where it is made says nothing to the user.
+        let place = zip.to_string_lossy();
+        done.summary.failed.extend(sent.failed.iter().map(|failed| {
+            match failed.strip_prefix(place.as_ref()) {
+                Some(why) => format!("{name}{why}"),
+                None => failed.clone(),
+            }
+        }));
+        if failed {
+            break;
+        }
+        if !asked {
+            // Not written down, it would be made again to find it there.
+            let _ = up.add(work, name, made_of, folder_id, size);
+            let _ = std::fs::remove_file(&zip);
+        }
+    }
+    Ok(done)
+}
+
+/// The app's side of `send_zips`, for a job of the queue.
+struct ZipJob<'a> {
+    app: &'a AppHandle,
+    state: &'a AppState,
+    cli_path: &'a Path,
+    job: &'a crate::queue::Job,
+    /// The zips' names, in order.
+    names: Vec<String>,
+    target: UploadTarget,
+    on_conflict: Option<String>,
+    partial: PartialTracker<'a>,
+}
+
+impl ZipJob<'_> {
+    /// Its row: the job's, or with several zips one under it, as a folder's
+    /// files have.
+    fn row(&self, index: usize) -> String {
+        if self.names.len() > 1 {
+            format!("{}/{}", self.job.id, index + 1)
+        } else {
+            self.job.id.clone()
+        }
+    }
+}
+
+impl ZipRoute for ZipJob<'_> {
+    async fn has(&mut self, name: &str, size: u64) -> bool {
+        let files = self.target.existing(self.app, self.cli_path).await;
+        transfer::already_uploaded(files, name, size) || self.target.has_logical(name, size)
+    }
+
+    fn at(&self, index: usize) {
+        let count = self.names.len();
+        if count > 1 {
+            transfer::emit(
+                self.app,
+                TransferProgress {
+                    id: self.job.id.clone(),
+                    kind: "upload".into(),
+                    name: self.job.name.clone(),
+                    phase: "upload".into(),
+                    current: index as u64,
+                    total: count as u64,
+                    bytes_done: 0,
+                    bytes_total: 0,
+                    message: format!("{index} de {count} archivos"),
+                },
+            );
+        }
+    }
+
+    async fn make(
+        &mut self,
+        index: usize,
+        volume: zipper::Volume,
+        zip: &Path,
+    ) -> Result<(), String> {
+        let (id, name, total) = (self.row(index), volume.name, volume.plan.total);
+        let made = async {
+            // The zip is made on this disk, about as big as its files.
+            const MARGIN: u64 = 512 * 1024 * 1024;
+            if let Some(free) = zip.parent().and_then(zipper::free_space)
+                && free < total + MARGIN
+            {
+                return Err(format!(
+                    "No hay sitio para preparar {name}: hacen falta unos {} libres en el disco \
+                     de este equipo y hay {}.",
+                    human_bytes(total + MARGIN),
+                    human_bytes(free)
+                ));
+            }
+            let run = ZipRun {
+                cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                keepalive: Some({
+                    let (app, cli_path) = (self.app.clone(), self.cli_path.to_path_buf());
+                    tauri::async_runtime::spawn(async move {
+                        loop {
+                            tokio::time::sleep(transfer::SESSION_KEEPALIVE).await;
+                            let args = ["quota".to_string(), "--json".to_string()];
+                            let _ = cli::run(&app, &cli_path, &args).await;
+                        }
+                    })
+                }),
+            };
+            let row = {
+                let (app, id, name) = (self.app.clone(), id.clone(), name.clone());
+                move |done: u64, message: &str| {
+                    transfer::emit(
+                        &app,
+                        TransferProgress {
+                            id: id.clone(),
+                            kind: "upload".into(),
+                            name: name.clone(),
+                            // Not «upload»: nothing is on its way yet.
+                            phase: "zip".into(),
+                            current: 0,
+                            total: 1,
+                            bytes_done: done,
+                            bytes_total: total,
+                            message: message.into(),
+                        },
+                    )
+                }
+            };
+            row(0, "Comprimiendo");
+            let partial = zip.with_file_name(format!("{name}.partial"));
+            let (out, cancel) = (partial.clone(), run.cancel.clone());
+            let made = tokio::task::spawn_blocking(move || {
+                let mut last = std::time::Instant::now();
+                let made = zipper::build(
+                    &volume.plan,
+                    &out,
+                    |done| {
+                        if last.elapsed() >= zipper::PROGRESS_EVERY {
+                            last = std::time::Instant::now();
+                            row(done, "Comprimiendo");
+                        }
+                    },
+                    &cancel,
+                );
+                if made.is_ok() {
+                    row(total, "Comprimido");
+                }
+                made
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            drop(run);
+            if made.is_err() {
+                let _ = std::fs::remove_file(&partial);
+                return made;
+            }
+            std::fs::rename(&partial, zip).map_err(|e| e.to_string())
+        }
+        .await;
+        // With one zip the row is the job's, and says so by itself.
+        if let Err(err) = &made
+            && self.names.len() > 1
+        {
+            transfer::emit_failed(self.app, &id, "upload", &name, err);
+        }
+        made
+    }
+
+    async fn upload(&mut self, index: usize, zip: &Path) -> Result<UploadSummary, String> {
+        let id = self.row(index);
+        upload_paths(
+            self.app,
+            self.state,
+            vec![zip.to_string_lossy().to_string()],
+            self.target.id,
+            self.target.path.clone(),
+            vec![id],
+            Some(vec![None]),
+            Some(false),
+            self.on_conflict.clone(),
+            &mut self.partial,
+        )
+        .await
+    }
+}
+
 /// «Subir como .zip»: the app zips the folder (`zipper`) into its cache,
-/// keeps the zip until it's in O2, and uploads it as any file: a big one
-/// goes in parts and resumes after O2's 504s. The zip comes out the same
-/// if made again, so a cut upload carries on even then. The zip kept is
-/// sent again only while the folder is as it was when it was made.
+/// keeps the zip until it's in O2, and uploads it as any file. A large one
+/// goes in several zips (`zipper::volumes`, `send_zips`). The zips come out
+/// the same if made again, so a cut upload carries on even then.
 #[allow(clippy::too_many_arguments)]
 async fn upload_zip_job(
     app: &AppHandle,
@@ -5974,7 +6217,6 @@ async fn upload_zip_job(
     ensure_session(app, cli_path).await?;
     let name = transfer::zip_name(dir);
     let work = zip_work_dir(app, dir)?;
-    let zip_path = work.join(&name);
     let missing = || {
         (!dir.exists()).then(|| Outcome {
             missing: true,
@@ -5982,136 +6224,108 @@ async fn upload_zip_job(
         })
     };
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let row = {
-        let (app, id, name) = (app.clone(), job.id.clone(), name.clone());
-        move |done: u64, total: u64, message: String| {
-            transfer::emit(
-                &app,
-                TransferProgress {
-                    id: id.clone(),
-                    kind: "upload".into(),
-                    name: name.clone(),
-                    phase: "upload".into(),
-                    current: 0,
-                    total: 1,
-                    bytes_done: done,
-                    bytes_total: total,
-                    message,
-                },
-            )
-        }
-    };
-    row(0, 0, "Preparando el .zip…".into());
-    // The folder is read every time. A zip kept from an earlier try (the
-    // job failed and is retried, or asks to overwrite) is sent as it is only
-    // while it is still the folder's (`zipper::made_from`): the folder may
-    // have changed since, days ago by now.
-    let (source, kept) = (dir.to_path_buf(), zip_path.clone());
+    transfer::emit(
+        app,
+        TransferProgress {
+            id: job.id.clone(),
+            kind: "upload".into(),
+            name: name.clone(),
+            phase: "scan".into(),
+            current: 0,
+            total: 0,
+            bytes_done: 0,
+            bytes_total: 0,
+            message: "Preparando el .zip…".into(),
+        },
+    );
+    // One whose parts are on their way (sent by an app up to 1.6, which made
+    // one zip of any folder), or kept whole from then, goes on as it is.
+    let begun = job
+        .partials
+        .iter()
+        .any(|partial| partial.name == name && partial.folder_id == folder_id);
+    // The folder is read every time.
+    let (source, whole, zip_name) = (dir.to_path_buf(), work.join(&name), name.clone());
     let planned = tokio::task::spawn_blocking(move || {
         zipper::plan(&source).map(|plan| {
-            let reuse = zipper::made_from(&plan, &kept);
-            (plan, reuse)
+            let links = plan.links;
+            let max = if begun || zipper::made_from(&plan, &whole) {
+                u64::MAX
+            } else {
+                transfer::CLI_MAX_WHOLE_SIZE
+            };
+            (zipper::volumes(plan, &zip_name, max, transfer::CLI_PART_SIZE), links)
         })
     })
     .await
     .map_err(|e| e.to_string())?;
-    let (plan, reuse) = match planned {
+    let (volumes, links) = match planned {
         Ok(planned) => planned,
         Err(err) => return missing().ok_or(err),
     };
-    // The links the zip leaves out, for its row to say.
-    let links = plan.links;
-    if !reuse {
-        // One of the folder as it was: its room is for the new one.
-        let _ = std::fs::remove_file(&zip_path);
-        // The zip is made on this disk, about as big as the folder.
-        const MARGIN: u64 = 512 * 1024 * 1024;
-        if let Some(free) = zipper::free_space(&work)
-            && free < plan.total + MARGIN
-        {
-            return Err(format!(
-                "No hay sitio para preparar el .zip: hacen falta unos {} libres en el disco del Mac \
-                 y hay {}.",
-                human_bytes(plan.total + MARGIN),
-                human_bytes(free)
-            ));
-        }
-        let run = ZipRun {
-            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            keepalive: Some({
-                let (app, cli_path) = (app.clone(), cli_path.to_path_buf());
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::time::sleep(transfer::SESSION_KEEPALIVE).await;
-                        let args = ["quota".to_string(), "--json".to_string()];
-                        let _ = cli::run(&app, &cli_path, &args).await;
-                    }
-                })
-            }),
-        };
-        let partial = work.join(format!("{name}.partial"));
-        let cancel = run.cancel.clone();
-        let total = plan.total;
-        let made = tokio::task::spawn_blocking({
-            let partial = partial.clone();
-            move || {
-                let mut last = std::time::Instant::now();
-                zipper::build(
-                    &plan,
-                    &partial,
-                    |done| {
-                        if last.elapsed() >= zipper::PROGRESS_EVERY {
-                            last = std::time::Instant::now();
-                            row(
-                                done,
-                                total,
-                                format!(
-                                    "Comprimiendo… {} de {} (el .zip se prepara en el disco del Mac)",
-                                    human_bytes(done),
-                                    human_bytes(total)
-                                ),
-                            );
-                        }
-                    },
-                    &cancel,
-                )
-            }
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        drop(run);
-        if let Err(err) = made {
-            let _ = std::fs::remove_file(&partial);
-            return missing().ok_or(err);
-        }
-        std::fs::rename(&partial, &zip_path).map_err(|e| e.to_string())?;
-    }
-
-    let mut partial = PartialTracker::new(app, cli_path, &job.id, job.partials.clone());
-    let mut summary = upload_paths(
+    let count = volumes.len();
+    let mut route = ZipJob {
         app,
         state,
-        vec![zip_path.to_string_lossy().to_string()],
-        folder_id,
-        folder_path,
-        vec![job.id.clone()],
-        Some(vec![None]),
-        Some(false),
+        cli_path,
+        job,
+        names: volumes.iter().map(|volume| volume.name.clone()).collect(),
+        target: UploadTarget::existing_folder(folder_id, normalize_path(&folder_path)),
         on_conflict,
-        &mut partial,
-    )
-    .await?;
+        partial: PartialTracker::new(app, cli_path, &job.id, job.partials.clone()),
+    };
+    let ZipsSent {
+        mut summary,
+        unmade,
+    } = send_zips(&work, volumes, folder_id, &mut route).await?;
+    if let Some(err) = unmade {
+        if let Some(missing) = missing() {
+            return Ok(missing);
+        }
+        if count == 1 {
+            return Err(err);
+        }
+        summary.failed.push(err);
+    }
     // A .zip of another size there: asked about as the folder, to be zipped
     // (the same zip) and sent again.
     for conflict in &mut summary.conflicts {
         conflict.local = dir.to_string_lossy().to_string();
         conflict.zip = true;
     }
+    // The links the zip leaves out, for its row to say.
     summary.links = links;
     if summary.failed.is_empty() && summary.conflicts.is_empty() {
         let _ = std::fs::remove_dir_all(&work);
     }
-    Ok(upload_outcome(summary))
+    Ok(zips_outcome(summary, count))
+}
+
+/// How a job that sent a folder in `count` zips ends (`upload_outcome`):
+/// with several, saying how many are up.
+fn zips_outcome(summary: UploadSummary, count: usize) -> crate::queue::Outcome {
+    let up = summary.uploaded + summary.skipped;
+    let (failed, asked) = (summary.failed.len(), summary.conflicts.len());
+    let mut outcome = upload_outcome(summary);
+    if count < 2 {
+        return outcome;
+    }
+    if failed > 0 {
+        // None up yet: why it failed is all there is to say.
+        if up > 0 {
+            outcome.message = format!(
+                "{up} de {count} .zip ya {} en {}; «Reintentar» sigue por el que ha fallado.\n{}",
+                if up == 1 { "está" } else { "están" },
+                crate::service::of_work().short(),
+                outcome.message
+            );
+        }
+    } else if asked == 0
+        && let Some(rest) = outcome.message.strip_prefix("Subido")
+    {
+        outcome.message = format!("Subido en {count} .zip{rest}");
+    }
+    outcome
 }
 
 /// A size as the rows say it.
@@ -12564,6 +12778,280 @@ mod tests {
                 "--json"
             ]
         );
+    }
+
+    /// A cloud folder of a test's, for `send_zips`: the zips are made for
+    /// real, and an upload keeps what each has.
+    #[derive(Default)]
+    struct TestZips {
+        /// Each zip there: its size and what is in it.
+        cloud: std::collections::BTreeMap<String, (u64, Vec<String>)>,
+        /// The zips made and those sent, in order.
+        made: Vec<String>,
+        sent: Vec<String>,
+        /// The zip whose upload fails, whose session ends, with no room.
+        fails: Option<&'static str>,
+        expires: Option<&'static str>,
+        no_room: Option<&'static str>,
+        overwrite: bool,
+        /// The most zips there were on the disk when one went up.
+        most_on_disk: usize,
+    }
+
+    impl ZipRoute for TestZips {
+        async fn has(&mut self, name: &str, size: u64) -> bool {
+            self.cloud.get(name).is_some_and(|there| there.0 == size)
+        }
+
+        fn at(&self, _index: usize) {}
+
+        async fn make(
+            &mut self,
+            _index: usize,
+            volume: zipper::Volume,
+            zip: &Path,
+        ) -> Result<(), String> {
+            if self.no_room == Some(volume.name.as_str()) {
+                return Err("No hay sitio".into());
+            }
+            self.made.push(volume.name.clone());
+            zipper::build(&volume.plan, zip, |_| {}, &std::sync::atomic::AtomicBool::new(false))
+        }
+
+        async fn upload(&mut self, _index: usize, zip: &Path) -> Result<UploadSummary, String> {
+            let name = zip.file_name().unwrap().to_string_lossy().to_string();
+            let on_disk = std::fs::read_dir(zip.parent().unwrap()).unwrap().flatten();
+            let zips = on_disk.filter(|e| e.path().extension().is_some_and(|ext| ext == "zip"));
+            self.most_on_disk = self.most_on_disk.max(zips.count());
+            if self.expires == Some(name.as_str()) {
+                return Err(SESSION_EXPIRED.into());
+            }
+            let mut summary = UploadSummary::default();
+            if self.fails == Some(name.as_str()) {
+                summary.failed.push(format!("{}: O2 no contesta", zip.display()));
+                return Ok(summary);
+            }
+            let size = std::fs::metadata(zip).unwrap().len();
+            match self.cloud.get(&name) {
+                Some((there, _)) if *there == size => summary.skipped += 1,
+                Some((there, _)) if !self.overwrite => {
+                    summary.conflicts.push(crate::types::UploadConflict {
+                        local: zip.display().to_string(),
+                        zip: false,
+                        name,
+                        size,
+                        modified: None,
+                        cloud: crate::types::ExistingCopy {
+                            size: *there,
+                            ..Default::default()
+                        },
+                    });
+                }
+                _ => {
+                    let archive = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+                    let has = archive.file_names().map(|n| n.unwrap().into_owned()).collect();
+                    self.cloud.insert(name.clone(), (size, has));
+                    self.sent.push(name);
+                    summary.uploaded += 1;
+                }
+            }
+            Ok(summary)
+        }
+    }
+
+    /// A folder that goes in three zips of at most 3000 bytes, and where
+    /// they are made.
+    fn three_zips() -> (RemoveOnDrop, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("o2-zips-{}", uuid::Uuid::new_v4()));
+        let (dir, work) = (root.join("Fotos"), root.join("work"));
+        std::fs::create_dir_all(dir.join("vacía")).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        for name in ["a.jpg", "b.jpg", "c.jpg"] {
+            std::fs::write(dir.join(name), vec![name.as_bytes()[0]; 2000]).unwrap();
+        }
+        (RemoveOnDrop(root), dir, work)
+    }
+
+    async fn send_three(dir: &Path, work: &Path, zips: &mut TestZips) -> Result<ZipsSent, String> {
+        let plan = zipper::plan(dir).unwrap();
+        send_zips(work, zipper::volumes(plan, "Fotos.zip", 3000, 3000), Some(7), zips).await
+    }
+
+    fn left_in(work: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(work).unwrap().flatten();
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_large_folder_goes_up_zip_by_zip() {
+        let (_root, dir, work) = three_zips();
+        let mut zips = TestZips::default();
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!((done.summary.uploaded, done.unmade), (3, None));
+        assert_eq!(zips.sent, ["Fotos.001.zip", "Fotos.002.zip", "Fotos.003.zip"]);
+        // Every file once, and the empty folder.
+        let has: Vec<&str> = zips
+            .cloud
+            .values()
+            .flat_map(|(_, has)| has.iter().map(String::as_str))
+            .collect();
+        assert_eq!(has, ["a.jpg", "b.jpg", "c.jpg", "vacía/"]);
+        // The disk held one at a time, and holds none now.
+        assert_eq!(zips.most_on_disk, 1);
+        assert_eq!(left_in(&work), [zipper::SentVolumes::FILE]);
+        let outcome = zips_outcome(done.summary, 3);
+        assert_eq!((outcome.ok, outcome.message.as_str()), (true, "Subido en 3 .zip"));
+    }
+
+    #[tokio::test]
+    async fn a_large_folder_goes_on_from_the_zip_that_failed() {
+        let (_root, dir, work) = three_zips();
+        let mut zips = TestZips {
+            fails: Some("Fotos.002.zip"),
+            ..TestZips::default()
+        };
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        // It stopped there, with that zip kept and the reason by its name.
+        assert_eq!(zips.made, ["Fotos.001.zip", "Fotos.002.zip"]);
+        assert_eq!(left_in(&work), ["Fotos.002.zip", zipper::SentVolumes::FILE]);
+        assert_eq!(done.summary.failed, ["Fotos.002.zip: O2 no contesta"]);
+        let outcome = zips_outcome(done.summary, 3);
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.message,
+            "1 de 3 .zip ya está en O2; «Reintentar» sigue por el que ha fallado.\n\
+             Fotos.002.zip: O2 no contesta"
+        );
+        // The retry sends that very zip, and doesn't make the first again.
+        zips.fails = None;
+        zips.made.clear();
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!((done.summary.uploaded, done.summary.skipped), (2, 1));
+        assert_eq!(zips.made, ["Fotos.003.zip"]);
+        assert_eq!(zips.sent, ["Fotos.001.zip", "Fotos.002.zip", "Fotos.003.zip"]);
+        assert_eq!(zips_outcome(done.summary, 3).message, "Subido en 3 .zip");
+
+        // One gone from the cloud meanwhile is made and sent again.
+        zips.cloud.remove("Fotos.001.zip");
+        zips.made.clear();
+        send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!(zips.made, ["Fotos.001.zip"]);
+        assert_eq!(zips.cloud.len(), 3);
+        // So is one whose files changed: another version, asked about.
+        std::fs::write(dir.join("b.jpg"), vec![b'x'; 2100]).unwrap();
+        zips.made.clear();
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!(zips.made, ["Fotos.002.zip"]);
+        assert_eq!(done.summary.conflicts.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_large_folder_waits_for_a_session_or_room_where_it_was() {
+        let (_root, dir, work) = three_zips();
+        let mut zips = TestZips {
+            expires: Some("Fotos.002.zip"),
+            ..TestZips::default()
+        };
+        // The queue puts the job back and waits for a login.
+        let ended = send_three(&dir, &work, &mut zips).await;
+        assert!(ended.is_err_and(|err| err == SESSION_EXPIRED));
+        assert_eq!(left_in(&work), ["Fotos.002.zip", zipper::SentVolumes::FILE]);
+        zips.expires = None;
+        zips.no_room = Some("Fotos.003.zip");
+        zips.made.clear();
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!((done.summary.uploaded, done.summary.skipped), (1, 1));
+        assert_eq!(done.unmade.as_deref(), Some("No hay sitio"));
+        assert!(zips.made.is_empty());
+        zips.no_room = None;
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!((done.summary.uploaded, done.summary.skipped), (1, 2));
+        assert_eq!(zips.sent, ["Fotos.001.zip", "Fotos.002.zip", "Fotos.003.zip"]);
+        assert_eq!(zips.most_on_disk, 1);
+    }
+
+    #[tokio::test]
+    async fn a_large_folders_zips_there_in_another_version_are_asked_about_at_the_end() {
+        let (_root, dir, work) = three_zips();
+        let mut zips = TestZips::default();
+        zips.cloud.insert("Fotos.001.zip".into(), (5, Vec::new()));
+        zips.cloud.insert("Fotos.002.zip".into(), (6, Vec::new()));
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        // The rest went up meanwhile, still one at a time on the disk.
+        assert_eq!((done.summary.uploaded, zips.most_on_disk), (1, 1));
+        let asked: Vec<&str> = done.summary.conflicts.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(asked, ["Fotos.001.zip", "Fotos.002.zip"]);
+        assert_eq!(
+            zips_outcome(done.summary, 3).message,
+            "Subido 1; 2 tienen otra versión en o2: elige qué hacer"
+        );
+        // Overwritten: only those, not the one up.
+        zips.overwrite = true;
+        zips.made.clear();
+        let done = send_three(&dir, &work, &mut zips).await.unwrap();
+        assert_eq!((done.summary.uploaded, done.summary.skipped), (2, 1));
+        assert_eq!(zips.made, ["Fotos.001.zip", "Fotos.002.zip"]);
+        assert_eq!(zips.sent, ["Fotos.003.zip", "Fotos.001.zip", "Fotos.002.zip"]);
+    }
+
+    /// With O2's real sizes: 11.5 GiB (their files take no room, the zips
+    /// do, one at a time: 5 GiB). `cargo test over_4_gib -- --ignored`.
+    #[tokio::test]
+    #[ignore = "writes 11.5 GiB, 5 at a time"]
+    async fn a_folder_over_4_gib_goes_up_in_zips_under_it() {
+        const GIB: u64 = 1 << 30;
+        let (_root, dir, work) = three_zips();
+        for (name, size) in [("d.mov", GIB), ("e.mov", 3 * GIB), ("f.mov", 5 * GIB), ("g.mov", 5 * GIB / 2)] {
+            let file = std::fs::File::create(dir.join(name)).unwrap();
+            file.set_len(size).unwrap();
+        }
+        let zips_of = |dir: &Path| {
+            let plan = zipper::plan(dir).unwrap();
+            zipper::volumes(
+                plan,
+                "Fotos.zip",
+                transfer::CLI_MAX_WHOLE_SIZE,
+                transfer::CLI_PART_SIZE,
+            )
+        };
+        let mut zips = TestZips::default();
+        let done = send_zips(&work, zips_of(&dir), None, &mut zips).await.unwrap();
+        assert_eq!((done.summary.uploaded, done.unmade, zips.most_on_disk), (4, None, 1));
+        let there: Vec<_> = zips.cloud.iter().map(|(name, (size, has))| (name, size, has)).collect();
+        println!("{there:#?}");
+        let has = |n: usize| there[n].2.iter().map(String::as_str).collect::<Vec<_>>();
+        assert_eq!(has(0), ["a.jpg", "b.jpg", "c.jpg", "d.mov"]);
+        assert_eq!((has(1), has(2)), (vec!["e.mov"], vec!["f.mov"]));
+        assert_eq!(has(3), ["g.mov", "vacía/"]);
+        // Only the file over the limit makes a zip that goes in parts.
+        let whole: Vec<bool> = there.iter().map(|(_, size, _)| **size <= transfer::CLI_MAX_WHOLE_SIZE).collect();
+        assert_eq!(whole, [true, true, false, true]);
+    }
+
+    #[test]
+    fn says_how_a_folder_sent_in_zips_ended() {
+        let summary = |uploaded, skipped, failed: &[&str], links| UploadSummary {
+            uploaded,
+            skipped,
+            links,
+            failed: failed.iter().map(|f| f.to_string()).collect(),
+            ..UploadSummary::default()
+        };
+        let said = |summary, count| zips_outcome(summary, count).message;
+        // One zip: as any file.
+        assert_eq!(said(summary(1, 0, &[], 0), 1), "Subido");
+        assert_eq!(said(summary(0, 1, &[], 0), 1), "Ya estaba en O2");
+        assert_eq!(said(summary(0, 0, &["Fotos.zip: x"], 0), 1), "Fotos.zip: x");
+        // Several.
+        assert_eq!(said(summary(0, 3, &[], 0), 3), "Ya estaba en O2");
+        assert_eq!(said(summary(0, 0, &["Fotos.001.zip: x"], 0), 3), "Fotos.001.zip: x");
+        assert!(said(summary(1, 1, &["Fotos.003.zip: x"], 0), 3).starts_with("2 de 3 .zip ya están en O2;"));
+        let links = said(summary(3, 0, &[], 2), 3);
+        assert!(links.starts_with("Subido en 3 .zip; 2 omitidos\nNo se han seguido 2"), "{links}");
     }
 
     #[test]

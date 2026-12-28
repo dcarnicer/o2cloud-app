@@ -17,6 +17,7 @@ in [features.md](features.md); building and testing it, in
 - [Cámara](#cámara)
 - [Subir desde Fotos and PhotoKit](#subir-desde-fotos-and-photokit)
 - [The folder limit](#the-folder-limit)
+- [Folders as .zip](#folders-as-zip)
 - [Known limitations](#known-limitations)
 
 ## A graphical layer over the CLI
@@ -521,11 +522,12 @@ Before 2.0, in the order the app came to rely on them:
   refuses an upload that needs more folders than the account has room for, and
   the app's folder upload does the same check.
 - **1.8.0** keeps `upload-zip`'s zip until it's uploaded (the app makes its
-  own). **1.8.1** waits, after a `502`/`504` or a dead connection once a whole
-  file or part was sent, for it to show up in its folder (2 min plus 4 per GB, up
-  to 20), with a `waiting` event (`reason: "unanswered"`): the app shows it on
-  the row and doesn't take the wait for a stall, and if it didn't show up waits
-  at least 10 minutes before trying again. **1.8.2** matches local names with
+  own, [why](#folders-as-zip)). **1.8.1** waits, after a `502`/`504` or a dead
+  connection once a whole file or part was sent, for it to show up in its folder
+  (2 min plus 4 per GB, up to 20), with a `waiting` event
+  (`reason: "unanswered"`): the app shows it on the row and doesn't take the wait
+  for a stall, and if it didn't show up waits at least 10 minutes before trying
+  again. **1.8.2** matches local names with
   O2's however their accents are encoded
   ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84)) in
   `upload`, `upload-dir` and its `--delete`, and cloud paths too, and no longer
@@ -771,6 +773,46 @@ Deep trees (backups, app data, photo catalogue previews) use up the limit fast:
 zip them before uploading («Carpeta como .zip…»). The app checks a folder upload
 against the limit before it starts, and doesn't create empty subfolders by
 default ([features](features.md#uploading)).
+
+## Folders as .zip
+
+«Carpeta como .zip…» makes the zip in the app (`src-tauri/src/zipper.rs`) and
+uploads it with the CLI's `upload`, instead of running its `upload-zip`, because
+that command:
+
+- leaves empty folders out;
+- says nothing in JSON while it zips but one event before and one after, so a
+  long zip would have no progress (77 GB took it 1 h 40 min);
+- compresses at a slower level, and gives a zip made again another date, where
+  the app's comes out byte for byte the same and an upload cut halfway carries on
+  even if the zip is gone.
+
+**A large folder goes in several zips.** One zip of up to 4 GiB is `Fotos.zip`.
+If it could take more, the folder goes as `Fotos.001.zip`, `Fotos.002.zip`… of
+under 4 GiB, in the folder's order, as the CLI's `upload-zip` does since 2.9.0:
+
+- Each is made, uploaded and deleted before the next, so the disk needs room for
+  one, not for the whole folder. A file over 4 GiB has a zip of its own, as large
+  as the file, which goes up in parts.
+- Each opens by itself with the files it has. To restore the folder, unzip them
+  all into the same place.
+- What a zip will take isn't known before making it, so its files count
+  uncompressed, plus an eighth for those deflate could make larger. A folder of
+  text that would have fitted in one zip can go in two.
+- If one fails, the job stops there and its zip is kept; «Reintentar» (or the
+  queue, after a login or a restart) goes on from it. Those already up are
+  written down in `volumes.json`, next to the zip, by name, target folder, size
+  and what they were made of, and aren't made again unless their files changed
+  or the folder in O2 no longer has them.
+- One that O2 has in another version doesn't stop the rest: it is asked about at
+  the end, once for all the folder's zips.
+- If the folder changes after an upload that ended, uploading it again can give
+  another number of zips: the ones left over from before stay in O2, to be
+  deleted by hand.
+- An upload begun as a single zip over 4 GiB (Cúmulo up to 1.6) carries on as it
+  was: its parts are in O2.
+- A folder Cúmulo up to 1.6 sent whole as a single zip over 4 GiB goes up again,
+  in several, if it is sent again: the old zip stays in O2.
 
 ## Known limitations
 

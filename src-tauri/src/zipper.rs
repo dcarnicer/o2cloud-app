@@ -1,24 +1,34 @@
-//! A local folder made into one `.zip`, for «Subir como .zip».
+//! A local folder made into `.zip`s, for «Subir como .zip».
 //!
-//! The CLI's `upload-zip` deletes its zip when an upload fails, so the next
-//! try zips the folder again, the zip gets another date, and the parts O2
-//! already took (O2 answers 504 at the end of big parts and lists them
-//! minutes later) are another version's. This zip is made by the app,
-//! kept until the upload is done, and comes out the same every time from
-//! the same folder: entries in name order with their files' dates, and the
-//! zip's own date that of the newest file. A zip made again is then the
-//! same file to the CLI (same size and date), which resumes its parts.
+//! The CLI has its own `upload-zip`. The app makes the zips itself because
+//! that command leaves empty folders out, says nothing in JSON while it
+//! zips (one event before, one after: 77 GB took it 1 h 40 min), and
+//! deflates at a slower level (35 MB/s). This zip is kept until its upload
+//! is done, and comes out the same every time from the same folder: entries
+//! in name order with their files' dates, and the zip's own date that of the
+//! newest file. A zip made again is then the same file to the CLI (same size
+//! and date), which resumes its parts (O2 answers 504 at the end of big ones
+//! and lists them minutes later).
+//!
+//! A folder whose zip could pass what O2 takes in one file goes in several
+//! (`volumes`), as `upload-zip` does since CLI 2.9.0 and under the same
+//! names: `Fotos.001.zip`, `Fotos.002.zip`… Each opens by itself and is
+//! made, uploaded and deleted before the next, so the disk needs room for
+//! one. Those already up are written down (`SentVolumes`), for a retry to
+//! go on from the one that failed.
 //!
 //! Photos, videos, music and archives are stored as they are (compressing
-//! them again only costs time: 35 MB/s with the CLI's zip); the rest is
-//! deflated at a fast level. Empty folders are kept, and hidden files too:
-//! a zip is a copy of the folder. Links are left out.
+//! them again only costs time); the rest is deflated at a fast level. Empty
+//! folders are kept, and hidden files too: a zip is a copy of the folder.
+//! Links are left out.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
@@ -42,6 +52,189 @@ struct Entry {
     dir: bool,
     size: u64,
     modified: Option<SystemTime>,
+}
+
+impl Entry {
+    /// The most it can take in a zip, with its two headers. At its fast
+    /// level deflate can make a file that doesn't compress an eighth larger
+    /// (nine bits for a byte; random ones came out 5.5 % larger).
+    fn most(&self) -> u64 {
+        let grown = if stored(&self.name) {
+            0
+        } else {
+            self.size / 8 + self.size / 1000
+        };
+        self.size + grown + 2 * self.name.len() as u64 + 256
+    }
+}
+
+/// One of the zips a folder goes up in.
+#[derive(Debug)]
+pub struct Volume {
+    /// Its file name: `Fotos.zip`, or `Fotos.001.zip` with others.
+    pub name: String,
+    pub plan: ZipPlan,
+}
+
+/// The zips the folder of `plan` goes up in, `zip_name` (`Fotos.zip`) being
+/// the name of a single one: that, if it surely takes at most `whole_max`
+/// (its files aren't compressed yet: they count whole); else several of at
+/// most `volume_max`, in the folder's order. A file that alone may take
+/// more has one of its own, as large as it. The same folder always gives
+/// the same ones, and a change in it only those from there on.
+pub fn volumes(plan: ZipPlan, zip_name: &str, whole_max: u64, volume_max: u64) -> Vec<Volume> {
+    let one = |plan| {
+        vec![Volume {
+            name: zip_name.to_string(),
+            plan,
+        }]
+    };
+    let files = plan.entries.iter().filter(|entry| !entry.dir).count();
+    if files < 2 || plan.entries.iter().map(Entry::most).sum::<u64>() <= whole_max {
+        return one(plan);
+    }
+    let links = plan.links;
+    let mut groups: Vec<Vec<Entry>> = Vec::new();
+    let mut used = 0u64;
+    let mut has_file = false;
+    for entry in plan.entries {
+        let most = entry.most();
+        // A folder's own entry never begins a zip, nor do folders alone
+        // make one: it would be a zip of nothing.
+        let fits = entry.dir || !has_file || used + most <= volume_max;
+        match groups.last_mut() {
+            Some(group) if fits => {
+                used += most;
+                has_file |= !entry.dir;
+                group.push(entry);
+            }
+            _ => {
+                used = most;
+                has_file = !entry.dir;
+                groups.push(vec![entry]);
+            }
+        }
+    }
+    if groups.len() < 2 {
+        return one(ZipPlan::of(groups.into_iter().flatten().collect(), links));
+    }
+    let digits = groups.len().to_string().len().max(3);
+    let folder = zip_name.strip_suffix(".zip").unwrap_or(zip_name);
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(index, entries)| Volume {
+            name: format!("{folder}.{:0digits$}.zip", index + 1),
+            plan: ZipPlan::of(entries, 0),
+        })
+        .collect()
+}
+
+impl ZipPlan {
+    fn of(entries: Vec<Entry>, links: u64) -> Self {
+        let files = || entries.iter().filter(|entry| !entry.dir);
+        Self {
+            total: files().map(|entry| entry.size).sum(),
+            newest: files().filter_map(|entry| entry.modified).max(),
+            links,
+            entries,
+        }
+    }
+
+    /// What its zip is made of, as a hash: what `made_from` compares.
+    pub fn fingerprint(&self) -> String {
+        let mut hash = Sha256::new();
+        for entry in &self.entries {
+            let date = dos_time(entry.modified);
+            hash.update(entry.name.as_bytes());
+            hash.update(format!(
+                "\0{}\0{}\0{}\n",
+                entry.size,
+                date.datepart(),
+                date.timepart()
+            ));
+        }
+        hex::encode(hash.finalize())
+    }
+}
+
+/// The volumes of a folder already in O2, written down next to its zips
+/// (`volumes.json`): each is deleted once up, and the size a zip has is only
+/// known by making it.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct SentVolumes {
+    sent: Vec<SentVolume>,
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct SentVolume {
+    name: String,
+    /// What it was made of (`ZipPlan::fingerprint`).
+    fingerprint: String,
+    /// The folder of O2 it went to (`None`: the root).
+    folder_id: Option<u64>,
+    size: u64,
+}
+
+impl SentVolumes {
+    pub const FILE: &str = "volumes.json";
+
+    /// Those of the folder whose zips are made in `work`. None written
+    /// down, or not readable: they are made again, and the upload finds
+    /// them there.
+    pub fn read(work: &Path) -> Self {
+        std::fs::read(work.join(Self::FILE))
+            .ok()
+            .and_then(|json| serde_json::from_slice(&json).ok())
+            .unwrap_or_default()
+    }
+
+    /// The size of `volume` as it went up to `folder_id`, if it did and its
+    /// files are the same since.
+    pub fn size_of(&self, volume: &Volume, folder_id: Option<u64>) -> Option<u64> {
+        let fingerprint = volume.plan.fingerprint();
+        self.sent
+            .iter()
+            .find(|sent| {
+                sent.name == volume.name
+                    && sent.folder_id == folder_id
+                    && sent.fingerprint == fingerprint
+            })
+            .map(|sent| sent.size)
+    }
+
+    /// The volume `name`, made of `fingerprint`, is up in `folder_id`.
+    /// Written aside, then put in place: never half of it.
+    pub fn add(
+        &mut self,
+        work: &Path,
+        name: String,
+        fingerprint: String,
+        folder_id: Option<u64>,
+        size: u64,
+    ) -> std::io::Result<()> {
+        self.sent
+            .retain(|sent| sent.name != name || sent.folder_id != folder_id);
+        self.sent.push(SentVolume {
+            name,
+            fingerprint,
+            folder_id,
+            size,
+        });
+        let aside = work.join(format!("{}.new", Self::FILE));
+        std::fs::write(&aside, serde_json::to_vec(self)?)?;
+        std::fs::rename(&aside, work.join(Self::FILE))
+    }
+}
+
+/// Leave nothing in `work` but the list of what is up: the room of a zip
+/// of the folder as it was, or cut short, is for the next one.
+pub fn clear(work: &Path) {
+    for entry in std::fs::read_dir(work).into_iter().flatten().flatten() {
+        if entry.file_name() != SentVolumes::FILE {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Walk `dir` and say what its zip will have.
@@ -134,8 +327,8 @@ pub fn build(
                 .compression_method(CompressionMethod::Deflated)
                 .compression_level(Some(1))
         }
-        // 4 GiB or more needs ZIP64, written only when asked.
-        .large_file(entry.size >= u32::MAX as u64);
+        // What may take 4 GiB or more needs ZIP64, written only when asked.
+        .large_file(entry.most() >= u32::MAX as u64);
         zip.start_file(entry.name.clone(), options)
             .map_err(|e| write_error(&e))?;
         let mut source = std::fs::File::open(&entry.path)
@@ -400,6 +593,161 @@ mod tests {
         std::fs::write(&out, b"PK").unwrap();
         assert!(!made_from(&plan(&root).unwrap(), &out));
         done(root, out);
+    }
+
+    /// A plan of files and folders (`/` at the end) of those sizes.
+    fn planned(entries: &[(&str, u64)]) -> ZipPlan {
+        let entries = entries
+            .iter()
+            .map(|(name, size)| Entry {
+                name: name.to_string(),
+                path: PathBuf::from(name),
+                dir: name.ends_with('/'),
+                size: *size,
+                modified: Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
+            })
+            .collect();
+        ZipPlan::of(entries, 2)
+    }
+
+    fn names(volumes: &[Volume]) -> Vec<(&str, Vec<&str>)> {
+        volumes
+            .iter()
+            .map(|volume| {
+                let entries = volume.plan.entries.iter().map(|e| e.name.as_str());
+                (volume.name.as_str(), entries.collect())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_large_folder_goes_in_several_zips() {
+        const GIB: u64 = 1 << 30;
+        let split = |plan| volumes(plan, "Fotos.zip", 4 * GIB, 4000 << 20);
+        // Up to 4 GiB, one, with everything.
+        let small = split(planned(&[("a/", 0), ("a/1.jpg", 2 * GIB), ("a/2.jpg", GIB)]));
+        assert_eq!(names(&small), [("Fotos.zip", vec!["a/", "a/1.jpg", "a/2.jpg"])]);
+        assert_eq!((small[0].plan.total, small[0].plan.links), (3 * GIB, 2));
+        // More: in its order, none past the limit, and no entry lost.
+        let large = [
+            ("a/", 0),
+            ("a/1.jpg", 2 * GIB),
+            ("a/2.jpg", GIB),
+            ("a/3.jpg", 2 * GIB),
+            ("b/", 0),
+            ("b/película.mkv", 9 * GIB),
+            ("c/", 0),
+            ("d/", 0),
+            ("d/1.txt", 10),
+            ("d/2.txt", 20),
+            ("z/", 0),
+        ];
+        let split_up = split(planned(&large));
+        assert_eq!(
+            names(&split_up),
+            [
+                ("Fotos.001.zip", vec!["a/", "a/1.jpg", "a/2.jpg"]),
+                ("Fotos.002.zip", vec!["a/3.jpg", "b/"]),
+                // One over the limit goes by itself (in parts), and folders
+                // alone never make a zip.
+                ("Fotos.003.zip", vec!["b/película.mkv", "c/", "d/"]),
+                ("Fotos.004.zip", vec!["d/1.txt", "d/2.txt", "z/"]),
+            ]
+        );
+        let totals: Vec<u64> = split_up.iter().map(|volume| volume.plan.total).collect();
+        assert_eq!(totals, [3 * GIB, 2 * GIB, 9 * GIB, 30]);
+        // A file added at the end leaves the first ones as they were.
+        let mut more = large.to_vec();
+        more.push(("z/nuevo.mkv", 4 * GIB));
+        let again = split(planned(&more));
+        assert_eq!(again.len(), 5);
+        for (before, now) in split_up.iter().zip(&again).take(3) {
+            assert_eq!(before.plan.fingerprint(), now.plan.fingerprint());
+        }
+        // One file, however large, is one zip: splitting can't help.
+        let film = split(planned(&[("b/", 0), ("b/película.mkv", 9 * GIB)]));
+        assert_eq!(names(&film), [("Fotos.zip", vec!["b/", "b/película.mkv"])]);
+        // Files that may just not fit (they aren't compressed yet) split.
+        let two = |a, b| split(planned(&[(a, 2 * GIB), (b, 2 * GIB - 1000)])).len();
+        assert_eq!((two("1.mp4", "2.mp4"), two("1.mp4", "2.iso")), (1, 2));
+        // From a thousand on, the names still sort in order.
+        let many: Vec<(String, u64)> = (0..1000).map(|n| (format!("{n:04}"), 3 * GIB)).collect();
+        let many: Vec<(&str, u64)> = many.iter().map(|(n, size)| (n.as_str(), *size)).collect();
+        let many = split(planned(&many));
+        assert_eq!((many.len(), many[0].name.as_str()), (1000, "Fotos.0001.zip"));
+    }
+
+    #[test]
+    fn a_zip_never_takes_more_than_reckoned() {
+        // Files that don't compress, deflated (the worst for its fast level:
+        // bytes it gives nine bits), and many tiny ones.
+        let root = std::env::temp_dir().join(format!("o2-zip-most-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let noise: Vec<u8> = (0..3_000_000)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                144 + (seed % 112) as u8
+            })
+            .collect();
+        std::fs::write(root.join("ruido.bin"), noise).unwrap();
+        for n in 0..200 {
+            std::fs::write(root.join(format!("sub/{}{n}.txt", "ñ".repeat(100))), "x").unwrap();
+        }
+        let out = root.with_extension("zip");
+        let plan = plan(&root).unwrap();
+        build(&plan, &out, |_| {}, &AtomicBool::new(false)).unwrap();
+        let most: u64 = plan.entries.iter().map(Entry::most).sum();
+        let size = std::fs::metadata(&out).unwrap().len();
+        assert!(size > 3_300_000 && size <= most, "{size} of {most}");
+        // Stored, it takes what it is.
+        let sized = |name: &str| planned(&[(name, 1 << 30)]).entries[0].most() - (1 << 30);
+        assert!(sized("v.mp4") < 1000 && sized("v.iso") > 1 << 27);
+        std::fs::remove_file(out).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn remembers_the_volumes_that_are_up() {
+        let work = std::env::temp_dir().join(format!("o2-zip-sent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&work).unwrap();
+        let volume = |name: &str, size: u64| Volume {
+            name: name.into(),
+            plan: planned(&[("a.jpg", size)]),
+        };
+        let first = volume("F.001.zip", 10);
+        let mut sent = SentVolumes::read(&work);
+        assert_eq!(sent.size_of(&first, Some(7)), None);
+        let add = |sent: &mut SentVolumes, volume: &Volume, folder, size| {
+            let (name, made_of) = (volume.name.clone(), volume.plan.fingerprint());
+            sent.add(&work, name, made_of, folder, size).unwrap();
+        };
+        add(&mut sent, &first, Some(7), 100);
+        add(&mut sent, &first, None, 100);
+        // Read back: that one, into that folder, while its files are those.
+        let sent = SentVolumes::read(&work);
+        assert_eq!(sent.size_of(&first, Some(7)), Some(100));
+        assert_eq!(sent.size_of(&first, None), Some(100));
+        assert_eq!(sent.size_of(&first, Some(8)), None);
+        assert_eq!(sent.size_of(&volume("F.002.zip", 10), Some(7)), None);
+        assert_eq!(sent.size_of(&volume("F.001.zip", 11), Some(7)), None);
+        // Up again after a change: only as it is now.
+        let mut sent = sent;
+        add(&mut sent, &volume("F.001.zip", 11), Some(7), 111);
+        assert_eq!(sent.size_of(&first, Some(7)), None);
+        assert_eq!(sent.size_of(&volume("F.001.zip", 11), Some(7)), Some(111));
+        // Clearing the folder for the next zip keeps the list.
+        std::fs::write(work.join("F.002.zip.partial"), "PK").unwrap();
+        clear(&work);
+        let left: Vec<_> = std::fs::read_dir(&work).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1);
+        assert_eq!(SentVolumes::read(&work).sent, sent.sent);
+        // Not readable: as if there were none.
+        std::fs::write(work.join(SentVolumes::FILE), "{").unwrap();
+        assert!(SentVolumes::read(&work).sent.is_empty());
+        std::fs::remove_dir_all(work).unwrap();
     }
 
     #[test]

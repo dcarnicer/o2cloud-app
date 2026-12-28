@@ -32,6 +32,12 @@ function upload(id, local, folder, state, { size, message = "", partials = [], c
   };
 }
 
+/** Una carpeta «Como .zip». */
+function zipUpload(...args) {
+  const job = upload(...args);
+  return { ...job, name: `${job.name}.zip`, spec: { ...job.spec, zip: true } };
+}
+
 function download(id, name, size, state, message = "") {
   return {
     id,
@@ -108,6 +114,28 @@ const MIXED_QUEUE = {
       message: "Descargada",
       partials: [],
     },
+  ],
+};
+
+/** Carpetas «Como .zip»: una grande en varios, una en uno, una a medias y otra con versiones distintas en O2. */
+const ZIP_QUEUE = {
+  paused: null,
+  jobs: [
+    zipUpload("job-zip-run", "/Volumes/Externo/Fotos 2019", ROOT, "running", { size: Math.round(14.6 * GB) }),
+    zipUpload("job-zip-one", "/Users/usuario/Pictures/Porto", VIAJES, "running", { size: Math.round(640 * MB) }),
+    zipUpload("job-zip-fail", "/Volumes/Externo/Vídeos boda", ROOT, "failed", {
+      size: Math.round(9.1 * GB),
+      message: "1 de 3 .zip ya está en O2; «Reintentar» sigue por el que ha fallado.\nO2 cortó la conexión (timeout).",
+    }),
+    zipUpload("job-zip-conflict", "/Users/usuario/Pictures/Lisboa", VIAJES, "done", {
+      size: Math.round(7.9 * GB),
+      message: "Subidos 1; 2 tienen otra versión en O2: elige qué hacer",
+      conflicts: [1, 2].map((n) => ({
+        ...conflict(`Lisboa.00${n}.zip`, Math.round(3.8 * GB), Math.round((3.1 + n / 10) * GB), 12 + n),
+        local: "/Users/usuario/Pictures/Lisboa",
+        zip: true,
+      })),
+    }),
   ],
 };
 
@@ -4322,6 +4350,46 @@ export const scenarios = [
       if (!/1\.?300 seleccionados/.test(status)) throw new Error(`⌘A no elige las 1.300: «${status}»`);
       await h.settle(200);
       await h.shot();
+    },
+  },
+  {
+    name: "transferencias-zip",
+    title: "Actividad: carpetas subidas como .zip, una grande en varios (el segundo, «Comprimiendo»), otra en uno, y una a medias que falló",
+    how: "Cola con carpetas «Como .zip» y los eventos de la app: el de la carpeta (1 de 4) y los de cada .zip (`<id>/<n>`).",
+    caveat: "Velocidades de los eventos del arnés, cada 300 ms.",
+    parts: { conflicto: "varios .zip de una carpeta con otra versión en O2: una sola casilla, porque se vuelven a subir juntos" },
+    dark: true,
+    config: { queue: ZIP_QUEUE },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const progress = (id, name, phase, done, total, message) => ({
+        id, kind: "upload", name, phase, current: 0, total: 1, bytes_done: done, bytes_total: total, message,
+      });
+      await h.emit("transfer-progress", {
+        ...progress("job-zip-run", "Fotos 2019.zip", "upload", 0, 0, "1 de 4 archivos"),
+        current: 1,
+        total: 4,
+      });
+      const rows = [
+        progress("job-zip-run/2", "Fotos 2019.002.zip", "zip", Math.round(1.2 * GB), Math.round(3.8 * GB), "Comprimiendo"),
+        progress("job-zip-one", "Porto.zip", "zip", Math.round(210 * MB), Math.round(640 * MB), "Comprimiendo"),
+      ];
+      await h.page.evaluate(
+        (rows) =>
+          Promise.all(rows.map((row) => window.__harness.progress(row, { to: row.bytes_done + 90 * 1024 ** 2, steps: 6, every: 300 }))),
+        rows,
+      );
+      await openActivity(h);
+      await h.shot();
+      await h.axe("#activity");
+      if (h.base) {
+        await activityButton(h, "Elegir qué hacer con 2 archivos de Lisboa.zip");
+        await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
+        await h.wait(200);
+        await h.shot("conflicto");
+        await h.axe("#upload-conflict-modal");
+      }
     },
   },
 ];

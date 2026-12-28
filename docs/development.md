@@ -274,6 +274,7 @@ src/                    front end (vanilla TypeScript)
   player.ts             the music player's decisions (shuffle, repeat, queue, restore)
   playlists.ts          own playlists and M3U/M3U8 import/export
   audio-quality.ts      formatting the quality read from song headers
+  upload-conflicts.ts   what is asked when an upload finds another version in O2
   icons.ts              line icons
   styles/               CSS in layers and tokens (see its README.md)
 src-tauri/src/          Rust backend
