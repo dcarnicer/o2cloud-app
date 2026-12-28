@@ -1,0 +1,36 @@
+name: CumuloTouch
+options:
+  bundleIdPrefix: es.dabi.cumulotouch
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  # Una app vacía: XCUITest pide una propia, aunque se toque la de Cúmulo.
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: es.dabi.cumulotouch.host
+        SWIFT_VERSION: "5.0"
+  Steps:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Steps]
+    dependencies:
+      - target: Host
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: es.dabi.cumulotouch.steps
+        TEST_TARGET_NAME: Host
+        SWIFT_VERSION: "5.0"
+schemes:
+  Steps:
+    build:
+      targets:
+        Host: all
+        Steps: [test]
+    test:
+      targets: [Steps]
