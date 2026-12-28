@@ -208,8 +208,16 @@ movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
 - Every upload, download and move in parts is a job, saved to `queue.json` in
   the app's data folder (`~/Library/Application Support/es.dabi.o2cloud/` on
   macOS, `%APPDATA%\es.dabi.o2cloud\` on Windows, `~/.local/share/es.dabi.o2cloud/`
-  on Linux) and run in the order it was added: uploads one at a time, downloads
-  one at a time, the two side by side; moves in parts in a lane of their own.
+  on Linux) and run in the order it was added: uploads and downloads in two
+  lanes side by side, one job at a time in each lane, except that loose files
+  and photos under 3,500 MiB upload two at a time (below); moves in parts in a
+  lane of their own.
+- The two-at-a-time rule: loose files and photos under 3,500 MiB (about 3.4
+  GiB) start two at a time, in queue order, never two of the same file (same
+  folder and name). Folders, `.zip` files, syncs and bigger files go alone, and
+  so does every upload while a speed limit is set or for 5 minutes after O2
+  asks for calm. On the iPhone, uploads are always one at a time. Actividad adds
+  the speeds of the two.
 - The queue is kept by the backend (since 0.4.0) and carries on by itself when
   the app starts: a file in parts resumes from its parts, a folder upload skips
   what is already in O2, a folder download continues.
@@ -223,7 +231,8 @@ movie.mkv.o2split.json            -> sizes + SHA-256 hashes (written by the app)
   the app's exe sends to the CLI's console (`--cumulo-ctrl-c <pid>`).
 - Uploads run with `--json-lines`: progress and the SHA-256 come from the CLI's
   events, and a same-name file of another size is a conflict the app asks about
-  (overwrite or skip) instead of a silent `name (1)`. A `waiting` event (O2
+  (overwrite, skip, or keep both as `name (1)`, for whole files only); a
+  `name (1)` is never made silently. A `waiting` event (O2
   checking a copy uploaded moments ago, or a part O2 didn't answer for) counts as
   activity, so the transfer watchdog doesn't take it for a stall.
 

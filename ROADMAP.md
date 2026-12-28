@@ -1,5 +1,26 @@
 # Roadmap
 
+## Después de la 1.7.0, en la rama cumulo-1.8 (sin publicar)
+
+- **«Conservar las dos»:** la tercera salida de «Otra versión en O2». Guarda
+  la tuya al lado de la de O2 como «nombre (1)» y no toca la que había. Solo
+  para archivos enteros: no para un `.zip` de carpeta ni para uno en partes.
+  Reintentar, o cerrar y abrir la app, no deja una segunda copia.
+- **Arreglado: sobrescribir un archivo de una subcarpeta.** Al subir una
+  carpeta iba a la carpeta de arriba y podía mandar a la papelera otro del
+  mismo nombre. Está en la 1.6.2 publicada y en la 1.7.0 preparada; una
+  pregunta guardada por una versión anterior no sube nada y lo dice.
+- **Dos subidas a la vez:** archivos sueltos y fotos de menos de 3.500 MiB,
+  de dos en dos. Carpetas, `.zip`, sincronizaciones y archivos más grandes
+  van solos, y de uno en uno con un límite de velocidad o si O2 pide calma.
+- **Solo algunos tipos de archivo** al sincronizar o descargar una carpeta
+  («Qué archivos»: fotos y vídeos, música, documentos u otras extensiones).
+  Con tipos elegidos nunca se quita nada.
+- **Arreglado: Filtros de la búsqueda y archivos en partes.** «Vídeos»,
+  «Fotos», «Música» y «más de 4 GB» ya encuentran los de más de 4 GB. Queda
+  que un patrón de nombre como `*.mp4` no los encuentra.
+- Queda probarlo con una cuenta real (`PENDING_TESTS.md` §51).
+
 ## Ahora: Cúmulo 1.7.0 (28 dic 2026)
 
 - **CLI 2.9.1**, exigido e incluido. La 2.9.0 parte en varios `.zip` las

@@ -138,7 +138,15 @@ design; each of those commits credits him.
   mirroring the folder into the cloud (`--update --delete`, moving local
   extras to `.o2cloud-trash` inside it), and «Ver antes qué se descargaría»
   runs `--dry-run` first, showing what would be downloaded, updated and moved
-  aside before anything changes.
+  aside before anything changes. «Qué archivos» takes only some types, as the
+  CLI's `--ext` does: «Fotos y vídeos», «Música», «Documentos» or «Otras
+  extensiones…» («Extensiones», e.g. `pdf, epub`). It looks at each file's
+  name, not at what is inside a `.zip`, and folders with no file of those types
+  aren't created. With types chosen nothing is removed from the disk: «Espejo»
+  is switched off and says why, and the backend refuses both together. A file
+  over 4 GiB that the CLI split is joined and checked as usual. Files an app
+  before 0.1.0 uploaded in `.o2part` parts can't be downloaded by type; for
+  those, choose «Todos los archivos».
 - **A moment, place, person or album downloads whole** from its view with
   «Descargar todo…» (`download-dir --label <id>`), into a folder named after
   the label.
@@ -181,9 +189,12 @@ design; each of those commits credits him.
   move, share, trash). «Filtros…» narrows the search with `find`'s filters:
   a `*`/`?` name pattern, kind (folders, photos, videos, music, documents),
   minimum and maximum size, taken/created and added dates, and a folder to
-  search under; a filter alone searches even without text. Typing without
-  Enter filters the folder shown; the box says where it looks, and offers
-  «Buscar … en todo O2 Cloud ↵».
+  search under; a filter alone searches even without text. A file over 4 GiB,
+  which O2 keeps in parts, is found by «Vídeos», «Fotos», «Música» and the size
+  filters: the app asks for its parts and decides on the whole file. A name
+  pattern such as `*.mp4` doesn't find it, since O2 keeps it as `.mp4.001`.
+  Typing without Enter filters the folder shown; the box says where it looks,
+  and offers «Buscar … en todo O2 Cloud ↵».
 - **Papelera** is a view (until 0.5.x, a dialog). It lists O2's trash: what
   each item is, its size, when it was deleted and when O2 deletes it for good,
   and restores or deletes for good what is ticked, or empties it, through the
@@ -243,9 +254,14 @@ and folders onto the window.
   subfolders with nothing to upload (Settings › «No crear carpetas vacías al
   subir»), since O2 allows about 10,000 folders an account.
 - **Upload conflicts:** when O2 already has the same name with another size,
-  the app shows both sizes and dates and asks, per file, whether to overwrite
-  (the old copy goes to O2's trash) or skip, instead of silently creating
-  `name (1)`.
+  the app shows both sizes and dates and asks, per file: «Sobrescribir» (the
+  old copy goes to O2's trash), «Ignorar» (the default, and what Escape does:
+  nothing is uploaded), or «Conservar las dos», which uploads yours beside the
+  other as `name (1)` and leaves O2's copy as it is. «Conservar las dos» is only
+  for whole files: not for a folder's `.zip` or a file in parts (over 4 GiB),
+  where the window doesn't offer it and the backend refuses it without uploading
+  anything. Retrying, or closing and reopening the app, doesn't make a second
+  copy: the upload recognises its own. Actividad says «Subido como «a (1).txt»».
 - **Files over 4 GiB** go up in parts, automatically: the CLI splits them
   (`name.001`, `name.002`, …) and the app adds `name.o2split.json` with the
   whole-file and per-part SHA-256. Files up to 4 GiB go up as a single file. An
@@ -304,12 +320,19 @@ and folders onto the window.
 - **«Sincronizar carpeta…»** puts a local folder into the folder shown, as the
   CLI's `upload-dir --update` does it: new files go up, changed ones (another
   size, or newer on the disk) replace O2's copy, which goes to the trash, and
-  files newer in O2 are left alone. A dry run comes first and is shown; if O2
-  has files or folders the disk no longer has, the question offers
-  «Sincronizar y quitar lo borrado» (`--delete`, capped with `--delete-max` at
-  what was shown: if there is more by then, nothing is deleted) or
-  «Sincronizar sin quitar nada». Names are matched however their accents are
-  encoded (NFD on a macOS disk, NFC in O2) by the CLI since 1.8.2
+  files newer in O2 are left alone. Before the folder choice, a small window
+  asks «Qué archivos»: «Todos los archivos» (the default), «Fotos y vídeos»,
+  «Música», «Documentos» or «Otras extensiones…» («Extensiones», e.g.
+  `pdf, epub`), then «Elegir carpeta…». With types chosen, only files of those
+  types are synced (by name, as the CLI's `--ext`; what is inside a `.zip`
+  doesn't count), folders with none of them aren't created, and what the disk no
+  longer has stays in O2. The job keeps its types through a retry, a pause or a
+  restart, and Actividad says so: «Solo fotos y vídeos», or «Solo archivos
+  .pdf, .epub». A dry run comes first and is shown; if O2 has files or folders
+  the disk no longer has, the question offers «Sincronizar y quitar lo borrado»
+  (`--delete`, capped with `--delete-max` at what was shown: if there is more
+  by then, nothing is deleted) or «Sincronizar sin quitar nada». Names are
+  matched however their accents are encoded (NFD on a macOS disk, NFC in O2) by the CLI since 1.8.2
   ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84));
   0.5.2, with CLI 1.8.1, refused syncs that would have uploaded such folders a
   second time. It runs as a queue job, with CLI 1.8.1's waits after a 504, and
@@ -337,8 +360,10 @@ and folders onto the window.
     «Reanudar» or «Iniciar sesión…».
 - **A queue that outlives the app:** every upload (file, folder, Photos item),
   download (file, folder) and move in parts is a job saved in `queue.json` in
-  the app's data folder. Uploads run one at a time and downloads one at a
-  time, side by side, each in the order they were added. Closing the app
+  the app's data folder. Downloads run one at a time, and uploads one at a
+  time, or two at a time for loose files and photos under 3,500 MiB (about
+  3.4 GiB; [how](how-it-works.md#the-transfer-queue)), side by side with the
+  downloads, each in the order they were added. Closing the app
   stops them; on the next start the queue carries on by itself where it was (a
   file in parts resumes from its parts, a folder skips what's already in O2, a
   folder download continues).
