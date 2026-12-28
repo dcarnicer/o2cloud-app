@@ -1,7 +1,7 @@
 // What is asked about the files O2 has in another version (`npm run test:web`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conflictFolder, conflictQuestion, groupConflicts } from "../../src/upload-conflicts.ts";
+import { canKeepBoth, conflictButtons, conflictChoice, conflictFolder, conflictQuestion, groupConflicts } from "../../src/upload-conflicts.ts";
 
 const conflict = (local: string, name: string, size: number, zip = false) => ({
   local,
@@ -22,8 +22,14 @@ test("each file has its box", () => {
       { local: "/d/b.txt", name: "b.txt", count: 1 },
     ],
   );
-  assert.match(ask(files.slice(0, 1)), /^«a\.txt» ya está en \/Copias con otro tamaño\. Ignóralo/);
-  assert.match(ask(files), /^2 archivos ya están en \/Copias .* marca solo los que quieras/);
+  assert.equal(
+    ask(files.slice(0, 1)),
+    "«a.txt» ya está en /Copias con otro tamaño. «Ignorar» no sube nada, «Sobrescribir» manda la versión de O2 a la papelera y «Conservar las dos» sube la tuya como «nombre (1)» sin tocar la de O2.",
+  );
+  assert.equal(
+    ask(files),
+    "2 archivos ya están en /Copias con otro tamaño. «Ignorar» no sube nada, «Sobrescribir» manda las versiones de O2 a la papelera y «Conservar las dos» sube los tuyos como «nombre (1)» sin tocar los de O2. Marca algunos para aplicarlo solo a ellos; el resto se ignora.",
+  );
 });
 
 test("the zips of a large folder share one: they go up again together", () => {
@@ -40,7 +46,7 @@ test("the zips of a large folder share one: they go up again together", () => {
   assert.deepEqual([zips[0].size, zips[0].cloud.size], [100, 101]);
   assert.equal(
     ask(zips),
-    "2 de los .zip de «Fotos» ya están en /Copias con otro tamaño. Ignóralos o sobrescríbelos (las versiones de O2 irán a la papelera).",
+    "2 de los .zip de «Fotos» ya están en /Copias con otro tamaño. Ignóralos o sobrescríbelos (las versiones de O2 irán a la papelera). De un .zip no se pueden conservar las dos.",
   );
 });
 
@@ -55,4 +61,64 @@ test("a file inside an uploaded folder goes back to its own subfolder", () => {
   const inside = { ...conflict("/d/Viaje/Dia/a.txt", "a.txt", 1), folder_id: 9, folder_path: "/Copias/Viaje/Dia" };
   assert.deepEqual(conflictFolder(inside, job), { folder_id: 9, folder_path: "/Copias/Viaje/Dia" });
   assert.deepEqual(conflictFolder(conflict("/d/a.txt", "a.txt", 1), job), job);
+});
+
+const whole = (name: string) => conflict(`/d/${name}`, name, 1);
+const inParts = (name: string) => ({ ...whole(name), cloud: { size: 2, ids: [1, 2] } });
+
+test("both are kept only of a file sent whole, next to a whole one", () => {
+  assert.ok(canKeepBoth(whole("a")));
+  assert.ok(canKeepBoth({ ...whole("a"), cloud: { size: 2, ids: [7] } }));
+  assert.ok(!canKeepBoth(inParts("a")));
+  assert.ok(!canKeepBoth({ ...whole("a"), cloud: { size: 2, parts: [31, 32] } }));
+  assert.ok(!canKeepBoth(conflict("/d/a", "a", 5 * 1024 ** 3)));
+  assert.ok(!canKeepBoth(conflict("/d/Fotos", "Fotos.zip", 1, true)));
+});
+
+test("a single file's buttons", () => {
+  const one = groupConflicts([whole("a")]);
+  assert.deepEqual(conflictButtons(one, [false]), {
+    overwrite: "Sobrescribir",
+    keep: { label: "Conservar las dos", disabled: false },
+    ignore: "Ignorar",
+  });
+  const parts = groupConflicts([inParts("a.bin")]);
+  assert.equal(conflictButtons(parts, [false]).keep, null);
+  assert.match(conflictQuestion(parts, "/Copias", "O2"), /No se pueden conservar las dos porque va en partes\.$/);
+});
+
+test("the buttons of several say how many each is for, ticked or not", () => {
+  const groups = groupConflicts([whole("a"), whole("b"), whole("c")]);
+  const texts = (...ticked: boolean[]) => {
+    const { overwrite, keep, ignore } = conflictButtons(groups, ticked);
+    return [overwrite, keep?.label, ignore];
+  };
+  assert.deepEqual(texts(false, false, false), ["Sobrescribir los 3", "Conservar las dos de los 3", "Ignorar los 3"]);
+  assert.deepEqual(texts(true, false, false), ["Sobrescribir el marcado", "Conservar las dos del marcado", "Ignorar los 3"]);
+  assert.deepEqual(texts(true, true, false), ["Sobrescribir los 2 marcados", "Conservar las dos de los 2 marcados", "Ignorar los 3"]);
+  assert.deepEqual(
+    conflictChoice(groups, [false, true, false], "keep").map((group) => group.name),
+    ["b"],
+  );
+  assert.equal(conflictChoice(groups, [false, false, false], "overwrite").length, 3);
+});
+
+test("keeping both never takes along what can't be kept, and says so", () => {
+  const groups = groupConflicts([whole("a"), inParts("x.bin"), whole("c")]);
+  const keep = (...ticked: boolean[]) => conflictButtons(groups, ticked).keep;
+  assert.deepEqual(keep(false, false, false), { label: "Conservar las dos de 2 de los 3", disabled: false });
+  assert.deepEqual(keep(true, true, false), { label: "Conservar las dos de 1 de los 2 marcados", disabled: false });
+  assert.deepEqual(keep(false, true, false), { label: "Conservar las dos", disabled: true });
+  assert.deepEqual(
+    conflictChoice(groups, [false, false, false], "keep").map((group) => group.name),
+    ["a", "c"],
+  );
+  assert.equal(conflictChoice(groups, [false, false, false], "overwrite").length, 3);
+  assert.match(
+    conflictQuestion(groups, "/Copias", "O2"),
+    /De «x\.bin» no se pueden conservar las dos \(va en partes o en \.zip\): ese botón no lo sube\./,
+  );
+  const none = groupConflicts([inParts("x"), inParts("y")]);
+  assert.equal(conflictButtons(none, [false, false]).keep, null);
+  assert.doesNotMatch(conflictQuestion(none, "/Copias", "O2"), /«Conservar las dos»/);
 });

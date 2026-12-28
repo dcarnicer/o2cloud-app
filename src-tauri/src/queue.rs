@@ -213,8 +213,8 @@ pub enum JobSpec {
         path: String,
         folder_id: Option<u64>,
         folder_path: String,
-        /// "overwrite" or "skip"; otherwise a file of another size is asked
-        /// about.
+        /// "overwrite", "skip" or "duplicate" (keep both, only a file
+        /// sent whole); otherwise a file of another size is asked about.
         #[serde(default)]
         on_conflict: Option<String>,
         /// The file's SHA-256, if the duplicate check worked it out.
@@ -322,6 +322,11 @@ pub struct Job {
     /// Files in parts it began to send and didn't finish.
     #[serde(default)]
     pub partials: Vec<PartialUpload>,
+    /// Keeping both (`"duplicate"`): the files of its name, and of its
+    /// copies' names, the folder had before it first sent its own, to know
+    /// that one if it has to go again (`transfer::upload_copy`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_before: Option<Vec<u64>>,
     /// Files O2 has in another version, as the CLI described them, until
     /// the user says what to do with them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -379,6 +384,7 @@ impl Job {
             state: JobState::Queued,
             message: String::new(),
             partials: Vec::new(),
+            copy_before: None,
             conflicts: Vec::new(),
             move_state: None,
             service,
@@ -715,6 +721,7 @@ impl QueueView {
             // from it, and removing it takes it to the trash.
             if outcome.ok {
                 job.partials.clear();
+                job.copy_before = None;
             }
         }
         self.forget_old();
@@ -1323,6 +1330,15 @@ impl Queue {
         });
     }
 
+    /// See `Job::copy_before`.
+    pub fn set_copy_before(&self, app: &AppHandle, id: &str, before: Vec<u64>) {
+        self.change(app, |view| {
+            if let Some(job) = view.job_mut(id) {
+                job.copy_before = Some(before);
+            }
+        });
+    }
+
     /// Keep what a folder move in parts has done (see `move_parts`).
     pub fn set_move_state(&self, app: &AppHandle, id: &str, state: crate::move_parts::MoveState) {
         self.change(app, |view| {
@@ -1554,6 +1570,41 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn keeping_both_survives_a_restart_and_a_queue_without_it_still_reads() {
+        let old: Job = serde_json::from_str(
+            r#"{"id":"u1","spec":{"kind":"upload_path","path":"/disk/a.txt","folder_id":7,"folder_path":"/F"},"name":"a.txt","state":"queued"}"#,
+        )
+        .unwrap();
+        assert_eq!(old.copy_before, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("copy_before"));
+
+        let mut job = old;
+        if let JobSpec::UploadPath { on_conflict, .. } = &mut job.spec {
+            *on_conflict = Some("duplicate".into());
+        }
+        job.copy_before = Some(vec![1, 2]);
+        let back: Job = serde_json::from_str(&serde_json::to_string(&job).unwrap()).unwrap();
+        assert_eq!(back, job);
+
+        // A failed try keeps the note for «Reintentar»; a good one drops it.
+        let mut view = QueueView {
+            jobs: vec![back],
+            ..QueueView::default()
+        };
+        view.jobs[0].state = JobState::Running;
+        view.finish("u1", &Outcome::default());
+        assert_eq!(view.retry(&["u1".into()]), 1);
+        assert_eq!(view.jobs[0].copy_before, Some(vec![1, 2]));
+        view.jobs[0].state = JobState::Running;
+        let ok = Outcome {
+            ok: true,
+            ..Outcome::default()
+        };
+        view.finish("u1", &ok);
+        assert_eq!(view.jobs[0].copy_before, None);
+    }
+
+    #[test]
     fn writer_keeps_order_and_flushes() {
         let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
         let file = dir.join("queue.json");
@@ -1599,6 +1650,7 @@ mod tests {
             state: JobState::Queued,
             message: String::new(),
             partials: Vec::new(),
+            copy_before: None,
             conflicts: Vec::new(),
             move_state: None,
             service: None,

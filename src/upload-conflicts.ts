@@ -15,7 +15,8 @@ export interface UploadConflict {
   name: string;
   size: number;
   modified?: string | null;
-  cloud: { size: number; modified?: string | null };
+  /** `ids`: several for a file in parts (`parts`, in a queue saved by 0.5.x). */
+  cloud: { size: number; modified?: string | null; ids?: number[]; parts?: number[] };
 }
 
 /** What one box of the question stands for. */
@@ -65,15 +66,74 @@ export function groupConflicts(conflicts: UploadConflict[]): ConflictGroup[] {
   return groups;
 }
 
+/** The CLI's limit for a file sent whole (transfer.rs `CLI_MAX_WHOLE_SIZE`). */
+const MAX_WHOLE = 4096 * 1024 * 1024;
+
+/** Whether «Conservar las dos» is for it: a file sent whole, next to one that
+ * is whole too. Not a folder's .zip, nor a file in parts, whose parts would
+ * get mixed up with the other version's (the backend refuses them as well). */
+export function canKeepBoth({ zip, size, cloud }: UploadConflict): boolean {
+  return !zip && size <= MAX_WHOLE && (cloud.ids?.length ?? 0) <= 1 && (cloud.parts?.length ?? 0) <= 1;
+}
+
 /** The question. `where`: the folder of the cloud; `service`: its short name. */
 export function conflictQuestion(groups: ConflictGroup[], where: string, service: string): string {
   const files = groups.reduce((sum, group) => sum + group.count, 0);
-  if (groups.length === 1 && files === 1) {
-    return `«${groups[0].name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de ${service} irá a la papelera).`;
-  }
+  const rest = groups.filter((group) => !canKeepBoth(group));
+  const some = rest.length < groups.length;
   if (groups.length === 1) {
-    const folder = groups[0].local.split(/[\\/]/).filter(Boolean).pop() || groups[0].local;
-    return `${files.toLocaleString("es-ES")} de los .zip de «${folder}» ya están en ${where} con otro tamaño. Ignóralos o sobrescríbelos (las versiones de ${service} irán a la papelera).`;
+    const [group] = groups;
+    if (files === 1 && some) {
+      return `«${group.name}» ya está en ${where} con otro tamaño. «Ignorar» no sube nada, «Sobrescribir» manda la versión de ${service} a la papelera y «Conservar las dos» sube la tuya como «nombre (1)» sin tocar la de ${service}.`;
+    }
+    if (files === 1) {
+      const why = group.zip ? "es el .zip de una carpeta" : "va en partes";
+      return `«${group.name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de ${service} irá a la papelera). No se pueden conservar las dos porque ${why}.`;
+    }
+    const folder = group.local.split(/[\\/]/).filter(Boolean).pop() || group.local;
+    return `${files.toLocaleString("es-ES")} de los .zip de «${folder}» ya están en ${where} con otro tamaño. Ignóralos o sobrescríbelos (las versiones de ${service} irán a la papelera). De un .zip no se pueden conservar las dos.`;
   }
-  return `${plural(files, "archivo", "archivos")} ya están en ${where} con otro tamaño. Ignóralos, sobrescríbelos todos (las versiones de ${service} irán a la papelera) o marca solo los que quieras sobrescribir.`;
+  const start = `${plural(files, "archivo", "archivos")} ya están en ${where} con otro tamaño.`;
+  const marks = "Marca algunos para aplicarlo solo a ellos; el resto se ignora.";
+  if (!some) {
+    return `${start} «Ignorar» no sube nada y «Sobrescribir» manda las versiones de ${service} a la papelera. No se pueden conservar las dos porque van en partes o en .zip. ${marks}`;
+  }
+  const keep = `${start} «Ignorar» no sube nada, «Sobrescribir» manda las versiones de ${service} a la papelera y «Conservar las dos» sube los tuyos como «nombre (1)» sin tocar los de ${service}.`;
+  if (!rest.length) return `${keep} ${marks}`;
+  const except =
+    rest.length === 1
+      ? `De «${rest[0].name}» no se pueden conservar las dos (va en partes o en .zip): ese botón no lo sube.`
+      : `De ${rest.length.toLocaleString("es-ES")} no se pueden conservar las dos (van en partes o en .zip): ese botón no los sube.`;
+  return `${keep} ${except} ${marks}`;
+}
+
+export type ConflictAction = "overwrite" | "keep";
+
+/** What `action` uploads: of those ticked (none ticked: of all), for «keep»
+ * only those it is for. The rest are ignored. */
+export function conflictChoice(groups: ConflictGroup[], ticked: boolean[], action: ConflictAction): ConflictGroup[] {
+  const any = ticked.includes(true);
+  return groups.filter((group, at) => (!any || ticked[at]) && (action === "overwrite" || canKeepBoth(group)));
+}
+
+/** The buttons' texts, which say how many each is for. `keep` is null when
+ * none of the files can be kept, and disabled when none of those ticked. */
+export function conflictButtons(groups: ConflictGroup[], ticked: boolean[]) {
+  const all = groups.length;
+  const marked = ticked.filter(Boolean).length;
+  const kept = conflictChoice(groups, ticked, "keep").length;
+  const count = (n: number) => n.toLocaleString("es-ES");
+  const single = all === 1;
+  const which = single ? "" : !marked ? ` los ${count(all)}` : marked === 1 ? " el marcado" : ` los ${count(marked)} marcados`;
+  const target = marked || all;
+  let keep = "Conservar las dos";
+  if (!single && kept) {
+    const of = !marked ? `los ${count(all)}` : marked === 1 ? "el marcado" : `los ${count(marked)} marcados`;
+    keep += kept < target ? ` de ${count(kept)} de ${of}` : marked === 1 ? " del marcado" : ` de ${of}`;
+  }
+  return {
+    overwrite: `Sobrescribir${which}`,
+    keep: groups.some(canKeepBoth) ? { label: keep, disabled: !kept } : null,
+    ignore: single ? "Ignorar" : `Ignorar los ${count(all)}`,
+  };
 }

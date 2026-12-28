@@ -3827,6 +3827,9 @@ pub struct UploadSummary {
     /// CLI's `existing`): not uploaded, for the user to choose to
     /// overwrite or skip.
     pub conflicts: Vec<crate::types::UploadConflict>,
+    /// The name O2 gave a file kept next to the version it had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_as: Option<String>,
     /// The uploads succeeded but the shared library could not be updated.
     pub library_warning: Option<String>,
 }
@@ -4483,6 +4486,7 @@ async fn upload_paths(
     let on_conflict = match on_conflict.as_deref() {
         Some("overwrite") => transfer::OnConflict::Overwrite,
         Some("skip") => transfer::OnConflict::Skip,
+        Some("duplicate") => transfer::OnConflict::Duplicate,
         _ => transfer::OnConflict::Ask,
     };
     let cli_path = state.cli.path_or_err()?;
@@ -4540,6 +4544,41 @@ async fn upload_paths(
                 summary.skipped += 1;
                 continue;
             }
+            if on_conflict == transfer::OnConflict::Duplicate {
+                let noted = partial.copy_before.clone();
+                match transfer::upload_copy(
+                    app,
+                    &cli_path,
+                    &path,
+                    folder_id,
+                    &transfer_id,
+                    known_sha256,
+                    noted,
+                    |before| partial.note_copy(before),
+                )
+                .await
+                {
+                    Ok(receipt) => {
+                        summary.add(&receipt.outcome);
+                        if receipt.remote_name != display_name {
+                            summary.kept_as = Some(receipt.remote_name.clone());
+                        }
+                        if let Some(upload) = new_upload_from_receipt(
+                            &receipt,
+                            display_name,
+                            None,
+                            "file",
+                            folder_id,
+                            target.path.clone(),
+                        ) {
+                            sent.uploads.push(upload);
+                        }
+                    }
+                    Err(err) if err == SESSION_EXPIRED => return Err(err),
+                    Err(err) => summary.fail(&raw_path, None, &err),
+                }
+                continue;
+            }
             partial
                 .before_upload(&display_name, meta.len(), folder_id, &target.path)
                 .await;
@@ -4580,6 +4619,14 @@ async fn upload_paths(
 
         if !meta.is_dir() {
             let err = "no es un archivo ni una carpeta";
+            transfer::emit_failed(app, &transfer_id, "upload", &display_name, err);
+            summary.failed.push(format!("{raw_path}: {err}"));
+            continue;
+        }
+
+        // A whole folder would go up again next to itself.
+        if on_conflict == transfer::OnConflict::Duplicate {
+            let err = "«Conservar las dos» es solo para un archivo; no se ha subido nada.";
             transfer::emit_failed(app, &transfer_id, "upload", &display_name, err);
             summary.failed.push(format!("{raw_path}: {err}"));
             continue;
@@ -5274,6 +5321,7 @@ async fn upload_photos(
             links: 0,
             failed: Vec::new(),
             conflicts: Vec::new(),
+            kept_as: None,
             library_warning: None,
         },
         sent: SentFiles::new(app, &cli_path, job_service(state)),
@@ -5535,6 +5583,8 @@ pub(crate) struct PartialTracker<'a> {
     noted: Vec<crate::queue::PartialUpload>,
     /// The file in parts going up now: its name and folder.
     current: Option<(String, Option<u64>)>,
+    /// `Job::copy_before`.
+    copy_before: Option<Vec<u64>>,
 }
 
 impl<'a> PartialTracker<'a> {
@@ -5550,7 +5600,15 @@ impl<'a> PartialTracker<'a> {
             job_id,
             noted,
             current: None,
+            copy_before: None,
         }
+    }
+
+    /// Before keeping both: see `Job::copy_before`.
+    fn note_copy(&mut self, before: &[u64]) {
+        self.copy_before = Some(before.to_vec());
+        let queue = &self.app.state::<AppState>().queue;
+        queue.set_copy_before(self.app, self.job_id, before.to_vec());
     }
 
     /// Before uploading `name` (`size` bytes) to `folder_id`.
@@ -6216,6 +6274,14 @@ impl ZipRoute for ZipJob<'_> {
     }
 }
 
+/// «Conservar las dos» isn't for a folder sent as `.zip`: nothing of it goes.
+fn refuse_zip_copy(on_conflict: Option<&str>) -> Result<(), String> {
+    match on_conflict {
+        Some("duplicate") => Err(transfer::NO_COPY.into()),
+        _ => Ok(()),
+    }
+}
+
 /// «Subir como .zip»: the app zips the folder (`zipper`) into its cache,
 /// keeps the zip until it's in O2, and uploads it as any file. A large one
 /// goes in several zips (`zipper::volumes`, `send_zips`). The zips come out
@@ -6232,6 +6298,9 @@ async fn upload_zip_job(
     on_conflict: Option<String>,
 ) -> Result<crate::queue::Outcome, String> {
     use crate::queue::Outcome;
+    // The .zip is a file like any other further on: refused here, before
+    // making it.
+    refuse_zip_copy(on_conflict.as_deref())?;
     ensure_session(app, cli_path).await?;
     let name = transfer::zip_name(dir);
     let work = zip_work_dir(app, dir)?;
@@ -6437,6 +6506,8 @@ fn upload_outcome(summary: UploadSummary) -> crate::queue::Outcome {
             message = format!("{message}\n{}", links_note(summary.links));
         }
         message
+    } else if let Some(name) = &summary.kept_as {
+        format!("Subido como «{name}»")
     } else if summary.uploaded == 0 && summary.skipped > 0 {
         "Ya estaba en O2".to_string()
     } else {
@@ -6565,6 +6636,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
             } => {
                 let mut partial =
                     PartialTracker::new(app, &cli_path, &job.id, job.partials.clone());
+                partial.copy_before = job.copy_before.clone();
                 let summary = upload_paths(
                     app,
                     &state,
@@ -9373,6 +9445,14 @@ pub async fn install_cli_update(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_zip_of_a_folder_is_never_kept_twice() {
+        assert_eq!(refuse_zip_copy(Some("duplicate")), Err(transfer::NO_COPY.to_string()));
+        for other in [None, Some("overwrite"), Some("skip")] {
+            assert_eq!(refuse_zip_copy(other), Ok(()));
+        }
+    }
 
     #[test]
     fn a_conflict_inside_an_uploaded_folder_keeps_the_folder_it_was_going_to() {
@@ -13183,6 +13263,7 @@ mod tests {
             links: 0,
             failed,
             conflicts: Vec::new(),
+            kept_as: None,
             library_warning: None,
         };
         let outcome = upload_outcome(summary(976, Vec::new()));

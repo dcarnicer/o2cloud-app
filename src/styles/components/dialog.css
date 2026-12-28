@@ -55,6 +55,11 @@
   margin-top: var(--ui-space-4);
 }
 
+/* Three answers with long texts don't fit one line when narrow. */
+#upload-conflict-modal .modal-actions {
+  flex-wrap: wrap;
+}
+
 .modal-actions.left {
   justify-content: flex-start;
 }
