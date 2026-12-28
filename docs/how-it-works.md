@@ -268,8 +268,8 @@ failed item is named, and the notice says how many were moved.
 
 ### Version and output
 
-The app requires `o2cloud` **2.8.0 or newer within 2.x**; release builds bundle
-**2.8.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
+The app requires `o2cloud` **2.9.1 or newer within 2.x**; release builds bundle
+**2.9.1**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
 moved the session's secrets to the system's keychain
 ([Session and keychain](#session-and-keychain)).
 
@@ -279,7 +279,7 @@ each item's `ids`; with `--json-lines` (`--format jsonl`), one event per line,
 the last always `end`. Errors are typed and carry O2's HTTP status and SAPI
 code, so the app tells retries and O2's refusals by those rather than by a
 message's text; cancelling ends with exit code 130. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.8.0/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.9.1/docs/SCHEMA.md)).
 
 Everything the app names by its ID goes with its kind (2.5.0's typed IDs,
 `src-tauri/src/target.rs`): `file:<id>`, `folder:<id>` (also as a path's
@@ -323,12 +323,12 @@ In this order:
 3. `o2cloud` in `PATH`.
 4. `~/.local/bin` and `~/.cargo/bin`.
 
-A 1.x CLI, or a 2.x older than 2.8.0, is detected but not used; an older CLI is
+A 1.x CLI, or a 2.x older than 2.9.1, is detected but not used; an older CLI is
 kept only as a last resort, so the app can show which version needs updating.
 
 ### The bundled CLI
 
-Release builds bundle `o2cloud` **2.8.0** on every platform, the official
+Release builds bundle `o2cloud` **2.9.1** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -345,7 +345,7 @@ release binaries, each checked against the SHA-256 in the CLI release's
   or later, so it runs on Ubuntu 22.04 and later; it is built on Ubuntu 24.04,
   and its only GLIBC 2.39 references are weak ones that the loader skips when
   they're missing (earlier notes gave GLIBC 2.39 for 0.13 and later; on 1.9.1,
-  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0, 2.7.1 and 2.8.0 that
+  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0, 2.7.1, 2.8.0 and 2.9.1 that
   figure comes only from those weak references). The
   release workflow checks it before bundling it. Up to 0.5.x the app compiled
   the CLI from source for this; the published 0.9.0–0.12.0 binaries did need
@@ -462,6 +462,16 @@ first (`-y` without a terminal).
   Settings looks for this system's file by name (`cli::asset_name`), so Cúmulo
   up to 1.6.1 on Linux can't install it from there. If a newer CLI has no file
   under the name it knows, Settings now says so instead of «Estás al día».
+- **2.9.0**: `upload-zip` sends a folder whose zip could pass 4 GiB in several
+  zips, each made, uploaded and deleted before the next
+  ([o2cloud-cli#118](https://github.com/danielperez9430/o2cloud-cli/issues/118)).
+  The app makes its own zips ([why](#folders-as-zip)) and does the same, with the
+  same names. When an upload needs more folders than the account can have, the
+  CLI's message says the limit is on the whole account; so does the app's.
+- **2.9.1**: `zbus` 5.19.1, for RUSTSEC-2026-0724. On Linux, another program on
+  the same D-Bus could cut the CLI off from the keychain (the Secret Service).
+  The app had the same `zbus` on Linux, for keeping to one copy of itself, and
+  updates it too.
 
 Before 2.0, in the order the app came to rely on them:
 
