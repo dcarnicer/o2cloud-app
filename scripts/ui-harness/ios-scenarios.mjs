@@ -239,7 +239,7 @@ export const scenarios = [
       await name.press("Enter");
       await h.settle();
       await h.shot("resultados");
-      h.expect(await top(h).getByText(/Hay más: afina la búsqueda\. El orden es solo el de estos\./).count(), "dice que hay más");
+      h.expect(await top(h).getByText(/Hay más: afina la búsqueda\.$/).count(), "dice que hay más");
       const wide = await h.page.evaluate(() => document.documentElement.scrollWidth);
       h.expect(wide <= 375, "nada se sale de lado");
     },

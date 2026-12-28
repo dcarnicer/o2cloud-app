@@ -49,10 +49,6 @@ export function openFilters(current: Filters, apply: (next: Filters) => void) {
   wrong.setAttribute("role", "alert");
   const changed = () => (wrong.textContent = "");
 
-  const partsNote = el("p", "note", "O2 guarda en partes lo que pasa de 4 GB, y este filtro mira cada parte: puede que no salga, o que salga por partes.");
-  const big = () => (partsNote.hidden = draft.size !== "1G" && draft.size !== "4G");
-  big();
-
   const dateInput = (label: string, key: "from" | "to") => {
     const input = el("input", "date-input");
     input.type = "date";
@@ -100,11 +96,7 @@ export function openFilters(current: Filters, apply: (next: Filters) => void) {
     "form",
     "filters",
     el("h3", "sheet-heading", "Tamaño"),
-    choices("Tamaño", SIZES, draft.size, (key) => {
-      draft.size = key;
-      big();
-    }),
-    partsNote,
+    choices("Tamaño", SIZES, draft.size, (key) => (draft.size = key)),
     el("h3", "sheet-heading", "Fecha"),
     choices("Fecha", DATES, draft.date, (key) => {
       draft.date = key;

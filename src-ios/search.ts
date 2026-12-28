@@ -187,7 +187,8 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
       say("Sin resultados");
       return;
     }
-    // El backend devuelve por nombre, pida lo que se pida: se ordena aquí.
+    // Cuáles son los primeros, si hay más, ya lo ha dicho el backend; aquí, el
+    // orden de las carpetas (el alfabeto en español).
     const order = filters.order;
     const folders = order === "name" ? sortFolders(found.folders) : found.folders;
     const files = order ? sortFiles(found.files, order) : found.files;
@@ -213,7 +214,7 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
       return row;
     };
     const count = el("p", "count", plural(total, "resultado", "resultados"));
-    if (found.truncated) count.textContent += `. Hay más: afina la búsqueda.${order ? " El orden es solo el de estos." : ""}`;
+    if (found.truncated) count.textContent += ". Hay más: afina la búsqueda.";
     const pages = paged({
       screen,
       list: el("div", "rows"),
