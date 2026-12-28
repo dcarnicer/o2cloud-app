@@ -1,0 +1,367 @@
+/* Música: las canciones, los álbumes y el reproductor (el pequeño, sobre las
+   pestañas, y el grande, que sube al tocarlo). */
+
+.play-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px max(var(--side), var(--safe-right)) 8px max(var(--side), var(--safe-left));
+}
+
+.play-buttons .secondary {
+  max-width: none;
+  min-height: 46px;
+}
+
+.play-buttons .icon {
+  fill: currentColor;
+}
+
+.play-buttons .secondary:last-child .icon {
+  fill: none;
+}
+
+.track-cover {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+}
+
+.track-cover .album-cover__title {
+  display: none;
+}
+
+.track-number {
+  flex: none;
+  width: 28px;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Con el número delante, el texto empieza antes: su raya también. */
+.row + .row:has(.track-number)::before {
+  left: calc(max(var(--side), var(--safe-left)) + 40px);
+}
+
+.track-length {
+  flex: none;
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.track-row.is-current .row-name {
+  color: var(--ui-accent-text);
+  font-weight: 600;
+}
+
+.cards--albums .album-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 6px;
+  border-radius: 10px;
+}
+
+.album-head,
+.group-head {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px var(--side) 4px;
+  text-align: center;
+}
+
+.group-head {
+  justify-items: start;
+  text-align: left;
+}
+
+.album-head .album-cover {
+  width: min(56vw, 240px);
+  aspect-ratio: 1;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline), 0 10px 30px var(--ui-black-a16);
+}
+
+.album-name {
+  font-size: 1.3rem;
+  text-wrap: balance;
+}
+
+.album-artist {
+  color: var(--ui-accent-text);
+  font-size: 1.05rem;
+}
+
+.album-artist:empty {
+  display: none;
+}
+
+.album-meta {
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+}
+
+/* ---- El reproductor pequeño ---- */
+
+.mini {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--ui-surface-raised) 84%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: 0 0 0 0.5px var(--ui-black-a12), 0 6px 20px var(--ui-black-a16);
+}
+
+.mini-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 100%;
+  padding-left: 8px;
+}
+
+.mini-art {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.mini-art .album-cover {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+
+.mini-art .album-cover__title {
+  display: none;
+}
+
+.mini-text {
+  display: grid;
+  min-width: 0;
+}
+
+.mini-title,
+.mini-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.mini-artist {
+  font-size: 0.78rem;
+  color: var(--ui-text-secondary);
+}
+
+.mini-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+}
+
+.mini-button .icon {
+  fill: currentColor;
+}
+
+.mini-button:active {
+  opacity: 0.5;
+}
+
+.mini-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--ui-progress-track);
+}
+
+.mini-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--ui-accent-solid);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+
+/* ---- El reproductor grande ---- */
+
+.now .sheet-content {
+  gap: 14px;
+  padding-inline: 24px;
+}
+
+.now-art {
+  width: min(72vw, 320px, 38dvh);
+  aspect-ratio: 1;
+  margin-top: 4px;
+}
+
+.now-art .album-cover {
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline), 0 14px 40px var(--ui-black-a25);
+}
+
+.now-art .album-cover__title {
+  font-size: 1.4rem;
+}
+
+.now-text {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.now-title,
+.now-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-title {
+  font-size: 1.25rem;
+}
+
+.now-artist {
+  color: var(--ui-text-secondary);
+}
+
+.now-scrub {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.now-bar {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+  --done: 0%;
+}
+
+.now-bar::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--ui-text-primary) var(--done), var(--ui-progress-track) var(--done));
+}
+
+.now-bar::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--ui-text-primary);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.now-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.now-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.now-button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+
+.now-button .icon {
+  width: 30px;
+  height: 30px;
+  fill: currentColor;
+}
+
+.now-button.is-play .icon {
+  width: 40px;
+  height: 40px;
+}
+
+.now-button.is-small {
+  width: 44px;
+  height: 44px;
+  color: var(--ui-text-secondary);
+}
+
+.now-button.is-small .icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+}
+
+.now-button.is-small[aria-pressed="true"] {
+  color: var(--ui-accent-on-solid);
+  background: var(--ui-accent-solid);
+}
+
+.now-button:active {
+  opacity: 0.5;
+}
+
+.now-heading {
+  justify-self: start;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.now-queue {
+  width: calc(100% + 48px);
+}
+
+/* De lado no hay alto para la carátula encima de todo: a la izquierda, y el
+   título, la barra y los botones a su derecha. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .now .sheet-content {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 20px;
+    row-gap: 4px;
+    align-items: center;
+  }
+
+  .now-art {
+    grid-row: 1 / span 3;
+    width: min(30vw, 46dvh);
+    margin-top: 0;
+  }
+
+  .now-heading,
+  .now-queue {
+    grid-column: 1 / -1;
+  }
+}

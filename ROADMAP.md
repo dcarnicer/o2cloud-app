@@ -308,7 +308,9 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   el CLI sepa borrar un grupo por su nombre base (hoy, uno por parte).
 - **Fotos:** probar a cancelar una descarga real de iCloud sin nada en caché.
 - **App móvil para iOS y Android** (pedido el 12 dic 2026). Tauri 2 compila
-  para los dos, y buena parte de la interfaz se podría reutilizar.
+  para los dos, y buena parte de la interfaz se podría reutilizar. La de iOS
+  está en marcha en la rama `ios`: lo que le falta para una primera versión
+  está en `IOS.md`. Lo de abajo es el planteamiento de partida.
   - **El CLI:** en el móvil la app no puede lanzar `o2cloud` como un programa
     aparte (iOS no lo permite y Android lo pone difícil). Habría que llevarlo
     dentro de la app como biblioteca de Rust, y eso depende de que

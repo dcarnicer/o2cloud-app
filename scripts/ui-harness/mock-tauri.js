@@ -1499,6 +1499,18 @@
       return null;
     },
     cli_debug_report: () => "/Users/usuario/Desktop/o2cloud-informe.zip",
+    // Solo en iOS (ios_login.rs): cada inicio de sesión, y si hubo que enseñar
+    // el login (un SMS) o se renovó sola. Por defecto: un SMS hace tres días y
+    // dos renovaciones después.
+    ios_logins: () => {
+      if (C.iosLogins) return clone(C.iosLogins);
+      const now = Math.floor(Date.now() / 1000);
+      return [
+        { at: now - 3 * 86_400, shown: true },
+        { at: now - 2 * 86_400, shown: false },
+        { at: now - 5 * 3_600, shown: false },
+      ];
+    },
   };
 
   function invoke(cmd, args = {}, options) {

@@ -1,0 +1,248 @@
+// El reproductor: las canciones se oyen desde O2 sin descargarlas (el enlace
+// firmado de cada una), con lo que decide qué viene después del escritorio
+// (src/player.ts: aleatorio, repetir, qué hacer si una no suena).
+
+import { afterFailure, nextRepeat, parsePrefs, shuffled, stepBack, stepForward, type Repeat } from "../src/player.ts";
+import { call } from "./backend.ts";
+import { trackTitle, type Track } from "./files.ts";
+import { toast } from "./sheets.ts";
+
+const PREFS = "cumulo.ios.player";
+
+export type Change = "track" | "state" | "time";
+
+const audio = new Audio();
+audio.preload = "auto";
+
+/** La lista como se eligió, y como se recorre (barajada o no). */
+let source: Track[] = [];
+let queue: Track[] = [];
+let index = -1;
+let prefs = parsePrefs(readPrefs());
+/** Cuántas han fallado seguidas, sin que ninguna sonara. */
+let failed = 0;
+/** Las que ya se han vuelto a pedir con un enlace nuevo. */
+const retried = new Set<number>();
+const listeners = new Set<(change: Change) => void>();
+
+function readPrefs(): string | null {
+  try {
+    return localStorage.getItem(PREFS);
+  } catch {
+    return null;
+  }
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(PREFS, JSON.stringify(prefs));
+  } catch {
+    // Vale mientras la app siga abierta.
+  }
+}
+
+const emit = (change: Change) => {
+  for (const listener of listeners) listener(change);
+};
+
+/** Avisa de lo que cambia: la canción, si suena, o por dónde va. Devuelve cómo dejar de oírlo. */
+export function onPlayer(listener: (change: Change) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export const player = {
+  track: (): Track | null => queue[index] ?? null,
+  playing: () => !audio.paused && !audio.ended,
+  waiting: () => audio.readyState < 3 && !audio.paused,
+  time: () => audio.currentTime || 0,
+  /** Lo que dura: lo que diga el audio; hasta entonces, la etiqueta. */
+  duration: () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (queue[index]?.duration ?? 0)),
+  shuffle: () => prefs.shuffle,
+  repeat: (): Repeat => prefs.repeat,
+  /** Lo que viene después de la que suena. */
+  upcoming: (): Track[] => queue.slice(index + 1),
+};
+
+function load(play: boolean) {
+  const track = queue[index];
+  if (!track) return;
+  audio.src = track.url;
+  audio.load();
+  if (play) void audio.play().catch(() => {});
+  describe(track);
+  emit("track");
+}
+
+/** Lo que enseñan la pantalla de bloqueo y el Centro de control. */
+function describe(track: Track) {
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: trackTitle(track),
+    artist: track.artist ?? "",
+    album: track.album ?? "",
+    artwork: track.thumbnail ? [{ src: track.thumbnail }] : [],
+  });
+}
+
+/** Reproduce `tracks` desde la que está en `start`. `shuffle`: barajadas (con
+ * `start` < 0, empezando por una cualquiera). */
+export function playTracks(tracks: Track[], start: number, options: { shuffle?: boolean } = {}) {
+  if (!tracks.length) return;
+  if (options.shuffle != null && options.shuffle !== prefs.shuffle) {
+    prefs = { ...prefs, shuffle: options.shuffle };
+    savePrefs();
+  }
+  source = tracks;
+  failed = 0;
+  retried.clear();
+  if (prefs.shuffle) {
+    queue = shuffled(tracks, start >= 0 ? start : null);
+    index = 0;
+  } else {
+    queue = [...tracks];
+    index = Math.max(0, start);
+  }
+  load(true);
+}
+
+export function togglePlay() {
+  if (!queue[index]) return;
+  if (audio.paused) void audio.play().catch(() => {});
+  else audio.pause();
+}
+
+function go(step: ReturnType<typeof stepForward>) {
+  if (step.to === "same") {
+    audio.currentTime = 0;
+    void audio.play().catch(() => {});
+  } else if (step.to === "list") {
+    index = step.index;
+    load(step.play);
+  }
+}
+
+export function nextTrack(ended = false) {
+  go(stepForward({ index, length: queue.length, queued: 0, repeat: prefs.repeat, ended }));
+}
+
+export function previousTrack() {
+  go(stepBack({ index, length: queue.length, repeat: prefs.repeat, fromQueue: false, elapsed: audio.currentTime }));
+}
+
+/** Salta a una de las que vienen después. */
+export function playUpcoming(position: number) {
+  if (!queue[index + 1 + position]) return;
+  index += 1 + position;
+  load(true);
+}
+
+export function seek(seconds: number) {
+  if (Number.isFinite(seconds)) audio.currentTime = Math.max(0, seconds);
+}
+
+/** Barajar o no: la que suena sigue, y lo demás cambia de orden detrás. */
+export function toggleShuffle() {
+  prefs = { ...prefs, shuffle: !prefs.shuffle };
+  savePrefs();
+  const now = queue[index];
+  if (now) {
+    const at = source.indexOf(now);
+    if (prefs.shuffle) {
+      queue = shuffled(source, at >= 0 ? at : null);
+      index = 0;
+    } else {
+      queue = [...source];
+      index = Math.max(0, at);
+    }
+  }
+  emit("state");
+}
+
+export function cycleRepeat() {
+  prefs = { ...prefs, repeat: nextRepeat(prefs.repeat) };
+  savePrefs();
+  emit("state");
+}
+
+/** Deja de sonar y se va: el reproductor desaparece. */
+export function closePlayer() {
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  source = [];
+  queue = [];
+  index = -1;
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  emit("track");
+}
+
+// ---------- Todas las canciones de la cuenta ----------
+
+let all: { at: number; tracks: Track[] } | null = null;
+
+/** Las canciones que O2 deja oír, con su enlace. `fresh`: enlaces nuevos. */
+export async function allTracks(fresh = false): Promise<Track[]> {
+  if (!fresh && all && Date.now() - all.at < 10 * 60_000) return all.tracks;
+  all = { at: Date.now(), tracks: await call<Track[]>("music_tracks") };
+  return all.tracks;
+}
+
+export function forgetTracks() {
+  all = null;
+}
+
+// ---------- Lo que pasa mientras suena ----------
+
+audio.addEventListener("playing", () => {
+  failed = 0;
+  emit("state");
+});
+for (const name of ["play", "pause", "waiting", "canplay", "durationchange"] as const) {
+  audio.addEventListener(name, () => emit("state"));
+}
+audio.addEventListener("timeupdate", () => emit("time"));
+audio.addEventListener("ended", () => nextTrack(true));
+audio.addEventListener("error", () => {
+  const track = queue[index];
+  if (!track || !audio.getAttribute("src")) return;
+  // Un enlace caducado: una vez, con uno nuevo.
+  if (!retried.has(track.id)) {
+    retried.add(track.id);
+    void allTracks(true).then(
+      (tracks) => {
+        const again = tracks.find((one) => one.id === track.id);
+        if (again && queue[index] === track) {
+          track.url = again.url;
+          load(true);
+        } else if (queue[index] === track) skipFailed();
+      },
+      () => queue[index] === track && skipFailed(),
+    );
+    return;
+  }
+  skipFailed();
+});
+
+function skipFailed() {
+  failed++;
+  const then = afterFailure(failed, queue.length);
+  if (then === "next") return nextTrack();
+  toast(then === "none" ? "No se ha podido reproducir ninguna canción." : "No se ha podido reproducir esta canción.", { error: true });
+  emit("state");
+}
+
+if ("mediaSession" in navigator) {
+  const handle = (action: MediaSessionAction, run: (details: MediaSessionActionDetails) => void) => {
+    try {
+      navigator.mediaSession.setActionHandler(action, run);
+    } catch {
+      // Una acción que este sistema no tiene.
+    }
+  };
+  handle("play", () => togglePlay());
+  handle("pause", () => togglePlay());
+  handle("previoustrack", () => previousTrack());
+  handle("nexttrack", () => nextTrack());
+  handle("seekto", (details) => details.seekTime != null && seek(details.seekTime));
+}

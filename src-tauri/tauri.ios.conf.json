@@ -10,6 +10,7 @@
     "windows": [
       {
         "title": "Cúmulo",
+        "create": false,
         "zoomHotkeysEnabled": false
       }
     ]

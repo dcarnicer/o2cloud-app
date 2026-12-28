@@ -96,6 +96,7 @@ Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código
 | `docs-shots.mjs` | Las capturas del README: hace las de `docs-scenarios.mjs` con `capture.mjs`, les pone el marco de ventana y las deja en `docs/screenshots/`. |
 | `docs-scenarios.mjs` | Qué captura `docs-shots.mjs`: una ventana por captura, casi todas reutilizando un escenario de `scenarios.mjs`. |
 | `a11y.mjs`, `a11y-page.js` | Las comprobaciones de accesibilidad y sus utilidades en la página. |
+| `ios.mjs`, `ios-scenarios.mjs` | Lo mismo para la interfaz del móvil (`src-ios`): ver [La interfaz del móvil](#la-interfaz-del-móvil-iosmjs). |
 
 ## Los datos
 
@@ -284,6 +285,50 @@ Hace con Chrome headless las imágenes de `site/img/` a partir de esas capturas 
 iconos (`icon-32.png`, `icon-96.png`, `apple-touch-icon.png`) y `social.png`, la imagen
 de 1200×630 al compartir un enlace. Se rehace después de `docs-shots.mjs`; la lista de
 capturas está al principio del script. Cómo se publica la página: `site/PUBLICAR.md`.
+
+## La interfaz del móvil (`ios.mjs`)
+
+```sh
+node scripts/ui-harness/ios.mjs [--only nombre[,nombre…]] [--out carpeta] [--no-build] [--axe] [--list] [--port 5198]
+```
+
+Compila `src-ios` (`npm run build:ios`), sirve `dist-ios` y la abre en Chrome
+con la pantalla de un iPhone (393×852 a 3×, táctil), con el mismo `stable.js`,
+`mock-tauri.js` y la misma cuenta inventada. Deja los PNG en `out/ios/` (fuera
+de git) o en `--out`, y acaba con error si un escenario falla, si la página
+escribe un error en la consola o si pide un comando sin simular.
+
+Las zonas seguras del iPhone (la isla y la barra de inicio) no existen en
+Chrome: `src-ios/styles/base.css` las toma de `env()` en `--safe-top`,
+`--safe-bottom`, `--safe-left` y `--safe-right`, y el arnés las fija en
+`<html>` (de pie, o de lado con `safe: "landscape"` en el escenario).
+
+Un escenario de `ios-scenarios.mjs` es `{ name, title, run(h) }`, con `dark:
+true` para repetirlo en oscuro, `config` (el de `mock-tauri.js`), `size` y
+`safe`. `run` recibe:
+
+| En `h` | Qué es |
+| --- | --- |
+| `page`, `fixture`, `dark` | La página de Playwright, la cuenta inventada y si esta pasada es la oscura. |
+| `settle()`, `wait(ms)` | Esperar a que el backend simulado no tenga nada pendiente y carguen las imágenes; o un tiempo fijo. |
+| `shot(parte)` | Una captura: `nombre[-parte][-oscuro].png`. |
+| `swipe(desde, hasta)` | Arrastra un dedo entre dos puntos (por CDP: Playwright solo sabe tocar). |
+| `calls(comando)`, `called(comando, argumentos)` | Las llamadas al backend; y comprobar que la última llevó esos argumentos. |
+| `expect(condición, texto)` | Anota un fallo si no se cumple. |
+
+`gestos` y `acciones` no son capturas sino pruebas: pasar fotos, cerrar el
+visor, volver desde el borde, y que renombrar, crear una carpeta, mover a la
+papelera, compartir y restaurar le mandan al backend lo que espera.
+
+Con `--axe`, pasa axe-core (WCAG 2.1 A y AA) en cada captura, sobre la hoja
+abierta o sobre la página; lo que encuentra se lista al final y queda en
+`axe.json`, sin hacer fallar la pasada. Sin la regla `meta-viewport`: la app no
+se amplía pellizcando, como cualquier app del iPhone, y su letra sigue el
+tamaño del sistema.
+
+No compara con una línea base, como hace `capture.mjs`. Y Chrome no es el
+WebKit del iPhone: sirve para la composición y el comportamiento, no para dar
+por buena la app (ver «En el simulador» en `IOS.md`).
 
 ## Comparar capturas (`compare.mjs`)
 

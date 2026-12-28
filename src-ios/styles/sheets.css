@@ -1,0 +1,433 @@
+/* Lo que sube desde abajo: hojas, menús de acciones y confirmaciones; el
+   cuadro para escribir un nombre, y los avisos. */
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - var(--safe-top) - 24px);
+  margin: auto auto 0;
+  padding: 0 0 max(12px, var(--safe-bottom));
+  box-sizing: border-box;
+  overflow: hidden auto;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  color: var(--ui-text-primary);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-modal);
+  animation: rise 300ms var(--ease-out);
+  transition: transform 200ms var(--ease-out);
+}
+
+.sheet--tall {
+  height: calc(100dvh - var(--safe-top) - 24px);
+}
+
+/* De lado, la hoja queda centrada y lejos de la isla: lo de dentro no deja
+   el margen que las listas dejan en la pantalla. */
+.sheet,
+.alert {
+  --safe-left: 0px;
+  --safe-right: 0px;
+}
+
+/* El foco empieza en la hoja (sheets.ts): sin aro alrededor de toda ella. */
+.sheet:focus-visible,
+.alert:focus-visible {
+  outline: 0;
+}
+
+.sheet::backdrop,
+.alert::backdrop {
+  background: var(--ui-backdrop);
+  animation: fade 220ms ease-out;
+}
+
+.sheet.is-closing {
+  animation: rise 180ms ease-in reverse forwards;
+}
+
+.sheet.is-closing::backdrop {
+  animation: fade 180ms ease-in reverse forwards;
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.sheet-grabber {
+  display: block;
+  width: 36px;
+  height: 5px;
+  margin: 6px auto 0;
+  border-radius: 3px;
+  background: var(--ui-border-strong);
+}
+
+.sheet-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 0 8px 4px var(--side);
+  background: var(--ui-surface-raised);
+  touch-action: none;
+}
+
+.sheet-bar .sheet-grabber {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
+}
+
+.sheet-title {
+  font-size: 1.2rem;
+}
+
+.sheet-done {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  font-weight: 600;
+  color: var(--ui-accent-text);
+}
+
+.sheet-content {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 4px var(--side) 12px;
+}
+
+.sheet-heading {
+  justify-self: start;
+  margin-top: 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.sheet-content > .segmented {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.sheet-content > :is(.primary, .secondary, .danger) {
+  max-width: none;
+}
+
+.facts {
+  width: 100%;
+  border-radius: 12px;
+  background: var(--ui-surface-sunken);
+}
+
+.fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+}
+
+.fact + .fact {
+  border-top: var(--hairline);
+}
+
+.fact dd {
+  min-width: 0;
+  max-width: 64%;
+  color: var(--ui-text-secondary);
+  text-align: right;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ---- Menú de acciones ---- */
+
+.sheet--menu {
+  padding-inline: 12px;
+}
+
+.menu-head {
+  display: grid;
+  gap: 4px;
+  padding: 12px 4px 10px;
+  touch-action: none;
+}
+
+.menu-head:empty {
+  padding: 6px;
+}
+
+.menu-title {
+  font-size: 1.05rem;
+  text-wrap: balance;
+}
+
+.menu-message {
+  font-size: 0.85rem;
+  color: var(--ui-text-secondary);
+  text-wrap: pretty;
+}
+
+.menu-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.menu-entry .row-name {
+  font-weight: 600;
+}
+
+.link-url {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: var(--ui-surface-sunken);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.menus {
+  display: grid;
+  gap: 10px;
+}
+
+.menu {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--ui-surface-sunken);
+}
+
+.menu-caption {
+  margin: 4px 4px -4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 16px;
+  box-sizing: border-box;
+}
+
+.menu-row + .menu-row {
+  border-top: var(--hairline);
+}
+
+.menu-row:active,
+.menu-cancel:active {
+  background: var(--ui-pressed-bg);
+}
+
+.menu-row > .icon:first-child {
+  color: var(--ui-accent-text);
+}
+
+.menu-gap {
+  width: 0;
+  margin-right: -14px;
+}
+
+.menu-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-row > .icon-md {
+  color: var(--ui-accent-text);
+}
+
+.menu-row.is-danger,
+.menu-row.is-danger > .icon:first-child {
+  color: var(--ui-danger-fg);
+}
+
+.menu-row.is-confirm {
+  justify-content: center;
+  font-weight: 600;
+}
+
+.menu-row.is-confirm .menu-label {
+  flex: none;
+}
+
+.menu-row.is-blocked {
+  opacity: 0.45;
+}
+
+.menu-note {
+  padding: 8px 4px 0;
+  font-size: 0.85rem;
+  color: var(--ui-warning-fg);
+  text-wrap: pretty;
+}
+
+.menu-note:empty {
+  display: none;
+}
+
+.menu-cancel {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 10px;
+  border-radius: 14px;
+  font-weight: 600;
+  color: var(--ui-accent-text);
+  background: var(--ui-surface-sunken);
+  text-align: center;
+}
+
+/* ---- El cuadro de un nombre: arriba, para que el teclado no lo tape ---- */
+
+.alert {
+  width: min(340px, calc(100vw - 40px));
+  margin: calc(var(--safe-top) + 12vh) auto auto;
+  padding: 20px 16px 8px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 18px;
+  color: var(--ui-text-primary);
+  background: var(--ui-surface-raised);
+  box-shadow: var(--ui-elevation-modal);
+  animation: pop 200ms var(--ease-out);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+
+.alert-form {
+  display: grid;
+  gap: 12px;
+}
+
+.alert-title {
+  font-size: 1.05rem;
+  text-align: center;
+}
+
+.alert-input {
+  min-height: 44px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 10px;
+  background: var(--ui-field-bg);
+}
+
+.alert-input:focus {
+  border-color: var(--ui-focus-color);
+  outline: 1px solid var(--ui-focus-color);
+}
+
+.alert-problem {
+  font-size: 0.8rem;
+  color: var(--ui-danger-fg);
+}
+
+.alert-problem:empty {
+  display: none;
+}
+
+.alert-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-inline: -8px;
+}
+
+.alert-button {
+  min-height: 46px;
+  border-radius: 12px;
+  color: var(--ui-accent-text);
+  text-align: center;
+}
+
+.alert-button.is-main {
+  font-weight: 600;
+}
+
+.alert-button:active {
+  background: var(--ui-pressed-bg);
+}
+
+.copy-field {
+  width: 100%;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 10px;
+  background: var(--ui-field-bg);
+  resize: none;
+}
+
+/* ---- Avisos ---- */
+
+.toast {
+  position: fixed;
+  bottom: calc(var(--tabbar) + var(--dock) + var(--safe-bottom) + 14px);
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 11px 16px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  font-size: 0.9rem;
+  color: var(--ui-neutral-0);
+  background: var(--ui-neutral-950);
+  box-shadow: 0 6px 24px var(--ui-black-a25);
+  transform: translateX(-50%);
+  animation: toast 240ms var(--ease-out);
+}
+
+/* Dentro de una hoja abierta: sobre su pie. */
+dialog > .toast {
+  bottom: calc(var(--safe-bottom) + 14px);
+}
+
+.toast.is-error {
+  background: var(--ui-danger-solid);
+}
+
+.toast-text {
+  min-width: 0;
+  text-wrap: pretty;
+}
+
+.toast-action {
+  flex: none;
+  min-height: 32px;
+  font-weight: 700;
+}
+
+@keyframes toast {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}

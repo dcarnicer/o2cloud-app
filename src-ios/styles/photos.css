@@ -1,0 +1,179 @@
+/* Fotos: la cuadrícula por meses (la del escritorio, a sangre y con el raíl
+   de años encima de las fotos), las tarjetas de Momentos y Lugares y las
+   caras de Personas. */
+
+.part[hidden] {
+  display: none;
+}
+
+/* A sangre: sin el margen que en el escritorio alinea las celdas con el
+   texto de las filas. */
+.photo-grid {
+  padding: 0 0 var(--ui-space-4);
+}
+
+/* El raíl no le quita ancho a las fotos: va encima, a la derecha. */
+.photo-grid--rail {
+  padding-right: 0;
+}
+
+.photo-grid__header {
+  padding-inline: max(var(--side), var(--safe-left)) max(var(--side), var(--safe-right));
+}
+
+/* La franja del mes mide lo mismo con cualquier tamaño de letra (la
+   cuadrícula cuenta con ello): su texto crece hasta donde cabe. */
+.photo-grid__title {
+  font-size: min(1.15rem, 26px);
+  font-weight: 700;
+}
+
+.photo-grid__meta {
+  font-size: min(0.8rem, 17px);
+}
+
+/* El raíl de años: una pastilla a la derecha, bajo el mes fijo, que solo se
+   ve mientras se desplaza (photos.ts pone .is-moving). */
+.photo-grid__rail {
+  left: auto;
+  right: max(6px, var(--safe-right));
+  top: 52px;
+  width: auto;
+  /* Lo que queda a la vista sobre las pestañas (la medida la pone photo-grid.ts). */
+  max-height: calc(100dvh - var(--safe-top) - var(--bar) - 56px - var(--tabbar) - var(--dock) - var(--safe-bottom) - 72px) !important;
+  gap: 0;
+  padding: 4px 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ui-surface-raised) 86%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 0.5px var(--ui-black-a12), 0 2px 10px var(--ui-black-a12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms;
+}
+
+.is-moving > .photo-grid__band > .photo-grid__rail,
+.photo-grid__rail:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.photo-grid__year {
+  width: auto;
+  min-width: 44px;
+  min-height: 30px;
+  padding-inline: 8px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.photo-cell__badge {
+  font-size: 0.7rem;
+}
+
+/* ---- Momentos y Lugares: tarjetas con su foto ---- */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 18px 12px;
+  padding: 12px max(var(--side), var(--safe-right)) 0 max(var(--side), var(--safe-left));
+}
+
+.card {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+}
+
+.card:active {
+  opacity: 0.7;
+}
+
+.card-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 2;
+  margin-bottom: 6px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--ui-text-secondary);
+  background: var(--ui-photo-placeholder);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
+}
+
+.card-name,
+.card-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-name {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.card-detail {
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+}
+
+/* ---- Personas: caras redondas ---- */
+
+.faces {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 20px 8px;
+  padding: 16px max(var(--side), var(--safe-right)) 0 max(var(--side), var(--safe-left));
+}
+
+.face-card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+  text-align: center;
+}
+
+.face-card:active {
+  opacity: 0.7;
+}
+
+.face-card :is(.card-name, .card-detail) {
+  max-width: 100%;
+}
+
+.face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--ui-text-secondary);
+  background: var(--ui-photo-placeholder);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
+}
+
+.face img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* La cara recortada de la foto grande: la foto, más grande que el círculo y
+   movida para que la cara quede dentro (photos.ts: cutFace). */
+.face img.is-cut {
+  right: auto;
+  bottom: auto;
+  max-width: none;
+  object-fit: fill;
+}

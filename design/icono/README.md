@@ -28,6 +28,7 @@ hay que verlas al 100 % (en una pantalla Retina, el icono de 16 pt usa el de 32 
 | `marca-a.svg`, `marca-b.svg`, `marca-c.svg` | Marca pequeña de cada concepto: 24 × 24, a una tinta con `currentColor` |
 | `png/<concepto>-1024.png` | Render del SVG, lienzo transparente con la cuadrícula de macOS (lo que se le daría a `tauri icon`) |
 | `png/<concepto>-sin-margen-1024.png` | El mismo SVG con el cuerpo a sangre y sin sombra (para Windows, ver abajo) |
+| `png/<concepto>-ios-1024.png` | A sangre y además cuadrado, sin esquinas ni transparencia (para iOS, ver abajo) |
 | `hojas/*.png` | Hojas de contactos |
 | `herramientas/squircle.mjs` | Trazado de la esquina continua del cuerpo |
 | `herramientas/hojas.mjs` | Genera los PNG y las hojas |
@@ -173,6 +174,21 @@ concepto:
   convendría una variante con un filete gris de 1 px en la placa o sin placa (solo la
   nube con su foto).
 
+## iOS
+
+Un icono de iOS va a sangre, cuadrado y sin transparencia: las esquinas las recorta el
+sistema. Es la variante `png/<concepto>-ios-1024.png` (el cuerpo a sangre, sin su recorte
+y sin sombra). `tauri icon` saca de ella los tamaños; los de iOS se copian a
+`src-tauri/icons/ios/` y al proyecto de Xcode, sin el canal alfa que les deja:
+
+```sh
+npx tauri icon design/icono/png/c-ventana-ios-1024.png -o /tmp/icono-ios
+for f in /tmp/icono-ios/ios/*.png; do
+  ffmpeg -loglevel error -y -i "$f" -pix_fmt rgb24 -frames:v 1 "src-tauri/icons/ios/$(basename "$f")"
+done
+cp src-tauri/icons/ios/*.png src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
+```
+
 ## Recomendación
 
 **C «Ventana»**, con su marca de contorno en la interfaz y el azul de hoy como acento. Es
@@ -189,7 +205,7 @@ azul de Telefónica, **B** con el índigo, aceptando un tono más desenfadado.
 ## Cómo regenerar
 
 ```sh
-# Renders de 1024 (con margen y a sangre) y hojas de contactos → png/ y hojas/
+# Renders de 1024 (con margen, a sangre y para iOS) y hojas de contactos → png/ y hojas/
 node design/icono/herramientas/hojas.mjs
 # Contraste de los acentos (sale con 1 si algún par no llega)
 node design/icono/herramientas/contraste.mjs [--md]

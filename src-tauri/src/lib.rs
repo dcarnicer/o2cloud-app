@@ -125,6 +125,17 @@ pub fn run() {
             });
         })
         .setup(|app| {
+            // The iPhone's window is made here and not from the config
+            // (`create: false` there), to leave out the bar iOS puts above
+            // the keyboard in a web view (arrows and a tick): an app's
+            // keyboard has none. First of all, as the config's would be.
+            #[cfg(target_os = "ios")]
+            {
+                let config = app.config().app.windows[0].clone();
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                    .with_input_accessory_view_builder(|_webview| None)
+                    .build()?;
+            }
             let state = commands::AppState::new(app.handle());
             // The theme chosen in Ajustes, as the window first shows: a
             // light one doesn't start dark (nor a dark one light).

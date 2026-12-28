@@ -1,0 +1,225 @@
+/* Inicio: las tarjetas del espacio, los accesos y lo que ocupa sitio. */
+
+.stat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  padding: 14px max(var(--side), var(--safe-right)) 0 max(var(--side), var(--safe-left));
+}
+
+.stat-cards:empty {
+  display: none;
+}
+
+.stat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.stat-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+}
+
+.stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-detail {
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: var(--ui-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ui-progress-track);
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ui-progress-fill);
+}
+
+/* Una lista agrupada, como las de Ajustes de iOS. */
+.group {
+  margin: 14px max(var(--side), var(--safe-right)) 0 max(var(--side), var(--safe-left));
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.group-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px 6px 14px;
+  box-sizing: border-box;
+}
+
+.group-row.is-tall {
+  min-height: 60px;
+}
+
+.group-row + .group-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 54px;
+  height: 0.5px;
+  background: var(--ui-border-default);
+}
+
+.group-row:active {
+  background: var(--ui-pressed-bg);
+}
+
+.group-row > .icon:last-child {
+  color: var(--ui-text-secondary);
+  opacity: 0.6;
+}
+
+.group-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--ui-accent-text);
+}
+
+.group-label {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.group-label > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-detail {
+  font-size: 0.78rem;
+  color: var(--ui-text-secondary);
+}
+
+.link-value {
+  flex: none;
+  font-size: 0.9rem;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.home-section:empty {
+  display: none;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 26px max(var(--side), var(--safe-right)) 0 max(var(--side), var(--safe-left));
+}
+
+.section-head h2 {
+  font-size: 1.25rem;
+}
+
+.section-head + .group {
+  margin-top: 10px;
+}
+
+.section-more {
+  min-height: 32px;
+  color: var(--ui-accent-text);
+}
+
+/* Lo último, en una tira que se desliza de lado. */
+.strip {
+  display: flex;
+  gap: 12px;
+  padding: 10px max(var(--side), var(--safe-right)) 2px max(var(--side), var(--safe-left));
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--side);
+  scrollbar-width: none;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  align-content: start;
+  gap: 1px;
+  width: 124px;
+  scroll-snap-align: start;
+}
+
+.tile:active {
+  opacity: 0.7;
+}
+
+.tile-picture {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  margin-bottom: 5px;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--ui-text-secondary);
+  background: var(--ui-photo-placeholder);
+  box-shadow: 0 0 0 0.5px var(--ui-media-outline);
+}
+
+.tile-picture > .icon {
+  width: 34px;
+  height: 34px;
+  stroke-width: 1.3;
+}
+
+.tile-name,
+.tile-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-name {
+  font-size: 0.85rem;
+}
+
+.tile-detail {
+  font-size: 0.72rem;
+  color: var(--ui-text-secondary);
+}
+
+.home-note {
+  padding: 28px var(--side) 8px;
+  text-align: center;
+}

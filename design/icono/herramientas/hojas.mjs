@@ -4,8 +4,10 @@
 //
 //   node design/icono/herramientas/hojas.mjs
 //
-// 1. Cada SVG de concepto → png/<id>-1024.png (lienzo transparente, cuadrícula de macOS) y
-//    png/<id>-sin-margen-1024.png (el cuerpo a sangre y sin sombra, para Windows).
+// 1. Cada SVG de concepto → png/<id>-1024.png (lienzo transparente, cuadrícula de macOS),
+//    png/<id>-sin-margen-1024.png (el cuerpo a sangre y sin sombra, para Windows) y
+//    png/<id>-ios-1024.png (a sangre y cuadrado, sin esquinas ni transparencia: iOS las
+//    recorta él).
 // 2. Reduce el PNG de 1024 a 256, 128, 64, 32 y 16 con sips, como se reduce al generar el
 //    .icns (`tauri icon` parte del mismo PNG): lo que se ve en las hojas es lo que vería macOS,
 //    no el SVG pintado a cada tamaño.
@@ -87,16 +89,24 @@ function sinMargen(svg) {
     .replace(/(<svg[^>]*>)/, "$1<style>#sombra{display:none}</style>");
 }
 
+/** Para iOS: a sangre y además sin el recorte de las esquinas, que pone el sistema. Un
+ * icono de iOS no lleva transparencia: se pinta sobre blanco. */
+function paraIos(svg) {
+  const sinRecorte = sinMargen(svg).replace('<g id="icono" clip-path="url(#recorte)">', '<g id="icono">');
+  if (sinRecorte === sinMargen(svg)) throw new Error("el SVG no tiene el recorte del cuerpo donde se esperaba");
+  return sinRecorte;
+}
+
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   // 1. Renders a 1024 ------------------------------------------------------------------
-  const render = async (svg, salida) => {
+  const render = async (svg, salida, opaco = false) => {
     const page = await browser.newPage({ viewport: { width: 1024, height: 1024 }, deviceScaleFactor: 1 });
     await page.setContent(
-      `<style>html,body{margin:0;background:transparent}</style><img src="${datos(svg, "image/svg+xml")}" width="1024" height="1024" style="display:block">`,
+      `<style>html,body{margin:0;background:${opaco ? "#fff" : "transparent"}}</style><img src="${datos(svg, "image/svg+xml")}" width="1024" height="1024" style="display:block">`,
     );
     await page.waitForFunction(() => document.images[0].complete);
-    await page.screenshot({ path: salida, omitBackground: true });
+    await page.screenshot({ path: salida, omitBackground: !opaco });
     await page.close();
   };
   for (const c of CONCEPTOS) {
@@ -105,6 +115,7 @@ try {
     c.pngSinMargen = join(PNG, `${c.id}-sin-margen-1024.png`);
     await render(svg, c.png);
     await render(sinMargen(svg), c.pngSinMargen);
+    await render(paraIos(svg), join(PNG, `${c.id}-ios-1024.png`), true);
     // 2. Reducciones con sips (ImageIO de macOS)
     c.escalas = {};
     for (const n of ESCALAS) {
@@ -120,7 +131,7 @@ try {
     }
     c.d1024 = pngDatos(c.png);
     c.marcaSvg = leer(c.marca).replace(/<title>.*?<\/title>/s, "").replace(/<!--.*?-->/gs, "");
-    console.log(`✓ png/${c.id}-1024.png · png/${c.id}-sin-margen-1024.png`);
+    console.log(`✓ png/${c.id}-1024.png · png/${c.id}-sin-margen-1024.png · png/${c.id}-ios-1024.png`);
   }
 
   // 3. Hojas -------------------------------------------------------------------------------

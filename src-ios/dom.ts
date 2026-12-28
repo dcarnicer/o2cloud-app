@@ -1,0 +1,130 @@
+// Lo mínimo para hacer la página a mano: elementos, botones y lo que se le
+// dice al lector de pantalla.
+
+import { icon, type IconName } from "../src/icons.ts";
+
+export { icon, type IconName };
+
+export function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = "",
+  ...children: (Node | string | null | undefined | false)[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter((child): child is Node | string => child != null && child !== false));
+  return node;
+}
+
+/** Un botón. Con solo un icono dentro, `label` es su nombre; con texto, el texto. */
+export function button(
+  className: string,
+  label: string,
+  onClick: (event: MouseEvent) => void,
+  ...children: (Node | string)[]
+): HTMLButtonElement {
+  const node = el("button", className, ...children);
+  node.type = "button";
+  if (!children.length) node.textContent = label;
+  else if (!children.some((child) => typeof child === "string" || child instanceof HTMLElement)) {
+    node.setAttribute("aria-label", label);
+  }
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+/** Un botón redondo de barra, con un icono. */
+export function iconButton(name: IconName, label: string, onClick: (event: MouseEvent) => void, className = "bar-button") {
+  return button(className, label, onClick, icon(name, "lg"));
+}
+
+const statusLine = () => document.querySelector<HTMLElement>("#status");
+
+/** Lo dice el lector de pantalla, sin enseñarlo. */
+export function say(text: string) {
+  const line = statusLine();
+  if (line) line.textContent = text;
+}
+
+export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Una imagen que se enseña cuando ha cargado: `onLoad` la recibe. Los enlaces
+ * de O2 van firmados: sin `Referer`, como en el escritorio. */
+export function loadImage(url: string, onLoad: (image: HTMLImageElement) => void, onError?: () => void): HTMLImageElement {
+  const image = new Image();
+  image.alt = "";
+  image.decoding = "async";
+  image.draggable = false;
+  image.referrerPolicy = "no-referrer";
+  image.addEventListener("load", () => onLoad(image), { once: true });
+  if (onError) image.addEventListener("error", onError, { once: true });
+  image.src = url;
+  return image;
+}
+
+/** Mantener pulsado, como el menú contextual de iOS: `run` tras 450 ms sin
+ * moverse; el toque que lo abre no cuenta después como pulsación. */
+export function onLongPress(node: HTMLElement, run: () => void) {
+  let timer = 0;
+  let fired = false;
+  let at = { x: 0, y: 0 };
+  const cancel = () => {
+    window.clearTimeout(timer);
+    timer = 0;
+  };
+  node.addEventListener(
+    "touchstart",
+    (event) => {
+      if (event.touches.length !== 1) return cancel();
+      fired = false;
+      at = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+      timer = window.setTimeout(() => {
+        fired = true;
+        run();
+      }, 450);
+    },
+    { passive: true },
+  );
+  node.addEventListener(
+    "touchmove",
+    (event) => {
+      const touch = event.touches[0];
+      if (Math.abs(touch.clientX - at.x) > 10 || Math.abs(touch.clientY - at.y) > 10) cancel();
+    },
+    { passive: true },
+  );
+  node.addEventListener("touchend", (event) => {
+    cancel();
+    if (fired) event.preventDefault();
+  });
+  node.addEventListener("touchcancel", cancel);
+  // Con ratón o teclado (el simulador, un teclado en el iPad): el menú de contexto.
+  node.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    if (!fired) run();
+  });
+}
+
+/** Lo elegido que se recuerda entre una vez y otra (localStorage). */
+export function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T) {
+  const read = (): T => {
+    try {
+      const value = localStorage.getItem(key) as T | null;
+      return value != null && allowed.includes(value) ? value : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  let current = read();
+  return {
+    get: () => current,
+    set(value: T) {
+      current = value;
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // Sin sitio o sin permiso: vale mientras la app siga abierta.
+      }
+    },
+  };
+}

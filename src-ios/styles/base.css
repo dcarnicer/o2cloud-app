@@ -1,0 +1,268 @@
+/* Lo de toda la página: la letra, las medidas, los botones y los mensajes. */
+
+:root {
+  /* La isla de arriba y la barra de inicio de abajo: en el teléfono las da
+     iOS; el arnés las simula poniéndolas en <html>. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --bar: 44px;
+  --tabbar: 50px;
+  /* El reproductor pequeño, cuando está. */
+  --dock: 0px;
+  --side: 16px;
+  --hairline: 0.5px solid var(--ui-border-subtle);
+  /* Sobre el fondo de una pantalla: las tarjetas y grupos de filas (--card),
+     lo que se hunde en él, como el buscador o el segmentado (--well), y lo
+     elegido dentro del segmentado (--knob). Los del escritorio, en oscuro,
+     se confunden con el fondo del teléfono. */
+  --card: var(--ui-surface-sunken);
+  --well: var(--ui-control-track);
+  --knob: var(--ui-surface-raised);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  font: 17px/1.3 -apple-system, system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* El tamaño de letra elegido en Ajustes del iPhone (Dynamic Type): todo lo
+   demás va en rem. */
+@supports (font: -apple-system-body) {
+  :root {
+    font: -apple-system-body;
+    line-height: 1.3;
+  }
+}
+
+/* Como en los colores del escritorio: el oscuro del sistema, salvo que
+   Ajustes diga «Claro», o el elegido en Ajustes. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --card: var(--ui-neutral-850);
+    --well: var(--ui-neutral-750);
+    --knob: var(--ui-neutral-600);
+  }
+}
+
+:root[data-theme="dark"] {
+  --card: var(--ui-neutral-850);
+  --well: var(--ui-neutral-750);
+  --knob: var(--ui-neutral-600);
+}
+
+:root:has(.shell.has-dock) {
+  --dock: 64px;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--ui-surface-app);
+  color: var(--ui-text-primary);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  /* Es una app, no una página: pellizcar no la amplía (tampoco con el
+     `user-scalable=no` de index.html, que WebKit obedece en una app). */
+  touch-action: pan-x pan-y;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  text-align: inherit;
+  touch-action: manipulation;
+}
+
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-color);
+  outline-offset: -2px;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+}
+
+/* ---- Botones ---- */
+
+.primary,
+.secondary,
+.danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 340px;
+  min-height: 50px;
+  padding: 8px 20px;
+  border-radius: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.primary {
+  color: var(--ui-accent-on-solid);
+  background: var(--ui-accent-solid);
+}
+
+.secondary {
+  color: var(--ui-accent-text);
+  background: var(--ui-accent-subtle-bg);
+}
+
+.danger {
+  color: var(--ui-danger-fg);
+  background: var(--ui-danger-bg);
+}
+
+:is(.primary, .secondary, .danger):active {
+  filter: brightness(0.94);
+}
+
+button:disabled {
+  opacity: 0.55;
+}
+
+.note {
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+  text-wrap: pretty;
+}
+
+.note.is-problem:empty {
+  display: none;
+}
+
+.note.is-problem {
+  color: var(--ui-danger-fg);
+}
+
+/* ---- Mensajes a media pantalla y la bienvenida ---- */
+
+.message,
+.welcome {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 46dvh;
+  padding: 32px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+#app > .message,
+.welcome {
+  min-height: 100%;
+}
+
+.message h2 {
+  font-size: 1.2rem;
+}
+
+.message p,
+.welcome p {
+  color: var(--ui-text-secondary);
+  text-wrap: balance;
+}
+
+.message > .icon {
+  width: 40px;
+  height: 40px;
+  color: var(--ui-text-secondary);
+  stroke-width: 1.4;
+}
+
+.message .primary {
+  margin-top: 8px;
+}
+
+.message.is-loading > .icon,
+.slide-wait > .icon {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.welcome h1 {
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.welcome .primary {
+  margin-top: 12px;
+}
+
+.welcome-mark {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  color: var(--ui-accent-on-solid);
+  background: var(--ui-accent-solid);
+}
+
+.welcome-mark .icon {
+  width: 52px;
+  height: 52px;
+}
+
+.welcome .problem {
+  color: var(--ui-danger-fg);
+}
+
+.welcome .problem:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}

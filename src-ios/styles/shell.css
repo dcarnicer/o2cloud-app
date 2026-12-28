@@ -1,0 +1,323 @@
+/* El armazón: las pestañas de abajo, la barra de arriba de cada pantalla y
+   cómo entra y sale una pantalla. */
+
+.shell,
+.panes,
+.pane {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- La barra de pestañas ---- */
+
+.tabbar {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  display: flex;
+  height: calc(var(--tabbar) + var(--safe-bottom));
+  padding: 0 max(4px, var(--safe-right)) var(--safe-bottom) max(4px, var(--safe-left));
+  box-sizing: border-box;
+  border-top: var(--hairline);
+  background: color-mix(in srgb, var(--ui-surface-toolbar) 80%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+}
+
+.tab {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  color: var(--ui-text-secondary);
+  /* Las barras siguen el tamaño de letra del sistema hasta un tope, como las
+     de iOS: con los tamaños de accesibilidad no caben sus rótulos. */
+  font-size: min(0.6rem, 13px);
+  font-weight: 500;
+}
+
+.tab .icon {
+  width: 25px;
+  height: 25px;
+  stroke-width: 1.7;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ui-accent-text);
+}
+
+.tab[aria-selected="true"] .icon {
+  stroke-width: 2.1;
+}
+
+.tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Lo que va fijo sobre las pestañas: el reproductor pequeño. */
+.dock {
+  position: absolute;
+  inset: auto max(8px, var(--safe-right)) calc(var(--tabbar) + var(--safe-bottom) + 6px) max(8px, var(--safe-left));
+  z-index: 5;
+}
+
+.dock:empty {
+  display: none;
+}
+
+/* ---- Una pantalla ---- */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  /* Su barra y su lista llevan z-index: que no se cuelen sobre la pantalla de encima. */
+  isolation: isolate;
+  background: var(--ui-surface-app);
+}
+
+/* Debajo de dos pantallas no se ve: que tampoco se pinte. */
+.screen.is-buried {
+  visibility: hidden;
+}
+
+.arrives {
+  animation: arrive 320ms var(--ease-out);
+  box-shadow: var(--ui-elevation-overlay);
+}
+
+.leaves {
+  animation: arrive 240ms ease-in reverse forwards;
+}
+
+@keyframes arrive {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.bar {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center;
+  min-height: var(--bar);
+  padding: var(--safe-top) max(4px, var(--safe-right)) 0 max(4px, var(--safe-left));
+  background: var(--ui-surface-app);
+}
+
+/* La línea de la barra: cuando hay algo desplazado debajo. */
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.5px;
+  background: var(--ui-border-default);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.is-scrolled > .bar::after {
+  opacity: 1;
+}
+
+/* Bajo una barra con sus partes debajo, la línea es de estas. */
+.bar:has(+ .subbar)::after {
+  display: none;
+}
+
+/* Cargando: una línea que va y viene bajo la barra. */
+.screen[aria-busy="true"] > .bar::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 -2px;
+  z-index: 1;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--ui-accent-solid), transparent) 0 0 / 40% 100% no-repeat;
+  animation: busy 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes busy {
+  from {
+    background-position: -40% 0;
+  }
+
+  to {
+    background-position: 140% 0;
+  }
+}
+
+.bar-lead,
+.bar-trail {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: var(--bar);
+}
+
+.bar-trail {
+  justify-content: flex-end;
+}
+
+.bar-title {
+  min-width: 0;
+  padding-inline: 4px;
+  overflow: hidden;
+  font-size: min(1rem, 21px);
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Con el título grande a la vista, el de la barra espera. */
+.screen--large .bar-title {
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.screen--large.is-scrolled .bar-title {
+  opacity: 1;
+}
+
+.large-title {
+  padding: 2px max(var(--side), var(--safe-right)) 6px max(var(--side), var(--safe-left));
+  font-size: min(2rem, 42px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+/* De lado no hay alto para el título grande: el de la barra, siempre. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .large-title {
+    display: none;
+  }
+
+  .screen--large .bar-title {
+    opacity: 1;
+  }
+}
+
+.bar-button,
+.bar-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  color: var(--ui-accent-text);
+  font-size: min(1rem, 21px);
+}
+
+.bar-back {
+  justify-content: flex-start;
+  max-width: 32vw;
+  padding-right: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.bar-back .icon {
+  width: 26px;
+  height: 26px;
+  margin-right: -2px;
+  stroke-width: 2.2;
+}
+
+:is(.bar-button, .bar-back):active {
+  opacity: 0.5;
+}
+
+/* Las partes de una pantalla (Fotos, Música), fijas bajo la barra. */
+.subbar {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  padding: 2px max(var(--side), var(--safe-right)) 10px max(var(--side), var(--safe-left));
+  border-bottom: var(--hairline);
+  background: var(--ui-surface-app);
+}
+
+.segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--well);
+}
+
+.segment {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 4px;
+  overflow: hidden;
+  border-radius: 7px;
+  font-size: min(0.8rem, 16px);
+  font-weight: 500;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segment[aria-selected="true"],
+.segment[aria-pressed="true"] {
+  background: var(--knob);
+  box-shadow: 0 1px 3px var(--ui-black-a16), 0 0 0 0.5px var(--ui-black-a6);
+  font-weight: 600;
+}
+
+/* Lo que se desplaza. Llega hasta abajo del todo, por debajo de las
+   pestañas, que son translúcidas: el hueco es suyo. */
+.body {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  padding-bottom: calc(var(--tabbar) + var(--dock) + var(--safe-bottom) + 12px);
+}
+
+/* Tirar para recargar: aparece en el hueco que deja la lista al ceder. */
+.pull {
+  position: absolute;
+  top: calc(var(--safe-top) + var(--bar) + 16px);
+  left: calc(50% - 10px);
+  z-index: 0;
+  opacity: 0;
+  color: var(--ui-text-secondary);
+  pointer-events: none;
+}
+
+.screen:has(> .subbar) > .pull {
+  top: calc(var(--safe-top) + var(--bar) + 64px);
+}
+
+.count,
+.list-note {
+  padding: 20px var(--side);
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+  text-align: center;
+}
+
+.list-note {
+  padding-block: 4px 12px;
+  text-align: left;
+  text-wrap: pretty;
+}
+
+.more {
+  height: 60px;
+}
