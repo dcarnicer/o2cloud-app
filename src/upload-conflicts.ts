@@ -6,6 +6,10 @@ import { plural } from "./counts.ts";
 /** A file the CLI didn't upload because O2 has one of another size (exit 5). */
 export interface UploadConflict {
   local: string;
+  /** The folder of the cloud it was going to, for a file inside an uploaded
+   * folder; without them, the job's. */
+  folder_id?: number | null;
+  folder_path?: string | null;
   /** A folder that went as a .zip: uploading it again zips it again. */
   zip?: boolean;
   name: string;
@@ -21,6 +25,16 @@ export interface ConflictGroup extends UploadConflict {
 }
 
 const newest = (a?: string | null, b?: string | null) => (!a || (b && Date.parse(b) > Date.parse(a)) ? b : a);
+
+/** Where uploading it again takes it: its own folder, or else the job's. */
+export function conflictFolder(
+  conflict: UploadConflict,
+  job: { folder_id: number | null; folder_path: string },
+): { folder_id: number | null; folder_path: string } {
+  return conflict.folder_path
+    ? { folder_id: conflict.folder_id ?? null, folder_path: conflict.folder_path }
+    : { folder_id: job.folder_id, folder_path: job.folder_path };
+}
 
 /** The conflicts to ask about, each with its box: a file's its own, and one
  * for all the zips of a folder (a large one goes in several), which are

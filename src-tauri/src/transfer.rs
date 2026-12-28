@@ -695,6 +695,8 @@ pub(crate) fn read_upload(
         (Some(Action::Conflict), _) if upload.existing.is_some() => {
             let conflict = UploadConflict {
                 local: upload.item.local.clone().unwrap_or_default(),
+                folder_id: None,
+                folder_path: None,
                 zip: false,
                 name,
                 size: upload.item.size.unwrap_or_default(),
@@ -3400,6 +3402,8 @@ mod tests {
             conflict,
             UploadConflict {
                 local: "/fixture/local/a.txt".into(),
+                folder_id: None,
+                folder_path: None,
                 zip: false,
                 name: "a.txt".into(),
                 size: 5,

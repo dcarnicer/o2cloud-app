@@ -1,7 +1,7 @@
 // What is asked about the files O2 has in another version (`npm run test:web`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conflictQuestion, groupConflicts } from "../../src/upload-conflicts.ts";
+import { conflictFolder, conflictQuestion, groupConflicts } from "../../src/upload-conflicts.ts";
 
 const conflict = (local: string, name: string, size: number, zip = false) => ({
   local,
@@ -48,4 +48,11 @@ test("many zips are named in short", () => {
   const zips = Array.from({ length: 9 }, (_, n) => conflict("C:\\d\\Fotos", `Fotos.00${n + 1}.zip`, 1, true));
   assert.equal(groupConflicts(zips)[0].name, "Fotos.001.zip, Fotos.002.zip y 7 más");
   assert.match(ask(zips), /^9 de los \.zip de «Fotos» /);
+});
+
+test("a file inside an uploaded folder goes back to its own subfolder", () => {
+  const job = { folder_id: 1, folder_path: "/Copias" };
+  const inside = { ...conflict("/d/Viaje/Dia/a.txt", "a.txt", 1), folder_id: 9, folder_path: "/Copias/Viaje/Dia" };
+  assert.deepEqual(conflictFolder(inside, job), { folder_id: 9, folder_path: "/Copias/Viaje/Dia" });
+  assert.deepEqual(conflictFolder(conflict("/d/a.txt", "a.txt", 1), job), job);
 });

@@ -65,7 +65,7 @@ import { cleanupNotices, type Cleanup } from "./cleanup";
 import { cliReleaseText, installable } from "./cli-release";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
-import { conflictQuestion, groupConflicts, type UploadConflict } from "./upload-conflicts";
+import { conflictFolder, conflictQuestion, groupConflicts, type UploadConflict } from "./upload-conflicts";
 import { formatClipTime, playedLength } from "./clip-time";
 import { VideoLengths, type VideoLength } from "./video-lengths";
 import { PDF_WAIT_MS, PdfsRead, pdfNote, pdfPlan, pdfSupported } from "./viewer-pdf";
@@ -11209,7 +11209,10 @@ function answerConflicts(jobs: QueueJob[]) {
   conflictQueue = conflictQueue.then(async () => {
     try {
       const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
-      const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      // A file inside an uploaded folder goes back to its own subfolder.
+      const folders = new Map(conflicts.map((conflict) => [conflict.local, conflictFolder(conflict, spec)]));
+      const paths = new Set([...folders.values()].map((folder) => folder.folder_path));
+      const overwrite = await askUploadConflicts(conflicts, paths.size === 1 ? [...paths][0] : null);
       // The session turned out to be the other service's meanwhile (the
       // first status, after a login there from outside): they are asked
       // again with a session of theirs.
@@ -11222,8 +11225,7 @@ function answerConflicts(jobs: QueueJob[]) {
             spec: {
               kind: "upload_path" as const,
               path,
-              folder_id: spec.folder_id,
-              folder_path: spec.folder_path,
+              ...(folders.get(path) ?? conflictFolder({} as UploadConflict, spec)),
               on_conflict: "overwrite" as const,
               zip: zips.has(path) || undefined,
             },
@@ -13167,9 +13169,14 @@ let uploadConflictResolve: ((overwrite: string[]) => void) | null = null;
  * Ask which files to overwrite, of those O2 already has with the same name and
  * another size. Resolves with their local paths (none: all skipped).
  */
-function askUploadConflicts(conflicts: UploadConflict[], destination: string): Promise<string[]> {
+function askUploadConflicts(conflicts: UploadConflict[], destination: string | null): Promise<string[]> {
   if (uploadConflictResolve) uploadConflictResolve([]);
-  const where = destination === "/" ? `la raíz de ${serviceName()}` : destination;
+  const where =
+    destination === null
+      ? `sus carpetas de ${serviceShort()}`
+      : destination === "/"
+        ? `la raíz de ${serviceName()}`
+        : destination;
   const groups = groupConflicts(conflicts);
   $("#upload-conflict-text").textContent = conflictQuestion(groups, where, serviceShort());
   $("#upload-conflict-overwrite").textContent = groups.length === 1 ? "Sobrescribir" : "Sobrescribir todos";
