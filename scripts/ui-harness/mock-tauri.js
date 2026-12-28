@@ -1238,6 +1238,29 @@
     home_folders: homeFolders,
     home_du: homeDu,
     search_account: searchAccount,
+    // El `--dry-run` de «Sincronizar carpeta». Con tipos (`ext`) no hay nada
+    // que quitar, como en el backend.
+    sync_plan: ({ delete: remove, ext }) => {
+      if (remove && ext?.length) throw "Al elegir tipos de archivo no se puede quitar nada.";
+      return {
+        upload: 12,
+        update: 2,
+        resume: 0,
+        unchanged: 40,
+        older: 0,
+        new_folders: 1,
+        delete_files: remove ? 3 : 0,
+        delete_folders: 0,
+        delete_items: remove ? 3 : 0,
+        delete_examples: remove ? ["viejo.txt"] : [],
+        beyond_limits: 0,
+        duplicates: 0,
+        delete_refused: null,
+        no_matches: false,
+        warnings: [],
+        ...C.syncPlan,
+      };
+    },
     download_plan: ({ folderId, labelId, dest, update, delete: remove }) => {
       if (C.downloadPlan !== undefined) return C.downloadPlan;
       const folder = folderId != null ? folders.get(Number(folderId)) : null;

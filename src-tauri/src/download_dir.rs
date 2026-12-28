@@ -25,11 +25,13 @@ use crate::types::{ChunkManifest, CliSplitManifest, TransferProgress};
 /// What a folder download does with what is already on the disk:
 /// `--update` replaces changed files; with `--delete` too, what the cloud
 /// folder no longer has is moved aside into `.o2cloud-trash` inside it, so
-/// the local folder mirrors the cloud folder.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// the local folder mirrors the cloud folder. With `ext` (`--ext`, see
+/// `file_types`), only the files of those types, and never `delete`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DownloadOptions {
     pub update: bool,
     pub delete: bool,
+    pub ext: Vec<String>,
 }
 
 /// The `summary` of a `download-dir` run's `end` event (schema 2). The
@@ -261,9 +263,10 @@ pub struct FolderDownload {
 fn download_args(
     target: &str,
     dest: &Path,
-    options: DownloadOptions,
+    options: &DownloadOptions,
     dry_run: bool,
-) -> Vec<String> {
+) -> Result<Vec<String>, String> {
+    crate::file_types::check(&options.ext, options.delete)?;
     let mut args = vec![
         "download-dir".to_string(),
         target.to_string(),
@@ -285,7 +288,19 @@ fn download_args(
     } else {
         args.push("--json-lines".into());
     }
-    args
+    crate::file_types::push_ext(&mut args, &with_split_manifests(&options.ext));
+    Ok(args)
+}
+
+/// The types asked for, and the app's manifest of each (`name.ext` split by
+/// the CLI has a `name.ext.o2split.json` next to it): without it the joined
+/// file wouldn't be checked against its SHA-256 (`drop_split_manifest`).
+/// The app's own old parts (`.o2part.NNN`) can't be asked for like this.
+fn with_split_manifests(ext: &[String]) -> Vec<String> {
+    ext.iter()
+        .cloned()
+        .chain(ext.iter().map(|e| format!("{e}.o2split.json")))
+        .collect()
 }
 
 /// The CLI's arguments to download the photos and videos of label `label`
@@ -418,9 +433,9 @@ pub async fn plan_folder(
     cli_path: &Path,
     target: &str,
     dest: &Path,
-    options: DownloadOptions,
+    options: &DownloadOptions,
 ) -> Result<DownloadPlan, String> {
-    let args = download_args(target, dest, options, true);
+    let args = download_args(target, dest, options, true)?;
     plan_run(app, cli_path, &args).await
 }
 
@@ -463,10 +478,10 @@ pub async fn download_folder(
     name: &str,
     dest: &Path,
     transfer_id: &str,
-    options: DownloadOptions,
+    options: &DownloadOptions,
 ) -> Result<FolderDownload, String> {
-    let args = download_args(target, dest, options, false);
-    download_with_args(app, cli_path, &args, name, transfer_id).await
+    let args = download_args(target, dest, options, false)?;
+    download_with_args(app, cli_path, &args, name, transfer_id, !options.ext.is_empty()).await
 }
 
 /// Download the photos and videos of label `label` (its ID) into a folder
@@ -480,7 +495,7 @@ pub async fn download_label(
     transfer_id: &str,
 ) -> Result<FolderDownload, String> {
     let args = download_label_args(label, dest, false);
-    download_with_args(app, cli_path, &args, name, transfer_id).await
+    download_with_args(app, cli_path, &args, name, transfer_id, false).await
 }
 
 async fn download_with_args(
@@ -489,6 +504,7 @@ async fn download_with_args(
     args: &[String],
     name: &str,
     transfer_id: &str,
+    only_types: bool,
 ) -> Result<FolderDownload, String> {
     let row = |progress: &Progress, phase: &str, message: String| TransferProgress {
         id: transfer_id.into(),
@@ -568,7 +584,7 @@ async fn download_with_args(
         trash: summary.trash,
     };
     let (phase, message) = if outcome.failed.is_empty() {
-        ("done", done_message(&outcome))
+        ("done", done_message(&outcome, only_types))
     } else {
         ("error", failed_message(&outcome))
     };
@@ -576,7 +592,7 @@ async fn download_with_args(
     Ok(outcome)
 }
 
-fn done_message(outcome: &FolderDownload) -> String {
+fn done_message(outcome: &FolderDownload, only_types: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
     if outcome.downloaded > 0 {
         parts.push(format!(
@@ -654,7 +670,9 @@ fn done_message(outcome: &FolderDownload) -> String {
             moved.join(" y ")
         ));
     }
-    if parts.is_empty() {
+    if parts.is_empty() && only_types {
+        "Nada que descargar de los tipos elegidos".into()
+    } else if parts.is_empty() {
         "Nada que descargar".into()
     } else {
         parts.join(", ")
@@ -893,15 +911,50 @@ mod tests {
     }
 
     #[test]
+    fn chosen_types_go_in_the_plan_and_in_the_job() {
+        let photos = DownloadOptions {
+            update: true,
+            delete: false,
+            ext: vec!["jpg".into(), "mp4".into()],
+        };
+        for dry_run in [true, false] {
+            let args = download_args("folder:2", Path::new("/d"), &photos, dry_run).unwrap();
+            let at = args.iter().position(|a| a == "--ext").unwrap();
+            // With each type, the app's manifest of a file of it the CLI split.
+            assert_eq!(args[at + 1], "jpg,mp4,jpg.o2split.json,mp4.o2split.json");
+            assert!(args.iter().any(|a| a == "--update"));
+            assert!(!args.iter().any(|a| a == "--delete"));
+        }
+        let mirror = DownloadOptions {
+            delete: true,
+            ..photos
+        };
+        for dry_run in [true, false] {
+            assert_eq!(
+                download_args("folder:2", Path::new("/d"), &mirror, dry_run),
+                Err(crate::file_types::NO_DELETE_WITH_TYPES.to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_of_the_types_says_so() {
+        let none = FolderDownload::default();
+        assert_eq!(done_message(&none, false), "Nada que descargar");
+        assert_eq!(done_message(&none, true), "Nada que descargar de los tipos elegidos");
+    }
+
+    #[test]
     fn follows_download_dir_events() {
         // The folder by its typed ID (CLI 2.5.0), as the queue's job gives it.
         assert_eq!(
             download_args(
                 &crate::target::folder(2),
                 Path::new("/d/out"),
-                DownloadOptions::default(),
+                &DownloadOptions::default(),
                 false,
-            ),
+            )
+            .unwrap(),
             [
                 "download-dir",
                 "folder:2",
@@ -917,12 +970,13 @@ mod tests {
             download_args(
                 &crate::target::folder(2),
                 Path::new("/d/out"),
-                DownloadOptions {
-                    update: false,
+                &DownloadOptions {
                     delete: true,
+                    ..DownloadOptions::default()
                 },
                 false,
-            ),
+            )
+            .unwrap(),
             [
                 "download-dir",
                 "folder:2",
@@ -940,12 +994,13 @@ mod tests {
             download_args(
                 &crate::target::folder(2),
                 Path::new("/d/out"),
-                DownloadOptions {
+                &DownloadOptions {
                     update: true,
-                    delete: false,
+                    ..DownloadOptions::default()
                 },
                 true,
-            ),
+            )
+            .unwrap(),
             [
                 "download-dir",
                 "folder:2",
@@ -1405,7 +1460,7 @@ mod tests {
         }
 
         // As the app runs it.
-        let args = download_args(&folder, &out, DownloadOptions::default(), false);
+        let args = download_args(&folder, &out, &DownloadOptions::default(), false).unwrap();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let download = || {
             let (code, stdout, stderr) = run(&args, &small_parts);
