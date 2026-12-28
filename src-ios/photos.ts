@@ -7,7 +7,7 @@ import { plural } from "../src/counts.ts";
 import { PhotoGrid, type GridLayout } from "../src/photo-grid.ts";
 import { call, listDir, loadVideoLengths, videoLength, wantThumbnail } from "./backend.ts";
 import { KIND_ICONS, fileMenu, type Context } from "./browse.ts";
-import { button, el, icon, iconButton, loadImage, remembered, say, whenNear } from "./dom.ts";
+import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say, whenNear } from "./dom.ts";
 import {
   formatDay,
   kindOf,
@@ -21,9 +21,11 @@ import {
   type VirtualEntry,
 } from "./files.ts";
 import { uploadPhotos } from "./pick.ts";
-import { actionSheet } from "./sheets.ts";
+import { applyChange, personName, personSpeech, type PeopleChange } from "./people.ts";
+import { face, onPeople, personActions, personMenu } from "./people-sheets.ts";
+import { actionSheet, type Action } from "./sheets.ts";
 import { paged, source, type Source } from "./load.ts";
-import { message, moreButton, openScreen, refresh, segmented, type Screen, type TabKey } from "./shell.ts";
+import { closeScreen, message, moreButton, openScreen, refresh, segmented, type Screen, type TabKey } from "./shell.ts";
 import { openViewer } from "./viewer.ts";
 
 type Part = "camera" | "moments" | "places" | "people";
@@ -214,10 +216,14 @@ function photoGrid(root: HTMLElement, scroller: HTMLElement, context: Context): 
 }
 
 /** El menú de la cuadrícula: cómo se agrupa y de qué tamaño son las fotos. */
-function gridMenu(title: string, options: { grouping?: (next: Grouping) => void; resize: () => void; reload: () => void }) {
+function gridMenu(
+  title: string,
+  options: { first?: Action[]; grouping?: (next: Grouping) => void; resize: () => void; reload: () => void },
+) {
   actionSheet({
     title,
     actions: [
+      ...(options.first ?? []),
       options.grouping ? "Agrupar" : null,
       ...(options.grouping
         ? GROUPINGS.map((one) => ({
@@ -252,6 +258,8 @@ interface View extends Source {
   root: HTMLElement;
   scroll: number;
   menu?: () => void;
+  /** Personas: algo ha cambiado. */
+  change?: (changed: PeopleChange) => void;
 }
 
 export function startPhotos(tab: TabKey) {
@@ -260,12 +268,15 @@ export function startPhotos(tab: TabKey) {
   let shown: Part = partChoice.get();
   /** Se ha subido alguna mientras se veía otra parte. */
   let cameraStale = false;
+  /** Han cambiado las personas mientras se veía otra parte. */
+  let peopleStale = false;
 
+  const people = labelsView(screen, "people");
   const views: Record<Part, View> = {
     camera: cameraView(screen, context),
     moments: labelsView(screen, "moments"),
     places: labelsView(screen, "places"),
-    people: labelsView(screen, "people"),
+    people,
   };
   for (const view of Object.values(views)) {
     view.root.hidden = true;
@@ -284,9 +295,16 @@ export function startPhotos(tab: TabKey) {
     // Lo que falló era de la otra parte.
     screen.retry = null;
     if (!view.loaded()) screen.whenSeen(() => void view.load(false));
-    else if (part === "camera" && cameraStale) void view.load(true);
+    else if ((part === "camera" && cameraStale) || (part === "people" && peopleStale)) void view.load(true);
     if (part === "camera") cameraStale = false;
+    if (part === "people") peopleStale = false;
   };
+  screen.onLeave.push(
+    onPeople((changed) => {
+      if (shown === "people") people.change!(changed);
+      else peopleStale = true;
+    }),
+  );
   screen.shows = ({ paths, kinds }) => {
     if (!paths.has("/") || !(kinds.has("photo") || kinds.has("video"))) return false;
     if (shown === "camera") return true;
@@ -355,44 +373,7 @@ const LABELS: Record<Exclude<Part, "camera">, { title: string; one: string; many
   people: { title: "Personas", one: "persona", many: "personas", empty: ["users-round", "Sin personas todavía", "O2 agrupa aquí las fotos por las caras que reconoce."] },
 };
 
-/** Una persona sin nombre va por su ID: «Sin nombre». */
-function labelName(entry: VirtualEntry): string {
-  return entry.kind === "label-people" && entry.name === entry.key.slice("label:".length) ? "Sin nombre" : entry.name;
-}
-
-/** Recorta la cara de la foto grande de una persona: como el escritorio (main.ts, cutFace). */
-function cutFace(image: HTMLImageElement, box: NonNullable<VirtualEntry["face"]>) {
-  const width = image.naturalWidth;
-  const height = image.naturalHeight;
-  if (!width || !height) return;
-  const side = Math.min(width, height, Math.max(box.w * width, box.h * height) * 1.8);
-  const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
-  const left = clamp((box.x + box.w / 2) * width - side / 2, width - side);
-  const top = clamp((box.y + box.h / 2) * height - side / 2, height - side);
-  image.style.width = `${(width / side) * 100}%`;
-  image.style.height = `${(height / side) * 100}%`;
-  image.style.left = `${(-left / side) * 100}%`;
-  image.style.top = `${(-top / side) * 100}%`;
-  image.classList.add("is-cut");
-}
-
-function face(entry: VirtualEntry): HTMLElement {
-  const slot = el("span", "face", icon("user-round", "lg"));
-  const cut = !!(entry.face && entry.preview);
-  const url = cut ? entry.preview : entry.thumbnail;
-  if (!url) return slot;
-  const show = (image: HTMLImageElement, cutIt: boolean) => {
-    if (cutIt) cutFace(image, entry.face!);
-    slot.replaceChildren(image);
-  };
-  loadImage(
-    url,
-    (image) => show(image, cut),
-    // La grande no abrió (un enlace caducado): la pequeña, entera.
-    () => cut && entry.thumbnail && loadImage(entry.thumbnail, (image) => show(image, false)),
-  );
-  return slot;
-}
+const labelName = (entry: VirtualEntry) => (entry.kind === "label-people" ? personName(entry) : entry.name);
 
 function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
   const root = el("div", "part");
@@ -403,7 +384,12 @@ function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
     const name = labelName(entry);
     const count = plural(entry.files, "foto", "fotos");
     if (part === "people") {
-      return button("face-card", name, () => open(entry), face(entry), el("strong", "card-name", name), el("span", "card-detail", count));
+      // Los espacios no se ven (es una rejilla): separan el texto para quien lo compara con el rótulo.
+      const node = button("face-card", name, () => open(entry), face(entry), " ", el("strong", "card-name", name), " ", el("span", "card-detail", count));
+      node.setAttribute("aria-label", personSpeech(entry));
+      node.dataset.key = entry.key;
+      onLongPress(node, () => personMenu(entry));
+      return node;
     }
     const mark = () => icon(part === "places" ? "map-pin" : "sparkles", "lg");
     const cover = el("span", "card-cover", mark());
@@ -418,6 +404,32 @@ function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
     return button("card", name, () => open(entry), cover, el("strong", "card-name", name), el("span", "card-detail", detail));
   }
 
+  let shown: VirtualEntry[] = [];
+  let why = empty[2];
+  function draw(entries: VirtualEntry[]) {
+    shown = entries;
+    if (!entries.length) {
+      root.replaceChildren(message(empty[0], empty[1], why));
+      return;
+    }
+    // Quien tenía el foco (VoiceOver) lo sigue teniendo al pintarse de nuevo.
+    const focused = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
+    const pages = paged({
+      screen,
+      list: el("div", part === "people" ? "faces" : "cards"),
+      count: entries.length,
+      size: 60,
+      make: (index) => card(entries[index]),
+      end: el("p", "count", plural(entries.length, one, many)),
+    });
+    const at = screen.body.scrollTop;
+    root.replaceChildren(...pages.nodes);
+    pages.reach(at);
+    screen.body.scrollTop = at;
+    if (focused) root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    say(`${title}: ${entries.length}`);
+  }
+
   const view = source(screen, {
     host: root,
     problem: `No se pudo abrir ${title}`,
@@ -426,27 +438,18 @@ function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
       const why = part === "people" && !listing.virtual_folders.length ? await facesNote(empty[2]) : empty[2];
       return { ...listing, why };
     },
-    draw({ virtual_folders: entries, why }) {
-      if (!entries.length) {
-        root.replaceChildren(message(empty[0], empty[1], why));
-        return;
-      }
-      const pages = paged({
-        screen,
-        list: el("div", part === "people" ? "faces" : "cards"),
-        count: entries.length,
-        size: 60,
-        make: (index) => card(entries[index]),
-        end: el("p", "count", plural(entries.length, one, many)),
-      });
-      const at = screen.body.scrollTop;
-      root.replaceChildren(...pages.nodes);
-      pages.reach(at);
-      screen.body.scrollTop = at;
-      say(`${title}: ${entries.length}`);
+    draw(found) {
+      why = found.why;
+      draw(found.virtual_folders);
     },
   });
-  return { ...view, root, scroll: 0 };
+  const change = (changed: PeopleChange) => {
+    // Aún sin leer: que lea lo de ahora.
+    if (!view.loaded()) return void view.load(true);
+    view.drop();
+    draw(applyChange(shown, changed));
+  };
+  return { ...view, root, scroll: 0, change };
 }
 
 /** Por qué no hay personas: el reconocimiento de caras puede estar apagado. */
@@ -464,6 +467,7 @@ async function facesNote(fallback: string): Promise<string> {
 
 /** Las fotos de un momento, un lugar o una persona, por meses. */
 export function openLabel(tab: TabKey, entry: VirtualEntry, name: string) {
+  const person = entry.kind === "label-people";
   const screen = openScreen(tab, { title: name, route: { screen: "label", entry, name } });
   const holder = el("div", "");
   const status = el("div", "part-status");
@@ -487,7 +491,28 @@ export function openLabel(tab: TabKey, entry: VirtualEntry, name: string) {
       void loadVideoLengths(() => photos?.grid.redraw());
     },
   });
-  screen.setActions(moreButton("Opciones", () => gridMenu(name, { resize: () => photos?.relayout(), reload: () => refresh(screen) })));
+  screen.setActions(
+    moreButton("Opciones", () =>
+      gridMenu(name, { first: person ? personActions(entry) : [], resize: () => photos?.relayout(), reload: () => refresh(screen) }),
+    ),
+  );
+  if (person) {
+    screen.onLeave.push(
+      onPeople((changed) => {
+        const [now] = applyChange([entry], changed).filter((one) => one.key === entry.key);
+        // La han juntado con otra: su pantalla ya no es de nadie.
+        if (!now) return closeScreen(screen);
+        const more = now.files !== entry.files;
+        entry = now;
+        name = personName(now);
+        screen.setTitle(name);
+        screen.route = { screen: "label", entry, name };
+        if (photos) photos.set(photos.files, "months", name);
+        // Le han llegado fotos de la otra.
+        if (more && view.loaded()) void view.load(true);
+      }),
+    );
+  }
   screen.onRefresh = () => view.load(true);
   screen.whenSeen(() => void view.load(false));
   return screen;

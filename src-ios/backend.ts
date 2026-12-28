@@ -135,6 +135,8 @@ export function logIn(): Promise<void> {
 export interface CallOptions {
   /** Nadie lo está esperando (miniaturas, duraciones): no enseña el inicio de sesión. */
   background?: boolean;
+  /** Se manda una vez: con la sesión caducada falla, y no se repite. */
+  once?: boolean;
 }
 
 /** `work`, y otra vez con una sesión nueva si la que había ha caducado. Con
@@ -166,7 +168,8 @@ export async function withSession<T>(work: () => Promise<T>, options: CallOption
 /** Un comando del backend, con la sesión renovada si hace falta. */
 export async function call<T>(command: string, args?: Record<string, unknown>, options: CallOptions = {}): Promise<T> {
   try {
-    const done = await withSession(() => invoke<T>(command, args), options);
+    const send = () => invoke<T>(command, args);
+    const done = await (options.once ? send() : withSession(send, options));
     if (connection === "offline") {
       // Lo pedido de nuevo ha llegado de O2; lo demás puede ser lo guardado.
       if (args?.fresh === true) setConnection("ok");
@@ -186,6 +189,21 @@ export async function call<T>(command: string, args?: Record<string, unknown>, o
 export function change<T>(command: string, args: Record<string, unknown>): Promise<T> {
   allowLogin();
   return call<T>(command, { ...args, service });
+}
+
+/** Un cambio que no se puede repetir sin que se pida (juntar personas): la
+ * sesión se renueva antes, con una pregunta que no toca nada, y el cambio
+ * sale una sola vez. */
+export async function changeOnce<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  allowLogin();
+  await call("get_quota");
+  try {
+    return await call<T>(command, { ...args, service }, { once: true });
+  } catch (error) {
+    // Que la siguiente vez la encuentre renovada, o lo diga el aviso de abajo.
+    if (isSessionError(String(error))) void renewQuietly();
+    throw error;
+  }
 }
 
 const PROBE_MS = 15_000;

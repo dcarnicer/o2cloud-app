@@ -47,6 +47,10 @@
       // More places than the fixture's: {name, lat, lon, files} (several in
       // the same spot make a marker the map can't take apart).
       extraPlaces: [],
+      // Personas: sus nombres, por orden ("" deja a esa sin nombre), y
+      // cuántas más que las del fixture.
+      peopleNames: [],
+      extraPeople: 0,
       // Enlaces: los que no se pueden quitar, con su error, por ID.
       unshareFails: {},
       // Papelera: lo que no se puede restaurar ni borrar, con su error, por `kind:id`.
@@ -131,6 +135,14 @@
   for (const [index, place] of C.extraPlaces.entries()) {
     F.labels.places.push({ id: 780_000 + index, name: place.name, location: { lat: place.lat, lon: place.lon }, files: place.files });
   }
+
+  for (let index = 0; index < C.extraPeople; index++) {
+    F.labels.people.push({ id: 790_000 + index, name: `Persona ${7 + index}`, files: 8 });
+  }
+  C.peopleNames.forEach((name, index) => {
+    const person = F.labels.people[index];
+    if (person) person.name = name || String(person.id);
+  });
 
   // `songCount`: una discoteca grande, con esas canciones inventadas además
   // de las de la cuenta (12 por álbum y 5 álbumes por artista).
@@ -1339,7 +1351,8 @@
     rename_person: ({ id, name }) => {
       const found = findLabel(id);
       if (found?.kind !== "people") throw "Esa persona ya no está. Recarga la vista y vuelve a intentarlo.";
-      found.label.name = name.trim().replace(/\s+/g, " ");
+      // Sin nombre, va por su ID, como en O2.
+      found.label.name = name.trim().replace(/\s+/g, " ") || String(found.label.id);
       return null;
     },
     merge_people: ({ ids, into }) => {

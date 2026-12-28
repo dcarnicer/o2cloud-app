@@ -9,6 +9,8 @@ export interface Source {
   /** `fresh`: de O2, y no lo guardado. */
   load(fresh: boolean): Promise<void>;
   loaded(): boolean;
+  /** Lo que se esté leyendo ya no vale: lo que se ve ha cambiado aquí. */
+  drop(): void;
 }
 
 /** Una vista de `screen` que se lee con `read` y se pinta con `draw`. Lo
@@ -55,7 +57,12 @@ export function source<T>(
   screen.onLeave.push(() => {
     seq++;
   });
-  return { load, loaded: () => loaded };
+  const drop = () => {
+    if (!loaded) return;
+    seq++;
+    screen.busy(false);
+  };
+  return { load, loaded: () => loaded, drop };
 }
 
 /** Pinta `count` elementos en `list` por tandas, según se baja: una carpeta o

@@ -177,3 +177,114 @@
   max-width: none;
   object-fit: fill;
 }
+
+/* ---- Juntar dos personas: con quién, y la confirmación ---- */
+
+.sheet--people .sheet-content {
+  padding-bottom: 24px;
+}
+
+.people-search {
+  width: 100%;
+}
+
+.people-list {
+  width: 100%;
+}
+
+.people-list:not(:empty) {
+  border-radius: 14px;
+  background: var(--ui-surface-sunken);
+}
+
+.person-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  column-gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+}
+
+.person-row + .person-row {
+  border-top: var(--hairline);
+}
+
+.person-row:active {
+  background: var(--ui-pressed-bg);
+}
+
+.person-row .face {
+  grid-row: 1 / -1;
+  align-self: center;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+}
+
+.person-row__name {
+  align-self: end;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.merge {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  text-align: center;
+}
+
+.merge-faces {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  margin-bottom: 6px;
+}
+
+.merge-faces > .icon {
+  margin-top: 26px;
+  color: var(--ui-text-secondary);
+}
+
+.merge-side {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.merge-side .face {
+  width: 76px;
+  height: 76px;
+}
+
+/* El nombre entero: es lo que se está decidiendo. */
+.merge-side .card-name {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.merge-fate {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+}
+
+.merge-fate.is-kept {
+  color: var(--ui-accent-text);
+}
+
+.merge-text {
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.merge-text.is-lost,
+.merge-text.is-final {
+  font-weight: 600;
+}

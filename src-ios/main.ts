@@ -12,6 +12,7 @@ import { forgetNoted, note } from "./log.ts";
 import { openShares, openTrash } from "./more.ts";
 import { forgetLastFolder } from "./move.ts";
 import { openGroup, startMusic } from "./music.ts";
+import { onPeople } from "./people-sheets.ts";
 import { openLabel, startPhotos } from "./photos.ts";
 import { closePlayer, forgetTracks } from "./player.ts";
 import { applyTheme, checkForUpdate } from "./settings.ts";
@@ -200,6 +201,8 @@ const keepWhere = () => {
   kept = JSON.stringify(where);
 };
 window.addEventListener("pagehide", keepWhere);
+// Una persona juntada con otra no vuelve al reabrir, aunque iOS cierre ya.
+onPeople(() => void window.setTimeout(keepWhere));
 // También si algo cierra la página sin avisar (se queda sin memoria).
 window.setInterval(() => {
   if (!document.hidden && JSON.stringify(whereNow()) !== kept) keepWhere();

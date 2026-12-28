@@ -217,8 +217,24 @@ export function askSheet<T extends string>(options: {
   });
 }
 
-/** «¿Seguro?», con el botón de hacerlo y «Cancelar». */
-export function confirmSheet(options: { title: string; message?: string; confirm: string; danger?: boolean; icon?: IconName }): Promise<boolean> {
+/** Lo que tarda el botón de hacer algo en valer: el segundo toque de un doble
+ * toque en lo que abrió la hoja no lo pulsa. */
+const ARM_MS = 500;
+
+/** «¿Seguro?», con el botón de hacerlo y «Cancelar». Con `save`, la hoja se
+ * queda mientras se hace (`working`) y no se puede cerrar ni pulsar otra vez;
+ * si devuelve un texto, lo que ha fallado se dice en ella. */
+export function confirmSheet(options: {
+  title: string;
+  message?: string;
+  /** Bajo el título: lo que se va a tocar. */
+  body?: HTMLElement;
+  confirm: string;
+  danger?: boolean;
+  icon?: IconName;
+  working?: string;
+  save?: () => Promise<string | null>;
+}): Promise<boolean> {
   return new Promise((resolve) => {
     const dialog = el("dialog", "sheet sheet--menu");
     let answer = false;
@@ -226,20 +242,52 @@ export function confirmSheet(options: { title: string; message?: string; confirm
     title.id = `confirm-${Date.now().toString(36)}`;
     dialog.setAttribute("aria-labelledby", title.id);
     dialog.setAttribute("role", "alertdialog");
+    // VoiceOver lee también lo que se va a tocar: es lo que hay que saber.
+    if (options.body) {
+      options.body.id = `${title.id}-body`;
+      dialog.setAttribute("aria-describedby", options.body.id);
+    }
+    let working = false;
+    let armed = !options.save;
+    const label = el("span", "menu-label", options.confirm);
+    label.setAttribute("aria-live", "polite");
+    const problem = el("p", "menu-note");
+    problem.setAttribute("role", "alert");
+    const busy = (on: boolean) => {
+      working = on;
+      go.disabled = cancel.disabled = on;
+      label.textContent = on ? (options.working ?? options.confirm) : options.confirm;
+      dialog.setAttribute("aria-busy", String(on));
+    };
     const go = button(
       `menu-row is-confirm${options.danger ? " is-danger" : ""}`,
       options.confirm,
-      () => {
+      async () => {
+        if (!armed || working) return;
+        if (options.save) {
+          problem.textContent = "";
+          busy(true);
+          const wrong = await options.save();
+          busy(false);
+          if (wrong) {
+            problem.textContent = wrong;
+            return;
+          }
+        }
         answer = true;
         dialog.close();
       },
       options.icon ? icon(options.icon, "lg") : "",
-      el("span", "menu-label", options.confirm),
+      label,
     );
-    const cancel = button("menu-cancel", "Cancelar", () => closeDialog(dialog));
+    const close = () => {
+      if (!working) closeDialog(dialog);
+    };
+    const cancel = button("menu-cancel", "Cancelar", close);
     dialog.append(
-      el("div", "menu-head", title, options.message ? el("p", "menu-message", options.message) : null),
+      el("div", "menu-head", title, options.message ? el("p", "menu-message", options.message) : null, options.body),
       el("div", "menu", go),
+      problem,
       cancel,
     );
     dialog.addEventListener("close", () => {
@@ -248,18 +296,21 @@ export function confirmSheet(options: { title: string; message?: string; confirm
     });
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
-      closeDialog(dialog);
+      close();
     });
-    dialog.addEventListener("click", (event) => event.target === dialog && closeDialog(dialog));
+    dialog.addEventListener("click", (event) => event.target === dialog && armed && close());
     document.body.append(dialog);
     // Lo que no tiene vuelta atrás no es lo primero que pulsa Intro.
     show(dialog);
+    if (!armed) window.setTimeout(() => (armed = true), ARM_MS);
   });
 }
 
 /** Un cuadro para escribir un nombre. `check` dice qué le pasa, si le pasa
- * algo; `stem`: se selecciona el nombre sin la extensión. Arriba de la
- * pantalla, para que el teclado no lo tape. */
+ * algo; `stem`: se selecciona el nombre sin la extensión. Con `save`, el
+ * cuadro se queda mientras se guarda (`working`) y no se puede cerrar ni
+ * mandar otra vez; si devuelve un texto, lo que ha fallado se dice en él.
+ * Arriba de la pantalla, para que el teclado no lo tape. */
 export function promptName(options: {
   title: string;
   label: string;
@@ -267,6 +318,13 @@ export function promptName(options: {
   confirm: string;
   stem?: boolean;
   check?: (name: string) => string | null;
+  /** Bajo el título: lo que conviene saber. */
+  note?: string;
+  /** El nombre de alguien: cada palabra, con mayúscula. */
+  words?: boolean;
+  clean?: (text: string) => string;
+  working?: string;
+  save?: (name: string) => Promise<string | null>;
 }): Promise<string | null> {
   return new Promise((resolve) => {
     const dialog = el("dialog", "alert");
@@ -279,29 +337,47 @@ export function promptName(options: {
     input.value = options.value ?? "";
     input.setAttribute("aria-label", options.label);
     input.placeholder = options.label;
-    input.autocapitalize = "sentences";
+    input.autocapitalize = options.words ? "words" : "sentences";
     input.autocomplete = "off";
     input.spellcheck = false;
     input.enterKeyHint = "done";
     const problem = el("p", "alert-problem");
     problem.setAttribute("role", "alert");
     const ok = button("alert-button is-main", options.confirm, () => form.requestSubmit());
-    const form = el(
-      "form",
-      "alert-form",
-      title,
-      input,
-      problem,
-      el("div", "alert-buttons", button("alert-button", "Cancelar", () => dialog.close()), ok),
-    );
+    ok.setAttribute("aria-live", "polite");
+    const cancel = button("alert-button", "Cancelar", () => dialog.close());
+    let working = false;
+    const busy = (on: boolean) => {
+      working = on;
+      ok.disabled = cancel.disabled = on;
+      input.readOnly = on;
+      ok.textContent = on ? (options.working ?? options.confirm) : options.confirm;
+      dialog.setAttribute("aria-busy", String(on));
+    };
+    const note = options.note ? el("p", "alert-note", options.note) : null;
+    if (note) {
+      note.id = `${title.id}-note`;
+      input.setAttribute("aria-describedby", note.id);
+    }
+    const form = el("form", "alert-form", title, note, input, problem, el("div", "alert-buttons", cancel, ok));
     form.method = "dialog";
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const name = input.value.trim();
+      if (working) return;
+      const name = options.clean ? options.clean(input.value) : input.value.trim();
       const wrong = options.check?.(name) ?? null;
       if (wrong) {
         problem.textContent = wrong;
         return;
+      }
+      if (options.save) {
+        busy(true);
+        const failed = await options.save(name);
+        busy(false);
+        if (failed) {
+          problem.textContent = failed;
+          return;
+        }
       }
       answer = name;
       dialog.close();
@@ -310,6 +386,7 @@ export function promptName(options: {
       problem.textContent = "";
     });
     dialog.append(form);
+    dialog.addEventListener("cancel", (event) => working && event.preventDefault());
     dialog.addEventListener("close", () => {
       dialog.remove();
       resolve(answer);

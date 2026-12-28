@@ -423,6 +423,9 @@
 .alert {
   width: min(340px, calc(100vw - 40px));
   margin: calc(var(--safe-top) + 12vh) auto auto;
+  /* Con la letra grande, entero por encima del teclado o desplazándose. */
+  max-height: calc(100dvh - var(--safe-top) - 12vh - 12px);
+  overflow: hidden auto;
   padding: 20px 16px 8px;
   box-sizing: border-box;
   border: 0;
@@ -448,6 +451,13 @@
 .alert-title {
   font-size: 1.05rem;
   text-align: center;
+}
+
+.alert-note {
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--ui-text-secondary);
+  text-wrap: pretty;
 }
 
 .alert-input {

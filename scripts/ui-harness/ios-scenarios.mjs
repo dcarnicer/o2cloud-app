@@ -5,6 +5,25 @@
 import { entry, listings, notice, sheetButton, tab, toast, top } from "./ios-helpers.mjs";
 import { uploads } from "./ios-uploads.mjs";
 
+/** Fotos › Personas. */
+async function openPeople(h) {
+  await tab(h, "Fotos");
+  await h.page.getByRole("tab", { name: "Personas" }).click();
+  await h.settle();
+}
+
+/** Mantener pulsado, con el dedo. */
+async function hold(h, target) {
+  const box = await target.boundingBox();
+  const cdp = await h.page.context().newCDPSession(h.page);
+  const at = [{ x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), id: 1 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at });
+  await h.wait(600);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+  await h.settle();
+}
+
 export const scenarios = [
   {
     name: "inicio",
@@ -130,6 +149,278 @@ export const scenarios = [
       await h.page.locator(".face-card").first().click();
       await h.settle();
       await h.shot("persona");
+    },
+  },
+  {
+    name: "personas-nombre",
+    title: "Personas: poner, cambiar y quitar un nombre",
+    dark: true,
+    config: { peopleNames: ["Lucía", ""], delays: { rename_person: 1200 } },
+    async run(h) {
+      await openPeople(h);
+      const [, second] = h.fixture.labels.people;
+      const cards = h.page.locator(".face-card");
+      h.expect((await cards.nth(1).getAttribute("aria-label")) === "Sin nombre, 132 fotos", "la cara dice «Sin nombre» y sus fotos");
+      await cards.nth(1).click();
+      await h.settle();
+      await h.tap("Opciones");
+      await h.shot("opciones");
+      await h.tap("Poner nombre");
+      const input = h.page.locator("dialog[open] input");
+      h.expect((await input.inputValue()) === "", "sin nombre, el campo empieza vacío (nunca el ID)");
+      await h.shot("hoja");
+      await input.fill("x".repeat(101));
+      await sheetButton(h, "Guardar").click();
+      h.expect((await h.page.locator(".alert-problem").textContent()).includes("100 caracteres"), "el límite se dice");
+      h.expect((await h.calls("rename_person")).length === 0, "y no se manda");
+      await input.fill("  Marta   Ruiz ");
+      await sheetButton(h, "Guardar").dblclick();
+      await input.press("Enter");
+      await h.wait(100);
+      h.expect(await h.page.getByRole("button", { name: "Guardando…" }).isDisabled(), "mientras se guarda, lo dice y no se pulsa");
+      h.expect(await sheetButton(h, "Cancelar").isDisabled(), "ni se cancela");
+      await h.page.keyboard.press("Escape");
+      h.expect((await h.page.locator("dialog.alert[open]").count()) === 1, "ni se cierra con Escape");
+      await h.shot("guardando");
+      await h.settle();
+      h.expect((await h.calls("rename_person")).length === 1, "una sola vez");
+      await h.called("rename_person", { id: String(second.id), name: "Marta Ruiz", service: "o2" });
+      h.expect((await top(h).locator(".bar-title").textContent()) === "Marta Ruiz", "el título cambia");
+      await h.shot("guardado");
+      await h.tap("Volver a Fotos");
+      h.expect((await cards.nth(1).getAttribute("aria-label")) === "Marta Ruiz, 132 fotos", "y la tarjeta");
+
+      // Quitarlo, manteniendo pulsada la tarjeta.
+      await hold(h, cards.nth(1));
+      await h.shot("mantener");
+      await h.tap("Cambiar nombre");
+      h.expect((await input.inputValue()) === "Marta Ruiz", "con el nombre que tenía");
+      await input.fill("");
+      await sheetButton(h, "Guardar").click();
+      await h.wait(1300);
+      await h.settle();
+      await h.called("rename_person", { id: String(second.id), name: "", service: "o2" });
+      h.expect((await cards.nth(1).getAttribute("aria-label")) === "Sin nombre, 132 fotos", "se queda sin nombre");
+      h.expect(!(await h.page.locator("body").innerText()).includes(String(second.id)), "y el ID no sale");
+      h.expect((await toast(h).textContent()).includes("«Marta Ruiz» ya no tiene nombre"), "lo dice");
+      await h.shot("quitado");
+
+      // El mismo nombre: no se manda nada.
+      await hold(h, cards.nth(0));
+      await h.tap("Cambiar nombre");
+      await sheetButton(h, "Guardar").click();
+      await h.settle();
+      h.expect((await h.calls("rename_person")).length === 2, "sin cambios, sin llamada");
+
+      // Sin conexión: se dice en la hoja, que sigue ahí.
+      await h.configure({ offline: true, delays: {} });
+      await hold(h, cards.nth(0));
+      await h.tap("Cambiar nombre");
+      await input.fill("Lucía M");
+      await sheetButton(h, "Guardar").click();
+      await h.settle();
+      h.expect((await h.page.locator(".alert-problem").textContent()).includes("No se llega a O2 Cloud"), "sin conexión, lo dice");
+      await h.shot("sin-conexion");
+    },
+  },
+  {
+    name: "personas-juntar",
+    title: "Personas: «Es la misma persona que…», confirmar y juntar",
+    dark: true,
+    config: { peopleNames: ["Lucía", "", "Andrés"], extraPeople: 4, delays: { merge_people: 1500 } },
+    async run(h) {
+      await openPeople(h);
+      const [lucia, nameless, andres] = h.fixture.labels.people;
+      const cards = h.page.locator(".face-card");
+      const count = await cards.count();
+      const row = (name) => h.page.locator("dialog[open] .person-row").filter({ hasText: name }).first();
+      await hold(h, cards.nth(0));
+      await h.tap("Es la misma persona que…");
+      const rows = h.page.locator(".person-row__name");
+      h.expect((await rows.first().textContent()) === "Andrés", "las que tienen nombre, primero");
+      h.expect((await rows.last().textContent()) === "Sin nombre", "y las que no, al final");
+      await h.shot("selector");
+      const search = h.page.locator(".people-search");
+      await search.fill("andres");
+      h.expect((await rows.count()) === 1, "se busca por nombre, sin tildes");
+      await search.fill("zzz");
+      h.expect((await h.page.locator("dialog[open]").innerText()).includes("Nadie se llama así."), "sin resultados, lo dice");
+      await search.fill("");
+
+      // Las dos con nombre: un doble toque no junta, y cancelar no manda nada.
+      await row("Andrés").dblclick();
+      await h.settle();
+      h.expect((await h.calls("merge_people")).length === 0, "un doble toque no junta");
+      if (!(await h.page.locator(".merge").count())) await row("Andrés").click();
+      await h.wait(600);
+      const said = await h.page.locator("dialog[open] .merge").innerText();
+      h.expect(said.includes("«Andrés», con 261 fotos"), "cuántas fotos y con qué nombre");
+      h.expect(said.includes("El nombre «Lucía» se pierde."), "qué nombre se pierde");
+      h.expect(said.includes("O2 no permite deshacerlo."), "y que no hay vuelta atrás");
+      h.expect((await h.page.evaluate(() => document.activeElement?.tagName)) === "DIALOG", "el botón de juntar no tiene el foco");
+      await h.shot("confirmacion");
+      await h.page.keyboard.press("Enter");
+      await sheetButton(h, "Cancelar").last().click();
+      await h.settle();
+      h.expect((await h.calls("merge_people")).length === 0, "cancelar no manda nada");
+
+      // La que no tiene nombre se va con la que lo tiene.
+      await row("Sin nombre").click();
+      // El segundo toque de un doble toque, sobre «Fusionar»: nada.
+      await sheetButton(h, "Fusionar").click({ force: true });
+      h.expect((await h.calls("merge_people")).length === 0, "recién abierta, «Fusionar» no se pulsa");
+      await h.wait(600);
+      h.expect((await h.page.locator("dialog[open] .merge").innerText()).includes("«Lucía», con 316 fotos"), "se queda la del nombre");
+      await h.shot("confirmacion-sin-nombre");
+      await sheetButton(h, "Fusionar").dblclick();
+      await h.wait(150);
+      h.expect(await h.page.getByRole("button", { name: "Fusionando…" }).isDisabled(), "mientras, lo dice y no se pulsa");
+      h.expect(await sheetButton(h, "Cancelar").last().isDisabled(), "ni se cancela");
+      await h.page.keyboard.press("Escape");
+      h.expect((await h.page.locator("dialog[open] .merge").count()) === 1, "ni se cierra");
+      await h.shot("fusionando");
+      await h.wait(1500);
+      await h.settle();
+      const calls = await h.calls("merge_people");
+      h.expect(calls.length === 1, `una sola vez (${calls.length})`);
+      h.expect(
+        JSON.stringify(calls[0]?.args) === JSON.stringify({ ids: [String(nameless.id)], into: String(lucia.id), service: "o2" }),
+        `se manda ${JSON.stringify(calls[0]?.args)}`,
+      );
+      h.expect((await h.page.locator("dialog[open]").count()) === 0, "todo cerrado");
+      h.expect((await cards.count()) === count - 1, "una tarjeta menos");
+      h.expect((await cards.nth(0).getAttribute("aria-label")) === "Lucía, 316 fotos", "con las fotos de las dos");
+      h.expect((await h.page.locator(".part .count:visible").textContent()) === `${count - 1} personas`, "y la cuenta");
+      h.expect((await toast(h).textContent()).includes("Ya son la misma persona: «Lucía»"), "lo dice");
+      await h.shot("juntadas");
+
+      // Desde la pantalla de la que desaparece: se cierra, y no vuelve.
+      await cards.nth(0).click();
+      await h.settle();
+      await h.configure({ delays: {} });
+      await h.tap("Opciones");
+      await h.tap("Es la misma persona que…");
+      await row("Andrés").click();
+      await h.wait(600);
+      await sheetButton(h, "Fusionar").click();
+      await h.settle();
+      await h.called("merge_people", { ids: [String(lucia.id)], into: String(andres.id), service: "o2" });
+      h.expect((await h.page.locator(".pane:not([hidden]) .screen").count()) === 1, "su pantalla se cierra");
+      const saved = await h.page.evaluate(() => localStorage.getItem("cumulo.ios.where"));
+      h.expect(!saved?.includes(`label:${lucia.id}`), "y no queda guardada para reabrir");
+    },
+  },
+  {
+    name: "personas-juntar-en-la-que-se-queda",
+    title: "Personas: juntar desde la pantalla de la que se queda",
+    config: { peopleNames: ["Lucía", ""] },
+    async run(h) {
+      await openPeople(h);
+      const [lucia, nameless] = h.fixture.labels.people;
+      await h.page.locator(".face-card").first().click();
+      await h.settle();
+      await h.tap("Opciones");
+      await h.tap("Es la misma persona que…");
+      await h.page.locator("dialog[open] .person-row").filter({ hasText: "Sin nombre" }).click();
+      await h.wait(600);
+      const listed = (await h.calls("list_dir")).filter(({ args }) => args.virtualPath === `label:${lucia.id}`).length;
+      await sheetButton(h, "Fusionar").click();
+      await h.settle();
+      await h.called("merge_people", { ids: [String(nameless.id)], into: String(lucia.id), service: "o2" });
+      h.expect((await top(h).locator(".bar-title").textContent()) === "Lucía", "sigue en ella");
+      const after = (await h.calls("list_dir")).filter(({ args }) => args.virtualPath === `label:${lucia.id}`).length;
+      h.expect(after > listed, "y vuelve a leer sus fotos");
+    },
+  },
+  {
+    name: "personas-fallo",
+    title: "Personas: un juntar que falla a medias se dice, se relee y no se repite",
+    dark: true,
+    config: { failOnce: { merge_people: "Puede que se haya hecho: recarga para comprobarlo.\nHTTP request failed: timed out" } },
+    async run(h) {
+      await openPeople(h);
+      const reads = async () => (await h.calls("list_dir")).filter(({ args }) => args.virtualPath === "labels:people").length;
+      const merge = async () => {
+        await hold(h, h.page.locator(".face-card").first());
+        await h.tap("Es la misma persona que…");
+        await h.page.locator("dialog[open] .person-row").first().click();
+        await h.wait(600);
+        const before = await reads();
+        await sheetButton(h, "Fusionar").click();
+        await h.settle();
+        return before;
+      };
+      let before = await merge();
+      h.expect((await h.calls("merge_people")).length === 1, "no se repite");
+      h.expect((await reads()) > before, "se vuelve a leer la lista");
+      h.expect((await h.page.locator("dialog[open]").count()) === 0, "las hojas se cierran");
+      h.expect((await toast(h).textContent()).includes("Puede que se haya hecho: recarga para comprobarlo."), "lo dice");
+      await h.shot("a-medias");
+
+      await h.configure({ failOnce: { merge_people: "Una de las dos personas ya no está: puede que ya se hayan fusionado. Recarga para comprobarlo." } });
+      before = await merge();
+      h.expect((await h.calls("merge_people")).length === 2, "ni esta");
+      h.expect((await reads()) > before, "y se relee");
+      await h.shot("ya-no-esta");
+
+      // La sesión caduca al juntar: no sale otra vez.
+      await h.configure({ failOnce: { merge_people: "La sesión de O2 ha caducado. Vuelve a iniciar sesión." } });
+      await merge();
+      h.expect((await h.calls("merge_people")).length === 3, "con la sesión caducada tampoco se repite");
+      await h.shot("sesion");
+
+      // Caducada de antes: se renueva sin tocar nada, y sale una vez.
+      await h.configure({ iosSessionEnded: true, failOnce: {} });
+      await hold(h, h.page.locator(".face-card").first());
+      await h.tap("Es la misma persona que…");
+      await h.page.locator("dialog[open] .person-row").first().click();
+      await h.wait(600);
+      await h.configure({ iosSessionEnded: true });
+      await sheetButton(h, "Fusionar").click();
+      await h.settle();
+      h.expect((await h.calls("merge_people")).length === 4, "renovada antes, una vez");
+
+      // Sin conexión: no sale nada.
+      await hold(h, h.page.locator(".face-card").first());
+      await h.tap("Es la misma persona que…");
+      await h.page.locator("dialog[open] .person-row").first().click();
+      await h.wait(600);
+      await h.configure({ offline: true });
+      await sheetButton(h, "Fusionar").click();
+      await h.settle();
+      h.expect((await h.calls("merge_people")).length === 4, "sin conexión no sale");
+      h.expect((await h.page.locator("dialog[open] .menu-note").textContent()).includes("No se llega a O2 Cloud"), "y lo dice en la hoja");
+      await h.shot("sin-conexion");
+    },
+  },
+  {
+    name: "personas-pequeno",
+    title: "Personas en un iPhone pequeño, con la letra grande",
+    size: { width: 375, height: 667 },
+    dark: true,
+    config: { peopleNames: ["María de los Ángeles Fernández-Villaverde", "Maximiliano Echevarría"], extraPeople: 6 },
+    async run(h) {
+      await openPeople(h);
+      await h.page.addStyleTag({ content: "html { font-size: 23px !important; }" });
+      const cards = h.page.locator(".face-card");
+      await hold(h, cards.first());
+      await h.shot("menu");
+      await h.tap("Cambiar nombre");
+      // Con el teclado fuera queda la mitad de arriba.
+      const box = await h.page.locator("dialog.alert").boundingBox();
+      h.note(`hoja del nombre: ${Math.round(box.y)} a ${Math.round(box.y + box.height)} px`);
+      await h.shot("nombre");
+      await sheetButton(h, "Cancelar").click();
+      await hold(h, cards.first());
+      await h.tap("Es la misma persona que…");
+      await h.shot("selector");
+      await h.page.locator("dialog[open] .person-row").first().click();
+      await h.wait(600);
+      await h.shot("confirmacion");
+      await sheetButton(h, "Fusionar").scrollIntoViewIfNeeded();
+      const height = (await sheetButton(h, "Fusionar").boundingBox()).height;
+      h.expect(height >= 44, "44 pt");
+      await h.shot("confirmacion-abajo");
     },
   },
   {
