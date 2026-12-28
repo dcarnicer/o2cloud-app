@@ -38,6 +38,9 @@ Cúmulo aún no se ha probado. Si lo usas, cuéntanos cómo va en
 [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) o en
 los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositorio.
 
+**iPhone, en pruebas.** Hay una app para iPhone en camino. Aún no hay nada que
+descargar: mira [En el iPhone (en pruebas)](#en-el-iphone-en-pruebas).
+
 ## Qué hace
 
 - **Inicio y Recientes.** La app se abre en Inicio: el espacio usado, las
@@ -181,6 +184,51 @@ clave propia de la app. Notas de cada sistema: [`WINDOWS.md`](WINDOWS.md) y
 En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la
 fototeca.
 
+## En el iPhone (en pruebas)
+
+Cúmulo para iPhone es una app aparte, con una interfaz propia, para cuentas de
+O2 Cloud. **Está en pruebas: aún no hay ninguna versión para descargar.** Pide
+iOS 17 o posterior y es solo para iPhone, no para iPad.
+
+Qué hace:
+
+- **Ver lo que tienes.** Tus carpetas, en lista o en cuadrícula; tus fotos
+  (Cámara, Momentos, Lugares y Personas); los vídeos y la música, en streaming
+  desde O2; y buscar, en una carpeta o en toda la cuenta.
+- **Abrir documentos y PDF enteros** con el visor del propio iPhone (Quick Look).
+  El archivo se descarga para enseñarlo.
+- **Guardar y compartir.** Un archivo, con la hoja de compartir del iPhone: en
+  otra app o con «Guardar en Archivos». O su enlace público.
+- **Ordenar.** Crear carpetas; renombrar, mover y copiar; y la papelera, para
+  restaurar, borrar para siempre o vaciarla.
+
+Qué no hace todavía: subir, descargar carpetas enteras, abrir o cambiar archivos
+en partes, enseñar Lugares en un mapa, editar personas, el panel Actividad,
+ListenBrainz ni Movistar Cloud.
+
+Se entra en la página de O2, con tu número de teléfono y el código del SMS. La
+sesión se queda en el iPhone, con sus secretos en el llavero. Aparte de O2, la
+app solo pregunta a GitHub si hay una versión nueva.
+
+### Cómo se instalará
+
+No está en la App Store. Las versiones del iPhone tendrán sus propias etiquetas,
+`ios-v…`, aparte de las de escritorio, cada una con un IPA sin firmar. Se
+instalará con
+[AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) o con
+[SideStore](https://docs.sidestore.io/docs/installation/prerequisites), que lo
+firman con tu propia cuenta de Apple:
+
+- **Los dos necesitan un ordenador** para prepararlos la primera vez.
+- **Con una cuenta gratuita de Apple dura 7 días.** Después, la app no se abre
+  hasta que se renueva. AltStore y SideStore intentan renovarla en segundo plano,
+  y también se puede hacer a mano. Con una cuenta gratuita, además, solo caben
+  tres apps instaladas así a la vez.
+- **AltStore PAL no sirve**, la de la Unión Europea: solo instala apps
+  notarizadas por Apple.
+- **No se actualiza sola:** iOS no lo permite. Ajustes dirá cuándo hay una
+  versión nueva, que se instala igual.
+
 ## Si vienes de O2 Cloud 0.5.x
 
 Cúmulo 1.0 es la misma app con otro nombre: actualiza desde la app («Actualizar
@@ -225,6 +273,7 @@ La documentación técnica está en inglés:
 - [Desarrollo](docs/development.md): compilar, ejecutar, probar, el arnés de la
   interfaz, la estructura del proyecto
 - [Lo probado](docs/tested.md): lo comprobado con una cuenta real
+- [La app del iPhone](IOS.md): cómo está hecha y qué le falta (en castellano)
 - [Hoja de ruta](ROADMAP.md) y [pruebas pendientes](PENDING_TESTS.md)
 - [Publicar una versión](RELEASING.md)
 

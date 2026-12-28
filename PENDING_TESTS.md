@@ -2409,6 +2409,128 @@ grandes, no hacerlo solo por probar):
       de la cuenta sigue caducada.
 - [ ] En Linux, con un CLI posterior a la 2.8.0 publicado: Ajustes lo ofrece y lo instala.
 
+### 49. Cúmulo en el iPhone — rama `ios` (28 dic 2026)
+
+Lo que solo puede probar una persona, con un iPhone (iOS 17 o posterior) y su cuenta de
+O2. Lo demás se mira en el arnés y en el simulador (`IOS.md`). Nada de esto se ha hecho
+aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla: Ajustes ›
+«Copiar diagnóstico» justo después, y apuntar la hora y qué se hacía.
+
+**Login por SMS**
+
+- [ ] Instalar la app y abrirla: sale la bienvenida, con «Entrar en O2 Cloud». Tocarlo:
+      en unos segundos aparece la página de Telefónica dentro de la app, con «O2 Cloud»
+      arriba. Escribir el número y el código del SMS: la página se cierra sola y se ve
+      Inicio con el espacio, lo último y las carpetas de la cuenta.
+- [ ] Mientras se escribe: el teclado no tapa el campo, y se puede ir a Mensajes a por el
+      código y volver sin perder la página. Anotar si iOS ofrece el código solo.
+- [ ] Cerrar esa página con «Cancelar» y, otra vez, arrastrándola hacia abajo: vuelve la
+      bienvenida, sin error, y se puede entrar de nuevo.
+- [ ] Ajustes › Cerrar sesión: pide confirmación y vuelve la bienvenida. Al entrar otra
+      vez, pide el número y el SMS (no entra solo).
+
+**Una semana de sesión**
+
+- [ ] Durante siete días, abrir la app varias veces al día y usarla un minuto. Cada noche,
+      apuntar lo que dice Ajustes › Sesión: «Última sesión», «Renovada sin SMS», «Ha
+      llegado a durar» y, si sale, «Volvió a pedir el SMS a».
+- [ ] Apuntar cada vez que salga la página de Telefónica: cuándo, qué se estaba haciendo y
+      si pedía el número y el SMS o se cerró sola.
+- [ ] Con una cuenta gratuita de Apple, renovar el permiso antes del séptimo día. Después
+      de renovarlo, la sesión y lo que dice Ajustes siguen ahí.
+
+**Música con el teléfono bloqueado**
+
+- [ ] Poner un álbum y bloquear: sigue sonando, también con el interruptor de silencio. La
+      pantalla de bloqueo enseña título, artista y portada; van pausa, anterior, siguiente
+      y mover la barra. Lo mismo en el Centro de control.
+- [ ] Sin desbloquear, dejar que acabe la canción: empieza la siguiente. Dejarlo sonar más
+      de una hora bloqueado y anotar si se para y en qué momento: los enlaces de las
+      canciones caducan, y con el teléfono bloqueado puede que la app no llegue a la
+      sesión para pedir otros.
+- [ ] Con auriculares: pausa, seguir y siguiente desde ellos. Al quitárselos o
+      desconectarlos, se para y no sale por el altavoz.
+- [ ] Recibir una llamada con música: se para. Al colgar, anotar si sigue sola o hay que
+      darle, y que el botón de la app diga la verdad.
+- [ ] Con música de otra app sonando, abrir Cúmulo: la otra no se corta hasta que se pone
+      aquí una canción.
+
+**VoiceOver** (Ajustes de iOS › Accesibilidad)
+
+- [ ] Recorrer las cuatro pestañas deslizando: cada botón, fila y foto dice qué es, en
+      orden, y nada se queda sin nombre. Al entrar en una carpeta dice cuántas cosas hay.
+- [ ] Abrir una foto y pasar a otra con «Siguiente» y «Anterior», que solo encuentra
+      VoiceOver; cerrarla devuelve a la misma foto.
+- [ ] En una lista larga, llegar al final: «Ver más» trae el resto.
+- [ ] Abrir las «Acciones de…» de un archivo, moverlo a la carpeta de prueba y borrarlo: se
+      oyen las hojas, los avisos y los errores, y no se puede tocar lo que queda detrás.
+- [ ] Manejar el reproductor grande, también la barra de la canción.
+- [ ] Con «Reducir movimiento», las pantallas cambian sin deslizarse.
+
+**Abrir, guardar y compartir**
+
+- [ ] Un PDF de varias páginas: el visor enseña la primera y «Ver el PDF entero» lo abre
+      completo. Un Word y un Excel se abren al tocarlos. Al cerrar, se vuelve a donde se
+      estaba.
+- [ ] «Guardar o compartir…» en un documento › Guardar en Archivos: está en Archivos, con
+      su nombre, y se abre.
+- [ ] Con una foto › «Guardar imagen», y con un vídeo › «Guardar vídeo»: la primera vez
+      iOS pide permiso para añadir a Fotos, la app no se cierra, y el original está en
+      Fotos con su fecha. Repetirlo tras decir que no: tampoco se cierra.
+- [ ] Mandar un archivo por AirDrop o a otra app: llega entero.
+- [ ] Un vídeo de más de 300 MB: pregunta antes de descargar. «Cancelar» a mitad la corta,
+      sin error. Otra vez, salir de la app a mitad y volver: anotar si termina.
+- [ ] «Compartir enlace…» › Compartir…: el enlace se abre en otro dispositivo sin sesión.
+      Quitarlo luego en Enlaces compartidos: deja de abrirse.
+
+**Modo avión y mala red**
+
+- [ ] Con la app abierta, activar el modo avión: sale «Sin conexión: ves lo último
+      guardado». Las carpetas ya vistas se abren, las otras ofrecen «Reintentar», y nada
+      se queda cargando para siempre.
+- [ ] Cerrar la app del todo y abrirla en modo avión: se ve Inicio con lo último, no
+      «Abriendo tu sesión…» ni la bienvenida.
+- [ ] Quitar el modo avión: el aviso se va solo en menos de medio minuto y lo que se ve se
+      pone al día. Con música: se para cuando se acaba lo que ya había llegado, y sigue
+      sola al volver la red.
+- [ ] Usarla un rato con mala cobertura: anotar qué tarda y qué error sale.
+
+**Volver al día siguiente**
+
+- [ ] Dejar abierta una carpeta a media lista, usar otras apps y volver antes de 24 horas:
+      está en la misma carpeta y a la misma altura, aunque iOS haya cerrado la app.
+- [ ] Volver pasadas más de 24 horas, con la app cerrada por iOS: empieza en Inicio.
+- [ ] En los dos casos, anotar si la sesión se renueva sola o sale la página de Telefónica.
+      Si sale, cancelarla: se sigue viendo lo guardado, con «Tu sesión de O2 ha caducado» y
+      «Entrar», y no vuelve a salir sola.
+
+**Cuenta grande** (miles de fotos, una carpeta de miles de archivos, mucha música)
+
+- [ ] Cámara: anotar cuánto tarda la primera vez y la segunda. Bajar deprisa hasta el
+      final, cambiar entre años, meses y días y pellizcar: va fluido y las miniaturas
+      llegan.
+- [ ] Abrir la carpeta de miles de archivos y Música, y llegar al final de las listas.
+- [ ] Pasar quince minutos entre fotos y vídeos: la app no se cierra ni se queda en
+      blanco. Anotar si el teléfono se calienta.
+- [ ] Ajustes › Espacio en el iPhone: anotar lo que ocupa y compararlo con lo que dice iOS
+      (General › Almacenamiento). «Vaciar la caché» lo baja, y todo se vuelve a cargar.
+- [ ] Mover una carpeta de prueba de más de 1.000 elementos con la app abierta: dice que va
+      por partes y avisa al acabar. Está entera en su sitio nuevo.
+
+**El IPA con AltStore Classic o SideStore** (cuando haya una release `ios-v…`)
+
+- [ ] Instalar el IPA de la release, sin pasar por Xcode: se abre, con su icono y su
+      nombre, y Ajustes dice la versión de la release.
+- [ ] Entrar con el SMS, cerrar la app del todo y abrirla: sigue dentro. La firma otra
+      cuenta, y de eso dependen el llavero y la sesión guardada.
+- [ ] Renovarla desde AltStore o SideStore: la sesión, lo que dice Ajustes › Sesión y las
+      preferencias siguen. Lo mismo al instalar encima una versión más nueva.
+- [ ] Dejar pasar los 7 días sin renovar: no se abre. Renovarla: se abre y sigue dentro.
+- [ ] Borrar la app e instalarla de nuevo: anotar si empieza en la bienvenida o encuentra
+      algo de la sesión anterior.
+- [ ] Con una versión más nueva publicada: en el engranaje de Inicio sale un punto y
+      Ajustes dice «Hay una versión nueva». Al tocarlo se abre su página en el navegador.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

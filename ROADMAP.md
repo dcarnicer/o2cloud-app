@@ -307,17 +307,19 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de los `.o2part` antiguos; borrar un archivo en partes con un solo `rm` cuando
   el CLI sepa borrar un grupo por su nombre base (hoy, uno por parte).
 - **Fotos:** probar a cancelar una descarga real de iCloud sin nada en caché.
-- **App móvil para iOS y Android** (pedido el 12 dic 2026). Tauri 2 compila
-  para los dos, y buena parte de la interfaz se podría reutilizar. La de iOS
-  está en marcha en la rama `ios`: lo que le falta para una primera versión
-  está en `IOS.md`. Lo de abajo es el planteamiento de partida.
-  - **El CLI:** en el móvil la app no puede lanzar `o2cloud` como un programa
-    aparte (iOS no lo permite y Android lo pone difícil). Habría que llevarlo
-    dentro de la app como biblioteca de Rust, y eso depende de que
-    `o2cloud-cli` se pueda usar así, o de pedírselo a su autor.
-  - **La interfaz:** pensada para el dedo y la pantalla pequeña.
-  - **Las subidas en segundo plano:** con los límites de cada sistema.
-  - **La distribución:** en iOS, App Store, con cuenta de desarrollador y su
-    revisión; en Android, Google Play o el APK en las releases.
+- **App para iPhone** (pedida el 12 dic 2026): en pruebas, sin publicar. Tiene
+  interfaz propia y lleva el CLI dentro, con un parche. Lo que le falta para la
+  primera versión está en [`IOS.md`](IOS.md) y lo que hay que probar a mano, en
+  [`PENDING_TESTS.md`](PENDING_TESTS.md) §49. Decidido:
+  - **Solo iPhone**, con iOS 17 o posterior, y fuera de la App Store: un IPA sin
+    firmar en las releases `ios-v…`, para AltStore o SideStore.
+  - **En la primera versión:** guardar y compartir archivos, mover y copiar,
+    documentos y PDF enteros con Quick Look, y el aviso de versión nueva.
+  - **Después:** subir, el mapa de Lugares, editar personas, los archivos en
+    partes, Actividad y ListenBrainz.
+- **App para Android** (pedida el 12 dic 2026), sin empezar. Tauri 2 también
+  compila para Android, y la interfaz del iPhone serviría de base. Quedan por ver
+  cómo llevar dentro el CLI, las subidas en segundo plano y la distribución
+  (Google Play o el APK en las releases).
 - Notarización de macOS y firma de los instaladores de Windows, si el
   proyecto deja de ser personal.

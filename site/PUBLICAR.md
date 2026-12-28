@@ -26,6 +26,12 @@ node scripts/ui-harness/site-images.mjs
 La página no dice ningún número de versión, así que una versión nueva no obliga
 a tocarla (salvo que cambien las funciones o los requisitos).
 
+**El iPhone.** La página dice en tres sitios que aún no hay nada que descargar:
+el recuadro «Cúmulo en el iPhone» (`#iphone`), la nota de debajo de las descargas
+y la pregunta «¿Hay app para el iPhone?». Con la primera release `ios-v…` hay que
+cambiar los tres, y la sección del iPhone de los dos README. El enlace va a esa
+release y no a `releases/latest`, que es la del escritorio.
+
 ## 1. Activar GitHub Pages
 
 1. Con `site/` y `.github/workflows/pages.yml` ya en `main`, ve a

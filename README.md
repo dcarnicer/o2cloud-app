@@ -37,6 +37,9 @@ If you use it, tell us how it goes in
 [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or
 in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
 
+**iPhone, in testing.** An iPhone app is on its way. There is nothing to
+download yet: see [iPhone (in testing)](#iphone-in-testing).
+
 ## What it does
 
 - **Inicio and Recientes.** The app opens on Inicio: the space used, folders
@@ -171,6 +174,50 @@ app's own key. Notes for each system: [`WINDOWS.md`](WINDOWS.md) and
 On macOS, «Subir › Desde Fotos…» asks for permission to read the Photos library
 the first time.
 
+## iPhone (in testing)
+
+Cúmulo for iPhone is a separate app, with an interface of its own, for O2 Cloud
+accounts. **It is still in testing: there is no release to download yet.** It
+needs iOS 17 or later and is made only for the iPhone, not for the iPad.
+
+What it does:
+
+- **Look around.** Your folders as a list or a grid; your photos (Cámara,
+  Momentos, Lugares and Personas); videos and music, streamed from O2; and
+  search, in a folder or the whole account.
+- **Open documents and whole PDFs** in the iPhone's own viewer (Quick Look). The
+  file is downloaded to show it.
+- **Save and share.** A file, with the iPhone's share sheet: another app, or
+  «Guardar en Archivos» (Save to Files). Or its public link.
+- **Tidy up.** Create folders; rename, move and copy; and the trash, to restore,
+  delete for good or empty.
+
+What it doesn't do yet: upload, download whole folders, open or change files in
+parts, show Lugares on a map, edit people, the Actividad panel, ListenBrainz or
+Movistar Cloud.
+
+You sign in on O2's own page, with your phone number and the SMS code. The
+session stays on the iPhone, its secrets in the keychain. Besides O2, the app
+only asks GitHub whether there is a new version.
+
+### How it will be installed
+
+It isn't on the App Store. The iPhone releases will have their own `ios-v…` tags,
+apart from the desktop ones, each with an unsigned IPA. You will install it with
+[AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) or
+[SideStore](https://docs.sidestore.io/docs/installation/prerequisites), which sign
+it with your own Apple account:
+
+- **Both need a computer** to set them up the first time.
+- **With a free Apple account it lasts 7 days.** After that the app won't open
+  until it is renewed. AltStore and SideStore try to renew it in the background,
+  and you can do it by hand. A free account also allows only three apps installed
+  this way at a time.
+- **AltStore PAL won't do**, the one for the European Union: it only installs
+  apps notarised by Apple.
+- **It can't update itself:** iOS doesn't allow it. Ajustes will say when there is
+  a new version, and you install it the same way.
+
 ## Coming from O2 Cloud 0.5.x
 
 Cúmulo 1.0 is the same app under a new name: update from the app («Actualizar y
@@ -209,6 +256,7 @@ system: [Renamed from O2 Cloud](docs/how-it-works.md#renamed-from-o2-cloud).
 - [Development](docs/development.md): build, run, test, the UI harness, project
   layout
 - [Tested status](docs/tested.md): what has been checked against a real account
+- [The iPhone app](IOS.md): how it is made and what it still lacks (in Spanish)
 - [Roadmap](ROADMAP.md) and [pending tests](PENDING_TESTS.md) (in Spanish)
 - [Releasing](RELEASING.md)
 

@@ -74,9 +74,9 @@
   <!--
     Iconos: los de la app (src/icons.ts), de Lucide (https://lucide.dev,
     licencia ISC; mira THIRD_PARTY_NOTICES.md), sin cambiar su dibujo.
-    laptop, monitor, terminal y keyboard son dibujos propios, genéricos (sin
-    logotipos de marcas). Todos son decorativos: lo que significan lo dice
-    siempre el texto.
+    smartphone también es de Lucide, aunque la app no lo usa. laptop, monitor,
+    terminal y keyboard son dibujos propios, genéricos (sin logotipos de
+    marcas). Todos son decorativos: lo que significan lo dice siempre el texto.
   -->
   <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
@@ -100,6 +100,7 @@
     <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
     <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
     <symbol id="i-laptop" viewBox="0 0 24 24"><rect width="16" height="11" x="4" y="4" rx="2"/><path d="M2 19h20"/><path d="M4 15 2.5 19"/><path d="M20 15l1.5 4"/></symbol>
     <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m6 9 3 3-3 3"/><path d="M12 15h6"/></symbol>
@@ -413,6 +414,23 @@
           </div>
         </div>
 
+        <div class="callout" id="iphone">
+          <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg></span>
+          <div>
+            <h3>Cúmulo en el iPhone<span class="sr-only">,</span> <span class="pill">En pruebas</span></h3>
+            <p>
+              Hay una app para iPhone en camino, para O2 Cloud y con una
+              interfaz propia: ver tus carpetas, fotos, vídeos y música; buscar;
+              abrir documentos y PDF; guardar o compartir archivos y enlaces; y
+              mover, copiar, renombrar o mandar a la papelera. Todavía no sube
+              archivos. Pedirá iOS&nbsp;17 o posterior.
+              <strong>Aún no hay ninguna versión para descargar</strong>, y no
+              está en la App Store.
+              <a href="#iphone-instalar">Cómo se instalará</a>.
+            </p>
+          </div>
+        </div>
+
         <p class="more">Todo con detalle, en inglés: <a href="https://github.com/dcarnicer/o2cloud-app/blob/main/docs/features.md">funciones de Cúmulo</a>.</p>
       </div>
     </section>
@@ -457,6 +475,10 @@
           código, así que el sistema avisará la primera vez. Puedes comprobar la
           descarga con el <code>SHA256SUMS.txt</code> de la misma versión. A
           partir de ahí, Cúmulo se actualiza sola.
+        </p>
+        <p class="small after-downloads">
+          ¿Y para el iPhone? <a href="#iphone">Está en pruebas</a>: aún no hay
+          nada que descargar.
         </p>
       </div>
     </section>
@@ -533,6 +555,20 @@
               sesión. El autor del CLI lo ha probado con una cuenta real, pero con
               Cúmulo aún no se ha probado: <a href="#movistar">más arriba</a> está
               dónde contarnos cómo va.
+            </p>
+          </div>
+          <div class="qa" id="iphone-instalar">
+            <h3>¿Hay app para el iPhone?</h3>
+            <p>
+              Está en pruebas y aún no se puede descargar. No está en la App Store:
+              se instalará con
+              <a href="https://faq.altstore.io/altstore-classic/your-altstore">AltStore Classic</a>
+              o con
+              <a href="https://docs.sidestore.io/docs/installation/prerequisites">SideStore</a>,
+              que la firman con tu propia cuenta de Apple y necesitan un ordenador
+              la primera vez. Con una cuenta gratuita de Apple dura 7 días: después
+              no se abre hasta que se renueva. Qué hace y qué no todavía, en el
+              <a href="https://github.com/dcarnicer/o2cloud-app/blob/main/README.es.md#en-el-iphone-en-pruebas">README</a>.
             </p>
           </div>
           <div class="qa">

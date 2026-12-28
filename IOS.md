@@ -1,12 +1,16 @@
-# Cúmulo en el iPhone (prototipo)
+# Cúmulo en el iPhone
 
-Rama `ios`, sin publicar. Sirve para responder a dos preguntas antes de seguir:
-si el CLI funciona bien dentro de la app y **cada cuánto pide el SMS**.
+Rama `ios`, en pruebas y sin publicar. Solo para iPhone, con iOS 17 o posterior,
+y solo para cuentas de O2 Cloud.
 
 Entra en O2 Cloud y enseña la cuenta con una interfaz propia del teléfono:
 cuatro pestañas (Inicio, Archivos, Fotos y Música), ver fotos y vídeos, oír la
-música y lo justo para ordenar: compartir un enlace, renombrar, crear una
-carpeta y la papelera. No sube ni descarga: ver [La interfaz](#la-interfaz).
+música, abrir documentos y PDF, guardar o compartir archivos, y ordenar: mover,
+copiar, renombrar, crear carpetas y la papelera. No sube: ver
+[La interfaz](#la-interfaz).
+
+Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
+[La prueba de la sesión](#la-prueba-de-la-sesión).
 
 ## Cómo está hecho
 
@@ -18,14 +22,34 @@ carpeta y la papelera. No sube ni descarga: ver [La interfaz](#la-interfaz).
   (la cola del reproductor, los plurales, la sesión).
 - **Login:** `src-tauri/src/ios_login.rs` y `login_ios.m`. Una vista web que
   recuerda el inicio de sesión de Telefónica, como un navegador. Primero prueba
-  oculta; si Telefónica pide algo, se enseña. WebKit pierde las cookies «de
-  sesión» cuando iOS cierra la app, así que se guardan aparte
-  (`ios-sign-in.plist`: no se lee con el iPhone bloqueado ni entra en las copias
-  de seguridad). Cerrar sesión lo borra todo.
-- **Configuración:** `src-tauri/tauri.ios.conf.json` y el proyecto de Xcode en
-  `src-tauri/gen/apple`. iOS 17 o posterior. `src-tauri/Info.ios.plist` se
-  mezcla en el `Info.plist` al compilar, y la ventana la crea `lib.rs` (no la
-  configuración): ver [Lo que pide WebKit](#lo-que-pide-webkit).
+  oculta; si Telefónica pide algo, se enseña. La interfaz también puede pedirlo
+  callado (`quiet`): entonces falla en vez de enseñarse. Qué hacer en cada
+  momento lo decide `Progress`, aparte de la vista web, para probarlo en
+  cualquier sistema. WebKit pierde las cookies «de sesión» cuando iOS cierra la
+  app, así que se guardan aparte (`ios-sign-in.plist`: no se lee con el iPhone
+  bloqueado ni entra en las copias de seguridad). Cerrar sesión lo borra todo.
+- **La sesión:** la guarda el CLI, con sus secretos en el llavero de iOS.
+- **Lo que se le pide a iOS:** `src-tauri/src/ios_app.rs` y `ios_app.m`.
+  - `ios_file` trae un archivo entero y lo enseña con Quick Look o abre la hoja
+    de compartir. Lo que Quick Look no sabe enseñar, se comparte. Antes mira si
+    cabe (deja 200 MB libres). Si la descarga se corta, la intenta tres veces
+    más. Mientras baja, la pantalla no se apaga, e iOS deja seguir un rato si se
+    sale de la app. `ios_file_cancel` la para. Se guarda un solo archivo, el
+    último, en la caché, y se borra al volver a abrir la app.
+  - `ios_update` busca en GitHub una release `ios-v…` más nueva, también entre
+    las marcadas como preliminares. `ios_open_page` abre las páginas del
+    proyecto, y ninguna otra.
+  - `ios_about` da la versión, el modelo de iPhone y el CLI de dentro.
+  - Al arrancar, dice a iOS que el sonido es música (para que siga con el
+    teléfono bloqueado) y pinta la vista web del color de la pantalla de
+    arranque.
+- **Configuración:** `src-tauri/tauri.ios.conf.json` (con la versión de la app
+  del iPhone, aparte de la de escritorio) y el proyecto de Xcode en
+  `src-tauri/gen/apple`. `src-tauri/Info.ios.plist` se mezcla en el `Info.plist`
+  al compilar: las escenas, la música en segundo plano y el permiso para guardar
+  en Fotos. El de leer Fotos es de la app de macOS, y un paso del proyecto lo
+  quita. La ventana la crea `lib.rs` (no la configuración): ver
+  [Lo que pide WebKit](#lo-que-pide-webkit).
 
 ## La interfaz
 
@@ -35,37 +59,82 @@ que se está lleva a su principio).
 
 | Pestaña | Qué tiene |
 | --- | --- |
-| **Inicio** | Buscar, el espacio y las carpetas usadas, Recientes, Documentos, Enlaces compartidos, Papelera, qué ocupa sitio y Ajustes (el engranaje). |
+| **Inicio** | Buscar, el espacio y las carpetas usadas, Recientes, Documentos, Enlaces compartidos, Papelera, qué ocupa sitio y Ajustes (el engranaje, con un punto si hay versión nueva). |
 | **Archivos** | Las carpetas de la cuenta: lista o cuadrícula, orden, buscar dentro, nueva carpeta. |
 | **Fotos** | Cámara por años, meses o días, Momentos, Lugares (lista, sin mapa) y Personas. |
 | **Música** | Canciones, Álbumes, Artistas y Géneros, con el reproductor pequeño sobre las pestañas y el grande al tocarlo. |
 
-Una foto, un vídeo o un PDF se abren en el visor (deslizar para pasar, pellizcar
-o tocar dos veces para ampliar, deslizar hacia abajo para cerrar; el vídeo se ve
-sin descargarlo; del PDF, la primera página). En la cuadrícula de Fotos,
-pellizcar cambia el tamaño de las miniaturas. Una canción suena. Lo demás abre su
-menú, el mismo de «⋯» y de mantener pulsado: Compartir enlace, Renombrar,
-Información y Mover a la papelera. La papelera restaura, borra para siempre y se
-vacía. Todo lo que borra pregunta antes, en una hoja de la propia app: iOS no
-tiene aquí los diálogos nativos del escritorio (`capabilities/ios.json` solo da
-`core:default`).
+Al tocar un archivo:
 
-Lo que no hace todavía: subir, descargar al teléfono, mover o copiar a otra
-carpeta, cambiar archivos en partes (se ven, pero se llevan desde el ordenador),
-editar personas, el mapa de Lugares, el PDF entero, el panel de Actividad y
-ListenBrainz. La música se corta al bloquear el teléfono: falta
-`UIBackgroundModes: audio`.
+- **Una foto, un vídeo o un PDF** se abren en el visor: deslizar para pasar,
+  pellizcar o tocar dos veces para ampliar, deslizar hacia abajo para cerrar. El
+  vídeo se ve sin descargarlo. Del PDF sale la primera página, y «Ver el PDF
+  entero» lo abre con Quick Look.
+- **Una canción** suena, con las demás de la carpeta detrás.
+- **Un documento** se descarga y se abre con Quick Look.
+- **Lo demás** abre su menú.
+
+El menú es el mismo en «⋯» y al mantener pulsado: Guardar o compartir, Compartir
+enlace, Renombrar, Mover a, Copiar a, Mostrar en su carpeta, Información y Mover
+a la papelera. Los documentos llevan también Abrir. Una carpeta no se puede
+guardar ni compartir como archivo, solo su enlace.
+
+- **Guardar o compartir** descarga el archivo y abre la hoja de iOS. A partir de
+  300 MB pregunta antes, y se puede cancelar.
+- **Mover y copiar** eligen la carpeta en una hoja, que empieza en la última
+  usada y deja crear otra. Si O2 no deja, lo dice ahí mismo. Una carpeta de más
+  de 1.000 elementos se mueve por partes, con la app abierta.
+- **La papelera** restaura, borra para siempre y se vacía.
+
+Todo lo que borra pregunta antes, en una hoja de la propia app: iOS no tiene
+aquí los diálogos nativos del escritorio (`capabilities/ios.json` solo da
+`core:default`). En la cuadrícula de Fotos, pellizcar cambia el tamaño de las
+miniaturas.
+
+**Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, lo que
+ocupa la caché y vaciarla, la versión, buscar una nueva, las licencias y «Copiar
+diagnóstico»: la versión, el iPhone y los últimos errores, sin nombres, rutas,
+enlaces ni teléfono.
+
+**Cuando algo falla:**
+
+- **Sin conexión**, un aviso fijo lo dice y se ve lo último guardado. La app
+  prueba cada 15 segundos, y al volver pone al día lo que se ve. La música espera
+  y sigue sola.
+- **Con la sesión caducada**, se renueva sola y se repite lo que se pidió. Si hace
+  falta el SMS, sale la página de Telefónica. Si se cierra sin entrar, queda un
+  aviso con «Entrar» y no vuelve a salir hasta que se pide algo.
+- **Los errores de O2** se dicen con palabras del teléfono (`errors.ts`).
+
+**Al volver:** si iOS cerró la app, se abre en la pestaña, la pantalla y la
+altura de antes, durante 24 horas; Buscar no se vuelve a abrir. Pasados diez
+minutos fuera, lo que se ve se recarga.
+
+**Lo que no hace todavía:** subir, descargar carpetas enteras, elegir varios
+archivos a la vez, abrir o cambiar los que están en partes (se ven, pero se
+llevan desde el ordenador), editar personas, el mapa de Lugares, el panel de
+Actividad, ListenBrainz y Movistar Cloud.
 
 | En `src-ios/` | Qué es |
 | --- | --- |
-| `main.ts` | El arranque: la sesión, la bienvenida y las pestañas. |
-| `shell.ts`, `sheets.ts`, `dom.ts` | El armazón (pestañas, pilas de pantallas, barra), las hojas y menús, y lo mínimo para crear elementos. |
-| `backend.ts` | Las llamadas al backend: sesión, listados, miniaturas en tandas y enlaces de vídeo. |
-| `home.ts`, `browse.ts`, `search.ts`, `more.ts` | Inicio; las carpetas y lo que se hace con un archivo; Buscar; Enlaces, Papelera y Ajustes. |
+| `main.ts` | El arranque: la bienvenida, las pestañas, los avisos de conexión y de sesión, y volver a la app. |
+| `shell.ts`, `sheets.ts`, `dom.ts` | El armazón (pestañas, pilas de pantallas, barra), las hojas, menús y avisos, y lo mínimo para crear elementos. |
+| `backend.ts` | Las llamadas al backend: la sesión y la conexión, los listados, las miniaturas en tandas y los enlaces de vídeo. |
+| `load.ts` | Cómo se carga una vista: lo guardado, lo de ahora, el fallo y reintentar; y las listas largas, por tandas. |
+| `errors.ts` | Los errores del backend, dichos para el teléfono. |
+| `where.ts` | Dónde se estaba, para volver ahí. |
+| `log.ts` | Los últimos errores, sin nada de la cuenta, para «Copiar diagnóstico». |
+| `home.ts`, `browse.ts`, `search.ts`, `more.ts` | Inicio; las carpetas y lo que se hace con un archivo; Buscar; Enlaces compartidos y Papelera. |
+| `move.ts` | «Mover a…» y «Copiar a…»: elegir la carpeta. |
+| `handoff.ts` | Traer un archivo entero para abrirlo o compartirlo, con su progreso. |
+| `settings.ts` | Ajustes, el tema y el aviso de versión nueva. |
 | `photos.ts`, `viewer.ts` | Fotos y el visor. |
-| `music.ts`, `player.ts` | Música y el reproductor. |
-| `files.ts` | La lógica sin pantalla (tipos, orden, fechas, grupos de fotos), con pruebas en `tests/web/ios-files.test.ts`. |
+| `music.ts`, `player.ts` | Música y el reproductor, con los mandos de la pantalla de bloqueo. |
+| `files.ts` | La lógica sin pantalla (tipos, orden, fechas, grupos de fotos). |
 | `ios.css`, `styles/` | Los estilos: medidas del iPhone, zonas seguras, claro y oscuro. |
+
+`files.ts`, `errors.ts`, `log.ts` y `where.ts` no tocan la pantalla: sus pruebas
+son `tests/web/ios-*.test.ts` (`npm run test:web`).
 
 Para verla sin teléfono ni simulador, con datos inventados:
 
@@ -98,6 +167,12 @@ Lo que en Chrome no se ve y en el iPhone sí; cada cosa está donde se dice:
 - **Girado, los márgenes de la isla.** Sin `UIApplicationSceneManifest`
   (`src-tauri/Info.ios.plist`) la ventana gira pero `env(safe-area-inset-*)`
   se queda con los valores de estar de pie.
+- **Compartir un enlace pide otro toque.** iOS solo abre su hoja desde un toque,
+  y crear el enlace tarda: primero se enseña y después se comparte (`linkSheet`
+  en `browse.ts`). La de un archivo la abre `ios_app.m` y no tiene ese límite.
+- **La página puede morir sola.** iOS cierra su proceso cuando necesita memoria,
+  y se quedaría en blanco: `lib.rs` la recarga (`on_web_content_process_terminate`)
+  y `where.ts` la devuelve a donde estaba.
 - **La letra del sistema.** Todo crece con el tamaño de letra de iOS menos lo
   que tiene un alto fijo (las barras, las pestañas, el mes de la cuadrícula),
   que crece hasta donde cabe: `min(rem, px)`.
@@ -176,33 +251,36 @@ fotos, vídeo y música solo se ven con el backend simulado del arnés o con una
 cuenta de verdad.
 
 Comprobado así el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos
-inventados: las cuatro pestañas, las hojas, el visor y sus gestos, el vídeo y el
+inventados y la primera versión de la interfaz: las cuatro pestañas, las hojas, el visor y sus gestos, el vídeo y el
 audio, tirar para recargar, volver desde el borde, mantener pulsado, renombrar y
 buscar con el teclado, compartir con la hoja de iOS y copiar el enlace, el modo
 oscuro, la letra grande y el giro; y el backend de verdad contra el O2 de
-mentira (Inicio, carpetas, buscar, Papelera, Enlaces). Sin comprobar: un iPhone
-de verdad, la cuenta de verdad y su login.
+mentira (Inicio, carpetas, buscar, Papelera, Enlaces). Lo que se hizo después
+no pasó por ahí: abrir y compartir archivos, mover y copiar, los avisos de
+conexión y de sesión, volver a donde se estaba, Ajustes y la pantalla de
+arranque. Tampoco se ha comprobado un iPhone de verdad con la cuenta de verdad y
+su login: los pasos están en `PENDING_TESTS.md` §49.
 
 ## La prueba de la sesión
 
-Ajustes dice cuándo fue el último SMS, cuántas veces se ha renovado sola la
-sesión desde entonces y cuánto ha llegado a durar. Basta con abrir la app a
+Ajustes dice de cuándo es la última sesión y si pidió el SMS, cuántas veces se ha
+renovado sola desde entonces, cuánto ha llegado a durar y, si lo volvió a pedir,
+al cabo de cuánto. Basta con abrir la app a
 ratos durante una semana. Se apunta en el iPhone (`ios-logins.json`: la hora y
 si hubo que enseñar el login), y no sale de él.
 
 ## Lo que falta para la primera versión
 
-Hecho a 28 de diciembre de 2026: la interfaz, comprobada en el simulador, y la
-app instalada en un iPhone, con su icono. Por orden: lo primero decide lo demás.
+A 28 de diciembre de 2026. Está marcado solo lo que ya está cerrado. **En el
+código** quiere decir que está hecho, pero que nadie lo ha visto funcionar en el
+simulador ni en un iPhone.
 
 ### 1. Antes de nada
 
-- [ ] **Confirmar el trabajo de la rama.** La interfaz entera y los arreglos del
-      simulador están sin confirmar en `ios`.
+- [x] **Confirmar el trabajo de la rama.**
 - [ ] **Primera pasada en el iPhone con la cuenta de verdad.** Lo que nunca se
-      ha visto: el login por SMS (la vista de Telefónica, también con la
-      declaración de escena nueva), y las fotos, el vídeo y la música a través
-      del backend de verdad. Apuntar lo que falle.
+      ha visto: el login por SMS, y las fotos, el vídeo y la música a través del
+      backend de verdad. Pasos en `PENDING_TESTS.md` §49.
 - [ ] **La prueba de la sesión**, una semana (ver arriba). Si pide el SMS cada
       día, la app se queda en visor; si aguanta, tiene sentido seguir con las
       subidas. Con una cuenta de Apple gratuita hay que reinstalar antes de
@@ -210,69 +288,69 @@ app instalada en un iPhone, con su icono. Por orden: lo primero decide lo demás
 
 ### 2. Que aguante
 
-- [ ] **Sin red o con mala red.** Qué enseña cada pantalla, que se pueda
-      reintentar, y que abrir la app en modo avión no la deje en «Abriendo tu
-      sesión…».
-- [ ] **Volver del segundo plano y que iOS cierre la app.** Volver a la pestaña
-      y la pantalla en las que se estaba; hoy solo se recarga lo que se ve si
-      pasaron más de diez minutos (`main.ts`).
-- [ ] **La sesión caduca a mitad de uso.** Que se renueve sola y, si hace falta
-      el SMS, que el login aparezca desde cualquier pantalla y se pueda dejar
-      para luego sin perder lo que se veía.
-- [ ] **Una cuenta grande.** Memoria y fluidez con miles de fotos, carpetas de
-      miles de archivos y toda la música; cuánto ocupan las miniaturas y qué
-      pasa cuando iOS las borra.
-- [ ] **Los errores de O2, con sus palabras.** Los avisos que el escritorio ya
-      explica (límite de carpetas, archivo dañado, movimiento rechazado), en
-      las acciones del teléfono.
-- [ ] **La música con el teléfono bloqueado.** `UIBackgroundModes: audio`, los
-      mandos de la pantalla de bloqueo y de los auriculares, y las
-      interrupciones (una llamada). Hoy se corta al bloquear.
-- [ ] **VoiceOver.** Un recorrido en el teléfono: axe solo ve lo de Chrome.
-      Y «Reducir movimiento».
-- [ ] **iPad: decidir.** El proyecto dice iPhone y iPad (`TARGETED_DEVICE_FAMILY
-      = 1,2`) y en iPad no se ha abierto. Propuesta: solo iPhone en la primera.
-- [ ] **Diagnóstico desde Ajustes.** En el teléfono no hay consola: un «Copiar
-      diagnóstico» con la versión y los últimos errores.
+- [ ] **Sin red o con mala red.** *En el código:* el aviso, reintentar, volver
+      solo, y abrir la app con lo guardado. La primera vez, «Abriendo tu sesión…»
+      dura 12 segundos como mucho.
+- [ ] **Volver del segundo plano y que iOS cierre la app.** *En el código:*
+      vuelve a la pestaña, la pantalla y la altura.
+- [ ] **La sesión caduca a mitad de uso.** *En el código:* se renueva sola, y el
+      login sale desde cualquier pantalla y se puede dejar para luego.
+- [ ] **Una cuenta grande.** *En el código:* las listas por tandas y un tope de
+      miniaturas en memoria. Sin medir con miles de fotos y archivos, ni lo que
+      ocupa la caché.
+- [ ] **Los errores de O2, con sus palabras.** *En el código:* el límite de
+      carpetas, el archivo dañado y el que O2 aún prepara tienen texto propio; el
+      movimiento rechazado usa el del escritorio.
+- [ ] **La música con el teléfono bloqueado.** *En el código:* el segundo plano,
+      los mandos y la portada. Solo se ve en un iPhone. Ojo: el llavero y
+      `ios-sign-in.plist` pueden no leerse con el teléfono bloqueado, así que un
+      enlace que caduque entonces quizá no se pueda renovar.
+- [ ] **VoiceOver.** *En el código:* los nombres, los avisos y botones para lo
+      que solo se hace deslizando, y «Reducir movimiento». Falta el recorrido en
+      el teléfono: axe solo ve lo de Chrome.
+- [x] **iPad: decidido, solo iPhone** (`TARGETED_DEVICE_FAMILY = 1`). En un iPad
+      se abriría como una app de iPhone.
+- [ ] **Diagnóstico desde Ajustes.** *En el código:* «Copiar diagnóstico».
 - [ ] **Dónde queda la sesión en un iPhone de verdad.** Comprobar el llavero y
-      que `ios-sign-in.plist` no entra en las copias. Quitar del `Info.plist`
-      el permiso de Fotos mientras la app no suba nada.
-- [ ] **La pasada del simulador, en el repositorio.** El guion de toques
-      (XCUITest), el control por JavaScript y el O2 de mentira del 28 de
-      diciembre estaban en una carpeta temporal: a `scripts/`, para repetirla
-      antes de cada versión. Encontró siete fallos que Chrome no enseña.
-- [ ] **Pruebas de lo propio de iOS** en Rust (`ios_login.rs`, `embedded.rs`),
-      y que el escritorio pase las suyas en esta rama.
+      que `ios-sign-in.plist` no entra en las copias. El permiso de leer Fotos ya
+      lo quita el proyecto: falta mirarlo en la app compilada.
+- [ ] **La pasada del simulador, en el repositorio** (`scripts/ios-sim`), para
+      repetirla antes de cada versión. La del 28 de diciembre encontró siete
+      fallos que Chrome no enseña.
+- [ ] **Pruebas de lo propio de iOS.** `ios_login.rs`, `ios_app.rs` y
+      `embedded.rs` ya tienen las suyas. Falta pasar todas las del escritorio en
+      esta rama.
 
-### 3. Qué entra: por decidir
+### 3. Qué entra
 
-Hoy la app no sube, no descarga y no mueve. Propuesta para la primera versión:
+Decidido. En la primera versión:
 
-- [ ] **Guardar o compartir el archivo** (no solo su enlace): «Guardar en
-      Archivos», abrir en otra app. Lo primero que se echa de menos en un
-      visor. *Propuesta: dentro.*
-- [ ] **Mover y copiar a otra carpeta.** *Propuesta: dentro.*
-- [ ] **El PDF entero y los documentos** (Quick Look de iOS). *Propuesta:
-      dentro si sale barato.*
-- [ ] **Aviso de versión nueva.** iOS no deja que la app se actualice sola:
-      mirar las releases `ios-v…` y decirlo en Ajustes. *Propuesta: dentro.*
-- [ ] **Subir** fotos del carrete o archivos. *Propuesta: después*, con el
-      resultado de la prueba de la sesión y contando con que O2 bloquea las
-      subidas masivas de apps no oficiales.
-- [ ] El mapa de Lugares, editar personas, los archivos en partes, Actividad y
-      ListenBrainz. *Propuesta: después.*
+- [ ] **Guardar o compartir el archivo**, y no solo su enlace. *En el código.*
+- [ ] **Mover y copiar a otra carpeta.** *En el código.*
+- [ ] **El PDF entero y los documentos**, con Quick Look. *En el código.*
+- [ ] **Aviso de versión nueva.** *En el código:* lo mira una vez al día, pone un
+      punto en Ajustes y abre la página de la release. No se puede ver entero
+      hasta que haya una release `ios-v…`.
+
+Después, y no en la primera:
+
+- **Subir** fotos del carrete o archivos: con el resultado de la prueba de la
+  sesión, y contando con que O2 bloquea las subidas masivas de apps no oficiales.
+- El mapa de Lugares, editar personas, los archivos en partes, Actividad y
+  ListenBrainz.
 
 ### 4. Acabado
 
 - [x] **El icono de Cúmulo**, a sangre y sin esquinas (`design/icono/`,
       `png/c-ventana-ios-1024.png`).
-- [ ] **La pantalla de arranque**: hoy, lisa. Con el color de la app, también
-      en oscuro.
-- [ ] **Versión y «Acerca de».** La app dice 0.1.0: decidir su numeración,
-      aparte de la de escritorio, y enseñarla en Ajustes con las licencias
-      (`THIRD_PARTY_NOTICES.md`).
-- [ ] **Los textos de la bienvenida y del login**: qué es la app, por qué pide
-      un SMS, que no es de O2.
+- [ ] **La pantalla de arranque.** *En el código:* del color de la app, en claro
+      y en oscuro.
+- [ ] **Versión y «Acerca de».** *En el código:* la versión, la del CLI y las
+      licencias, en Ajustes. La numeración va aparte de la de escritorio
+      (`tauri.ios.conf.json`, hoy 0.1.0): falta decidir con cuál se publica.
+- [ ] **Los textos de la bienvenida y del login.** *En el código:* la bienvenida
+      dice qué es la app, que se entra en la página de O2 con un SMS y que no es
+      de O2.
 
 ### 5. Publicarla
 
@@ -288,11 +366,13 @@ Hoy la app no sube, no descarga y no mueve. Propuesta para la primera versión:
       actualizador de escritorio lee `latest.json` de esa release). Sin
       extensiones: con una cuenta gratuita de Apple cada una gasta un
       identificador.
-- [ ] **Probar ese IPA instalado con AltStore o SideStore**: lo firma otra
-      cuenta, y de eso dependen el llavero y la sesión guardada.
-- [ ] **Documentación:** la sección del iPhone en `README.md`, `README.es.md` y
-      la página web (cómo se instala, qué hace y qué no, los 7 días de las
-      cuentas gratuitas); los pasos de iOS en `RELEASING.md`; un apartado de
-      iOS en `PENDING_TESTS.md`.
+- [ ] **Probar ese IPA instalado con AltStore Classic o SideStore**: lo firma
+      otra cuenta, y de eso dependen el llavero y la sesión guardada. AltStore
+      PAL, la de la Unión Europea, no sirve: solo instala apps notarizadas.
+- [x] **Documentación:** la sección del iPhone en `README.md`, `README.es.md` y
+      la página web, y `PENDING_TESTS.md` §49. Las tres primeras dicen que aún no
+      hay nada que descargar: hay que cambiarlas con la primera release
+      (`site/PUBLICAR.md`).
+- [ ] **Los pasos de iOS en `RELEASING.md`.**
 - [ ] Una fuente de AltStore, para que avise de las versiones nuevas
       (opcional).
