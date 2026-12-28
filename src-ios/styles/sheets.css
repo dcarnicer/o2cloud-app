@@ -264,6 +264,112 @@
   max-width: none;
 }
 
+/* ---- Los filtros de Buscar ---- */
+
+.sheet--filters {
+  margin-bottom: var(--keyboard, 0px);
+  max-height: calc(100dvh - var(--safe-top) - 24px - var(--keyboard, 0px));
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.filters .sheet-heading {
+  margin-bottom: -2px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice {
+  min-height: 44px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  background: var(--well);
+  text-align: center;
+}
+
+.choice[aria-pressed="true"] {
+  color: var(--ui-accent-on-solid);
+  background: var(--ui-accent-solid);
+  font-weight: 600;
+}
+
+.filters .segment {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.date-range {
+  display: grid;
+  gap: 8px;
+}
+
+.date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.date-input,
+.pattern-input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 10px;
+  color: var(--ui-text-primary);
+  background: var(--ui-field-bg);
+}
+
+/* En iOS, vacío y sin esto, el campo de fecha se queda sin ancho. */
+.date-input {
+  width: 11em;
+  max-width: 100%;
+}
+
+/* «Aplicar» está siempre a la vista, por larga que sea la hoja. */
+.filters-foot {
+  position: sticky;
+  bottom: calc(-1 * max(12px, var(--safe-bottom)));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px calc(-1 * var(--side)) calc(-12px - max(12px, var(--safe-bottom)));
+  padding: 10px var(--side) max(12px, var(--safe-bottom));
+  border-top: var(--hairline);
+  background: var(--ui-surface-raised);
+}
+
+.filters-foot > :is(.primary, .secondary) {
+  max-width: none;
+  padding-inline: 8px;
+}
+
+.filters-foot > .note {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+.has-keyboard .filters-foot {
+  position: static;
+}
+
+.filters-foot > .note:empty {
+  display: none;
+}
+
 /* ---- Menú de acciones ---- */
 
 .sheet--menu {

@@ -217,6 +217,101 @@ button.row-main:active,
   height: 36px;
 }
 
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: max(var(--side), var(--safe-left)) max(var(--side), var(--safe-right));
+}
+
+.search-row > .search-field {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 0;
+}
+
+.search-filters {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  color: var(--ui-accent-text);
+  background: var(--well);
+}
+
+.search-filters.is-on {
+  color: var(--ui-accent-on-solid);
+  background: var(--ui-accent-solid);
+}
+
+.filters-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ui-surface-app);
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  color: var(--ui-accent-on-solid);
+  background: var(--ui-accent-solid);
+}
+
+/* Una sola fila que se desliza: los filtros no se comen la pantalla. Cada
+   pastilla se toca en 44 px, aunque se vea más baja. */
+.applied {
+  display: flex;
+  gap: 8px;
+  margin-block: -6px;
+  padding-inline: max(var(--side), var(--safe-left)) max(var(--side), var(--safe-right));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.applied::-webkit-scrollbar {
+  display: none;
+}
+
+.applied-pill {
+  display: grid;
+  flex: none;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 85%;
+}
+
+.applied-face {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--ui-accent-solid);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--ui-accent-text);
+  background: var(--ui-accent-subtle-bg);
+}
+
+.applied-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.applied-face > .icon {
+  flex: none;
+}
+
 .chips {
   display: flex;
   gap: 8px;

@@ -940,6 +940,11 @@
     };
     if (!filesOnly) found.folders.sort((a, b) => sign * fold(a.name).localeCompare(fold(b.name)));
     found.files.sort(cmp);
+    // Como el backend: solo los primeros, y se dice que hay más.
+    if (C.searchLimit && found.files.length > C.searchLimit) {
+      found.files.length = C.searchLimit;
+      found.truncated = true;
+    }
     return found;
   }
 

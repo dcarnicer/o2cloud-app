@@ -4,8 +4,10 @@ import { plural } from "../src/counts.ts";
 import { call } from "./backend.ts";
 import { entryRow, fileDetail, fileMenu, folderLead, folderMenu, openFile, openFolder, picture, type Context } from "./browse.ts";
 import { button, el, icon, say } from "./dom.ts";
-import { lastSegment, parentPath, type FileEntry, type FolderEntry } from "./files.ts";
+import { lastSegment, parentPath, sortFiles, sortFolders, type FileEntry, type FolderEntry } from "./files.ts";
 import { paged } from "./load.ts";
+import { active, foldersWithFileFilters, NO_FILTERS, pills, searchRequest, without, type Filters } from "./search-filters.ts";
+import { openFilters } from "./search-sheet.ts";
 import { failure, message, openScreen, type TabKey } from "./shell.ts";
 
 interface Found {
@@ -29,6 +31,8 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
   const screen = openScreen(tab, { title: "Buscar" });
   let type = "";
   let here = !!within;
+  // Duran lo que la pantalla.
+  let filters: Filters = { ...NO_FILTERS };
   let seq = 0;
   let timer = 0;
 
@@ -52,6 +56,44 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
     input.blur();
     run();
   });
+
+  const filterButton = button("search-filters", "Filtros", () => {
+    input.blur();
+    openFilters(filters, setFilters);
+  }, icon("sliders-horizontal", "lg"));
+  const badge = el("span", "filters-badge");
+  badge.setAttribute("aria-hidden", "true");
+  filterButton.append(badge);
+  const applied = el("div", "applied");
+  applied.setAttribute("role", "group");
+  applied.setAttribute("aria-label", "Filtros puestos");
+  const drawFilters = () => {
+    const count = active(filters);
+    badge.textContent = String(count);
+    badge.hidden = !count;
+    filterButton.classList.toggle("is-on", !!count);
+    filterButton.setAttribute("aria-label", count ? `Filtros: ${plural(count, "puesto", "puestos")}` : "Filtros");
+    applied.replaceChildren(
+      ...pills(filters).map((pill, index) => {
+        const chip = button("applied-pill", pill.label, () => {
+          setFilters(without(filters, pill.key));
+          // La pastilla ya no está: a la que ocupa su sitio, o al botón.
+          const rest = applied.querySelectorAll<HTMLElement>("button");
+          (rest[Math.min(index, rest.length - 1)] ?? filterButton).focus({ preventScroll: true });
+        }, el("span", "applied-face", el("span", "applied-text", pill.label), icon("x")));
+        chip.setAttribute("aria-label", `Quitar «${pill.label}»`);
+        return chip;
+      }),
+    );
+    applied.hidden = !applied.childElementCount;
+  };
+  function setFilters(next: Filters) {
+    filters = next;
+    drawFilters();
+    screen.body.scrollTop = 0;
+    void run();
+  }
+  drawFilters();
 
   const chips = el("div", "chips");
   chips.setAttribute("role", "group");
@@ -86,7 +128,7 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
   const results = el("div", "results");
   // Arrastrar los resultados esconde el teclado, que tapa los de abajo.
   results.addEventListener("touchmove", () => input.blur(), { passive: true });
-  screen.content.append(el("div", "search-head", field, chips), results);
+  screen.content.append(el("div", "search-head", el("div", "search-row", field, filterButton), chips, applied), results);
 
   const context: Context = { tab, reload: () => run() };
 
@@ -98,16 +140,27 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
     const query = input.value.trim();
     clear.hidden = !input.value;
     const mine = ++seq;
-    if (query.length < 2) {
+    const wanted = searchRequest({ query, type, within: here && within ? within.path : null, filters, today: new Date() });
+    if (!wanted) {
       screen.busy(false);
       hint();
       return;
     }
-    screen.busy(true);
-    try {
-      const found = await call<Found>("search_account", {
-        filters: { query, ...(type ? { types: [type] } : {}), ...(here && within ? { within: within.path } : {}) },
+    if (foldersWithFileFilters(type, filters)) {
+      screen.busy(false);
+      const fix = button("primary", "Quitar tamaño y fecha", () => {
+        setFilters(without(without(filters, "size"), "date"));
+        filterButton.focus({ preventScroll: true });
       });
+      results.replaceChildren(message("folder", "Sin tamaño ni fecha", "Las carpetas no se pueden filtrar por tamaño ni por fecha.", fix));
+      say("Las carpetas no se pueden filtrar por tamaño ni por fecha");
+      return;
+    }
+    screen.busy(true);
+    // Sin nada que dejar a la vista, se dice que se está en ello.
+    if (!results.querySelector(".rows")) results.replaceChildren(message("loader-circle", "Buscando…", ""));
+    try {
+      const found = await call<Found>("search_account", { filters: wanted });
       if (mine !== seq) return;
       draw(found, query);
     } catch (error) {
@@ -121,11 +174,23 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
   function draw(found: Found, query: string) {
     const total = found.folders.length + found.files.length;
     if (!total) {
-      results.replaceChildren(message("search", "Sin resultados", `Nada se llama como «${query}»${here && within ? ` en ${within.name}` : ""}.`));
+      const scope = here && within ? ` en ${within.name}` : "";
+      const filtered = active(filters);
+      const text = filtered
+        ? `Hay ${plural(filtered, "filtro puesto", "filtros puestos")}: nada${query ? ` con «${query}»` : ""}${scope} los cumple.`
+        : `Nada se llama como «${query}»${scope}.`;
+      const clearAll = button("secondary", "Quitar filtros", () => {
+        setFilters({ ...NO_FILTERS });
+        filterButton.focus({ preventScroll: true });
+      });
+      results.replaceChildren(message("search", "Sin resultados", text, filtered ? clearAll : undefined));
       say("Sin resultados");
       return;
     }
-    const { folders, files } = found;
+    // El backend devuelve por nombre, pida lo que se pida: se ordena aquí.
+    const order = filters.order;
+    const folders = order === "name" ? sortFolders(found.folders) : found.folders;
+    const files = order ? sortFiles(found.files, order) : found.files;
     const folderRow = (folder: Found["folders"][number]) => {
       const open = () => void openFolder(tab, { title: folder.name, id: folder.id, path: folder.path, virtual: null });
       return entryRow({
@@ -148,7 +213,7 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
       return row;
     };
     const count = el("p", "count", plural(total, "resultado", "resultados"));
-    if (found.truncated) count.textContent += ". Hay más: afina la búsqueda.";
+    if (found.truncated) count.textContent += `. Hay más: afina la búsqueda.${order ? " El orden es solo el de estos." : ""}`;
     const pages = paged({
       screen,
       list: el("div", "rows"),
