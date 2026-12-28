@@ -61,6 +61,7 @@ import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { transferVerb } from "./activity";
+import { LaneRate } from "./lane-rate";
 import { cleanupNotices, type Cleanup } from "./cleanup";
 import { cliReleaseText, installable } from "./cli-release";
 import { shareKey, trashKey } from "./row-keys";
@@ -9071,6 +9072,18 @@ function trackRate(item: TransferProgress) {
   transferRates.set(item.id, { bytes: item.bytes_done, time: now, rate });
 }
 
+/** The speed of all the uploads together, while files come and go. */
+const uploadsRate = new LaneRate();
+
+function trackUploads(item: TransferProgress) {
+  if (item.kind !== "upload") return;
+  const now = performance.now();
+  if (sending(item)) uploadsRate.note(item.id, item.bytes_done, now);
+  // One O2 already had says its whole size, none of it sent.
+  else if (item.phase === "done") uploadsRate.end(item.id, /^Ya estaba/.test(item.message) ? 0 : item.bytes_done, now);
+  else if (item.phase === "error") uploadsRate.end(item.id, 0, now);
+}
+
 function formatDuration(seconds: number): string {
   if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
   const minutes = Math.round(seconds / 60);
@@ -9276,6 +9289,8 @@ function laneTotals(view: ActivityView) {
     const rate = sending(item) ? (transferRates.get(item.id)?.rate ?? 0) : 0;
     if (rate > 0 && item.bytes_done < item.bytes_total) own.rate += rate;
   }
+  // Files that come and go: what all of them have sent lately.
+  lanes.upload.rate = uploadsRate.rate(performance.now()) || lanes.upload.rate;
   // The longest lane, if each one with something left has a speed.
   const times = Object.values(lanes)
     .filter((each) => each.left > 0)
@@ -10413,10 +10428,18 @@ function renderActivitySummary(view: ActivityView) {
     const downs = running.every((item) => item.kind === "download");
     const moves = running.every((item) => item.kind === "move");
     // The longest of what's running (uploads and downloads go at once);
-    // the header of Actividad says how long the whole queue takes.
+    // the header of Actividad says how long the whole queue takes. Several
+    // uploads count as one, at the speed of them all, and only while it is
+    // worth saying: with small files it would come and go.
+    const uploads = running.filter((item) => item.kind === "upload");
+    const several = uploads.length > 1;
+    const left = (item: TransferProgress) => Math.max(0, item.bytes_total - (sending(item) ? item.bytes_done : 0));
+    const up = several ? laneTotals(view).up : 0;
+    const together = up > 0 ? uploads.reduce((sum, item) => sum + left(item), 0) / up : 0;
     const seconds = Math.max(
-      0,
+      together >= 5 ? together : 0,
       ...running.map((item) => {
+        if (several && item.kind === "upload") return 0;
         const rate = transferRates.get(item.id)?.rate ?? 0;
         return rate > 0 && item.bytes_total > item.bytes_done ? (item.bytes_total - item.bytes_done) / rate : 0;
       }),
@@ -10743,8 +10766,9 @@ function cycleRegions(back: boolean) {
 // ---------- The transfer queue ----------
 //
 // The backend keeps the queue, saved to disk so it outlives the app, and
-// runs it: uploads one at a time and downloads one at a time, each in the
-// order they were added. Here every job is a row of Actividad.
+// runs it: uploads one at a time (photos and loose files, two) and
+// downloads one at a time, started in the order they were added. Here every
+// job is a row of Actividad.
 
 type JobSpec =
   | {
@@ -10936,6 +10960,7 @@ function applyQueueView(view: QueueState) {
   const hadPending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
   queuePaused = view.paused ?? null;
   queuePauseReason = view.pause_reason ?? "";
+  if (queuePaused) uploadsRate.clear();
   const now = new Map(view.jobs.map((job) => [job.id, job]));
   let pendingGone = false;
   for (const [id, job] of queueJobs) {
@@ -17272,6 +17297,9 @@ async function bootstrap() {
     const item = event.payload;
     // A late word from a job that was paused or removed meanwhile.
     if (goneJobs.has(item.id) || goneJobs.has(folderOf(item.id) ?? "")) return;
+    // Counted even if the window doesn't know yet that it runs (a big queue
+    // is told now and then).
+    if (!queuePaused) trackUploads(item);
     const job = jobOf(item.id);
     if (job && job.state !== "running") return;
     trackRate(item);

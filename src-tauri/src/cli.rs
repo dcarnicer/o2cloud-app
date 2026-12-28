@@ -1620,8 +1620,8 @@ pub fn stop_children() {
     for &pid in &pids {
         signal(pid, libc::SIGTERM);
     }
-    // All at once: each signaler takes a moment, and one CLI may run per
-    // lane.
+    // All at once: each signaler takes a moment, and several CLIs may run
+    // (one per lane, or two uploads).
     #[cfg(windows)]
     std::thread::scope(|scope| {
         for &pid in &pids {
@@ -1665,6 +1665,12 @@ pub fn set_speed_limits(upload: Option<u64>, download: Option<u64>) {
         rate => rate.max(MIN_SPEED_LIMIT),
     };
     *SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner()) = (limit(upload), limit(download));
+}
+
+/// Whether uploads have a speed limit. Each run keeps to it by itself
+/// (`--bwlimit`): two at once would go at twice the limit.
+pub(crate) fn uploads_limited() -> bool {
+    SPEED_LIMITS.lock().unwrap_or_else(|e| e.into_inner()).0 > 0
 }
 
 /// `args` with the speed limit of what they do: uploads (`upload`,

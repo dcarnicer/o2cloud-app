@@ -330,6 +330,23 @@ const CAMERA_UPLOADS = {
   }),
 };
 
+/** Fotos de 9 MB que suben a la raíz de dos en dos, con `done` ya subidas. */
+const PHOTO_PAIRS = 24;
+function photoPairs(done) {
+  return {
+    paused: null,
+    jobs: Array.from({ length: PHOTO_PAIRS }, (_, n) => ({
+      id: `job-pair-${n}`,
+      spec: { kind: "upload_photo", asset_id: `pair-${n}`, folder_id: null, folder_path: "/" },
+      name: `IMG_${5201 + n}.HEIC`,
+      size: 9 * MB,
+      state: n < done ? "done" : n < done + 2 ? "running" : "queued",
+      message: n < done ? "Subido" : "",
+      partials: [],
+    })),
+  };
+}
+
 /** Ajustes, with its «Caché» box measured: it grows from «Midiendo…» to a
  * line per kind, which moves what is under it (scroll only after that). */
 async function settingsMeasured(h) {
@@ -4390,6 +4407,98 @@ export const scenarios = [
         await h.shot("conflicto");
         await h.axe("#upload-conflict-modal");
       }
+    },
+  },
+  {
+    name: "transferencias-dos-a-la-vez",
+    title: "Actividad: dos fotos subiendo a la vez, con la velocidad y el tiempo de las dos juntas",
+    how:
+      "Cola de fotos de 9 MB: doce segundos de subidas de dos en dos (cada una, un segundo enviando y otro esperando a que O2 " +
+      "conteste), y botón de Actividad.",
+    caveat:
+      "Los doce segundos pasan de golpe, con `performance.now()` en cada paso. Falla si, pasados los primeros momentos, la " +
+      "velocidad de la cabecera se pierde o salta de una foto a otra, o si el lector de pantalla oye más de un aviso.",
+    parts: { videos: "dos vídeos largos a la vez: la velocidad es la suma, y el pie de la barra lateral dice lo que falta para los dos" },
+    dark: true,
+    config: { queue: photoPairs(0) },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const spoken = h.page.locator("#activity-announcer");
+      const said = await h.page.evaluate(
+        async ({ queues, bytes }) => {
+          const said = [];
+          const announcer = document.querySelector("#activity-announcer");
+          new MutationObserver(() => announcer.textContent && said.push(announcer.textContent)).observe(announcer, { childList: true });
+          const { emit, setQueue } = window.__harness;
+          const row = (id, name, phase, sent) =>
+            emit("transfer-progress", {
+              id,
+              kind: "upload",
+              name,
+              phase,
+              current: 0,
+              total: 1,
+              bytes_done: Math.round(sent * bytes),
+              bytes_total: bytes,
+              message: phase === "done" ? "Subido" : `Subiendo ${name}`,
+            });
+          const TICKS = 125;
+          const start = performance.now() - TICKS * 100;
+          const speeds = [];
+          for (let tick = 0; tick <= TICKS; tick++) {
+            window.__harnessClock.at(start + tick * 100, () => {
+              // La foto `n` empieza un segundo después que la anterior.
+              for (let n = 0; n * 10 <= tick; n++) {
+                const { id, name } = queues[0].jobs[n];
+                const step = tick - n * 10;
+                if (step === 20) {
+                  row(id, name, "done", 1);
+                  setQueue(queues[n + 1]);
+                } else if (step < 20) row(id, name, "upload", Math.min(step / 10, 1));
+              }
+            });
+            speeds.push(document.querySelector("#activity-totals").textContent);
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 700));
+          return { said, speeds };
+        },
+        { queues: Array.from({ length: PHOTO_PAIRS }, (_, done) => photoPairs(done)), bytes: 9 * MB },
+      );
+      const speeds = said.speeds.slice(30).map((text) => Number(/([\d,]+) MB\/s/.exec(text)?.[1].replace(",", ".") ?? 0));
+      if (Math.min(...speeds) < 7 || Math.max(...speeds) > 11) throw new Error(`La velocidad salta: ${speeds.join(" ")}`);
+      if (said.said.length !== 1) throw new Error(`Un solo aviso al lector de pantalla: ${JSON.stringify(said.said)}`);
+      if (!/^\d+ transferencias terminadas\.$/.test(await spoken.textContent())) throw new Error(`Aviso: ${await spoken.textContent()}`);
+      await openActivity(h);
+      await h.shot();
+      await h.axe("#activity");
+      const videos = [4201, 4202].map((n) =>
+        upload(`job-video-${n}`, `/Users/usuario/Movies/IMG_${n}.MOV`, ROOT, "running", { size: Math.round(1.6 * GB) }),
+      );
+      await h.page.evaluate(
+        ({ queue, rows }) => {
+          // Una pausa entre medias: lo que iban las fotos ya no cuenta.
+          window.__harness.setQueue({ paused: "user", jobs: [] });
+          window.__harness.setQueue(queue);
+          return Promise.all(
+            rows.map((row) => window.__harness.progress(row, { to: row.bytes_done + 9 * 1024 ** 2, steps: 6, every: 300 })),
+          );
+        },
+        {
+          queue: { paused: null, jobs: videos },
+          rows: videos.map((job, n) => ({
+            ...UP_PROGRESS,
+            id: job.id,
+            name: job.name,
+            current: 0,
+            total: 1,
+            bytes_done: Math.round((0.3 + 0.5 * n) * GB),
+            bytes_total: job.size,
+            message: `Subiendo ${job.name}`,
+          })),
+        },
+      );
+      await h.shot("videos");
     },
   },
 ];

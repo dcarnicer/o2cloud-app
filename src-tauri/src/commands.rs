@@ -1250,6 +1250,23 @@ fn free_disk_space(_path: &Path) -> Option<u64> {
     None
 }
 
+/// Whether the copies of Photos items of these `sizes`, which go up at the
+/// same time, fit on the disk together, each with its margin (`PhotosRun`
+/// checks its own alone).
+pub(crate) fn photos_fit(app: &AppHandle, sizes: impl Iterator<Item = u64>) -> bool {
+    let free = transfer::app_cache_dir(app)
+        .ok()
+        .and_then(|dir| free_disk_space(&dir));
+    copies_fit(free, sizes)
+}
+
+fn copies_fit(free: Option<u64>, sizes: impl Iterator<Item = u64>) -> bool {
+    let needed = sizes.fold(0u64, |sum, size| {
+        sum.saturating_add(size).saturating_add(PHOTOS_FREE_SPACE_MARGIN)
+    });
+    free.is_none_or(|free| free >= needed)
+}
+
 async fn fetch_all_files(
     app: &AppHandle,
     state: &AppState,
@@ -5553,7 +5570,7 @@ impl<'a> PartialTracker<'a> {
         self.current = None;
         // Up to 4 GiB it may go whole or in parts (`transfer::goes_in_parts`):
         // noted all the same, as a whole file is never taken for its parts.
-        if size <= transfer::CLI_PART_SIZE.min(transfer::APP_CHUNK_SIZE) {
+        if transfer::goes_whole(size) {
             return;
         }
         if self
@@ -12643,6 +12660,18 @@ mod tests {
         // To the root.
         assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/"])), 1);
         assert_eq!(folders_to_create(&root, "/", "pueblo", &[], &existing(&["/", "/pueblo"])), 0);
+    }
+
+    #[test]
+    fn photos_go_together_only_if_their_copies_fit_on_the_disk() {
+        const MIB: u64 = 1024 * 1024;
+        let fit = |free: Option<u64>, sizes: &[u64]| copies_fit(free, sizes.iter().copied());
+        // Each with its margin.
+        assert!(fit(Some(276 * MIB), &[10 * MIB, 10 * MIB]));
+        assert!(!fit(Some(275 * MIB), &[10 * MIB, 10 * MIB]));
+        assert!(!fit(Some(u64::MAX - 1), &[u64::MAX, u64::MAX]));
+        // Not known (no such thing on Windows): each checks its own.
+        assert!(fit(None, &[10 * MIB, 10 * MIB]));
     }
 
     #[test]
