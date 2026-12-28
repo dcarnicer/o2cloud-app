@@ -21,8 +21,9 @@ static void in_main(dispatch_block_t work) {
   }
 }
 
-/// The view controller on top: a sheet goes over whatever there is.
-static UIViewController *top_controller(void) {
+/// The view controller on top: a sheet goes over whatever there is. On the
+/// main thread; uploads_ios.m uses it too.
+UIViewController *cumulo_top_controller(void) {
   UIWindow *window = nil;
   for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
     if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -123,7 +124,7 @@ bool cumulo_present_file(const char *path, bool share) {
   __block BOOL shown = NO;
   NSURL *file = [NSURL fileURLWithPath:@(path)];
   in_main(^{
-    UIViewController *top = top_controller();
+    UIViewController *top = cumulo_top_controller();
     if (!top) return;
     UIViewController *sheet;
     if (share) {
@@ -157,6 +158,17 @@ void cumulo_audio_session(void) {
 
 static UIBackgroundTaskIdentifier background;
 static int working;
+static bool kept_awake;
+
+/// The screen doesn't lock by itself while a file comes, nor while uploads
+/// ask for it (`kept_awake`).
+static void set_awake(void) { UIApplication.sharedApplication.idleTimerDisabled = working > 0 || kept_awake; }
+
+/// uploads_ios.m, on the main thread.
+void cumulo_keep_awake(bool awake) {
+  kept_awake = awake;
+  set_awake();
+}
 
 /// A download begins: the screen doesn't lock by itself, and if the user
 /// leaves the app, iOS gives it a while to go on.
@@ -164,7 +176,7 @@ void cumulo_work_begin(void) {
   in_main(^{
     if (working++) return;
     UIApplication *app = UIApplication.sharedApplication;
-    app.idleTimerDisabled = YES;
+    set_awake();
     background = [app beginBackgroundTaskWithExpirationHandler:^{
       [app endBackgroundTask:background];
       background = UIBackgroundTaskInvalid;
@@ -176,7 +188,7 @@ void cumulo_work_end(void) {
   in_main(^{
     if (working == 0 || --working) return;
     UIApplication *app = UIApplication.sharedApplication;
-    app.idleTimerDisabled = NO;
+    set_awake();
     if (background != UIBackgroundTaskInvalid) [app endBackgroundTask:background];
     background = UIBackgroundTaskInvalid;
   });

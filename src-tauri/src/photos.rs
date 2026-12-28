@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 use tauri::Emitter;
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 use crate::types::TransferProgress;
 
 /// An item in the Photos library, as listed by PhotoKit.
@@ -39,7 +39,7 @@ pub struct PhotoAsset {
     /// edited version (see `name_after_original`). Not sent to the front.
     /// Only macOS's Photos has edited items.
     #[serde(default, skip_serializing)]
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
     pub original_name: Option<String>,
 }
 
@@ -50,7 +50,7 @@ impl PhotoAsset {
     /// first one. Use the original's name with the render's extension
     /// (`IMG_1234.HEIC` edited → `IMG_1234.jpeg`), as Photos does when it
     /// exports an edited item.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
     fn name_after_original(&mut self) {
         self.name = upload_name(&self.name, self.original_name.as_deref());
     }
@@ -171,10 +171,10 @@ pub struct PhotoThumbnail {
 }
 
 pub fn available() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(target_vendor = "apple")
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 fn status_name(status: i32) -> &'static str {
     match status {
         0 => "not_determined",
@@ -187,33 +187,33 @@ fn status_name(status: i32) -> &'static str {
 }
 
 pub fn authorization_status() -> String {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let status = unsafe { ffi::o2_photos_authorization_status() };
         status_name(status).to_string()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         "unavailable".to_string()
     }
 }
 
 pub async fn request_access() -> Result<String, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let status = tokio::task::spawn_blocking(|| unsafe { ffi::o2_photos_request_access() })
             .await
             .map_err(|err| err.to_string())?;
         Ok(status_name(status).to_string())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
 /// PHAssetMediaType: 1 = image, 2 = video, anything else = all.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
 fn media_type_code(media_type: &str) -> i32 {
     match media_type {
         "photo" => 1,
@@ -237,7 +237,7 @@ pub async fn list(
     offset: u32,
     limit: u32,
 ) -> Result<PhotoList, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let media_type = media_type_code(media_type);
         let album = album_id
@@ -299,7 +299,7 @@ pub async fn list(
         list.assets.iter_mut().for_each(PhotoAsset::name_after_original);
         Ok(list)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         let _ = (
             details,
@@ -318,7 +318,7 @@ pub async fn list(
 
 /// A page as `o2_photos_page_json` lists it: without names nor sizes, or
 /// `fallback` when this macOS can't filter in the fetch.
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 #[derive(Deserialize)]
 struct CheapPage {
     #[serde(default)]
@@ -331,7 +331,7 @@ struct CheapPage {
     truncated: bool,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 #[derive(Deserialize)]
 struct DetailsRead {
     details: Vec<crate::photo_cache::AssetDetails>,
@@ -339,7 +339,7 @@ struct DetailsRead {
 
 /// `page` with the names and sizes kept in `details`, reading those of the
 /// items it doesn't have (or has from before they changed).
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 async fn cached_page(
     details: std::sync::Arc<crate::photo_cache::PhotoDetails>,
     page: CheapPage,
@@ -373,7 +373,7 @@ async fn cached_page(
 }
 
 pub async fn albums() -> Result<PhotoAlbums, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let raw =
             tokio::task::spawn_blocking(|| unsafe { take_string(ffi::o2_photos_albums_json()) })
@@ -381,14 +381,14 @@ pub async fn albums() -> Result<PhotoAlbums, String> {
                 .map_err(|err| err.to_string())??;
         parse_payload(&raw)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
 pub async fn thumbnail(identifier: &str, size: u32) -> Result<PhotoThumbnail, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let identifier = std::ffi::CString::new(identifier)
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -400,7 +400,7 @@ pub async fn thumbnail(identifier: &str, size: u32) -> Result<PhotoThumbnail, St
         .map_err(|err| err.to_string())??;
         parse_payload(&raw)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         let _ = (identifier, size);
         Err("Subir desde Fotos solo está disponible en macOS.".into())
@@ -408,14 +408,14 @@ pub async fn thumbnail(identifier: &str, size: u32) -> Result<PhotoThumbnail, St
 }
 
 pub fn cancel_export(transfer_id: &str) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let Ok(key) = std::ffi::CString::new(transfer_id) else {
             return false;
         };
         unsafe { ffi::o2_photos_cancel_export(key.as_ptr()) != 0 }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         let _ = transfer_id;
         false
@@ -423,7 +423,7 @@ pub fn cancel_export(transfer_id: &str) -> bool {
 }
 
 pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let identifier = std::ffi::CString::new(identifier)
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -436,17 +436,87 @@ pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
         asset.name_after_original();
         Ok(asset)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         let _ = identifier;
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
+/// A photo or video chosen on the iPhone, as the window shows it.
+#[cfg(any(target_os = "ios", test))]
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Chosen {
+    pub asset_id: String,
+    /// The name it goes up under, less the date `dated_name` adds.
+    pub name: String,
+    /// 0 when PhotoKit doesn't say.
+    pub size: u64,
+    /// `image` or `video`.
+    pub kind: &'static str,
+    /// When it was made, in Unix milliseconds, as `PhotoAsset::date`.
+    pub date: Option<i64>,
+}
+
+/// An item as `o2_photos_details_json` reads it.
+#[cfg(any(target_os = "ios", test))]
+#[derive(Deserialize)]
+struct ChosenRead {
+    id: String,
+    name: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    original_name: Option<String>,
+    #[serde(default)]
+    media_type: String,
+    #[serde(default)]
+    date: Option<i64>,
+}
+
+/// The items `ids` as `read` found them, in the order they were chosen, and
+/// how many of them it didn't: with limited access, the picker shows the
+/// whole library and PhotoKit only gives what the user let the app see.
+#[cfg(any(target_os = "ios", test))]
+fn chosen_of(ids: &[String], read: Vec<ChosenRead>) -> (Vec<Chosen>, usize) {
+    let mut read: std::collections::HashMap<String, ChosenRead> =
+        read.into_iter().map(|one| (one.id.clone(), one)).collect();
+    let found: Vec<Chosen> = ids
+        .iter()
+        .filter_map(|id| read.remove(id))
+        .map(|one| Chosen {
+            name: upload_name(&one.name, one.original_name.as_deref()),
+            size: one.size,
+            kind: if one.media_type == "video" { "video" } else { "image" },
+            date: one.date,
+            asset_id: one.id,
+        })
+        .collect();
+    let missing = ids.len() - found.len();
+    (found, missing)
+}
+
+/// The items `ids`, which the user has just chosen: see `chosen_of`.
+#[cfg(target_os = "ios")]
+pub async fn chosen(ids: Vec<String>) -> Result<(Vec<Chosen>, usize), String> {
+    #[derive(Deserialize)]
+    struct Read {
+        details: Vec<ChosenRead>,
+    }
+    let asked = serde_json::to_string(&ids).map_err(|err| err.to_string())?;
+    let asked = std::ffi::CString::new(asked).map_err(|err| err.to_string())?;
+    let raw = tokio::task::spawn_blocking(move || unsafe {
+        take_string(ffi::o2_photos_details_json(asked.as_ptr()))
+    })
+    .await
+    .map_err(|err| err.to_string())??;
+    Ok(chosen_of(&ids, parse_payload::<Read>(&raw)?.details))
+}
+
 /// The secondary files of an asset (none for most): a Live Photo's video and
 /// the RAW of a RAW+JPEG pair.
 pub async fn extras(identifier: &str) -> Result<Vec<PhotoExtra>, String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let identifier = std::ffi::CString::new(identifier)
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -462,7 +532,7 @@ pub async fn extras(identifier: &str) -> Result<Vec<PhotoExtra>, String> {
         }
         Ok(parse_payload::<Extras>(&raw)?.extras)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         let _ = identifier;
         Ok(Vec::new())
@@ -504,7 +574,7 @@ pub async fn export(
     kind: i32,
     destination: PathBuf,
 ) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     {
         let identifier = std::ffi::CString::new(asset.id.clone())
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -541,20 +611,25 @@ pub async fn export(
                     .to_string_lossy()
                     .into_owned();
                 unsafe { ffi::o2_photos_free(error) };
-                Err(message)
+                // `O2PhotosNoConnection` in photos.m, only on iOS.
+                Err(if message == "no-connection" {
+                    crate::commands::NO_CONNECTION.into()
+                } else {
+                    message
+                })
             }
         })
         .await
         .map_err(|err| err.to_string())?
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     {
         let _ = (app, transfer_id, asset, kind, destination);
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 struct ExportContext {
     app: AppHandle,
     transfer_id: String,
@@ -565,7 +640,7 @@ struct ExportContext {
     last_emit: std::sync::Mutex<std::time::Instant>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 extern "C" fn export_progress(context: *mut std::os::raw::c_void, written: u64, total: u64) {
     if context.is_null() {
         return;
@@ -605,7 +680,7 @@ extern "C" fn export_progress(context: *mut std::os::raw::c_void, written: u64, 
     );
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 mod ffi {
     use std::os::raw::{c_char, c_int, c_void};
 
@@ -651,7 +726,7 @@ mod ffi {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 fn take_string(pointer: *mut std::os::raw::c_char) -> Result<String, String> {
     if pointer.is_null() {
         return Err("Fotos no ha devuelto datos.".into());
@@ -666,7 +741,7 @@ fn take_string(pointer: *mut std::os::raw::c_char) -> Result<String, String> {
     Ok(text)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
     let value: serde_json::Value =
         serde_json::from_str(raw).map_err(|err| format!("Respuesta inválida de Fotos: {err}"))?;
@@ -679,10 +754,10 @@ fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
 #[cfg(test)]
 mod tests {
     use super::{dated_name, safe_file_name, upload_name, PhotoAsset, PhotoExtra};
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     use super::{PhotoList, parse_payload};
 
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     unsafe extern "C" {
         fn o2_photos_page_bounds(
             total: u64,
@@ -708,7 +783,7 @@ mod tests {
         assert_eq!(super::media_type_code("otro"), 0);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     #[test]
     fn photo_date_bounds_keep_the_rounded_millisecond_filter() {
         let bounds = |start_ms: i64, end_ms: i64| {
@@ -741,7 +816,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     #[test]
     fn photo_pages_are_sliced_from_the_fetch_count() {
         fn page(total: u64, offset: u32, limit: u32) -> (u64, u64, bool) {
@@ -773,7 +848,7 @@ mod tests {
         assert_eq!(page(0, 0, 300), (0, 0, false));
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     #[test]
     fn photo_payloads_are_parsed_and_errors_are_surfaced() {
         let list: PhotoList = parse_payload(
@@ -816,7 +891,7 @@ mod tests {
         assert_eq!(upload_name("FullSizeRender.jpeg", Some("viaje.2024.HEIC")), "viaje.2024.jpeg");
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     #[test]
     fn listed_edited_items_are_named_after_the_original() {
         let mut list: PhotoList = parse_payload(
@@ -866,7 +941,7 @@ mod tests {
         assert_eq!(render.as_asset(&asset).name, "IMG_0001.mov");
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     #[test]
     fn extras_payloads_are_parsed() {
         #[derive(serde::Deserialize)]
@@ -906,6 +981,26 @@ mod tests {
         // Not added twice.
         let once = dated_name("IMG_0001.JPG", at);
         assert_eq!(dated_name(&once, at), once);
+    }
+
+    #[test]
+    fn photos_chosen_with_limited_access_say_how_many_cant_be_read() {
+        let read = r#"[
+            {"id":"b","modified":1,"name":"FullSizeRender.jpeg","size":5,
+             "original_name":"IMG_0002.HEIC","media_type":"photo","date":1685614830000},
+            {"id":"a","name":"IMG_0001.MOV","size":0,"original_name":null,"media_type":"video","date":null}]"#;
+        let ids = ["a", "out", "b"].map(String::from);
+        let (found, missing) = super::chosen_of(&ids, serde_json::from_str(read).unwrap());
+        // In the order they were chosen, whatever PhotoKit's.
+        assert_eq!(
+            serde_json::to_value(&found).unwrap(),
+            serde_json::json!([
+                {"asset_id":"a","name":"IMG_0001.MOV","size":0,"kind":"video","date":null},
+                {"asset_id":"b","name":"IMG_0002.jpeg","size":5,"kind":"image","date":1685614830000i64},
+            ])
+        );
+        assert_eq!(missing, 1);
+        assert_eq!(super::chosen_of(&[], Vec::new()), (Vec::new(), 0));
     }
 
     #[test]

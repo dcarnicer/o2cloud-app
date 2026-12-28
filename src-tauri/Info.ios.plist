@@ -19,5 +19,19 @@
        texto, iOS cierra la app al tocarlos. -->
   <key>NSPhotoLibraryAddUsageDescription</key>
   <string>Cúmulo guarda en Fotos las fotos y los vídeos que elijas.</string>
+  <!-- Para subir las que se elijan: el selector de iOS no pide permiso, pero
+       sin él no da más que copias, sin el original ni con qué reconocer lo ya
+       subido. Con acceso limitado, qué fotos se ven se cambia en Ajustes: iOS
+       no lo pregunta por su cuenta en cada arranque. -->
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud.</string>
+  <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+  <true/>
+  <!-- Las subidas que siguen al salir de la app, en iOS 26 y posteriores
+       (uploads_ios.m). -->
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array>
+    <string>es.dabi.o2cloud.subidas.*</string>
+  </array>
 </dict>
 </plist>

@@ -617,6 +617,12 @@ async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStat
     }
 }
 
+/// The iPhone's, when there is no connection to do something with. Told by
+/// these words apart from other errors: an upload then waits for one instead
+/// of failing (`Outcome::unreachable`).
+pub(crate) const NO_CONNECTION: &str =
+    "No se ha podido conectar con O2 Cloud. Comprueba la conexión a Internet.";
+
 /// Why no command runs with a session that `status` found as `session`.
 ///
 /// Without a network `status` can't tell (`unknown`), and the iPhone is
@@ -626,7 +632,7 @@ async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStat
 /// its jobs one after another.
 fn refused_session(session: Option<&str>, ios: bool) -> String {
     if ios && session == Some("unknown") {
-        "No se ha podido conectar con O2 Cloud. Comprueba la conexión a Internet.".into()
+        NO_CONNECTION.into()
     } else {
         SESSION_EXPIRED.into()
     }
@@ -1273,7 +1279,14 @@ const SNAPSHOT_COMPACT_AFTER: usize = 8;
 /// Leave this much free beyond the original's size when Photos must download it.
 const PHOTOS_FREE_SPACE_MARGIN: u64 = 128 * 1024 * 1024;
 
-#[cfg(unix)]
+/// iOS makes room for what the user asks for, emptying what it can get
+/// again: what is free now isn't what fits.
+#[cfg(target_os = "ios")]
+fn free_disk_space(_path: &Path) -> Option<u64> {
+    crate::ios_app::free_space()
+}
+
+#[cfg(all(unix, not(target_os = "ios")))]
 fn free_disk_space(path: &Path) -> Option<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -5157,6 +5170,14 @@ impl PhotosRun<'_, '_> {
         )
         .await
         {
+            // iCloud, out of reach. With no way to O2 either, it isn't the
+            // photo's fault: it waits for one, as the rest do.
+            let err = if err == NO_CONNECTION {
+                checked_session(app, &self.cli_path).await?;
+                "No se ha podido traer de iCloud. Comprueba la conexión a Internet.".to_string()
+            } else {
+                err
+            };
             transfer::emit_failed(app, &transfer_id, "upload", &name, &err);
             self.summary.failed.push(format!("{name}: {err}"));
             let _ = tokio::fs::remove_dir_all(&temp_root).await;
@@ -5881,25 +5902,33 @@ async fn clean_up_after(app: &AppHandle, jobs: &[crate::queue::Job], cleanup: &m
     }
 }
 
-/// Clean up what a job just taken out of the queue had sent in parts
-/// (`clean_up_after`). The queue noted it as it removed the job
+/// Clean up what jobs just taken out of the queue had sent in parts
+/// (`clean_up_after`). The queue noted it as it removed them
 /// (`QueueView::remove`), so what can't go to the trash now isn't forgotten.
-async fn clean_up_partial(app: &AppHandle, job: &crate::queue::Job, cleanup: &mut Cleanup) {
-    if job.partials.is_empty() {
+async fn clean_up_partial(app: &AppHandle, jobs: &[crate::queue::Job], cleanup: &mut Cleanup) {
+    let jobs: Vec<crate::queue::Job> = jobs
+        .iter()
+        .filter(|job| !job.partials.is_empty())
+        .cloned()
+        .collect();
+    if jobs.is_empty() {
         return;
     }
-    if job.state == crate::queue::JobState::Running {
+    if jobs
+        .iter()
+        .any(|job| job.state == crate::queue::JobState::Running)
+    {
         // Let the stopped CLI exit first: asked to stop, it ends within
         // `STOP_GRACE` (killed if not).
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
     }
-    clean_up_after(app, std::slice::from_ref(job), cleanup).await;
+    clean_up_after(app, &jobs, cleanup).await;
     // O2 may list a part that arrived just before the stop a little later.
-    let (app, job) = (app.clone(), job.clone());
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(90)).await;
-        clean_up_after(&app, &[job], &mut Cleanup::default()).await;
+        clean_up_after(&app, &jobs, &mut Cleanup::default()).await;
     });
 }
 
@@ -6390,10 +6419,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 .await?;
                 // The disk went away meanwhile: wait for it.
                 if waits_for_disk(&summary, Path::new(path).exists()) {
-                    return Ok(Outcome {
-                        missing: true,
-                        ..Outcome::default()
-                    });
+                    return Ok(crate::queue::not_there());
                 }
                 Ok(upload_outcome(summary))
             }
@@ -6500,8 +6526,8 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
     match result {
         Ok(outcome) => outcome,
         Err(err) => {
-            let outcome = stopped_job(err);
-            if !outcome.session_expired && !outcome.session_unreadable {
+            let outcome = stopped_job(err, job.lane());
+            if !outcome.session_expired && !outcome.session_unreadable && !outcome.unreachable {
                 let kind = match job.lane() {
                     crate::queue::Lane::Upload => "upload",
                     crate::queue::Lane::Download => "download",
@@ -6518,12 +6544,21 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
 /// and the queue pauses until a login. One the CLI couldn't read (the
 /// keychain refused it, its file is damaged) too: no command can run until
 /// it reads it again, so the queue pauses, saying why, rather than fail
-/// this job and every one after it. Anything else fails it.
-fn stopped_job(err: String) -> crate::queue::Outcome {
-    use crate::queue::Outcome;
+/// this job and every one after it. An upload with no connection on the
+/// iPhone waits for one: only its lane does (`QueueView::uploads_held`), and
+/// a job of another would be tried again at once, over and over. Anything
+/// else fails it.
+fn stopped_job(err: String, lane: crate::queue::Lane) -> crate::queue::Outcome {
+    use crate::queue::{Lane, Outcome};
     if err == SESSION_EXPIRED {
         Outcome {
             session_expired: true,
+            message: err,
+            ..Outcome::default()
+        }
+    } else if err == NO_CONNECTION && lane == Lane::Upload {
+        Outcome {
+            unreachable: true,
             message: err,
             ..Outcome::default()
         }
@@ -6631,10 +6666,11 @@ pub async fn queue_clear_finished(
     state: State<'_, AppState>,
 ) -> Result<Cleanup, String> {
     let mut cleanup = Cleanup::default();
-    for job in state.queue.clear_finished(&app) {
-        forget_zip(&app, &job);
-        clean_up_partial(&app, &job, &mut cleanup).await;
+    let jobs = state.queue.clear_finished(&app);
+    for job in &jobs {
+        forget_zip(&app, job);
     }
+    clean_up_partial(&app, &jobs, &mut cleanup).await;
     Ok(cleanup)
 }
 
@@ -6648,36 +6684,55 @@ pub fn queue_conflicts_answered(app: AppHandle, state: State<'_, AppState>, id: 
 /// part of a file in parts, those parts go to O2's trash: now, or as soon
 /// as they can (`Cleanup`).
 #[tauri::command]
-pub async fn queue_remove(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<Cleanup, String> {
+pub async fn queue_remove(app: AppHandle, id: String) -> Result<Cleanup, String> {
+    Ok(remove_jobs(&app, &[id]).await)
+}
+
+/// `queue_remove`, for several at once: no other of them starts as one is
+/// stopped, and what they need waiting for is waited for once.
+#[tauri::command]
+pub async fn queue_remove_many(app: AppHandle, ids: Vec<String>) -> Result<Cleanup, String> {
+    Ok(remove_jobs(&app, &ids).await)
+}
+
+async fn remove_jobs(app: &AppHandle, ids: &[String]) -> Cleanup {
+    let queue = &app.state::<AppState>().queue;
     let mut cleanup = Cleanup::default();
     // A Photos item being exported stops before its row goes, so it says
     // nothing more.
-    photos::cancel_export(&id);
-    let Some(job) = state.queue.remove(&app, &id) else {
-        return Ok(cleanup);
-    };
+    for id in ids {
+        photos::cancel_export(id);
+    }
+    let jobs = queue.remove(app, ids);
     // What a stopped download had received goes too. One that ended well
     // left nothing: what is there by now is another download's, to the same
     // file, as is what such a download still in the queue shares with it.
-    if let crate::queue::JobSpec::Download { args } = &job.spec
-        && job.state != crate::queue::JobState::Done
-    {
-        let partial = transfer::partial_path(Path::new(&args.dest));
+    let received: Vec<(&crate::queue::Job, PathBuf)> = jobs
+        .iter()
+        .filter(|job| job.state != crate::queue::JobState::Done)
+        .filter_map(|job| match &job.spec {
+            crate::queue::JobSpec::Download { args } => {
+                Some((job, transfer::partial_path(Path::new(&args.dest))))
+            }
+            _ => None,
+        })
+        .collect();
+    if !received.is_empty() {
         tokio::time::sleep(Duration::from_secs(1)).await;
         cli::stopped_runs_ended().await;
-        if !local_work_shared(&state.queue.view().jobs, &job) {
+    }
+    for (job, partial) in received {
+        if !local_work_shared(&queue.view().jobs, job) {
             // And the CLI's mark of a download to resume, next to it.
             let _ = tokio::fs::remove_file(transfer::download_marker(&partial)).await;
             let _ = tokio::fs::remove_file(partial).await;
         }
     }
-    forget_zip(&app, &job);
-    clean_up_partial(&app, &job, &mut cleanup).await;
-    Ok(cleanup)
+    for job in &jobs {
+        forget_zip(app, job);
+    }
+    clean_up_partial(app, &jobs, &mut cleanup).await;
+    cleanup
 }
 
 /// Move the folder `id` to O2's trash, with what it has (`rm folder:<id>
@@ -13167,6 +13222,7 @@ mod tests {
 
     #[test]
     fn a_job_stopped_by_a_session_it_cant_read_waits_and_isnt_failed() {
+        use crate::queue::Lane;
         // The session's file damaged: the `status` of the job's first step.
         let damaged = cli2_envelope::<AccountItem, StatusSummary>("status-session-damaged.json")
             .into_result()
@@ -13181,15 +13237,25 @@ mod tests {
         }
         .message_for_app();
         for err in [damaged, refused] {
-            let outcome = stopped_job(err.clone());
+            let outcome = stopped_job(err.clone(), Lane::Upload);
             assert!(outcome.session_unreadable && !outcome.session_expired, "{err}");
             assert!(!outcome.ok);
             assert_eq!(outcome.message, err);
         }
-        let expired = stopped_job(SESSION_EXPIRED.into());
+        // The iPhone's: nor is it failed with no connection, nor is its
+        // session asked for again.
+        let no_network = |ios| refused_session(Some("unknown"), ios);
+        let offline = stopped_job(no_network(true), Lane::Upload);
+        assert!(offline.unreachable && !offline.session_expired && !offline.ok);
+        assert!(!stopped_job(no_network(false), Lane::Upload).unreachable);
+        // A folder moved in parts has no such wait: it fails, saying why.
+        let moving = stopped_job(no_network(true), Lane::Move);
+        assert!(!moving.unreachable && !moving.session_expired && !moving.ok);
+        assert_eq!(moving.message, NO_CONNECTION);
+        let expired = stopped_job(SESSION_EXPIRED.into(), Lane::Move);
         assert!(expired.session_expired && !expired.session_unreadable);
         // Anything else fails it.
-        let failed = stopped_job("No se ha podido leer el archivo local.".into());
+        let failed = stopped_job("No se ha podido leer el archivo local.".into(), Lane::Upload);
         assert!(!failed.session_expired && !failed.session_unreadable && !failed.ok);
     }
 

@@ -29,6 +29,7 @@
 		0B149B66398F8E8B787B157E /* viewer.rs */ = {isa = PBXFileReference; path = viewer.rs; sourceTree = "<group>"; };
 		106F8062F16149B21B741BBE /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		134D271E3C0F86A8258E403D /* media_proxy.rs */ = {isa = PBXFileReference; path = media_proxy.rs; sourceTree = "<group>"; };
+		1B817B8F49366AE399BB5B85 /* ios_uploads.rs */ = {isa = PBXFileReference; path = ios_uploads.rs; sourceTree = "<group>"; };
 		22764AE149D69EBBA101BA41 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		2341F6562C4E6EFFA2C43673 /* playlists.rs */ = {isa = PBXFileReference; path = playlists.rs; sourceTree = "<group>"; };
 		248CD02917DE17864B8CD6CE /* move_parts.rs */ = {isa = PBXFileReference; path = move_parts.rs; sourceTree = "<group>"; };
@@ -47,6 +48,7 @@
 		7EE65DCCCE70FD83A5DE4735 /* ios_login.rs */ = {isa = PBXFileReference; path = ios_login.rs; sourceTree = "<group>"; };
 		7FAC46C5712C12EAA46D4735 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		85683B6960B88230B07C6015 /* rename.rs */ = {isa = PBXFileReference; path = rename.rs; sourceTree = "<group>"; };
+		85ACC9BB2EA5B9204EC59EB5 /* uploads_ios.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = uploads_ios.m; sourceTree = "<group>"; };
 		89A8D19C2A3BE8EFF951682C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		94DD8364448EBE5CBB723292 /* audio_meta.rs */ = {isa = PBXFileReference; path = audio_meta.rs; sourceTree = "<group>"; };
 		9C63C75E14C21A156E3C7DD5 /* types.rs */ = {isa = PBXFileReference; path = types.rs; sourceTree = "<group>"; };
@@ -191,6 +193,7 @@
 				6E77BF73BCBC460380106EA1 /* ios_app.m */,
 				730C22026F38207477F5492F /* ios_app.rs */,
 				7EE65DCCCE70FD83A5DE4735 /* ios_login.rs */,
+				1B817B8F49366AE399BB5B85 /* ios_uploads.rs */,
 				CD40F656C531BA3840AC48C1 /* keep_alive.rs */,
 				494F96D9FAE93F1E59BC503A /* lib.rs */,
 				EB6E6C72A35DB6E44276773A /* library.rs */,
@@ -212,6 +215,7 @@
 				FF65FB2424370B8FECD91952 /* target.rs */,
 				C41A6DE36A13E45C0F9BF790 /* transfer.rs */,
 				9C63C75E14C21A156E3C7DD5 /* types.rs */,
+				85ACC9BB2EA5B9204EC59EB5 /* uploads_ios.m */,
 				0B149B66398F8E8B787B157E /* viewer.rs */,
 				5A2EC1522DD5096B56249010 /* winamp_skin.rs */,
 				C21762D3993AAE597CCA0AA0 /* zipper.rs */,
@@ -231,7 +235,6 @@
 				1AAFD1BCA449BC3764640795 /* Sources */,
 				A7CD6228C7A79C8E300A6619 /* Resources */,
 				0F63B5AD9229B0B18EB41EEC /* Frameworks */,
-				99430BF2026BFB48F7FAF48A /* Leave out what only macOS asks for */,
 			);
 			buildRules = (
 			);
@@ -288,26 +291,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		99430BF2026BFB48F7FAF48A /* Leave out what only macOS asks for */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
-			);
-			name = "Leave out what only macOS asks for";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "plist=\"${TARGET_BUILD_DIR:?}/${INFOPLIST_PATH:?}\"\nif /usr/libexec/PlistBuddy -c \"Print :NSPhotoLibraryUsageDescription\" \"$plist\" >/dev/null 2>&1; then\n  /usr/libexec/PlistBuddy -c \"Delete :NSPhotoLibraryUsageDescription\" \"$plist\"\nfi\n";
-		};
 		EE20C3D6ECD8657612ADA677 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;

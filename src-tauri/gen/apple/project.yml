@@ -92,16 +92,3 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
-    postBuildScripts:
-      # El permiso de leer Fotos es de la app de macOS (src-tauri/Info.plist,
-      # que Tauri mezcla también en la de iOS): aquí no se sube nada. El de
-      # guardar en Fotos (Info.ios.plist) se queda.
-      - name: Leave out what only macOS asks for
-        script: |
-          plist="${TARGET_BUILD_DIR:?}/${INFOPLIST_PATH:?}"
-          if /usr/libexec/PlistBuddy -c "Print :NSPhotoLibraryUsageDescription" "$plist" >/dev/null 2>&1; then
-            /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryUsageDescription" "$plist"
-          fi
-        basedOnDependencyAnalysis: false
-        inputFiles:
-          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)

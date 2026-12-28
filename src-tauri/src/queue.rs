@@ -10,7 +10,7 @@
 //! half-way takes the parts it sent to O2's trash) and a failed one
 //! retried. An upload from a disk that isn't there waits for it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -531,6 +531,12 @@ pub struct QueueView {
     /// end of one, into any folder.
     #[serde(skip)]
     pub(crate) started: Option<Instant>,
+    /// The iPhone's uploads wait, each at its place, for a network they may
+    /// use or for the app to be back in sight (`ios_uploads`): not a pause,
+    /// which is the user's to end. Not saved: it is worked out again on
+    /// start. Never on the desktop.
+    #[serde(skip)]
+    pub(crate) uploads_held: bool,
 }
 
 /// How a job ended.
@@ -548,6 +554,10 @@ pub struct Outcome {
     pub other_service: bool,
     /// Its local file or folder went away (a disk unplugged): it waits.
     pub missing: bool,
+    /// There was no connection to do it with: it goes back to its place.
+    /// Only the iPhone's uploads, where that is ordinary and their lane then
+    /// waits for one (`ios_uploads`).
+    pub unreachable: bool,
     /// For the frontend: the upload summary or the folder download's.
     pub detail: Option<serde_json::Value>,
     /// An upload's files O2 has in another version.
@@ -629,9 +639,19 @@ impl QueueView {
         stopped
     }
 
+    /// Whether `lane` has a job to run and may start it.
+    fn may_start(&self, lane: Lane) -> bool {
+        self.paused.is_none()
+            && !(lane == Lane::Upload && self.uploads_held)
+            && self
+                .jobs
+                .iter()
+                .any(|job| job.lane() == lane && job.state == JobState::Queued)
+    }
+
     /// The next job of `lane` to run, now marked running.
     pub fn start_next(&mut self, lane: Lane) -> Option<Job> {
-        if self.paused.is_some() {
+        if !self.may_start(lane) {
             return None;
         }
         let job = self
@@ -671,7 +691,8 @@ impl QueueView {
             && !outcome.other_service
             && !outcome.session_expired
             && !outcome.session_unreadable
-            && !outcome.missing;
+            && !outcome.missing
+            && !outcome.unreachable;
         // Running, or put back by a pause that came as it ended: what it
         // did counts. (One a pause did stop never gets here.)
         if !matches!(job.state, JobState::Running | JobState::Queued) && !reached_an_end {
@@ -698,6 +719,9 @@ impl QueueView {
             // Back at its place, as a pause leaves it: the queue says why
             // (no words of its own, that a restart, which doesn't keep this
             // pause, would leave behind).
+            job.state = JobState::Queued;
+            job.message.clear();
+        } else if outcome.unreachable {
             job.state = JobState::Queued;
             job.message.clear();
         } else if outcome.missing {
@@ -760,6 +784,24 @@ impl QueueView {
         stopped
     }
 
+    /// The uploads wait (see `uploads_held`). With `running` too, the one
+    /// under way goes back to wait at its place, as a pause leaves it, with
+    /// what it sent in parts kept; without it, that one goes on. Returns
+    /// those it stopped.
+    #[cfg(any(target_os = "ios", test))]
+    pub fn hold_uploads(&mut self, running: bool) -> Vec<String> {
+        self.uploads_held = true;
+        let mut stopped = Vec::new();
+        for job in &mut self.jobs {
+            if running && job.lane() == Lane::Upload && job.state == JobState::Running {
+                job.state = JobState::Queued;
+                job.message.clear();
+                stopped.push(job.id.clone());
+            }
+        }
+        stopped
+    }
+
     pub fn resume(&mut self) {
         self.paused = None;
         self.pause_reason = None;
@@ -770,17 +812,25 @@ impl QueueView {
         }
     }
 
-    /// Take the job out of the queue, whatever its state. What it had sent
-    /// in parts is still to clean up: noted (`cleanups`) in the same change,
-    /// so nothing that happens next (no session, the app closing) can make
-    /// the queue forget it.
+    #[cfg(test)]
     pub fn remove(&mut self, id: &str) -> Option<Job> {
-        let at = self.jobs.iter().position(|job| job.id == id)?;
-        let job = self.jobs.remove(at);
-        if !job.partials.is_empty() {
-            self.cleanups.push(job.clone());
-        }
-        Some(job)
+        self.remove_many(&[id.to_string()]).pop()
+    }
+
+    /// Take the jobs `ids` out of the queue, whatever their state, in one
+    /// go: none of them starts as another goes. What they had sent in parts
+    /// is still to clean up: noted (`cleanups`) in the same change, so
+    /// nothing that happens next (no session, the app closing) can make the
+    /// queue forget it.
+    pub fn remove_many(&mut self, ids: &[String]) -> Vec<Job> {
+        let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let (gone, left): (Vec<Job>, Vec<Job>) = std::mem::take(&mut self.jobs)
+            .into_iter()
+            .partition(|job| ids.contains(job.id.as_str()));
+        self.jobs = left;
+        let sent_parts = gone.iter().filter(|job| !job.partials.is_empty());
+        self.cleanups.extend(sent_parts.cloned());
+        gone
     }
 
     /// The parts of `partial`, which the removed job `id` had sent, are
@@ -986,6 +1036,23 @@ fn upload_goes_into(spec: &JobSpec, id: u64, path: &str) -> bool {
             if folder_upload_reaches(&name_key(local), &name_key(folder_path), &name_key(path)))
 }
 
+/// How an upload whose local file isn't there ends: it waits for its disk.
+/// The iPhone has none to wait for: its files are copies the app keeps
+/// (`ios_uploads`), which a backup restored on another iPhone doesn't bring.
+pub fn not_there() -> Outcome {
+    if cfg!(target_os = "ios") {
+        Outcome {
+            message: "Ya no está en el iPhone: vuelve a elegirlo.".into(),
+            ..Outcome::default()
+        }
+    } else {
+        Outcome {
+            missing: true,
+            ..Outcome::default()
+        }
+    }
+}
+
 fn waiting_message(spec: &JobSpec) -> String {
     match spec {
         JobSpec::UploadPath { path, .. } => {
@@ -1078,7 +1145,7 @@ fn write_saved(file: &Path, view: &QueueView) -> std::io::Result<()> {
 
 /// `json` into `file` through a temporary one, on disk before it takes the
 /// place of the old: a reader (or a crash) never finds half.
-fn write_json(file: &Path, json: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_json(file: &Path, json: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
@@ -1147,6 +1214,8 @@ impl Queue {
             .ok()
             .map(|dir| dir.join("queue.json"));
         let (view, set_aside) = read_saved(file.as_deref());
+        #[cfg(target_os = "ios")]
+        let view = crate::ios_uploads::restored(app, view);
         let in_the_way = in_the_way(file.as_deref(), set_aside);
         let unsaved = Arc::new(Mutex::new(None));
         // A write that fails is told as `tell_if_unsaved` does, from the
@@ -1350,13 +1419,65 @@ impl Queue {
         self.change(app, QueueView::resume);
     }
 
-    /// Remove the job, and stop it if it runs. Returns it, with what it
-    /// had half-uploaded, for the caller to clean up. Out of the queue
-    /// first: a lane starting it just now sees that and stops it itself.
-    pub fn remove(&self, app: &AppHandle, id: &str) -> Option<Job> {
-        let job = self.change(app, |view| view.remove(id));
-        self.stop(&[id.to_string()]);
-        job
+    /// See `QueueView::hold_uploads`. A Photos item being exported stops
+    /// exporting too. Nothing is saved or said if nothing changes.
+    #[cfg(target_os = "ios")]
+    pub fn hold_uploads(&self, app: &AppHandle, running: bool) {
+        let changes = {
+            let view = self.view.lock().unwrap();
+            !view.uploads_held
+                || running
+                    && view
+                        .jobs
+                        .iter()
+                        .any(|job| job.lane() == Lane::Upload && job.state == JobState::Running)
+        };
+        if changes {
+            let stopped = self.change(app, |view| view.hold_uploads(running));
+            self.stop(&stopped);
+            for id in &stopped {
+                crate::photos::cancel_export(id);
+            }
+        }
+    }
+
+    /// The uploads held go on.
+    #[cfg(target_os = "ios")]
+    pub fn release_uploads(&self, app: &AppHandle) {
+        if self.view.lock().unwrap().uploads_held {
+            self.change(app, |view| view.uploads_held = false);
+        }
+    }
+
+    /// Until the queue changes: to be asked for before looking at it
+    /// (`Notified::enable`), so that a change meanwhile isn't missed.
+    #[cfg(target_os = "ios")]
+    pub fn changed(&self) -> tokio::sync::futures::Notified<'_> {
+        self.wake.notified()
+    }
+
+    /// What `look` makes of the queue, without a copy of it.
+    #[cfg(target_os = "ios")]
+    pub fn look<T>(&self, look: impl FnOnce(&QueueView) -> T) -> T {
+        look(&self.view.lock().unwrap())
+    }
+
+    /// Wait (up to `patience`) until the queue as it is now is on disk: iOS
+    /// may end the app right after.
+    #[cfg(target_os = "ios")]
+    pub fn flush(&self, patience: Duration) {
+        if let Some(writer) = &self.writer {
+            writer.flush(patience);
+        }
+    }
+
+    /// Remove the jobs, and stop those that run. Returns them, with what
+    /// they had half-uploaded, for the caller to clean up. Out of the queue
+    /// first: a lane starting one just now sees that and stops it itself.
+    pub fn remove(&self, app: &AppHandle, ids: &[String]) -> Vec<Job> {
+        let jobs = self.change(app, |view| view.remove_many(ids));
+        self.stop(ids);
+        jobs
     }
 
     pub fn conflicts_answered(&self, app: &AppHandle, id: &str) {
@@ -1451,15 +1572,8 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                 view.recheck_waiting(|path| back.iter().any(|there| there == path))
             });
         }
-        let ready = {
-            let view = queue.view.lock().unwrap();
-            view.paused.is_none()
-                && !SHUTTING_DOWN.load(Ordering::SeqCst)
-                && view
-                    .jobs
-                    .iter()
-                    .any(|job| job.lane() == lane && job.state == JobState::Queued)
-        };
+        let ready = !SHUTTING_DOWN.load(Ordering::SeqCst)
+            && queue.view.lock().unwrap().may_start(lane);
         let next = if ready {
             queue.change(&app, |view| view.start_next(lane))
         } else {
@@ -1478,11 +1592,7 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         if let JobSpec::UploadPath { path, .. } = &job.spec
             && !Path::new(path).exists()
         {
-            let outcome = Outcome {
-                missing: true,
-                ..Outcome::default()
-            };
-            queue.change(&app, |view| view.finish(&job.id, &outcome));
+            queue.change(&app, |view| view.finish(&job.id, &not_there()));
             continue;
         }
         // A job paused and resumed at once: its last run's CLI, asked to
@@ -1517,7 +1627,15 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                 if !ends_for_the_queue(&outcome) {
                     continue;
                 }
-                if !queue.change(&app, |view| view.finish(&job.id, &outcome)) {
+                // Before the job goes back: the lane mustn't take it again
+                // at once.
+                #[cfg(target_os = "ios")]
+                if outcome.unreachable {
+                    crate::ios_uploads::unreachable(&app);
+                }
+                let kept = queue.change(&app, |view| view.finish(&job.id, &outcome));
+                // Back at its place, it isn't over: nothing more to tell.
+                if !kept || outcome.unreachable {
                     continue;
                 }
                 let _ = app.emit(
@@ -1622,6 +1740,111 @@ mod tests {
 
     fn states(view: &QueueView) -> Vec<(String, JobState)> {
         view.jobs.iter().map(|j| (j.id.clone(), j.state)).collect()
+    }
+
+    #[test]
+    fn several_leave_the_queue_at_once_and_none_starts_meanwhile() {
+        let part = PartialUpload {
+            name: "b.bin".into(),
+            folder_id: None,
+            folder_path: "/".into(),
+            before: Vec::new(),
+            size: 10,
+        };
+        let mut sent = upload("b", "/b");
+        sent.partials = vec![part];
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), sent, upload("c", "/c"), download("d")],
+            ..QueueView::default()
+        };
+        view.start_next(Lane::Upload);
+        let gone = view.remove_many(&["c", "b", "a", "otro"].map(String::from));
+        // In the queue's order, as they were: the caller sees which ran.
+        let states: Vec<_> = gone.iter().map(|job| (job.id.as_str(), job.state)).collect();
+        assert_eq!(
+            states,
+            [
+                ("a", JobState::Running),
+                ("b", JobState::Queued),
+                ("c", JobState::Queued),
+            ]
+        );
+        assert_eq!(view.jobs.len(), 1);
+        assert_eq!(view.cleanups, [gone[1].clone()], "what it sent in parts");
+        assert!(view.start_next(Lane::Upload).is_none());
+        assert!(view.remove_many(&[]).is_empty());
+    }
+
+    #[test]
+    fn held_uploads_wait_at_their_place_and_nothing_else_does() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b"), download("c")],
+            ..QueueView::default()
+        };
+        view.start_next(Lane::Upload);
+
+        // For a network: the one under way goes on, and no other starts.
+        assert!(view.hold_uploads(false).is_empty());
+        assert_eq!(view.jobs[0].state, JobState::Running);
+        assert!(view.start_next(Lane::Upload).is_none());
+        assert_eq!(view.start_next(Lane::Download).unwrap().id, "c");
+
+        // iOS wants the app to stop: it goes back first, and isn't failed.
+        assert_eq!(view.hold_uploads(true), ["a"]);
+        assert_eq!(
+            states(&view),
+            [
+                ("a".into(), JobState::Queued),
+                ("b".into(), JobState::Queued),
+                ("c".into(), JobState::Running),
+            ]
+        );
+        assert_eq!(view.paused, None, "it isn't the user's pause");
+        assert!(view.hold_uploads(true).is_empty(), "nothing else to stop");
+
+        view.uploads_held = false;
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
+    }
+
+    #[test]
+    fn a_hold_doesnt_end_the_users_pause_nor_outlives_the_app() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a")],
+            ..QueueView::default()
+        };
+        view.pause();
+        view.hold_uploads(true);
+        view.uploads_held = false;
+        assert_eq!(view.paused, Some(Paused::User));
+        assert!(view.start_next(Lane::Upload).is_none());
+
+        // Neither saved nor told: the iPhone works it out as it starts.
+        view.resume();
+        view.hold_uploads(false);
+        let json = serde_json::to_string(&view).unwrap();
+        assert!(!json.contains("held"), "{json}");
+        let mut back: QueueView = serde_json::from_str(&json).unwrap();
+        assert!(back.start_next(Lane::Upload).is_some());
+    }
+
+    #[test]
+    fn an_upload_with_no_connection_goes_back_to_its_place() {
+        let mut view = QueueView {
+            jobs: vec![upload("a", "/a"), upload("b", "/b")],
+            ..QueueView::default()
+        };
+        view.start_next(Lane::Upload);
+        view.jobs[0].message = "Subiendo…".into();
+        let unreachable = Outcome {
+            unreachable: true,
+            message: "No hay conexión".into(),
+            ..Outcome::default()
+        };
+        assert!(view.finish("a", &unreachable));
+        assert_eq!(view.jobs[0].state, JobState::Queued);
+        assert_eq!(view.jobs[0].message, "", "it hasn't failed");
+        assert_eq!(view.paused, None);
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "a");
     }
 
     #[test]

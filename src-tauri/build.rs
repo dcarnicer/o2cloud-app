@@ -22,17 +22,28 @@ fn main() {
     }
 
     if target_os == "ios" {
-        // The login's web view (ios_login.rs), and what the app asks of iOS
-        // (ios_app.rs). UIKit and WebKit are linked by the Xcode project; the
-        // frameworks of ios_app.m, by its modules.
+        // The login's web view (ios_login.rs), what the app asks of iOS
+        // (ios_app.rs), uploading (ios_uploads.rs) and Fotos (photos.rs).
+        // UIKit and WebKit are linked by the Xcode project; the other
+        // frameworks, by their modules.
         println!("cargo:rerun-if-changed=src/login_ios.m");
         println!("cargo:rerun-if-changed=src/ios_app.m");
+        println!("cargo:rerun-if-changed=src/uploads_ios.m");
+        println!("cargo:rerun-if-changed=src/photos.m");
         cc::Build::new()
             .file("src/login_ios.m")
             .file("src/ios_app.m")
+            .file("src/uploads_ios.m")
             .flag("-fobjc-arc")
             .flag("-fmodules")
             .compile("cumulo_ios");
+        // As for macOS: the names it uses go for every version since 17.
+        cc::Build::new()
+            .file("src/photos.m")
+            .flag("-fobjc-arc")
+            .flag("-fmodules")
+            .flag("-Wno-deprecated-declarations")
+            .compile("o2_photos");
     }
 
     if target_os == "windows" {

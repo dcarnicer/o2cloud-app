@@ -21,6 +21,9 @@ mod ios_app;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod ios_login;
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod ios_uploads;
 mod keep_alive;
 mod library;
 mod listenbrainz;
@@ -161,6 +164,12 @@ pub fn run() {
             // What no job will need any more goes: zips of folders, parts
             // and photos left by a transfer (the app closed halfway).
             local_cache::prune_on_start(app.handle());
+            // Whether the uploads may start, before the queue does.
+            #[cfg(target_os = "ios")]
+            {
+                ios_uploads::prepare(app.handle());
+                tauri::async_runtime::spawn(ios_uploads::run(app.handle().clone()));
+            }
             // The transfer queue carries on where it was, by itself.
             for lane in queue::Lane::ALL {
                 tauri::async_runtime::spawn(queue::run_lane(app.handle().clone(), lane));
@@ -230,6 +239,7 @@ pub fn run() {
             commands::queue_retry,
             commands::queue_clear_finished,
             commands::queue_remove,
+            commands::queue_remove_many,
             commands::queue_conflicts_answered,
             commands::delete_entries,
             commands::download_plan,
@@ -267,6 +277,18 @@ pub fn run() {
             ios_app::ios_update,
             #[cfg(target_os = "ios")]
             ios_app::ios_open_page,
+            #[cfg(target_os = "ios")]
+            ios_uploads::ios_pick_photos,
+            #[cfg(target_os = "ios")]
+            ios_uploads::ios_pick_files,
+            #[cfg(target_os = "ios")]
+            ios_uploads::ios_discard_files,
+            #[cfg(target_os = "ios")]
+            ios_uploads::ios_open_settings,
+            #[cfg(target_os = "ios")]
+            ios_uploads::ios_uploads,
+            #[cfg(target_os = "ios")]
+            ios_uploads::ios_uploads_mobile_data,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

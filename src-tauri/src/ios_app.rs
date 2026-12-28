@@ -216,6 +216,18 @@ mod device {
         }
     }
 
+    /// What can be kept, with what iOS would make room for. `None`: unknown.
+    pub fn free_space() -> Option<u64> {
+        // SAFETY: may be called at any time.
+        u64::try_from(unsafe { cumulo_free_space() }).ok()
+    }
+
+    /// Why `size` bytes already kept don't fit: they leave too little.
+    pub fn problem_with_room(size: u64) -> Option<String> {
+        let before = free_space()?.saturating_add(size);
+        no_room(size, i64::try_from(before).ok()?)
+    }
+
     pub fn no_backup(path: &Path) {
         if let Ok(path) = c(&path.to_string_lossy()) {
             // SAFETY: the string is copied before it returns.

@@ -37,18 +37,24 @@
 	<array>
 		<string>es</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
 	</dict>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Cúmulo necesita acceso a tu biblioteca de Fotos para subir los vídeos y fotos que elijas a O2 Cloud.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Cúmulo guarda en Fotos las fotos y los vídeos que elijas.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>es.dabi.o2cloud.subidas.*</string>
+	</array>
 </dict>
 </plist>

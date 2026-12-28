@@ -1,4 +1,6 @@
-// PhotoKit bridge for the "Subir desde Fotos" view.
+// PhotoKit bridge for the "Subir desde Fotos" view, and for the photos chosen
+// on an iPhone (uploads_ios.m has its picker): the same originals, under the
+// same names, from either.
 //
 // The app is the process macOS asks for Photos access, so everything runs in
 // this process instead of in a helper binary. Rust calls the C functions
@@ -6,7 +8,12 @@
 // o2_photos_free.
 
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #import <Photos/Photos.h>
 
 #include <stdlib.h>
@@ -445,12 +452,24 @@ char *o2_photos_thumbnail_json(const char *identifier, int size) {
         options.networkAccessAllowed = NO;
 
         __block NSData *jpeg = nil;
+#if TARGET_OS_IOS
+        [[PHImageManager defaultManager]
+            requestImageForAsset:asset
+                       targetSize:CGSizeMake(size, size)
+                      contentMode:PHImageContentModeAspectFill
+                          options:options
+                    resultHandler:^(UIImage *image, __unused NSDictionary *info) {
+            if (image != nil) {
+                jpeg = UIImageJPEGRepresentation(image, 0.7);
+            }
+        }];
+#else
         [[PHImageManager defaultManager]
             requestImageForAsset:asset
                        targetSize:NSMakeSize(size, size)
                       contentMode:PHImageContentModeAspectFill
                           options:options
-                    resultHandler:^(NSImage *image, NSDictionary *info) {
+                    resultHandler:^(NSImage *image, __unused NSDictionary *info) {
             if (image == nil) {
                 return;
             }
@@ -461,6 +480,7 @@ char *o2_photos_thumbnail_json(const char *identifier, int size) {
                                          properties:@{NSImageCompressionFactor : @0.7}];
             }
         }];
+#endif
         if (jpeg == nil) {
             return O2PhotosJSONError(@"No hay miniatura disponible para este elemento.");
         }
@@ -847,9 +867,10 @@ char *o2_photos_page_json(
     }
 }
 
-/// The name, size and unedited name of each asset in `ids_json` (a JSON
-/// array of `localIdentifier`s), from its resources as `o2_photos_list_json`
-/// reads them. Assets that no longer exist are left out.
+/// The name, size, unedited name, kind and date of each asset in `ids_json` (a
+/// JSON array of `localIdentifier`s), from its resources as `o2_photos_list_json`
+/// reads them. Assets that no longer exist, or that an iPhone's limited
+/// access leaves out, are left out.
 char *o2_photos_details_json(const char *ids_json) {
     @autoreleasepool {
         if (!O2PhotosHasAccess()) {
@@ -896,6 +917,8 @@ char *o2_photos_details_json(const char *ids_json) {
                         @"name": full[@"name"],
                         @"size": full[@"size"],
                         @"original_name": full[@"original_name"],
+                        @"media_type": full[@"media_type"],
+                        @"date": full[@"date"],
                     }];
                 }
             }
@@ -926,6 +949,26 @@ char *o2_photos_asset_json(const char *identifier) {
         return O2PhotosCopyString(O2PhotosJSONString(O2PhotosAssetDictionary(asset)));
     }
 }
+
+#if TARGET_OS_IOS
+/// What `o2_photos_export` returns when there was no connection to bring the
+/// original from iCloud with (`NO_CONNECTION` in photos.rs): the iPhone waits
+/// for one, where the Mac says it as any other error.
+static NSString *const O2PhotosNoConnection = @"no-connection";
+
+static BOOL O2PhotosIsConnectionError(NSError *error) {
+    for (NSError *cause = error; cause != nil; cause = cause.userInfo[NSUnderlyingErrorKey]) {
+        if ([cause.domain isEqualToString:NSURLErrorDomain] && cause.code != NSURLErrorCancelled) {
+            return YES;
+        }
+        if ([cause.domain isEqualToString:PHPhotosErrorDomain] &&
+            cause.code == PHPhotosErrorNetworkError) {
+            return YES;
+        }
+    }
+    return NO;
+}
+#endif
 
 /// Export a file of an asset to `destination`: its original (`kind` 0) or one
 /// of its secondary files (see `O2PhotosKindPairedVideo`). Returns NULL on
@@ -1073,6 +1116,11 @@ char *o2_photos_export(
 
         if (export_error != nil) {
             [file_manager removeItemAtPath:path error:nil];
+#if TARGET_OS_IOS
+            if (O2PhotosIsConnectionError(export_error)) {
+                return O2PhotosCopyString(O2PhotosNoConnection);
+            }
+#endif
             return O2PhotosCopyString(
                 export_error.localizedDescription ?: @"No se ha podido exportar el elemento de Fotos."
             );
@@ -1081,6 +1129,17 @@ char *o2_photos_export(
             [file_manager removeItemAtPath:path error:nil];
             return O2PhotosCopyString(@"Fotos no ha devuelto ningún dato para este elemento.");
         }
+#if TARGET_OS_IOS
+        // The CLI sends a file's date as O2's: when it was taken, not when it
+        // was exported. And always the same one, however many times it is: a
+        // large video whose upload was cut goes on from its parts only if
+        // they are of the same date.
+        if (asset.creationDate != nil) {
+            [file_manager setAttributes:@{NSFileModificationDate : asset.creationDate}
+                           ofItemAtPath:path
+                                  error:nil];
+        }
+#endif
         return NULL;
     }
 }
