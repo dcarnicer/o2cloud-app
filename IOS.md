@@ -6,8 +6,8 @@ y solo para cuentas de O2 Cloud.
 Entra en O2 Cloud y enseña la cuenta con una interfaz propia del teléfono:
 cuatro pestañas (Inicio, Archivos, Fotos y Música), ver fotos y vídeos, oír la
 música, abrir documentos y PDF, guardar o compartir archivos, y ordenar: mover,
-copiar, renombrar, crear carpetas y la papelera. No sube: ver
-[La interfaz](#la-interfaz).
+copiar, renombrar, crear carpetas y la papelera. Y sube las fotos y los archivos
+que se elijan: ver [Subir](#subir).
 
 Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
 [La prueba de la sesión](#la-prueba-de-la-sesión).
@@ -42,6 +42,8 @@ Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
     las marcadas como preliminares. `ios_open_page` abre las páginas del
     proyecto, y ninguna otra.
   - `ios_about` da la versión, el modelo de iPhone y el CLI de dentro.
+  - Subir está aparte, en `ios_uploads.rs` y `uploads_ios.m`: ver
+    [Subir](#subir).
   - Al arrancar, dice a iOS que el sonido es música (para que siga con el
     teléfono bloqueado) y pinta la vista web del color de la pantalla de
     arranque. La página no se enseña hasta que sabe dónde están la isla y el
@@ -49,9 +51,9 @@ Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
 - **Configuración:** `src-tauri/tauri.ios.conf.json` (con la versión de la app
   del iPhone, aparte de la de escritorio) y el proyecto de Xcode en
   `src-tauri/gen/apple`. `src-tauri/Info.ios.plist` se mezcla en el `Info.plist`
-  al compilar: las escenas, la música en segundo plano y el permiso para guardar
-  en Fotos. El de leer Fotos es de la app de macOS, y un paso del proyecto lo
-  quita. La ventana la crea `lib.rs` (no la configuración): ver
+  al compilar: las escenas, la música en segundo plano, los permisos para leer
+  Fotos y para guardar en ellas, y la tarea con la que siguen las subidas. La
+  ventana la crea `lib.rs` (no la configuración): ver
   [Lo que pide WebKit](#lo-que-pide-webkit).
 
 ## La interfaz
@@ -89,15 +91,48 @@ guardar ni compartir como archivo, solo su enlace.
   de 1.000 elementos se mueve por partes, con la app abierta.
 - **La papelera** restaura, borra para siempre y se vacía.
 
+### Subir
+
+Con «+» en Inicio, en Fotos o en una carpeta. Se eligen a mano: no hay copia
+automática del carrete.
+
+- **Las fotos y los vídeos** van a la raíz, como los que sincroniza el móvil, y así
+  salen con ellos en Cámara. Sube el original, con la fecha en que se hizo, y de
+  una Live Photo también su vídeo.
+- **Los archivos** van a la carpeta abierta; desde Inicio se pregunta cuál.
+- **Antes de subir** mira si ya están en O2. Los que ya están en su sitio no se
+  repiten, y si hay copias en otra carpeta se puede elegir.
+- **La cola es la del escritorio** (`queue.rs`): de una en una, sigue tras cerrar la
+  app, reintenta lo que se corta, y los de más de 4 GB van en partes. En la hoja
+  «Subidas» se pausa, se quita, se reintenta y se contesta cuando O2 ya tiene otra
+  versión. Se abre desde Inicio o desde el indicador que sale sobre las pestañas.
+- **Con datos móviles** no sube, salvo que se diga: para siempre en Ajustes, o solo
+  para lo que hay en la cola.
+- **Sin red o sin sesión** esperan en su sitio y siguen solas. No cuenta como fallo.
+- **Al salir de la app**, desde iOS 26 siguen mientras duren, con su progreso en la
+  pantalla de bloqueo (`BGContinuedProcessingTask`). Con un iOS anterior, o si no lo
+  concede, iOS da más o menos medio minuto: después vuelven a la cola y siguen al
+  abrir la app.
+
+Para subir una foto hace falta el permiso de Fotos: el selector de iOS, sin él, no da
+el original ni con qué saber si ya está en O2. Con acceso solo a algunas fotos se
+puede elegir cualquiera, pero las demás no se pueden leer, y se dice cuántas son.
+
+De los archivos, iOS da una copia, que ocupa sitio en el iPhone hasta que está
+arriba. Se guardan en `ios-picked`, en los datos de la app y fuera de las copias de
+seguridad.
+
+### Lo demás
+
 Todo lo que borra pregunta antes, en una hoja de la propia app: iOS no tiene
 aquí los diálogos nativos del escritorio (`capabilities/ios.json` solo da
 `core:default`). En la cuadrícula de Fotos, pellizcar cambia el tamaño de las
 miniaturas.
 
-**Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, lo que
-ocupa la caché y vaciarla, la versión, buscar una nueva, las licencias y «Copiar
-diagnóstico»: la versión, el iPhone y los últimos errores, sin nombres, rutas,
-enlaces ni teléfono.
+**Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, subir con
+datos móviles, lo que ocupa la caché y vaciarla, la versión, buscar una nueva, las
+licencias y «Copiar diagnóstico»: la versión, el iPhone y los últimos errores, sin
+nombres, rutas, enlaces ni teléfono.
 
 **Cuando algo falla:**
 
@@ -113,8 +148,8 @@ enlaces ni teléfono.
 altura de antes, durante 24 horas; Buscar no se vuelve a abrir. Pasados diez
 minutos fuera, lo que se ve se recarga.
 
-**Lo que no hace todavía:** subir, descargar carpetas enteras, elegir varios
-archivos a la vez, abrir o cambiar los que están en partes (se ven, pero se
+**Lo que no hace todavía:** subir solas las fotos nuevas, subir o descargar
+carpetas enteras, actuar sobre varios archivos a la vez, abrir o cambiar los que están en partes (se ven, pero se
 llevan desde el ordenador), editar personas, el mapa de Lugares, el panel de
 Actividad, ListenBrainz y Movistar Cloud.
 
@@ -130,6 +165,9 @@ Actividad, ListenBrainz y Movistar Cloud.
 | `home.ts`, `browse.ts`, `search.ts`, `more.ts` | Inicio; las carpetas y lo que se hace con un archivo; Buscar; Enlaces compartidos y Papelera. |
 | `move.ts` | «Mover a…» y «Copiar a…»: elegir la carpeta. |
 | `handoff.ts` | Traer un archivo entero para abrirlo o compartirlo, con su progreso. |
+| `pick.ts` | Elegir qué subir, el permiso de Fotos y lo que se pregunta antes. |
+| `uploads.ts`, `uploads-sheet.ts` | Seguir la cola, el indicador y el aviso del final; la hoja «Subidas». |
+| `queue.ts` | La lógica sin pantalla de las subidas: por cuál va, cuánto queda y qué se dice en cada estado. |
 | `settings.ts` | Ajustes, el tema y el aviso de versión nueva. |
 | `licences.ts` | Las licencias de lo que lleva la app, para Ajustes. |
 | `photos.ts`, `viewer.ts` | Fotos y el visor. |
@@ -137,8 +175,8 @@ Actividad, ListenBrainz y Movistar Cloud.
 | `files.ts` | La lógica sin pantalla (tipos, orden, fechas, grupos de fotos). |
 | `ios.css`, `styles/` | Los estilos: medidas del iPhone, zonas seguras, claro y oscuro. |
 
-`files.ts`, `errors.ts`, `log.ts` y `where.ts` no tocan la pantalla: sus pruebas
-son `tests/web/ios-*.test.ts` (`npm run test:web`).
+`files.ts`, `queue.ts`, `errors.ts`, `log.ts` y `where.ts` no tocan la pantalla: sus
+pruebas son `tests/web/ios-*.test.ts` (`npm run test:web`).
 
 Para verla sin teléfono ni simulador, con datos inventados:
 
@@ -284,15 +322,22 @@ Comprobado el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos inventado
 - **La auditoría de accesibilidad de iOS**, limpia en Inicio, Archivos, Música y
   Buscar; en Fotos, Ajustes, el reproductor y el visor avisa de textos pequeños
   para tocarlos, que casi siempre son rótulos.
-- **La app compilada:** solo pide añadir a Fotos (no leer), y las cookies del login
-  y `ios-logins.json` no entran en las copias.
+- **Subir:** fotos, una Live Photo, un vídeo y archivos llegan byte a byte, con su
+  fecha. El permiso de Fotos entero, solo para algunas y denegado; lo repetido se
+  reconoce. Un vídeo de 4,7 GB sigue por la parte en la que iba. Pausar, cancelar,
+  «Quitar todo», y cerrar la app y abrirla. Sin red, con la sesión caducada, con O2
+  rechazando un archivo y con una subida cortada, que se reintenta al minuto. Al salir
+  de la app siguen unos 30 segundos, y lo que quede, al volver.
+- **La app compilada:** las cookies del login y `ios-logins.json` no entran en las
+  copias.
 
 Y en una pasada anterior, con la primera versión de la interfaz: el visor y sus
 gestos, el vídeo, tirar para recargar, volver desde el borde, el teclado, la letra
 grande y el giro.
 
 El simulador no cifra con el bloqueo, no pinta el reproductor en la pantalla
-bloqueada y no tiene AirDrop. Eso, y la cuenta y el login de verdad, están en
+bloqueada, y no tiene AirDrop ni datos móviles. Tampoco da la tarea con la que siguen
+las subidas desde iOS 26: **ese código no se ha ejecutado nunca**. Eso, y la cuenta y el login de verdad, están en
 `PENDING_TESTS.md` §49.
 
 ## La prueba de la sesión
@@ -314,12 +359,11 @@ la cuenta de verdad.**
 
 - [x] **Confirmar el trabajo de la rama.**
 - [ ] **Primera pasada en el iPhone con la cuenta de verdad.** Lo que nunca se
-      ha visto: el login por SMS, y las fotos, el vídeo y la música a través del
-      backend de verdad. Pasos en `PENDING_TESTS.md` §49.
+      ha visto: el login por SMS, subir, y las fotos, el vídeo y la música a través
+      del backend de verdad. Pasos en `PENDING_TESTS.md` §49.
 - [ ] **La prueba de la sesión**, una semana (ver arriba). Si pide el SMS cada
-      día, la app se queda en visor; si aguanta, tiene sentido seguir con las
-      subidas. Con una cuenta de Apple gratuita hay que reinstalar antes de
-      que caduque el permiso, a los 7 días.
+      día, lo que se deje subiendo se quedará a medias. Con una cuenta de Apple
+      gratuita hay que reinstalar antes de que caduque el permiso, a los 7 días.
 
 ### 2. Que aguante
 
@@ -362,14 +406,17 @@ Decidido. En la primera versión:
 - [x] **Guardar o compartir el archivo**, y no solo su enlace.
 - [x] **Mover y copiar a otra carpeta.**
 - [x] **El PDF entero y los documentos**, con Quick Look.
+- [ ] **Subir las fotos y los archivos** que se elijan. *En el simulador, entero* (ver
+      [arriba](#en-el-simulador)). Falta en un iPhone: la cuenta de verdad, seguir con
+      la app fuera y el teléfono bloqueado, los datos móviles, las fotos que solo están
+      en iCloud y quedarse sin sitio.
 - [ ] **Aviso de versión nueva.** *En el código:* lo mira una vez al día, pone un
       punto en Ajustes y abre la página de la release. No se puede ver entero
       hasta que haya una release `ios-v…`.
 
 Después, y no en la primera:
 
-- **Subir** fotos del carrete o archivos: con el resultado de la prueba de la
-  sesión, y contando con que O2 bloquea las subidas masivas de apps no oficiales.
+- **Subir solas las fotos nuevas** del carrete, sin elegirlas: por decidir.
 - El mapa de Lugares, editar personas, los archivos en partes, Actividad y
   ListenBrainz.
 

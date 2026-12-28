@@ -189,12 +189,16 @@ What it does:
   file is downloaded to show it.
 - **Save and share.** A file, with the iPhone's share sheet: another app, or
   «Guardar en Archivos» (Save to Files). Or its public link.
+- **Upload** the photos, videos and files you choose. Photos go up as the
+  originals and show in Cámara. What is already in O2 isn't sent again, and uploads
+  wait for Wi‑Fi unless you allow mobile data. If you leave the app they go on for
+  as long as iOS lets them, and the rest when you open it again.
 - **Tidy up.** Create folders; rename, move and copy; and the trash, to restore,
   delete for good or empty.
 
-What it doesn't do yet: upload, download whole folders, open or change files in
-parts, show Lugares on a map, edit people, the Actividad panel, ListenBrainz or
-Movistar Cloud.
+What it doesn't do yet: upload new photos by itself, upload or download whole
+folders, open or change files in parts, show Lugares on a map, edit people, the
+Actividad panel, ListenBrainz or Movistar Cloud.
 
 You sign in on O2's own page, with your phone number and the SMS code. The
 session stays on the iPhone, its secrets in the keychain. Besides O2, the app

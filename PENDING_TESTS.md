@@ -2483,6 +2483,35 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
 - [ ] «Compartir enlace…» › Compartir…: el enlace se abre en otro dispositivo sin sesión.
       Quitarlo luego en Enlaces compartidos: deja de abrirse.
 
+**Subir** (pocas cosas, y a una carpeta de prueba los archivos)
+
+- [ ] Fotos › «+»: iOS pide permiso para leer Fotos. Elegir tres fotos y un vídeo corto:
+      sale el indicador, un aviso al acabar, y están en Cámara, aquí y en la web de O2, con
+      la fecha en que se hicieron. Elegir las mismas otra vez: no se repiten.
+- [ ] Una Live Photo: en O2 están la foto y su vídeo.
+- [ ] Una foto o un vídeo que solo esté en iCloud (con «Optimizar espacio»): dice que lo
+      trae de Fotos y lo sube.
+- [ ] Una carpeta de prueba › «+» › Subir archivos: uno del iPhone y otro de iCloud Drive.
+      Están en la carpeta y se abren. Subir uno con el mismo nombre y otro contenido: se
+      puede sobrescribir u omitir.
+- [ ] **Con la app fuera** (iOS 26 o posterior): subir un vídeo de varios cientos de MB,
+      salir de la app y bloquear. En la pantalla de bloqueo sale el progreso, avanza y
+      acaba. Anotar si no sale, y cuánto sube. Repetirlo parándolo desde ahí: al abrir la
+      app, continúa.
+- [ ] Con Wi‑Fi, dejar el teléfono bloqueado media hora con varias subiendo: anotar por
+      cuál va al volver, y que ninguna haya fallado.
+- [ ] **Con datos móviles** (Wi‑Fi apagada): al elegir, pregunta. «Esperar a la Wi‑Fi»: no
+      sube nada hasta encenderla, y entonces empieza sola. «Subir ahora»: sube, y la vez
+      siguiente vuelve a preguntar.
+- [ ] Apagar la Wi‑Fi a mitad de un vídeo: se para, y no sigue con datos móviles.
+- [ ] Permiso solo para algunas fotos: elegir una permitida y otra que no. Sube la primera
+      y dice cuántas no ha podido leer; «Ajustes» lleva a cambiarlo.
+- [ ] Pausar, cerrar la app del todo, abrirla y seguir. Quitar una a medias.
+- [ ] Un vídeo de más de 4 GB (con sitio de sobra): sube en partes. Cerrar la app a la
+      mitad y abrirla: no vuelve a mandar las partes que ya estaban, aunque la barra
+      empiece de cero.
+- [ ] Con poco sitio libre, elegir un archivo que no quepa: lo dice y no deja nada.
+
 **Modo avión y mala red**
 
 - [ ] Con la app abierta, activar el modo avión: sale «Sin conexión: ves lo último
