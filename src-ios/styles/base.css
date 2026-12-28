@@ -9,8 +9,11 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --bar: 44px;
   --tabbar: 50px;
-  /* El reproductor pequeño, cuando está. */
-  --dock: 0px;
+  /* Lo que va fijo sobre las pestañas, cuando está: el reproductor pequeño y
+     el aviso de la conexión. */
+  --player: 0px;
+  --notice: 0px;
+  --dock: calc(var(--player) + var(--notice));
   --side: 16px;
   --hairline: 0.5px solid var(--ui-border-subtle);
   /* Sobre el fondo de una pantalla: las tarjetas y grupos de filas (--card),
@@ -50,8 +53,12 @@
   --knob: var(--ui-neutral-600);
 }
 
-:root:has(.shell.has-dock) {
-  --dock: 64px;
+:root:has(.shell.has-player) {
+  --player: 64px;
+}
+
+:root:has(.shell.has-notice) {
+  --notice: 50px;
 }
 
 html,
@@ -93,6 +100,11 @@ textarea {
 :focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus-color);
   outline-offset: -2px;
+}
+
+/* Sin teclado, el foco que mueve la app no se pinta (dom.ts, `data-input`). */
+:root:not([data-input="keys"]) :focus-visible:not(input, textarea) {
+  outline: none;
 }
 
 h1,
@@ -249,6 +261,33 @@ button:disabled {
 .welcome-mark .icon {
   width: 52px;
   height: 52px;
+}
+
+.welcome-points {
+  display: grid;
+  gap: 16px;
+  max-width: 340px;
+  margin: 14px 0 4px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.welcome-points li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+}
+
+.welcome-points .icon {
+  margin-top: 2px;
+  color: var(--ui-accent-text);
+}
+
+.welcome-points p {
+  margin-top: 1px;
+  font-size: 0.85rem;
+  text-wrap: pretty;
 }
 
 .welcome .problem {

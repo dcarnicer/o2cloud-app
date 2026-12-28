@@ -107,6 +107,12 @@ export function cantChange(file: FileEntry): string | null {
   return null;
 }
 
+/** Por qué no se puede traer un archivo al teléfono (abrirlo, compartirlo),
+ * si no se puede: uno en partes hay que juntarlo, y eso lo hace el escritorio. */
+export function cantFetch(file: FileEntry): string | null {
+  return whole(file) ? null : "Está en partes: se abre desde el ordenador.";
+}
+
 /** Los ID de un archivo entero, como los toman `delete_entries` y
  * `move_entries`. */
 export function fileIds(file: FileEntry): { ids: number[]; manifest_id: null } {
@@ -115,6 +121,16 @@ export function fileIds(file: FileEntry): { ids: number[]; manifest_id: null } {
 
 export function joinPath(parent: string, name: string): string {
   return parent === "/" ? `/${name}` : `${parent.replace(/\/+$/, "")}/${name}`;
+}
+
+/** La carpeta que contiene a la de `path`: la de «/Viajes/Roma» es «/Viajes». */
+export function parentPath(path: string): string {
+  return `/${path.split("/").filter(Boolean).slice(0, -1).join("/")}`;
+}
+
+/** Si `path` es la carpeta `folder` o está dentro de ella. */
+export function isInside(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder.replace(/\/+$/, "")}/`);
 }
 
 /** La última parte de una ruta: `/a/b` → `b`; la raíz, el nombre de la cuenta. */

@@ -5,7 +5,7 @@
 import { formatClipTime } from "../src/clip-time.ts";
 import { plural } from "../src/counts.ts";
 import { listDir } from "./backend.ts";
-import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say, type IconName } from "./dom.ts";
+import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say } from "./dom.ts";
 import { tintOf, trackTitle, type FileEntry, type Track, type VirtualEntry } from "./files.ts";
 import {
   allTracks,
@@ -21,8 +21,9 @@ import {
   togglePlay,
   toggleShuffle,
 } from "./player.ts";
-import { actionSheet, openSheet, toast } from "./sheets.ts";
-import { message, moreButton, openScreen, segmented, setDock, type Screen, type TabKey } from "./shell.ts";
+import { paged, source, type Source } from "./load.ts";
+import { actionSheet, openSheet, sayError, toast } from "./sheets.ts";
+import { message, moreButton, openScreen, refresh, segmented, setDock, type Screen, type TabKey } from "./shell.ts";
 
 type Part = "songs" | "albums" | "artists" | "genres";
 
@@ -87,11 +88,20 @@ function playButtons(tracks: () => Track[]): HTMLElement {
   );
 }
 
-function trackList(tracks: Track[], numbered = false): HTMLElement {
-  const rows = el("div", "rows");
-  tracks.forEach((_, at) => rows.append(trackRow(tracks, at, numbered)));
-  return rows;
+/** Pinta `head` y, debajo, una lista por tandas, y vuelve a `at`: por
+ * defecto, a donde se estaba. */
+function fill(screen: Screen, head: HTMLElement[], list: Omit<Parameters<typeof paged>[0], "screen">, at = screen.body.scrollTop) {
+  const pages = paged({ screen, ...list });
+  screen.content.replaceChildren(...head, ...pages.nodes);
+  pages.reach(at);
+  screen.body.scrollTop = at;
 }
+
+const trackList = (tracks: Track[], numbered = false) => ({
+  list: el("div", "rows"),
+  count: tracks.length,
+  make: (at: number) => trackRow(tracks, at, numbered),
+});
 
 function totalLength(tracks: Track[]): string {
   const seconds = tracks.reduce((sum, track) => sum + (track.duration ?? 0), 0);
@@ -114,34 +124,21 @@ export function startMusic(tab: TabKey) {
   let shown: Part = partChoice.get();
   let tracks: Track[] = [];
   let groups: VirtualEntry[] = [];
-  let loaded = false;
-  let seq = 0;
   const scrolls: Record<Part, number> = { songs: 0, albums: 0, artists: 0, genres: 0 };
 
-  async function load(fresh: boolean): Promise<void> {
-    const mine = ++seq;
-    screen.busy(true);
-    if (!loaded) screen.content.replaceChildren(message("loader-circle", "Cargando tu música…", ""));
-    try {
-      const listing = await listDir({ id: null, path: "/", virtual: "media:music" }, fresh);
-      if (mine !== seq) return;
-      loaded = true;
+  const view: Source = source(screen, {
+    wait: "Cargando tu música…",
+    problem: "No se pudo abrir Música",
+    read: (fresh) => listDir({ id: null, path: "/", virtual: "media:music" }, fresh),
+    draw(listing) {
       tracks = [...(listing.tracks ?? [])].sort((a, b) => byName.compare(trackTitle(a), trackTitle(b)));
       groups = listing.virtual_folders;
       draw();
       say(`Música: ${plural(tracks.length, "canción", "canciones")}`);
-      if (listing.stale && !fresh) return load(true);
-    } catch (error) {
-      if (mine !== seq || loaded) return;
-      screen.content.replaceChildren(
-        message("circle-alert", "No se pudo abrir Música", String(error), button("primary", "Reintentar", () => void load(true))),
-      );
-    } finally {
-      if (mine === seq) screen.busy(false);
-    }
-  }
+    },
+  });
 
-  function draw() {
+  function draw(top?: number) {
     const { content } = screen;
     if (!tracks.length) {
       content.replaceChildren(message("music", "Sin música todavía", "Aquí salen las canciones que tengas en O2 Cloud, por sus etiquetas."));
@@ -150,53 +147,55 @@ export function startMusic(tab: TabKey) {
     const kind = { albums: "music-album", artists: "music-artist", genres: "music-genre" } as const;
     const part = shown;
     if (part === "songs") {
-      content.replaceChildren(playButtons(() => tracks), trackList(tracks), el("p", "count", plural(tracks.length, "canción", "canciones")));
-      return;
+      const end = el("p", "count", plural(tracks.length, "canción", "canciones"));
+      return fill(screen, [playButtons(() => tracks)], { ...trackList(tracks), end }, top);
     }
     const entries = groups.filter((group) => group.kind === kind[part]);
     if (part === "albums") {
-      const cards = el("div", "cards cards--albums");
-      for (const entry of entries) {
-        cards.append(
-          button(
-            "card",
-            entry.name,
-            () => openGroup(tab, entry),
-            cover(entry.name, entry.key, entry.thumbnail),
-            el("strong", "card-name", entry.name),
-            el("span", "card-detail", entry.artist ?? plural(entry.files, "canción", "canciones")),
-          ),
-        );
-      }
-      content.replaceChildren(cards, el("p", "count", plural(entries.length, "álbum", "álbumes")));
-      return;
+      return fill(screen, [], {
+        list: el("div", "cards cards--albums"),
+        count: entries.length,
+        size: 60,
+        make: (at) => albumCard(entries[at]),
+        end: el("p", "count", plural(entries.length, "álbum", "álbumes")),
+      }, top);
     }
-    const rows = el("div", "rows");
-    for (const entry of entries) {
-      const songs = plural(entry.files, "canción", "canciones");
-      const detail =
-        part === "artists"
-          ? [songs, entry.albums ? plural(entry.albums, "álbum", "álbumes") : ""].filter(Boolean).join(" · ")
-          : [songs, entry.artists ? plural(entry.artists, "artista", "artistas") : ""].filter(Boolean).join(" · ");
-      const leadIcon: IconName = part === "artists" ? "user-round" : "music";
-      rows.append(
-        el(
-          "div",
-          "row",
-          button(
-            "row-main",
-            entry.name,
-            () => openGroup(tab, entry),
-            el("span", part === "artists" ? "row-icon is-round" : "row-icon", icon(leadIcon, "lg")),
-            el("span", "row-text", el("span", "row-name", entry.name), el("span", "row-detail", detail)),
-            icon("chevron-right"),
-          ),
-        ),
-      );
-    }
-    content.replaceChildren(
-      rows,
-      el("p", "count", part === "artists" ? plural(entries.length, "artista", "artistas") : plural(entries.length, "género", "géneros")),
+    const total = part === "artists" ? plural(entries.length, "artista", "artistas") : plural(entries.length, "género", "géneros");
+    fill(screen, [], {
+      list: el("div", "rows"),
+      count: entries.length,
+      make: (at) => groupRow(entries[at], part === "artists"),
+      end: el("p", "count", total),
+    }, top);
+  }
+
+  function albumCard(entry: VirtualEntry): HTMLElement {
+    return button(
+      "card",
+      entry.name,
+      () => openGroup(tab, entry),
+      cover(entry.name, entry.key, entry.thumbnail),
+      el("strong", "card-name", entry.name),
+      el("span", "card-detail", entry.artist ?? plural(entry.files, "canción", "canciones")),
+    );
+  }
+
+  function groupRow(entry: VirtualEntry, artist: boolean): HTMLElement {
+    const songs = plural(entry.files, "canción", "canciones");
+    const more = artist
+      ? entry.albums && plural(entry.albums, "álbum", "álbumes")
+      : entry.artists && plural(entry.artists, "artista", "artistas");
+    return el(
+      "div",
+      "row",
+      button(
+        "row-main",
+        entry.name,
+        () => openGroup(tab, entry),
+        el("span", artist ? "row-icon is-round" : "row-icon", icon(artist ? "user-round" : "music", "lg")),
+        el("span", "row-text", el("span", "row-name", entry.name), el("span", "row-detail", [songs, more].filter(Boolean).join(" · "))),
+        icon("chevron-right"),
+      ),
     );
   }
 
@@ -205,33 +204,29 @@ export function startMusic(tab: TabKey) {
       scrolls[shown] = screen.body.scrollTop;
       shown = part;
       partChoice.set(part);
-      if (loaded) draw();
-      screen.body.scrollTop = scrolls[part];
+      if (!view.loaded()) return;
+      // Al principio, para no pintar de más; y luego, a donde se estaba.
+      screen.body.scrollTop = 0;
+      draw(scrolls[part]);
     }),
   );
   screen.setActions(
     moreButton("Opciones de Música", () =>
-      actionSheet({ title: "Música", actions: [{ label: "Recargar", icon: "rotate-cw", run: () => void load(true) }] }),
+      actionSheet({ title: "Música", actions: [{ label: "Recargar", icon: "rotate-cw", run: () => refresh(screen) }] }),
     ),
   );
-  screen.onRefresh = () => load(true);
-  void load(false);
+  screen.onRefresh = () => view.load(true);
+  screen.whenSeen(() => void view.load(false));
 }
 
 /** Un álbum, un artista o un género: sus canciones. */
-function openGroup(tab: TabKey, entry: VirtualEntry): Screen {
-  const screen = openScreen(tab, { title: entry.name });
+export function openGroup(tab: TabKey, entry: VirtualEntry): Screen {
+  const screen = openScreen(tab, { title: entry.name, route: { screen: "group", entry } });
   const album = entry.kind === "music-album";
-  let seq = 0;
-  let loaded = false;
-  async function load(fresh: boolean): Promise<void> {
-    const mine = ++seq;
-    screen.busy(true);
-    if (!loaded) screen.content.replaceChildren(message("loader-circle", "Cargando…", ""));
-    try {
-      const listing = await listDir({ id: null, path: "/", virtual: entry.key }, fresh);
-      if (mine !== seq) return;
-      loaded = true;
+  const view = source(screen, {
+    problem: "No se pudo abrir",
+    read: (fresh) => listDir({ id: null, path: "/", virtual: entry.key }, fresh),
+    draw(listing) {
       const tracks = listing.tracks ?? [];
       if (!tracks.length) {
         screen.content.replaceChildren(message("music", "Sin canciones", "Aquí ya no queda ninguna."));
@@ -248,22 +243,11 @@ function openGroup(tab: TabKey, entry: VirtualEntry): Screen {
             el("p", "album-meta", meta),
           )
         : el("div", "group-head", el("h2", "album-name", entry.name), el("p", "album-meta", meta));
-      screen.content.replaceChildren(head, playButtons(() => tracks), trackList(tracks, album));
-      if (listing.stale && !fresh) return load(true);
-    } catch (error) {
-      if (mine !== seq || loaded) return;
-      screen.content.replaceChildren(
-        message("circle-alert", "No se pudo abrir", String(error), button("primary", "Reintentar", () => void load(true))),
-      );
-    } finally {
-      if (mine === seq) screen.busy(false);
-    }
-  }
-  screen.onRefresh = () => load(true);
-  screen.onLeave.push(() => {
-    seq++;
+      fill(screen, [head, playButtons(() => tracks)], trackList(tracks, album));
+    },
   });
-  void load(false);
+  screen.onRefresh = () => view.load(true);
+  screen.whenSeen(() => void view.load(false));
   return screen;
 }
 
@@ -279,7 +263,7 @@ export async function playFile(file: FileEntry, siblings: FileEntry[]) {
     }
     playTracks(tracks, at, { shuffle: false });
   } catch (error) {
-    toast(String(error), { error: true });
+    sayError(error, "No se ha podido reproducir");
   }
 }
 

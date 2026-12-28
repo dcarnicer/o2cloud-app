@@ -3,8 +3,9 @@
 // (src/player.ts: aleatorio, repetir, qué hacer si una no suena).
 
 import { afterFailure, nextRepeat, parsePrefs, shuffled, stepBack, stepForward, type Repeat } from "../src/player.ts";
-import { call } from "./backend.ts";
+import { call, currentConnection, onConnection } from "./backend.ts";
 import { trackTitle, type Track } from "./files.ts";
+import { note } from "./log.ts";
 import { toast } from "./sheets.ts";
 
 const PREFS = "cumulo.ios.player";
@@ -23,6 +24,8 @@ let prefs = parsePrefs(readPrefs());
 let failed = 0;
 /** Las que ya se han vuelto a pedir con un enlace nuevo. */
 const retried = new Set<number>();
+/** Se paró por falta de conexión, y por dónde iba: sigue sola al volver. */
+let held: { track: Track; time: number } | null = null;
 const listeners = new Set<(change: Change) => void>();
 
 function readPrefs(): string | null {
@@ -67,6 +70,7 @@ export const player = {
 function load(play: boolean) {
   const track = queue[index];
   if (!track) return;
+  held = null;
   audio.src = track.url;
   audio.load();
   if (play) void audio.play().catch(() => {});
@@ -108,6 +112,7 @@ export function playTracks(tracks: Track[], start: number, options: { shuffle?: 
 
 export function togglePlay() {
   if (!queue[index]) return;
+  if (held) return carryOn();
   if (audio.paused) void audio.play().catch(() => {});
   else audio.pause();
 }
@@ -173,7 +178,11 @@ export function closePlayer() {
   source = [];
   queue = [];
   index = -1;
-  if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  held = null;
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = "none";
+  }
   emit("track");
 }
 
@@ -194,6 +203,19 @@ export function forgetTracks() {
 
 // ---------- Lo que pasa mientras suena ----------
 
+/** Lo que la pantalla de bloqueo necesita para su barra y su botón. */
+function tellSystem() {
+  if (!("mediaSession" in navigator) || !queue[index]) return;
+  navigator.mediaSession.playbackState = audio.paused ? "paused" : "playing";
+  const duration = player.duration();
+  if (!(duration > 0)) return;
+  try {
+    navigator.mediaSession.setPositionState({ duration, position: Math.min(audio.currentTime, duration), playbackRate: audio.playbackRate || 1 });
+  } catch {
+    // Una posición que el sistema no toma: su barra se queda como estaba.
+  }
+}
+
 audio.addEventListener("playing", () => {
   failed = 0;
   emit("state");
@@ -201,27 +223,65 @@ audio.addEventListener("playing", () => {
 for (const name of ["play", "pause", "waiting", "canplay", "durationchange"] as const) {
   audio.addEventListener(name, () => emit("state"));
 }
+for (const name of ["playing", "pause", "seeked", "durationchange"] as const) audio.addEventListener(name, tellSystem);
 audio.addEventListener("timeupdate", () => emit("time"));
 audio.addEventListener("ended", () => nextTrack(true));
 audio.addEventListener("error", () => {
   const track = queue[index];
   if (!track || !audio.getAttribute("src")) return;
+  const time = audio.currentTime;
+  note("audio", `error ${audio.error?.code ?? "?"} de la canción`);
   // Un enlace caducado: una vez, con uno nuevo.
   if (!retried.has(track.id)) {
     retried.add(track.id);
     void allTracks(true).then(
       (tracks) => {
+        if (queue[index] !== track) return;
         const again = tracks.find((one) => one.id === track.id);
-        if (again && queue[index] === track) {
-          track.url = again.url;
-          load(true);
-        } else if (queue[index] === track) skipFailed();
+        if (!again) return skipFailed();
+        track.url = again.url;
+        load(true);
+        if (time > 1) seek(time);
       },
-      () => queue[index] === track && skipFailed(),
+      () => {
+        if (queue[index] !== track) return;
+        // Sin conexión fallarían todas: se espera a que vuelva.
+        if (currentConnection() !== "ok") hold(track, time);
+        else skipFailed();
+      },
     );
     return;
   }
-  skipFailed();
+  if (currentConnection() !== "ok") hold(track, time);
+  else skipFailed();
+});
+
+function hold(track: Track, time: number) {
+  held = { track, time };
+  audio.pause();
+  toast("La música seguirá cuando vuelva la conexión.");
+  emit("state");
+}
+
+/** Sigue donde se paró, con un enlace nuevo. */
+function carryOn() {
+  const at = held;
+  if (!at) return;
+  held = null;
+  retried.delete(at.track.id);
+  void allTracks(true).then(
+    (tracks) => {
+      if (queue[index] !== at.track) return;
+      at.track.url = tracks.find((one) => one.id === at.track.id)?.url ?? at.track.url;
+      load(true);
+      if (at.time > 1) seek(at.time);
+    },
+    () => queue[index] === at.track && hold(at.track, at.time),
+  );
+}
+
+onConnection((now) => {
+  if (now === "ok") carryOn();
 });
 
 function skipFailed() {
@@ -240,8 +300,10 @@ if ("mediaSession" in navigator) {
       // Una acción que este sistema no tiene.
     }
   };
-  handle("play", () => togglePlay());
-  handle("pause", () => togglePlay());
+  // Los mandos dicen qué quieren, no «lo contrario de ahora»: con unos
+  // auriculares que se quitan, «pausa» puede llegar dos veces.
+  handle("play", () => audio.paused && togglePlay());
+  handle("pause", () => audio.pause());
   handle("previoustrack", () => previousTrack());
   handle("nexttrack", () => nextTrack());
   handle("seekto", (details) => details.seekTime != null && seek(details.seekTime));

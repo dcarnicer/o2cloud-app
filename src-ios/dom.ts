@@ -46,6 +46,26 @@ export function say(text: string) {
   if (line) line.textContent = text;
 }
 
+// ---------- Con qué se maneja ----------
+
+// El aro del foco es para quien llega con teclado: con el dedo (y con
+// VoiceOver, que lleva el suyo) WebKit lo pintaría en lo que la app enfoca.
+document.addEventListener("keydown", () => (document.documentElement.dataset.input = "keys"), true);
+document.addEventListener("pointerdown", () => delete document.documentElement.dataset.input, true);
+
+let pressed: HTMLElement | null = null;
+document.addEventListener(
+  "click",
+  (event) => {
+    pressed = (event.target as Element | null)?.closest?.("button") ?? null;
+  },
+  true,
+);
+
+/** El último botón pulsado, si sigue ahí: a donde vuelve el foco (y con él,
+ * VoiceOver) al cerrar lo que abrió. WebKit no enfoca un botón al tocarlo. */
+export const lastPressed = () => (pressed?.isConnected ? pressed : null);
+
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Una imagen que se enseña cuando ha cargado: `onLoad` la recibe. Los enlaces
@@ -80,6 +100,7 @@ export function onLongPress(node: HTMLElement, run: () => void) {
       at = { x: event.touches[0].clientX, y: event.touches[0].clientY };
       timer = window.setTimeout(() => {
         fired = true;
+        pressed = node;
         run();
       }, 450);
     },

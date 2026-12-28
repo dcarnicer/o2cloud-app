@@ -4,8 +4,9 @@ import { plural } from "../src/counts.ts";
 import { call } from "./backend.ts";
 import { entryRow, fileDetail, fileMenu, folderLead, folderMenu, openFile, openFolder, picture, type Context } from "./browse.ts";
 import { button, el, icon, say } from "./dom.ts";
-import { lastSegment, type FileEntry, type FolderEntry } from "./files.ts";
-import { message, openScreen, type TabKey } from "./shell.ts";
+import { lastSegment, parentPath, type FileEntry, type FolderEntry } from "./files.ts";
+import { paged } from "./load.ts";
+import { failure, message, openScreen, type TabKey } from "./shell.ts";
 
 interface Found {
   folders: (FolderEntry & { path: string })[];
@@ -111,7 +112,7 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
       draw(found, query);
     } catch (error) {
       if (mine !== seq) return;
-      results.replaceChildren(message("circle-alert", "No se pudo buscar", String(error), button("primary", "Reintentar", () => void run())));
+      results.replaceChildren(failure("No se pudo buscar", error, () => void run()));
     } finally {
       if (mine === seq) screen.busy(false);
     }
@@ -124,34 +125,39 @@ export function openSearch(tab: TabKey, within: { path: string; name: string } |
       say("Sin resultados");
       return;
     }
-    const rows = el("div", "rows");
-    for (const folder of found.folders) {
+    const { folders, files } = found;
+    const folderRow = (folder: Found["folders"][number]) => {
       const open = () => void openFolder(tab, { title: folder.name, id: folder.id, path: folder.path, virtual: null });
-      rows.append(
-        entryRow({
-          lead: folderLead(),
-          name: folder.name,
-          detail: `En ${lastSegment(folder.path.split("/").slice(0, -1).join("/"))}`,
-          open,
-          menu: () => folderMenu(folder, context, open),
-        }),
-      );
-    }
-    // Hasta 300 a la vez: lo que sale después se encuentra afinando.
-    const shown = found.files.slice(0, 300);
-    shown.forEach((file, index) => {
+      return entryRow({
+        lead: folderLead(),
+        name: folder.name,
+        detail: `En ${lastSegment(parentPath(folder.path))}`,
+        open,
+        menu: () => folderMenu(folder, context, open),
+      });
+    };
+    const fileRow = (index: number) => {
+      const file = files[index];
       const row = entryRow({
         lead: picture("row-icon", file),
         name: file.name,
         detail: fileDetail(file, true),
-        open: () => openFile(shown, index, context, row.querySelector("button")),
+        open: () => openFile(files, index, context, row.querySelector("button")),
         menu: () => fileMenu(file, context),
       });
-      rows.append(row);
-    });
+      return row;
+    };
     const count = el("p", "count", plural(total, "resultado", "resultados"));
-    if (found.truncated || shown.length < found.files.length) count.textContent += ". Hay más: afina la búsqueda.";
-    results.replaceChildren(rows, count);
+    if (found.truncated) count.textContent += ". Hay más: afina la búsqueda.";
+    const pages = paged({
+      screen,
+      list: el("div", "rows"),
+      count: total,
+      make: (index) => (index < folders.length ? folderRow(folders[index]) : fileRow(index - folders.length)),
+      end: count,
+    });
+    results.replaceChildren(...pages.nodes);
+    pages.reach();
     say(count.textContent ?? "");
   }
 

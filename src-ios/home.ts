@@ -7,10 +7,11 @@ import { call, type Quota } from "./backend.ts";
 import { openDocuments, openFile, openFolder, openRecents, picture, type Context } from "./browse.ts";
 import { button, el, icon, iconButton, say, type IconName } from "./dom.ts";
 import { formatAgo, formatSize, lastSegment, type FileEntry } from "./files.ts";
-import { openSettings, openShares, openTrash } from "./more.ts";
+import { openShares, openTrash } from "./more.ts";
 import { openSearch } from "./search.ts";
-import { toast } from "./sheets.ts";
-import { openScreen, showTab, type TabKey } from "./shell.ts";
+import { hasUpdate, onUpdate, openSettings } from "./settings.ts";
+import { sayQuietly } from "./sheets.ts";
+import { failure, openScreen, showTab, type TabKey } from "./shell.ts";
 
 interface Overview {
   recent: FileEntry[];
@@ -46,9 +47,45 @@ function percent(part: number, whole: number): string {
   return `${value > 0 && value < 1 ? "<1" : Math.round(value)} %`;
 }
 
+/** Lo último que se enseñó, para abrir la app con algo a la vista (también
+ * sin conexión) mientras llega lo de ahora. */
+interface Seen {
+  overview: Overview | null;
+  space: Quota | null;
+  limit: FolderLimit | null;
+  usage: Usage | null;
+}
+
+const SEEN = "cumulo.ios.home";
+
+function readSeen(): Seen {
+  try {
+    const seen = JSON.parse(localStorage.getItem(SEEN) ?? "null") as Seen | null;
+    if (seen) return seen;
+  } catch {
+    // Nada que enseñar aún.
+  }
+  return { overview: null, space: null, limit: null, usage: null };
+}
+
+export function forgetHome() {
+  try {
+    localStorage.removeItem(SEEN);
+  } catch {
+    // Nada guardado.
+  }
+}
+
 export function startHome(tab: TabKey, logOut: () => void) {
   const screen = openScreen(tab, { title: "Inicio", large: true });
-  screen.setActions(iconButton("settings", "Ajustes", () => openSettings(logOut)));
+  const settings = iconButton("settings", "Ajustes", () => openSettings(logOut));
+  screen.setActions(settings);
+  const drawUpdate = () => {
+    settings.classList.toggle("has-dot", hasUpdate());
+    settings.setAttribute("aria-label", hasUpdate() ? "Ajustes: hay una versión nueva" : "Ajustes");
+  };
+  onUpdate(drawUpdate);
+  drawUpdate();
   const context: Context = { tab, reload: () => void load(true) };
 
   const search = button(
@@ -167,31 +204,50 @@ export function startHome(tab: TabKey, logOut: () => void) {
     folders.replaceChildren(heading("Carpetas por tamaño"), rows);
   }
 
+  const seen = readSeen();
+  const problem = el("div", "");
+  recent.before(problem);
   let seq = 0;
   async function load(fresh: boolean): Promise<void> {
     const mine = ++seq;
     screen.busy(true);
-    // Cada parte llega cuando llega: lo que falle se queda sin pintar.
-    const quota = call<Quota>("get_quota").catch(() => null);
+    // Cada parte llega cuando llega: lo que falle se queda como estaba.
+    const quiet = { background: true };
+    const quota = call<Quota>("get_quota", undefined, quiet).catch(() => null);
     try {
       const overview = await call<Overview>("home_overview", { fresh });
       if (mine !== seq) return;
+      screen.retry = null;
+      problem.replaceChildren();
+      seen.overview = overview;
       drawRecent(overview.recent);
       drawKinds(overview.kinds);
       say("Inicio");
     } catch (error) {
-      if (mine === seq) toast(String(error), { error: true });
+      if (mine !== seq) return;
+      screen.retry = () => void load(true);
+      if (seen.overview) sayQuietly(error);
+      else problem.replaceChildren(failure("No se pudo leer tu cuenta", error, screen.retry));
     }
     // Después del resumen: usan lo que el CLI acaba de leer.
     const [space, limit, usage] = await Promise.all([
       quota,
-      call<FolderLimit | null>("home_folders").catch(() => null),
-      call<Usage>("home_du").catch(() => null),
+      call<FolderLimit | null>("home_folders", undefined, quiet).catch(() => null),
+      call<Usage>("home_du", undefined, quiet).catch(() => null),
     ]);
     if (mine !== seq) return;
-    drawSpace(space, limit);
-    drawFolders(usage);
+    seen.space = space ?? seen.space;
+    seen.limit = limit ?? seen.limit;
+    seen.usage = usage ?? seen.usage;
+    drawSpace(seen.space, seen.limit);
+    drawFolders(seen.usage);
+    screen.settle();
     screen.busy(false);
+    try {
+      localStorage.setItem(SEEN, JSON.stringify(seen));
+    } catch {
+      // Sin sitio: la próxima vez se espera a que llegue.
+    }
   }
 
   screen.onRefresh = () => load(true);
@@ -203,6 +259,14 @@ export function startHome(tab: TabKey, logOut: () => void) {
       void load(false);
     }
   };
-  loadedAt = Date.now();
-  void load(false);
+  if (seen.overview) {
+    drawRecent(seen.overview.recent);
+    drawKinds(seen.overview.kinds);
+  }
+  drawSpace(seen.space, seen.limit);
+  drawFolders(seen.usage);
+  screen.whenSeen(() => {
+    loadedAt = Date.now();
+    void load(false);
+  });
 }

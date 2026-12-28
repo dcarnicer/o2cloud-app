@@ -2,9 +2,12 @@
 // pantallas (se entra hacia la derecha y se vuelve con el botón de arriba o
 // arrastrando desde el borde izquierdo, como en cualquier app del iPhone).
 
-import { button, el, icon, iconButton, reducedMotion, type IconName } from "./dom.ts";
+import { allowLogin } from "./backend.ts";
+import { button, el, icon, iconButton, lastPressed, reducedMotion, type IconName } from "./dom.ts";
+import { explain, needsLogin } from "./errors.ts";
+import { keepable, type Route, type TabKey, type Visited, type Where } from "./where.ts";
 
-export type TabKey = "home" | "files" | "photos" | "music";
+export type { TabKey };
 
 export interface Screen {
   tab: TabKey;
@@ -23,6 +26,18 @@ export interface Screen {
   busy(on: boolean): void;
   /** Tirar hacia abajo desde arriba del todo. */
   onRefresh: (() => Promise<unknown>) | null;
+  /** No se ha podido cargar: cómo volver a intentarlo. Se hace solo al volver
+   * a la pantalla y al recuperar la conexión. */
+  retry: (() => void) | null;
+  /** Lo primero que carga: ya, o cuando se vea (las de debajo, al reabrir la app). */
+  whenSeen(load: () => void): void;
+  /** Hasta dónde tiene que llegar lo pintado: lo que se ve, o lo que se veía
+   * al cerrarse la app. */
+  reach(): number;
+  /** Ya está pintado: se vuelve a donde se estaba. */
+  settle(): void;
+  /** Cómo volver a abrirla (where.ts). */
+  route: Route | null;
   /** Vuelve a estar a la vista: al volver de otra pantalla o de otra pestaña. */
   onShow: (() => void) | null;
   /** Se va de la pila: lo que haya que soltar. */
@@ -40,10 +55,28 @@ interface Tab {
   stack: Screen[];
 }
 
+/** Lo que el armazón lleva de una pantalla y no es cosa de las vistas. */
+interface Inner {
+  /** Su carga, a la espera de que se vea. */
+  waiting: (() => void) | null;
+  /** Dónde estaba el desplazamiento al cerrarse la app. */
+  goal: number | null;
+  heading: HTMLElement;
+  /** Lo que se pulsó para abrirla. */
+  opener: HTMLElement | null;
+}
+
+const inner = new WeakMap<Screen, Inner>();
+
 const tabs = new Map<TabKey, Tab>();
 let current: TabKey | null = null;
 let shell: HTMLElement | null = null;
-let dock: HTMLElement | null = null;
+let playerSlot: HTMLElement | null = null;
+let noticeSlot: HTMLElement | null = null;
+/** Las pantallas de antes de cerrarse la app, de las pestañas aún sin abrir. */
+let earlier: Where["stacks"] = {};
+let reopen: (tab: TabKey, route: Route) => void = () => {};
+let restoring = false;
 
 export const currentTab = () => current;
 
@@ -52,11 +85,43 @@ export function topScreen(tab: TabKey | null = current): Screen | null {
   return (tab && tabs.get(tab)?.stack.at(-1)) || null;
 }
 
-/** Monta el armazón en `app`. `dockContent`: lo que va fijo sobre la barra
- * de pestañas (el reproductor). */
-export function buildShell(app: HTMLElement, list: { key: TabKey; label: string; icon: IconName; start: () => void }[]) {
+/** La pantalla de arriba, a la vista: carga lo que esperaba a verse, vuelve a
+ * intentar lo que falló, o se pone al día. */
+function seen(screen: Screen | undefined) {
+  if (!screen) return;
+  const { waiting } = inner.get(screen)!;
+  if (waiting) {
+    inner.get(screen)!.waiting = null;
+    waiting();
+  } else if (screen.retry) screen.retry();
+  else screen.onShow?.();
+}
+
+/** Vuelve a leer una pantalla porque se ha pedido: tirando, con «Recargar» o
+ * con «Reintentar». */
+export function refresh(screen: Screen | null = topScreen()) {
+  allowLogin();
+  update(screen);
+}
+
+/** Lo mismo, pero solo: al volver a la app o al recuperar la conexión. */
+export function update(screen: Screen | null = topScreen()) {
+  if (screen?.retry) screen.retry();
+  else void screen?.onRefresh?.();
+}
+
+/** Monta el armazón en `app`. `before`: las pantallas que había al cerrarse
+ * la app, que `open` vuelve a abrir (las de cada pestaña, al enseñarla). */
+export function buildShell(
+  app: HTMLElement,
+  list: { key: TabKey; label: string; icon: IconName; start: () => void }[],
+  before: Where["stacks"],
+  open: (tab: TabKey, route: Route) => void,
+) {
   tabs.clear();
   current = null;
+  earlier = before;
+  reopen = open;
   const panes = el("div", "panes");
   const bar = el("nav", "tabbar");
   bar.setAttribute("role", "tablist");
@@ -75,17 +140,56 @@ export function buildShell(app: HTMLElement, list: { key: TabKey; label: string;
     panes.append(pane);
     bar.append(tabButton);
   }
-  dock = el("div", "dock");
-  shell = el("div", "shell", panes, dock, bar);
+  playerSlot = el("div", "");
+  noticeSlot = el("div", "");
+  // Lo que pasa con la conexión lo dice también VoiceOver, sin mover el foco.
+  noticeSlot.setAttribute("role", "status");
+  shell = el("div", "shell", panes, el("div", "dock", playerSlot, noticeSlot), bar);
   app.replaceChildren(shell);
 }
 
-/** Lo que va fijo sobre la barra de pestañas; `null` lo quita. El contenido
- * de las pantallas deja su sitio (`--dock`). */
+/** El reproductor, fijo sobre la barra de pestañas; `null` lo quita. El
+ * contenido de las pantallas deja su sitio (`--dock`). */
 export function setDock(node: HTMLElement | null) {
-  if (!dock || !shell) return;
-  dock.replaceChildren(...(node ? [node] : []));
-  shell.classList.toggle("has-dock", !!node);
+  playerSlot?.replaceChildren(...(node ? [node] : []));
+  shell?.classList.toggle("has-player", !!node);
+}
+
+/** Un aviso que se queda mientras dura lo que dice (sin conexión, la sesión
+ * caducada), con lo que se puede hacer; `null` lo quita. */
+export function setNotice(notice: { text: string; action: string; run: () => void } | null) {
+  noticeSlot?.replaceChildren(
+    ...(notice ? [el("div", "notice", el("span", "notice-text", notice.text), button("notice-action", notice.action, notice.run))] : []),
+  );
+  shell?.classList.toggle("has-notice", !!notice);
+}
+
+/** Dónde se está, para volver ahí si iOS cierra la app. */
+export function whereNow(): Omit<Where, "at"> | null {
+  if (!current) return null;
+  const stacks: Where["stacks"] = { ...earlier };
+  for (const tab of tabs.values()) {
+    if (!tab.stack.length) continue;
+    const stack = tab.stack.map((screen): Visited => ({ route: screen.route, scroll: Math.max(0, inner.get(screen)!.goal ?? screen.body.scrollTop) }));
+    stacks[tab.key] = keepable(stack);
+  }
+  return { tab: current, stacks };
+}
+
+/** Abre una pestaña por primera vez: su primera pantalla y, encima, las que
+ * tenía al cerrarse la app. Solo carga la que se ve. */
+function startTab(tab: Tab) {
+  const stack = earlier[tab.key] ?? [];
+  delete earlier[tab.key];
+  restoring = true;
+  tab.start();
+  for (const { route } of stack.slice(1)) if (route) reopen(tab.key, route);
+  restoring = false;
+  stack.forEach(({ scroll }, at) => {
+    const screen = tab.stack[at];
+    if (screen && scroll > 0) inner.get(screen)!.goal = scroll;
+  });
+  seen(tab.stack.at(-1));
 }
 
 /** Enseña una pestaña. Pulsar la que ya está vuelve a su primera pantalla y,
@@ -95,7 +199,8 @@ export function showTab(key: TabKey) {
   if (!tab) return;
   if (current === key) {
     if (tab.stack.length > 1) {
-      while (tab.stack.length > 1) popScreen(key, false);
+      while (tab.stack.length > 2) popScreen(key, false, false);
+      popScreen(key, false);
     } else {
       tab.stack[0]?.body.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
     }
@@ -106,13 +211,13 @@ export function showTab(key: TabKey) {
     other.button.setAttribute("aria-selected", String(other.key === key));
   }
   current = key;
-  if (!tab.stack.length) tab.start();
-  else tab.stack.at(-1)!.onShow?.();
+  if (!tab.stack.length) startTab(tab);
+  else seen(tab.stack.at(-1));
 }
 
 /** Una pantalla nueva encima de la pila de `tab`. `large`: con el título
  * grande que se recoge al desplazar (las primeras de cada pestaña). */
-export function openScreen(tab: TabKey, options: { title: string; large?: boolean }): Screen {
+export function openScreen(tab: TabKey, options: { title: string; large?: boolean; route?: Route }): Screen {
   const owner = tabs.get(tab)!;
   const below = owner.stack.at(-1);
   const body = el("div", "body");
@@ -154,10 +259,26 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
       if (on) root.setAttribute("aria-busy", "true");
       else root.removeAttribute("aria-busy");
     },
+    whenSeen(load) {
+      if (restoring) own.waiting = load;
+      else load();
+    },
+    reach: () => (own.goal ?? body.scrollTop) + body.clientHeight,
+    settle() {
+      if (own.goal == null) return;
+      body.scrollTop = own.goal;
+      own.goal = null;
+    },
     onRefresh: null,
+    retry: null,
     onShow: null,
     onLeave: [],
+    route: options.route ?? null,
   };
+  const heading = largeTitle ?? title;
+  heading.tabIndex = -1;
+  const own: Inner = { waiting: null, goal: null, heading, opener: below ? lastPressed() : null };
+  inner.set(screen, own);
 
   if (below) {
     const short = below.title.length <= 12 ? below.title : "Atrás";
@@ -166,7 +287,7 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
     lead.append(back);
     below.root.inert = true;
     owner.stack.at(-2)?.root.classList.add("is-buried");
-    root.classList.add("arrives");
+    if (!restoring) root.classList.add("arrives");
     backSwipe(screen);
   }
 
@@ -185,18 +306,21 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
   body.addEventListener(
     "touchend",
     () => {
-      if (body.scrollTop < -64 && screen.onRefresh && !root.hasAttribute("aria-busy")) void screen.onRefresh();
+      if (body.scrollTop < -64 && screen.onRefresh && !root.hasAttribute("aria-busy")) refresh(screen);
     },
     { passive: true },
   );
 
   owner.stack.push(screen);
   owner.pane.append(root);
+  // VoiceOver sigue al foco: a la pantalla nueva, por su título.
+  if (below && !restoring) heading.focus({ preventScroll: true });
   return screen;
 }
 
-/** Quita la pantalla de arriba de `tab` (la primera se queda). */
-export function popScreen(tab: TabKey | null = current, animate = true) {
+/** Quita la pantalla de arriba de `tab` (la primera se queda). `last`: la de
+ * debajo se queda a la vista, y no se va también. */
+export function popScreen(tab: TabKey | null = current, animate = true, last = true) {
   const owner = tab && tabs.get(tab);
   if (!owner || owner.stack.length < 2) return;
   const screen = owner.stack.pop()!;
@@ -214,7 +338,11 @@ export function popScreen(tab: TabKey | null = current, animate = true) {
     screen.root.addEventListener("animationend", gone, { once: true });
     window.setTimeout(gone, 400);
   }
-  below.onShow?.();
+  if (!last) return;
+  // De vuelta a lo que se pulsó para entrar o, si ya no está, al título.
+  const { opener } = inner.get(screen)!;
+  (opener?.isConnected ? opener : inner.get(below)!.heading).focus({ preventScroll: true });
+  seen(below);
 }
 
 /** Quita `screen` si sigue en su pila y encima no hay otra (lo que enseñaba ya no existe). */
@@ -263,6 +391,17 @@ export function message(name: IconName, title: string, text: string, action?: HT
   return node;
 }
 
+/** Lo que se enseña cuando algo no se ha podido cargar: qué ha pasado y cómo
+ * volver a intentarlo. */
+export function failure(title: string, reason: unknown, retry: () => void): HTMLElement {
+  const login = needsLogin(String(reason));
+  const again = button("primary", login ? "Entrar" : "Reintentar", () => {
+    allowLogin();
+    retry();
+  });
+  return message(login ? "key-round" : "circle-alert", title, explain(reason), again);
+}
+
 /** El botón «⋯» de la barra. */
 export function moreButton(label: string, open: () => void): HTMLButtonElement {
   return iconButton("ellipsis", label, open);
@@ -276,7 +415,9 @@ export function clearShell() {
   tabs.clear();
   current = null;
   shell = null;
-  dock = null;
+  playerSlot = null;
+  noticeSlot = null;
+  earlier = {};
 }
 
 /** Un control por partes («Cámara · Momentos · …»): una elegida cada vez. */

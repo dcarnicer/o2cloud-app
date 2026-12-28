@@ -5,7 +5,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isSessionError } from "../src/session.ts";
 import { say } from "./dom.ts";
+import { SESSION_ENDED, closedLogin, isOffline, needsLogin, wasCancelled } from "./errors.ts";
 import type { FileEntry, FolderEntry, Track, VirtualEntry } from "./files.ts";
+import { note } from "./log.ts";
 
 export interface Listing {
   folders: FolderEntry[];
@@ -44,7 +46,7 @@ export interface Place {
 
 export const ROOT: Place = { title: "O2 Cloud", id: null, path: "/", virtual: null };
 
-// ---------- La sesión ----------
+// ---------- La sesión y la conexión ----------
 
 /** El servicio de la sesión: cada cambio en la cuenta lo lleva, y el backend
  * lo rechaza si la sesión es ya de otro. */
@@ -56,41 +58,143 @@ export function noteStatus(status: Status) {
   if (status.service) service = status.service;
 }
 
-let loggingIn: Promise<void> | null = null;
+/** Cómo se está con O2: sin problemas, sin llegar a él, o con la sesión
+ * caducada y a la espera de que se quiera entrar. */
+export type Connection = "ok" | "offline" | "login";
 
-/** Un solo inicio de sesión a la vez, lo pida quien lo pida. */
-export function logIn(): Promise<void> {
-  loggingIn ??= invoke<Status>("login", { service: "o2", method: "web" })
-    .then((status) => {
-      if (status) noteStatus(status);
-    })
-    .finally(() => {
-      loggingIn = null;
-    });
-  return loggingIn;
+let connection: Connection = "ok";
+const watchers = new Set<(now: Connection, before: Connection) => void>();
+
+export const currentConnection = () => connection;
+
+export function onConnection(watcher: (now: Connection, before: Connection) => void) {
+  watchers.add(watcher);
 }
 
-/** `work`, y otra vez con una sesión nueva si la que había ha caducado. */
-export async function withSession<T>(work: () => Promise<T>): Promise<T> {
+function setConnection(now: Connection) {
+  if (now === connection) return;
+  const before = connection;
+  connection = now;
+  for (const watcher of watchers) watcher(now, before);
+}
+
+/** Cerró el inicio de sesión sin entrar: no vuelve a salir solo, hasta que
+ * pida algo que lo necesite. */
+let later = false;
+
+/** Lo que sigue lo ha pedido quien usa la app (Reintentar, tirar para
+ * recargar): el inicio de sesión puede volver a salir. */
+export function allowLogin() {
+  later = false;
+}
+
+const enter = (quiet: boolean) =>
+  invoke<Status>("login", { service: "o2", method: "web", quiet }).then((found) => {
+    if (found) noteStatus(found);
+    later = false;
+    setConnection("ok");
+  });
+
+let renewing: Promise<void> | null = null;
+let entering: Promise<void> | null = null;
+
+/** Renueva la sesión sin enseñar nada: si hace falta el SMS, falla. */
+function renew(): Promise<void> {
+  renewing ??= enter(true).finally(() => {
+    renewing = null;
+  });
+  return renewing;
+}
+
+/** Inicia sesión, enseñando la página de O2 si hace falta. Una vez a la vez,
+ * lo pida quien lo pida, y nunca a la vez que una renovación callada. */
+export function logIn(): Promise<void> {
+  entering ??= (renewing ?? Promise.reject())
+    .catch(() => enter(false))
+    .catch((error) => {
+      if (closedLogin(String(error))) later = true;
+      throw error;
+    })
+    .finally(() => {
+      entering = null;
+    });
+  return entering;
+}
+
+export interface CallOptions {
+  /** Nadie lo está esperando (miniaturas, duraciones): no enseña el inicio de sesión. */
+  background?: boolean;
+}
+
+/** `work`, y otra vez con una sesión nueva si la que había ha caducado. Con
+ * la app en segundo plano, o si no quiso entrar, solo se renueva callada. */
+export async function withSession<T>(work: () => Promise<T>, options: CallOptions = {}): Promise<T> {
   try {
     return await work();
   } catch (error) {
     if (!isSessionError(String(error))) throw error;
   }
-  say("Renovando la sesión");
-  await logIn();
+  const quiet = options.background || later || document.hidden;
+  try {
+    if (!quiet) {
+      say("Renovando la sesión");
+      await logIn();
+    } else if (connection === "login") {
+      // Ya se sabe que pide entrar: no se vuelve a intentar por cada foto.
+      throw SESSION_ENDED;
+    } else {
+      await renew();
+    }
+  } catch (error) {
+    if (needsLogin(String(error))) setConnection("login");
+    throw error;
+  }
   return work();
 }
 
 /** Un comando del backend, con la sesión renovada si hace falta. */
-export function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return withSession(() => invoke<T>(command, args));
+export async function call<T>(command: string, args?: Record<string, unknown>, options: CallOptions = {}): Promise<T> {
+  try {
+    const done = await withSession(() => invoke<T>(command, args), options);
+    // Puede haber salido de lo guardado: se mira si O2 vuelve a contestar.
+    if (connection === "offline") void probe();
+    return done;
+  } catch (error) {
+    const text = String(error);
+    if (!wasCancelled(text)) note(command, text);
+    if (isOffline(text)) setConnection("offline");
+    throw error;
+  }
 }
 
-/** Un comando que cambia la cuenta: lleva el servicio de la sesión. */
+/** Un comando que cambia la cuenta: lleva el servicio de la sesión, y lo ha
+ * pedido quien usa la app. */
 export function change<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  allowLogin();
   return call<T>(command, { ...args, service });
 }
+
+const PROBE_MS = 15_000;
+let probing = false;
+
+/** Mira si se vuelve a llegar a O2: `get_quota` siempre le pregunta. */
+export async function probe(): Promise<void> {
+  if (connection !== "offline" || probing || document.hidden || navigator.onLine === false) return;
+  probing = true;
+  try {
+    await withSession(() => invoke("get_quota"), { background: true });
+    setConnection("ok");
+  } catch (error) {
+    // Otro error es que O2 contesta (la sesión caducada ya se ha dicho).
+    if (!isOffline(String(error)) && currentConnection() === "offline") setConnection("ok");
+  } finally {
+    probing = false;
+  }
+}
+
+window.setInterval(() => void probe(), PROBE_MS);
+window.addEventListener("online", () => void probe());
+window.addEventListener("offline", () => setConnection("offline"));
 
 export function status(): Promise<Status> {
   return invoke<Status>("get_session_status").then((found) => {
@@ -183,7 +287,7 @@ function askThumbnails() {
     if (!ids.length) return;
     for (const id of ids) inFlight.add(id);
     running++;
-    void call<Thumbnail[]>("file_thumbnails", { ids })
+    void call<Thumbnail[]>("file_thumbnails", { ids }, { background: true })
       .then(
         (found) => {
           for (const one of found) known.set(one.id, one);
@@ -254,7 +358,7 @@ export async function loadVideoLengths(changed: () => void) {
     take(await invoke<{ id: number; duration: number | null }[]>("video_durations", { cachedOnly: true }));
     if (Date.now() - lengthsAsked < 2 * 60_000) return;
     lengthsAsked = Date.now();
-    take(await call<{ id: number; duration: number | null }[]>("video_durations", { cachedOnly: false }));
+    take(await call<{ id: number; duration: number | null }[]>("video_durations", { cachedOnly: false }, { background: true }));
   } catch {
     // Sin duraciones: los vídeos se ven igual, con su ▶ sin tiempo.
   }
@@ -262,6 +366,8 @@ export async function loadVideoLengths(changed: () => void) {
 
 /** Al cerrar sesión: nada de la cuenta anterior. */
 export function forgetAccount() {
+  later = false;
+  setConnection("ok");
   forgetThumbnails();
   links = null;
   lengths.clear();

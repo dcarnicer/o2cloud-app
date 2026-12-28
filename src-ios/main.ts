@@ -1,31 +1,70 @@
 // Cúmulo en el móvil: Inicio, Archivos, Fotos y Música en una barra de
 // pestañas, cada una con su pila de pantallas. Usa el mismo backend que el
-// escritorio; lo que aún no hace (subir, descargar al teléfono, mover) no
-// está aquí.
+// escritorio; lo que aún no hace (subir, los archivos en partes) no está aquí.
 
-import { isSessionError } from "../src/session.ts";
-import { ROOT, forgetAccount, logIn, status } from "./backend.ts";
-import { openFolder } from "./browse.ts";
-import { button, el, icon } from "./dom.ts";
-import { startHome } from "./home.ts";
-import { applyTheme } from "./more.ts";
-import { startMusic } from "./music.ts";
-import { startPhotos } from "./photos.ts";
+import { ROOT, allowLogin, currentConnection, forgetAccount, logIn, onConnection, probe, status, type Connection } from "./backend.ts";
+import { openDocuments, openFolder, openRecents } from "./browse.ts";
+import { button, el, icon, type IconName } from "./dom.ts";
+import { explain, isOffline, needsLogin } from "./errors.ts";
+import { forgetHome, startHome } from "./home.ts";
+import { forgetNoted, note } from "./log.ts";
+import { openShares, openTrash } from "./more.ts";
+import { forgetLastFolder } from "./move.ts";
+import { openGroup, startMusic } from "./music.ts";
+import { openLabel, startPhotos } from "./photos.ts";
 import { closePlayer, forgetTracks } from "./player.ts";
-import { buildShell, clearShell, message, showTab, topScreen } from "./shell.ts";
+import { applyTheme, checkForUpdate } from "./settings.ts";
+import { toast } from "./sheets.ts";
+import { buildShell, clearShell, message, setNotice, showTab, topScreen, update, whereNow, type TabKey } from "./shell.ts";
+import { forgetWhere, saveWhere, takeWhere, type Route } from "./where.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-/** Fuera todo lo de la cuenta: al cerrar sesión. */
+// ---------- Si hay una sesión guardada ----------
+
+// La próxima vez se abre lo que se veía, sin esperar a saber si la sesión
+// sigue valiendo: con mala red, eso tarda, y lo guardado ya se puede ver.
+const ENTERED = "cumulo.ios.entered";
+
+function hasEntered(): boolean {
+  try {
+    return localStorage.getItem(ENTERED) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setEntered(entered: boolean) {
+  try {
+    if (entered) localStorage.setItem(ENTERED, "1");
+    else localStorage.removeItem(ENTERED);
+  } catch {
+    // Sin poder recordarlo, se pregunta al abrir.
+  }
+}
+
+// ---------- Fuera y dentro ----------
+
+/** Fuera todo lo que hay en la página. */
 function clear() {
   closePlayer();
-  forgetTracks();
-  forgetAccount();
   clearShell();
   for (const open of document.querySelectorAll<HTMLDialogElement>("dialog[open]")) open.close();
   document.querySelector(".viewer")?.remove();
+  document.querySelector(".toast")?.remove();
   app.inert = false;
   app.replaceChildren();
+}
+
+/** Fuera lo de la cuenta: al cerrar sesión. */
+function forget() {
+  setEntered(false);
+  forgetWhere();
+  forgetHome();
+  forgetTracks();
+  forgetAccount();
+  forgetLastFolder();
+  forgetNoted();
 }
 
 function welcome(problem = "") {
@@ -35,8 +74,16 @@ function welcome(problem = "") {
   const enter = button("primary", "Entrar en O2 Cloud", () => {
     enter.disabled = true;
     enter.textContent = "Abriendo O2 Cloud…";
-    void logIn().then(home, (reason) => welcome(String(reason)));
+    error.textContent = "";
+    allowLogin();
+    void logIn().then(home, (reason) => {
+      // La ha cerrado sin entrar: no ha pasado nada que contar.
+      const text = String(reason);
+      welcome(needsLogin(text) ? "" : explain(text));
+    });
   });
+  const point = (name: IconName, title: string, text: string) =>
+    el("li", "", icon(name, "lg"), el("div", "", el("strong", "", title), el("p", "", text)));
   app.append(
     el(
       "main",
@@ -44,52 +91,128 @@ function welcome(problem = "") {
       el("span", "welcome-mark", icon("cloud", "lg")),
       el("h1", "", "Cúmulo"),
       el("p", "", "Tus archivos, tus fotos y tu música de O2 Cloud, en el iPhone."),
+      el(
+        "ul",
+        "welcome-points",
+        point("key-round", "Entras en la página de O2", "Con tu número y el código que te manda por SMS. Cúmulo solo guarda la sesión, en este iPhone."),
+        point("cloud-check", "Sin nadie en medio", "Lo que ves va de O2 Cloud a tu iPhone, y de ahí no sale."),
+        point("info", "No es una app de O2", "Es un cliente no oficial, sin relación con Telefónica ni O2, y su código está a la vista."),
+      ),
       enter,
       error,
-      el("p", "note", "Cliente no oficial, sin relación con Telefónica ni O2."),
     ),
   );
 }
 
+/** Vuelve a abrir una pantalla de antes de cerrarse la app. */
+function reopen(tab: TabKey, route: Route) {
+  if (route.screen === "folder") openFolder(tab, route.place);
+  else if (route.screen === "recents") openRecents(tab);
+  else if (route.screen === "documents") openDocuments(tab);
+  else if (route.screen === "shares") openShares(tab);
+  else if (route.screen === "label") openLabel(tab, route.entry, route.name);
+  else if (route.screen === "group") openGroup(tab, route.entry);
+  else openTrash(tab);
+}
+
 function home() {
   clear();
-  buildShell(app, [
-    { key: "home", label: "Inicio", icon: "house", start: () => startHome("home", () => welcome()) },
-    { key: "files", label: "Archivos", icon: "folder", start: () => void openFolder("files", ROOT, { large: true, title: "Archivos" }) },
-    { key: "photos", label: "Fotos", icon: "images", start: () => startPhotos("photos") },
-    { key: "music", label: "Música", icon: "music", start: () => startMusic("music") },
-  ]);
-  showTab("home");
+  setEntered(true);
+  const before = takeWhere();
+  const leave = () => {
+    clear();
+    forget();
+    welcome();
+  };
+  buildShell(
+    app,
+    [
+      { key: "home", label: "Inicio", icon: "house", start: () => startHome("home", leave) },
+      { key: "files", label: "Archivos", icon: "folder", start: () => void openFolder("files", ROOT, { large: true, title: "Archivos" }) },
+      { key: "photos", label: "Fotos", icon: "images", start: () => startPhotos("photos") },
+      { key: "music", label: "Música", icon: "music", start: () => startMusic("music") },
+    ],
+    before?.stacks ?? {},
+    reopen,
+  );
+  showTab(before?.tab ?? "home");
+  tell(currentConnection());
+  checkForUpdate();
 }
+
+/** El aviso que se queda sobre las pestañas mientras dura. */
+function tell(connection: Connection) {
+  if (connection === "ok") setNotice(null);
+  else if (connection === "offline") {
+    setNotice({
+      text: "Sin conexión: ves lo último guardado",
+      action: "Reintentar",
+      // Si se llega, lo que se ve se pone al día solo.
+      run: async () => {
+        await probe();
+        if (currentConnection() === "offline") toast("Sigue sin haber conexión con O2 Cloud.", { error: true });
+      },
+    });
+  } else {
+    setNotice({
+      text: "Tu sesión de O2 ha caducado",
+      action: "Entrar",
+      // Si no entra, el aviso sigue ahí.
+      run: () => void logIn().catch(() => {}),
+    });
+  }
+}
+
+onConnection((now) => {
+  if (!topScreen()) return;
+  tell(now);
+  // De vuelta: lo que se ve, al día.
+  if (now === "ok") update();
+});
 
 async function start() {
   applyTheme();
+  if (hasEntered()) return home();
   app.append(message("cloud", "Cúmulo", "Abriendo tu sesión…"));
+  // Con mala red, `status` puede tardar minutos en rendirse.
+  const slow = new Promise<never>((_, reject) => window.setTimeout(() => reject("HTTP request failed: timed out"), 12_000));
   try {
-    const found = await status();
-    if (found.logged_in) return home();
-    // Nunca ha entrado, o cerró la sesión: que entre cuando quiera.
-    if (!found.stored) return welcome();
+    const found = await Promise.race([status(), slow]);
+    // Con una sesión guardada, aunque haya caducado: muchas veces se renueva sola.
+    if (found.logged_in || found.stored) return home();
+    welcome();
   } catch (error) {
-    if (!isSessionError(String(error))) return welcome(String(error));
-  }
-  // La sesión guardada ha caducado: muchas veces se renueva sola.
-  try {
-    await logIn();
-    home();
-  } catch (error) {
-    welcome(String(error));
+    welcome(isOffline(String(error)) ? explain(error) : "");
   }
 }
 
-// De vuelta a la app después de un rato: lo que se ve, al día.
+// ---------- La app se va y vuelve ----------
+
+const keepWhere = () => {
+  const where = whereNow();
+  if (where) saveWhere(where);
+};
+window.addEventListener("pagehide", keepWhere);
+// También si algo cierra la página sin avisar (se queda sin memoria).
+window.setInterval(() => document.hidden || keepWhere(), 5_000);
+
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     hiddenAt = Date.now();
-  } else if (hiddenAt && Date.now() - hiddenAt > 10 * 60_000) {
-    void topScreen()?.onRefresh?.();
+    keepWhere();
+    return;
+  }
+  void probe();
+  // De vuelta después de un rato: lo que se ve, al día.
+  if (hiddenAt && Date.now() - hiddenAt > 10 * 60_000) {
+    allowLogin();
+    update();
+    if (topScreen()) checkForUpdate();
   }
 });
+
+window.addEventListener("error", (event) => note("página", event.message));
+window.addEventListener("unhandledrejection", (event) => note("página", event.reason));
 
 void start();

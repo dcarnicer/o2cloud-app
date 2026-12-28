@@ -1,12 +1,15 @@
 // El visor a pantalla completa: fotos (con zoom), vídeos (en streaming desde
-// O2) y la primera página de los PDF. Se pasa de uno a otro deslizando, y se
-// cierra arrastrando hacia abajo.
+// O2) y la primera página de los PDF (enteros, con lo que tiene iOS para
+// verlos). Se pasa de uno a otro deslizando, y se cierra arrastrando hacia
+// abajo.
 
 import { formatClipTime } from "../src/clip-time.ts";
 import { forgetThumbnail, thumbnailOf, videoLength, videoUrl } from "./backend.ts";
 import { KIND_ICONS, fileInfo, fileMenu, share, trash, type Context } from "./browse.ts";
-import { button, el, icon, iconButton, loadImage, reducedMotion } from "./dom.ts";
+import { button, el, icon, iconButton, loadImage, reducedMotion, say } from "./dom.ts";
+import { explain } from "./errors.ts";
 import { cantChange, formatDay, formatSize, isPdf, kindOf, pictureId, type FileEntry } from "./files.ts";
+import { fetchFile } from "./handoff.ts";
 import { toast } from "./sheets.ts";
 import { message } from "./shell.ts";
 
@@ -32,7 +35,7 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
   const top = el("div", "viewer-bar", closer, el("div", "viewer-text", title, detail), more);
   const tool = (name: Parameters<typeof icon>[0], label: string, run: () => void) =>
     button("viewer-tool", label, run, icon(name, "lg"), el("span", "", label));
-  const shareTool = tool("link", "Compartir", () => {
+  const linkTool = tool("link", "Enlace", () => {
     const blocked = cantChange(files[at]);
     if (blocked) toast(blocked, { error: true });
     else void share(files[at].normal_id ?? 0, false, files[at].name);
@@ -40,11 +43,14 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
   const bottom = el(
     "div",
     "viewer-tools",
-    shareTool,
+    tool("upload", "Compartir", () => void fetchFile(files[at], "share")),
+    linkTool,
     tool("info", "Información", () => fileInfo(files[at])),
     tool("trash-2", "Papelera", () => void trash({ file: files[at] }, options.context, removed)),
   );
-  const viewer = el("div", "viewer", track, top, bottom);
+  // Con VoiceOver no se desliza: dos botones que solo él encuentra.
+  const step = (label: string, by: number) => button("visually-hidden", label, () => go(by, true));
+  const viewer = el("div", "viewer", track, top, step("Anterior", -1), step("Siguiente", 1), bottom);
   viewer.setAttribute("role", "dialog");
   viewer.setAttribute("aria-modal", "true");
   viewer.setAttribute("aria-label", "Vista previa");
@@ -74,14 +80,15 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
     const spinner = el("span", "slide-wait", icon("loader-circle", "lg"));
     node.querySelector(".slide-play")?.replaceWith(spinner);
     let url: string | null = null;
+    let problem = "O2 no ha dado un enlace para este vídeo.";
     try {
       url = await videoUrl(id, fresh);
-    } catch {
-      url = null;
+    } catch (error) {
+      problem = explain(error);
     }
     if (files[at] !== file || !node.isConnected) return;
     if (!url) {
-      node.replaceChildren(message("circle-alert", "No se puede reproducir", "O2 no ha dado un enlace para este vídeo."));
+      node.replaceChildren(message("circle-alert", "No se puede reproducir", problem));
       return;
     }
     const video = el("video", "slide-video");
@@ -131,7 +138,9 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
           const play = button("slide-play", `Reproducir ${file.name}`, () => void playVideo(node, file), icon("play", "lg"));
           return [play, length ? el("span", "slide-length", formatClipTime(length)) : null];
         }
-        if (isPdf(file.name)) return [el("p", "slide-note", "Primera página. El PDF entero, por ahora, desde el ordenador.")];
+        if (isPdf(file.name)) {
+          return [button("slide-open", "Ver el PDF entero", () => void fetchFile(file, "open"), icon("file-text", "md"), el("span", "", "Ver el PDF entero"))];
+        }
         return [];
       };
       const show = (image: HTMLImageElement) => {
@@ -194,13 +203,13 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
     const file = files[at];
     title.textContent = file.name;
     detail.textContent = [`${at + 1} de ${files.length}`, formatDay(file.date ?? file.added), formatSize(file.size)].filter(Boolean).join(" · ");
-    shareTool.classList.toggle("is-blocked", !!cantChange(file));
+    linkTool.classList.toggle("is-blocked", !!cantChange(file));
     track.style.transition = "none";
     track.style.transform = "";
     track.replaceChildren(slide(at - 1), slide(at), slide(at + 1));
   };
 
-  const go = (step: number) => {
+  const go = (step: number, aloud = false) => {
     track.style.transition = "";
     if (!step || !files[at + step]) {
       track.style.transform = "";
@@ -209,6 +218,7 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
     track.style.transform = `translateX(${-step * 100}%)`;
     at += step;
     window.setTimeout(draw, reducedMotion() ? 0 : 220);
+    if (aloud) say(`${files[at].name}, ${at + 1} de ${files.length}`);
   };
 
   const onKey = (event: KeyboardEvent) => {

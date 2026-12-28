@@ -7,6 +7,7 @@ import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say, 
 import {
   SORTS,
   cantChange,
+  cantFetch,
   fileIds,
   formatAgo,
   formatDay,
@@ -18,6 +19,7 @@ import {
   lastSegment,
   mostlyMedia,
   nameProblem,
+  parentPath,
   pictureId,
   playable,
   previewId,
@@ -28,13 +30,14 @@ import {
   type FolderEntry,
   type SortKey,
 } from "./files.ts";
+import { fetchFile } from "./handoff.ts";
+import { paged, source, type Source } from "./load.ts";
+import { copyTo, moveTo, type Moving } from "./move.ts";
 import { playFile } from "./music.ts";
 import { openSearch } from "./search.ts";
-import { actionSheet, confirmSheet, copyText, openSheet, promptName, shareLink, toast, type Action } from "./sheets.ts";
-import { message, moreButton, openScreen, type Screen, type TabKey } from "./shell.ts";
+import { actionSheet, confirmSheet, copyText, openSheet, promptName, sayError, shareLink, toast, type Action } from "./sheets.ts";
+import { message, moreButton, openScreen, refresh, type Screen, type TabKey } from "./shell.ts";
 import { openViewer } from "./viewer.ts";
-
-const PAGE = 150;
 
 export const KIND_ICONS: Record<FileKind, IconName> = {
   photo: "file-image",
@@ -134,7 +137,12 @@ export interface Context {
   tab: TabKey;
   /** Vuelve a leer la vista: algo ha cambiado en O2. */
   reload(): void;
+  /** La carpeta de la vista, si es una: la de los archivos que no dicen la suya. */
+  path?: string | null;
 }
+
+/** En qué carpeta está un archivo, si se sabe. */
+const folderOf = (file: FileEntry, context: Context) => file.folder_path ?? context.path ?? null;
 
 function sheetHeader(lead: HTMLElement, name: string, detail: string): HTMLElement {
   return el("div", "menu-entry", lead, el("div", "row-text", el("strong", "row-name", name), el("span", "row-detail", detail)));
@@ -163,7 +171,7 @@ export async function share(id: number, folder: boolean, name: string) {
     document.querySelector(".toast")?.remove();
     linkSheet(link.url, name);
   } catch (error) {
-    toast(String(error), { error: true });
+    sayError(error, "No se ha creado el enlace");
   }
 }
 
@@ -182,7 +190,7 @@ async function rename(id: number, folder: boolean, name: string, context: Contex
     toast(`Ahora se llama «${next}»`);
     context.reload();
   } catch (error) {
-    toast(String(error), { error: true });
+    sayError(error, "No se ha renombrado");
   }
 }
 
@@ -207,7 +215,7 @@ export async function trash(what: { file?: FileEntry; folder?: FolderEntry }, co
     done?.();
     context.reload();
   } catch (error) {
-    toast(String(error), { error: true });
+    sayError(error, "No se ha movido a la papelera");
   }
 }
 
@@ -229,13 +237,30 @@ export function fileInfo(file: FileEntry) {
 /** El menú de un archivo. `first`: lo propio de la vista (Ver, Reproducir). */
 export function fileMenu(file: FileEntry, context: Context, first: Action[] = [], removed?: () => void) {
   const blocked = cantChange(file);
+  const unfetchable = cantFetch(file);
   const id = file.normal_id ?? 0;
+  const moving: Moving = { file, from: folderOf(file, context) };
+  const moved = () => {
+    removed?.();
+    context.reload();
+  };
   actionSheet({
     header: sheetHeader(picture("row-icon", file), file.name, fileDetail(file, true)),
     actions: [
       ...first,
+      (kindOf(file.name) === "document" || !!unfetchable) && {
+        label: "Abrir",
+        icon: "eye",
+        blocked: unfetchable,
+        run: () => fetchFile(file, "open"),
+      },
+      { label: "Guardar o compartir…", icon: "upload", blocked: unfetchable, run: () => fetchFile(file, "share") },
       { label: "Compartir enlace…", icon: "link", blocked, run: () => share(id, false, file.name) },
+      "",
       { label: "Renombrar…", icon: "pencil", blocked, run: () => rename(id, false, file.name, context) },
+      { label: "Mover a…", icon: "folder-input", blocked, run: () => moveTo(moving, moved) },
+      { label: "Copiar a…", icon: "copy", blocked, run: () => copyTo(moving, context.reload) },
+      "",
       file.folder_path != null && {
         label: "Mostrar en su carpeta",
         icon: "folder-open",
@@ -248,12 +273,17 @@ export function fileMenu(file: FileEntry, context: Context, first: Action[] = []
 }
 
 export function folderMenu(folder: FolderEntry, context: Context, open: () => void) {
+  const moving: Moving = { folder, from: folder.path != null ? parentPath(folder.path) : (context.path ?? null) };
   actionSheet({
     header: sheetHeader(folderLead(), folder.name, folderDetail(folder)),
     actions: [
       { label: "Abrir", icon: "folder-open", run: open },
       { label: "Compartir enlace…", icon: "link", run: () => share(folder.id, true, folder.name) },
+      "",
       { label: "Renombrar…", icon: "pencil", run: () => rename(folder.id, true, folder.name, context) },
+      { label: "Mover a…", icon: "folder-input", run: () => moveTo(moving, context.reload) },
+      { label: "Copiar a…", icon: "copy", run: () => copyTo(moving, context.reload) },
+      "",
       { label: "Mover a la papelera", icon: "trash-2", danger: true, run: () => trash({ folder }, context) },
     ],
   });
@@ -265,8 +295,8 @@ export function placeOfPath(path: string): Place {
 }
 
 /** Abre un archivo: la foto, el vídeo o el PDF en el visor (con los demás de
- * `files`, para pasar de uno a otro), la canción en el reproductor y lo
- * demás, su ficha. */
+ * `files`, para pasar de uno a otro), la canción en el reproductor, el
+ * documento con lo que tiene iOS para verlos (Quick Look) y lo demás, su menú. */
 export function openFile(files: FileEntry[], index: number, context: Context, opener: HTMLElement | null) {
   const file = files[index];
   if (pictureId(file) != null) {
@@ -274,6 +304,8 @@ export function openFile(files: FileEntry[], index: number, context: Context, op
     openViewer({ files: seen, index: seen.indexOf(file), opener, context });
   } else if (playable(file)) {
     void playFile(file, files.filter(playable));
+  } else if (kindOf(file.name) === "document" && !cantFetch(file)) {
+    void fetchFile(file, "open");
   } else {
     fileMenu(file, context);
   }
@@ -288,8 +320,6 @@ interface Folder {
   files: FileEntry[];
   /** null: sola, según lo que haya. */
   grid: boolean | null;
-  seq: number;
-  observer: IntersectionObserver | null;
   /** Recientes y Documentos: cada archivo dice su carpeta y el orden es el suyo. */
   mixed: boolean;
   context: Context;
@@ -310,25 +340,33 @@ function countOf(folder: Folder): string {
 /** Una carpeta de O2 (o Recientes y Documentos, con `mixed`) en una pantalla
  * nueva de `tab`. */
 export function openFolder(tab: TabKey, place: Place, options: { large?: boolean; mixed?: boolean; title?: string } = {}): Screen {
-  const screen = openScreen(tab, { title: options.title ?? place.title, large: options.large });
+  const route = options.mixed
+    ? ({ screen: place.virtual === "recent" ? "recents" : "documents" } as const)
+    : ({ screen: "folder", place } as const);
+  const screen = openScreen(tab, { title: options.title ?? place.title, large: options.large, route });
   const folder: Folder = {
     screen,
     place,
     listing: null,
     files: [],
     grid: null,
-    seq: 0,
-    observer: null,
     mixed: !!options.mixed,
-    context: { tab, reload: () => void load(folder, true) },
+    context: { tab, reload: () => void view.load(true), path: place.virtual ? null : place.path },
   };
-  screen.onRefresh = () => load(folder, true);
-  screen.onLeave.push(() => {
-    folder.seq++;
-    folder.observer?.disconnect();
+  const view: Source = source(screen, {
+    problem: "No se pudo abrir",
+    read: (fresh) => listDir(place, fresh),
+    draw(listing) {
+      folder.listing = listing;
+      folder.files = folder.mixed ? listing.files : sortFiles(listing.files, sortChoice.get());
+      drawActions(folder);
+      draw(folder);
+      say(`${screen.title}: ${countOf(folder)}`);
+    },
   });
+  screen.onRefresh = () => view.load(true);
   drawActions(folder);
-  void load(folder, false);
+  screen.whenSeen(() => void view.load(false));
   return screen;
 }
 
@@ -350,7 +388,7 @@ function drawActions(folder: Folder) {
           },
         },
         !folder.mixed && { label: "Ordenar por…", icon: "arrow-down-up", run: () => sortMenu(folder) },
-        { label: "Recargar", icon: "rotate-cw", run: () => void load(folder, true) },
+        { label: "Recargar", icon: "rotate-cw", run: () => refresh(screen) },
       ],
     });
   };
@@ -392,46 +430,11 @@ async function newFolder(folder: Folder) {
     toast(`Carpeta «${name}» creada`);
     folder.context.reload();
   } catch (error) {
-    toast(String(error), { error: true });
-  }
-}
-
-async function load(folder: Folder, fresh: boolean): Promise<void> {
-  const seq = ++folder.seq;
-  const { screen, place } = folder;
-  screen.busy(true);
-  if (!folder.listing) screen.content.replaceChildren(message("loader-circle", "Cargando…", ""));
-  try {
-    const listing = await listDir(place, fresh);
-    if (seq !== folder.seq) return;
-    folder.listing = listing;
-    folder.files = folder.mixed ? listing.files : sortFiles(listing.files, sortChoice.get());
-    drawActions(folder);
-    draw(folder);
-    say(`${screen.title}: ${countOf(folder)}`);
-    // Lo guardado se enseña ya, y se pide lo de ahora por detrás.
-    if (listing.stale && !fresh) return load(folder, true);
-  } catch (error) {
-    if (seq !== folder.seq) return;
-    const text = String(error);
-    say(text);
-    // Con algo ya a la vista, se queda, y se dice.
-    if (folder.listing) return toast(text, { error: true });
-    screen.content.replaceChildren(
-      message(
-        "circle-alert",
-        "No se pudo abrir",
-        text,
-        button("primary", "Reintentar", () => void load(folder, true)),
-      ),
-    );
-  } finally {
-    if (seq === folder.seq) screen.busy(false);
+    sayError(error, "No se ha creado la carpeta");
   }
 }
 
 function draw(folder: Folder) {
-  folder.observer?.disconnect();
   const { listing, files, screen, context } = folder;
   if (!listing) return;
   const { body, content, tab } = screen;
@@ -467,31 +470,17 @@ function draw(folder: Folder) {
     return;
   }
   const grid = showsGrid(folder);
-  const list = el("div", grid ? "grid" : "rows");
-  content.append(list);
-  // Por tandas: una raíz sincronizada puede tener decenas de miles.
-  let drawn = 0;
-  const more = el("div", "more");
-  const page = () => {
-    const upTo = Math.min(files.length, drawn + PAGE);
-    const batch = document.createDocumentFragment();
-    for (; drawn < upTo; drawn++) batch.append(grid ? cell(folder, drawn) : fileRow(folder, drawn));
-    list.append(batch);
-    if (drawn >= files.length) {
-      folder.observer?.disconnect();
-      more.replaceWith(el("p", "count", countOf(folder)));
-    }
-  };
-  content.append(more);
-  folder.observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && page(), {
-    root: body,
-    rootMargin: "800px",
+  const pages = paged({
+    screen,
+    list: el("div", grid ? "grid" : "rows"),
+    count: files.length,
+    make: (index) => (grid ? cell(folder, index) : fileRow(folder, index)),
+    end: el("p", "count", countOf(folder)),
   });
-  page();
+  content.append(...pages.nodes);
   // Al recargar, de vuelta a donde se estaba.
-  while (drawn < files.length && body.scrollHeight < at + body.clientHeight) page();
+  pages.reach(at);
   body.scrollTop = at;
-  if (drawn < files.length) folder.observer.observe(more);
 }
 
 function fileRow(folder: Folder, index: number): HTMLElement {

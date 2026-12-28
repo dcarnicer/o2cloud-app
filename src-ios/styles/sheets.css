@@ -151,6 +151,93 @@
   user-select: text;
 }
 
+.sheet-text {
+  width: 100%;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+
+.sheet-text.is-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.sheet-content > .group {
+  width: 100%;
+}
+
+.licence {
+  width: 100%;
+  font-size: 0.75rem;
+  color: var(--ui-text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* ---- Elegir una carpeta (Mover a…, Copiar a…) ---- */
+
+.sheet--picker .sheet-content {
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-content: stretch;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.picker-bar {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  width: 100%;
+  padding: 0 8px 4px;
+  box-sizing: border-box;
+}
+
+.picker-name {
+  grid-column: 2;
+  overflow: hidden;
+  font-size: 1.05rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-back,
+.picker-new {
+  display: grid;
+  place-items: center;
+  grid-row: 1;
+  width: 44px;
+  height: 44px;
+  color: var(--ui-accent-text);
+}
+
+.picker-new {
+  grid-column: 3;
+}
+
+.picker-list {
+  width: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.picker-foot {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px var(--side) 4px;
+  box-sizing: border-box;
+  border-top: var(--hairline);
+}
+
+.picker-foot .primary {
+  max-width: none;
+}
+
 /* ---- Menú de acciones ---- */
 
 .sheet--menu {

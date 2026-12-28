@@ -59,15 +59,69 @@
   white-space: nowrap;
 }
 
-/* Lo que va fijo sobre las pestañas: el reproductor pequeño. */
+/* Lo que va fijo sobre las pestañas: el reproductor pequeño y, debajo, el
+   aviso de la conexión. */
 .dock {
   position: absolute;
   inset: auto max(8px, var(--safe-right)) calc(var(--tabbar) + var(--safe-bottom) + 6px) max(8px, var(--safe-left));
   z-index: 5;
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
 }
 
-.dock:empty {
+.dock > * > * {
+  pointer-events: auto;
+}
+
+.dock > :empty {
   display: none;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  color: var(--ui-neutral-0);
+  background: var(--ui-neutral-950);
+  box-shadow: 0 4px 16px var(--ui-black-a25);
+  font-size: min(0.85rem, 18px);
+}
+
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice-action {
+  flex: none;
+  min-height: 44px;
+  padding: 0 8px;
+  font-weight: 700;
+}
+
+/* En Ajustes hay una versión nueva. */
+.bar-button.has-dot {
+  position: relative;
+}
+
+.bar-button.has-dot::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ui-danger-solid);
+  box-shadow: 0 0 0 2px var(--ui-surface-app);
 }
 
 /* ---- Una pantalla ---- */
@@ -319,5 +373,14 @@
 }
 
 .more {
+  display: grid;
+  place-items: center;
   height: 60px;
+}
+
+.more-button {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 0.85rem;
+  color: var(--ui-text-secondary);
 }

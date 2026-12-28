@@ -20,7 +20,8 @@ import {
   type VirtualEntry,
 } from "./files.ts";
 import { actionSheet } from "./sheets.ts";
-import { message, moreButton, openScreen, segmented, type Screen, type TabKey } from "./shell.ts";
+import { paged, source, type Source } from "./load.ts";
+import { message, moreButton, openScreen, refresh, segmented, type Screen, type TabKey } from "./shell.ts";
 import { openViewer } from "./viewer.ts";
 
 type Part = "camera" | "moments" | "places" | "people";
@@ -231,11 +232,9 @@ function gridMenu(title: string, options: { grouping?: (next: Grouping) => void;
 
 // ---------- La pestaña ----------
 
-interface View {
+interface View extends Source {
   root: HTMLElement;
-  loaded: boolean;
   scroll: number;
-  load(fresh: boolean): Promise<void>;
   menu?: () => void;
 }
 
@@ -264,7 +263,9 @@ export function startPhotos(tab: TabKey) {
     view.root.hidden = false;
     screen.body.scrollTop = view.scroll;
     screen.setActions(...(view.menu ? [moreButton("Opciones", view.menu)] : []));
-    if (!view.loaded) void view.load(false);
+    // Lo que falló era de la otra parte.
+    screen.retry = null;
+    if (!view.loaded()) screen.whenSeen(() => void view.load(false));
   };
   screen.setSubbar(segmented("Qué fotos", PARTS, shown, show));
   screen.onRefresh = () => views[shown].load(true);
@@ -277,44 +278,31 @@ function cameraView(screen: Screen, context: Context): View {
   const status = el("div", "part-status");
   root.append(status, holder);
   let photos: Photos | null = null;
-  let seq = 0;
-  const view: View = {
-    root,
-    loaded: false,
-    scroll: 0,
-    async load(fresh) {
-      const mine = ++seq;
-      screen.busy(true);
-      if (!view.loaded) status.replaceChildren(message("loader-circle", "Cargando tus fotos…", ""));
-      try {
-        const listing = await listDir({ id: null, path: "/", virtual: "camera" }, fresh);
-        if (mine !== seq) return;
-        const files = sortPhotos(listing.files);
-        view.loaded = true;
-        if (!files.length) {
-          holder.hidden = true;
-          status.replaceChildren(
-            message("camera", "Sin fotos todavía", "Aquí salen las fotos y los vídeos que el móvil sincroniza con O2 Cloud."),
-          );
-          return;
-        }
-        status.replaceChildren();
-        holder.hidden = false;
-        photos ??= photoGrid(holder, screen.body, context);
-        photos.set(files, groupingChoice.get(), "Cámara");
-        say(`Cámara: ${photosText(files.length, files.filter((file) => kindOf(file.name) === "video").length)}`);
-        void loadVideoLengths(() => photos?.grid.redraw());
-        if (listing.stale && !fresh) return view.load(true);
-      } catch (error) {
-        if (mine !== seq) return;
-        if (view.loaded) return;
+  const view = source(screen, {
+    host: status,
+    wait: "Cargando tus fotos…",
+    problem: "No se pudo abrir Cámara",
+    read: (fresh) => listDir({ id: null, path: "/", virtual: "camera" }, fresh),
+    draw(listing) {
+      const files = sortPhotos(listing.files);
+      holder.hidden = !files.length;
+      if (!files.length) {
         status.replaceChildren(
-          message("circle-alert", "No se pudo abrir Cámara", String(error), button("primary", "Reintentar", () => void view.load(true))),
+          message("camera", "Sin fotos todavía", "Aquí salen las fotos y los vídeos que el móvil sincroniza con O2 Cloud."),
         );
-      } finally {
-        if (mine === seq) screen.busy(false);
+        return;
       }
+      status.replaceChildren();
+      photos ??= photoGrid(holder, screen.body, context);
+      photos.set(files, groupingChoice.get(), "Cámara");
+      say(`Cámara: ${photosText(files.length, files.filter((file) => kindOf(file.name) === "video").length)}`);
+      void loadVideoLengths(() => photos?.grid.redraw());
     },
+  });
+  return {
+    ...view,
+    root,
+    scroll: 0,
     menu: () =>
       gridMenu("Cámara", {
         grouping: (next) => {
@@ -323,10 +311,9 @@ function cameraView(screen: Screen, context: Context): View {
           photos.set(photos.files, next, "Cámara");
         },
         resize: () => photos?.relayout(),
-        reload: () => void view.load(true),
+        reload: () => refresh(screen),
       }),
   };
-  return view;
 }
 
 // ---------- Momentos, Lugares y Personas ----------
@@ -391,58 +378,52 @@ const covers = new IntersectionObserver(
 function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
   const root = el("div", "part");
   const { title, one, many, empty } = LABELS[part];
-  let seq = 0;
   const open = (entry: VirtualEntry) => openLabel(screen.tab, entry, labelName(entry));
-  const view: View = {
-    root,
-    loaded: false,
-    scroll: 0,
-    async load(fresh) {
-      const mine = ++seq;
-      screen.busy(true);
-      if (!view.loaded) root.replaceChildren(message("loader-circle", "Cargando…", ""));
-      try {
-        const listing = await listDir({ id: null, path: "/", virtual: `labels:${part}` }, fresh);
-        if (mine !== seq) return;
-        view.loaded = true;
-        const entries = listing.virtual_folders;
-        if (!entries.length) {
-          let text = empty[2];
-          if (part === "people") text = await facesNote(text);
-          if (mine !== seq) return;
-          root.replaceChildren(message(empty[0], empty[1], text));
-          return;
-        }
-        const list = el("div", part === "people" ? "faces" : "cards");
-        for (const entry of entries) {
-          const name = labelName(entry);
-          const count = plural(entry.files, "foto", "fotos");
-          if (part === "people") {
-            list.append(button("face-card", name, () => open(entry), face(entry), el("strong", "card-name", name), el("span", "card-detail", count)));
-            continue;
-          }
-          const cover = el("span", "card-cover", icon(part === "places" ? "map-pin" : "sparkles", "lg"));
-          if (entry.thumbnail) {
-            cover.dataset.url = entry.thumbnail;
-            covers.observe(cover);
-          }
-          const detail = [part === "moments" ? formatDay(entry.date) : "", count].filter(Boolean).join(" · ");
-          list.append(button("card", name, () => open(entry), cover, el("strong", "card-name", name), el("span", "card-detail", detail)));
-        }
-        root.replaceChildren(list, el("p", "count", plural(entries.length, one, many)));
-        say(`${title}: ${entries.length}`);
-        if (listing.stale && !fresh) return view.load(true);
-      } catch (error) {
-        if (mine !== seq || view.loaded) return;
-        root.replaceChildren(
-          message("circle-alert", `No se pudo abrir ${title}`, String(error), button("primary", "Reintentar", () => void view.load(true))),
-        );
-      } finally {
-        if (mine === seq) screen.busy(false);
-      }
+
+  function card(entry: VirtualEntry): HTMLElement {
+    const name = labelName(entry);
+    const count = plural(entry.files, "foto", "fotos");
+    if (part === "people") {
+      return button("face-card", name, () => open(entry), face(entry), el("strong", "card-name", name), el("span", "card-detail", count));
+    }
+    const cover = el("span", "card-cover", icon(part === "places" ? "map-pin" : "sparkles", "lg"));
+    if (entry.thumbnail) {
+      cover.dataset.url = entry.thumbnail;
+      covers.observe(cover);
+    }
+    const detail = [part === "moments" ? formatDay(entry.date) : "", count].filter(Boolean).join(" · ");
+    return button("card", name, () => open(entry), cover, el("strong", "card-name", name), el("span", "card-detail", detail));
+  }
+
+  const view = source(screen, {
+    host: root,
+    problem: `No se pudo abrir ${title}`,
+    read: async (fresh) => {
+      const listing = await listDir({ id: null, path: "/", virtual: `labels:${part}` }, fresh);
+      const why = part === "people" && !listing.virtual_folders.length ? await facesNote(empty[2]) : empty[2];
+      return { ...listing, why };
     },
-  };
-  return view;
+    draw({ virtual_folders: entries, why }) {
+      if (!entries.length) {
+        root.replaceChildren(message(empty[0], empty[1], why));
+        return;
+      }
+      const pages = paged({
+        screen,
+        list: el("div", part === "people" ? "faces" : "cards"),
+        count: entries.length,
+        size: 60,
+        make: (index) => card(entries[index]),
+        end: el("p", "count", plural(entries.length, one, many)),
+      });
+      const at = screen.body.scrollTop;
+      root.replaceChildren(...pages.nodes);
+      pages.reach(at);
+      screen.body.scrollTop = at;
+      say(`${title}: ${entries.length}`);
+    },
+  });
+  return { ...view, root, scroll: 0 };
 }
 
 /** Por qué no hay personas: el reconocimiento de caras puede estar apagado. */
@@ -460,46 +441,31 @@ async function facesNote(fallback: string): Promise<string> {
 
 /** Las fotos de un momento, un lugar o una persona, por meses. */
 export function openLabel(tab: TabKey, entry: VirtualEntry, name: string) {
-  const screen = openScreen(tab, { title: name });
+  const screen = openScreen(tab, { title: name, route: { screen: "label", entry, name } });
   const holder = el("div", "");
   const status = el("div", "part-status");
   screen.content.append(status, holder);
   let photos: Photos | null = null;
-  let seq = 0;
-  let loaded = false;
-  const context: Context = { tab, reload: () => void load(true) };
-  async function load(fresh: boolean): Promise<void> {
-    const mine = ++seq;
-    screen.busy(true);
-    if (!loaded) status.replaceChildren(message("loader-circle", "Cargando…", ""));
-    try {
-      const listing = await listDir({ id: null, path: "/", virtual: entry.key }, fresh);
-      if (mine !== seq) return;
-      loaded = true;
+  const context: Context = { tab, reload: () => void view.load(true) };
+  const view: Source = source(screen, {
+    host: status,
+    problem: "No se pudo abrir",
+    read: (fresh) => listDir({ id: null, path: "/", virtual: entry.key }, fresh),
+    draw(listing) {
       const files = sortPhotos(listing.files);
+      holder.hidden = !files.length;
       if (!files.length) {
-        holder.hidden = true;
         status.replaceChildren(message("images", "Sin fotos", "Aquí ya no queda ninguna."));
         return;
       }
       status.replaceChildren();
-      holder.hidden = false;
       photos ??= photoGrid(holder, screen.body, context);
       photos.set(files, "months", name);
       void loadVideoLengths(() => photos?.grid.redraw());
-      if (listing.stale && !fresh) return load(true);
-    } catch (error) {
-      if (mine !== seq || loaded) return;
-      status.replaceChildren(message("circle-alert", "No se pudo abrir", String(error), button("primary", "Reintentar", () => void load(true))));
-    } finally {
-      if (mine === seq) screen.busy(false);
-    }
-  }
-  screen.setActions(moreButton("Opciones", () => gridMenu(name, { resize: () => photos?.relayout(), reload: () => void load(true) })));
-  screen.onRefresh = () => load(true);
-  screen.onLeave.push(() => {
-    seq++;
+    },
   });
-  void load(false);
+  screen.setActions(moreButton("Opciones", () => gridMenu(name, { resize: () => photos?.relayout(), reload: () => refresh(screen) })));
+  screen.onRefresh = () => view.load(true);
+  screen.whenSeen(() => void view.load(false));
   return screen;
 }

@@ -2,7 +2,8 @@
 // cuadro para escribir un nombre y los avisos. Todo propio: en iOS la app no
 // tiene los diálogos nativos del escritorio.
 
-import { button, el, icon, reducedMotion, type IconName } from "./dom.ts";
+import { button, el, icon, lastPressed, reducedMotion, type IconName } from "./dom.ts";
+import { explain, isLong, isOffline, needsLogin, wasCancelled } from "./errors.ts";
 
 export interface Action {
   label: string;
@@ -32,9 +33,11 @@ function closeDialog(dialog: HTMLDialogElement) {
 
 /** Abre `dialog` con el foco en la hoja y no en su primer botón: abierta con
  * el dedo, WebKit le pintaría a ese botón el aro de quien llega con teclado.
- * Con teclado, el tabulador sigue por sus botones, e Intro no pulsa ninguno. */
+ * Con teclado, el tabulador sigue por sus botones, e Intro no pulsa ninguno.
+ * Al cerrarse, el foco vuelve solo a lo que lo tenía: lo que se pulsó. */
 function show(dialog: HTMLDialogElement) {
   dialog.tabIndex = -1;
+  lastPressed()?.focus({ preventScroll: true });
   dialog.showModal();
   dialog.focus({ preventScroll: true });
 }
@@ -289,9 +292,9 @@ export function promptName(options: {
 
 let toastTimer = 0;
 
-/** Un aviso corto encima de la barra de pestañas; se va solo. Uno a la vez:
- * el nuevo sustituye al anterior. */
-export function toast(text: string, options: { error?: boolean; action?: { label: string; run: () => void } } = {}) {
+/** Un aviso corto encima de la barra de pestañas; se va solo (`stays`: tarda
+ * más, hay que leerlo). Uno a la vez: el nuevo sustituye al anterior. */
+export function toast(text: string, options: { error?: boolean; action?: { label: string; run: () => void }; stays?: boolean } = {}) {
   document.querySelector(".toast")?.remove();
   window.clearTimeout(toastTimer);
   const node = el("div", options.error ? "toast is-error" : "toast", el("span", "toast-text", text));
@@ -310,7 +313,25 @@ export function toast(text: string, options: { error?: boolean; action?: { label
   // Dentro de la hoja abierta, si hay una: lo de fuera queda debajo de ella.
   const host = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1) ?? document.body;
   host.append(node);
-  toastTimer = window.setTimeout(close, options.error || options.action ? 7000 : 3500);
+  toastTimer = window.setTimeout(close, options.error || options.action || options.stays ? 7000 : 3500);
+}
+
+/** Dice que algo no ha salido: en un aviso, o en una hoja si hay más que leer
+ * de lo que dura uno. `title`: qué no se ha podido hacer. */
+export function sayError(reason: unknown, title = "No se ha podido") {
+  if (wasCancelled(String(reason))) return;
+  const text = explain(reason);
+  if (!isLong(text)) return toast(text, { error: true });
+  document.querySelector(".toast")?.remove();
+  const sheet = openSheet({ title, done: "Entendido" });
+  sheet.content.append(el("p", "sheet-text", text));
+}
+
+/** Lo mismo de algo que no se ha pedido (poner al día lo que se ve): si no
+ * hay conexión o la sesión ha caducado, ya lo dice el aviso de abajo. */
+export function sayQuietly(reason: unknown) {
+  const text = String(reason);
+  if (!isOffline(text) && !needsLogin(text)) toast(explain(text), { error: true });
 }
 
 /** Copia `text` y lo dice. */
