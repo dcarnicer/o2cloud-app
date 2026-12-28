@@ -71,6 +71,9 @@ const ROOT = { id: null, path: "/" };
 
 const conflict = (name, size, cloudSize, day) => ({
   local: `/Users/usuario/Pictures/Lisboa/${name}`,
+  // Dentro de la carpeta subida: la subcarpeta de O2 a la que iba.
+  folder_id: folderAt("/Viajes").id,
+  folder_path: "/Viajes",
   name,
   size,
   modified: `2024-06-${day}T18:20:00Z`,
@@ -1165,6 +1168,7 @@ export const scenarios = [
     name: "modal-conflicto-subida",
     title: "Diálogo «Otra versión en O2» (conflicto de subida)",
     how: "Arranque con una subida terminada que dejó 2 archivos con otro tamaño en O2 y nada más en cola hacia esa carpeta.",
+    dark: true,
     config: {
       queue: {
         paused: null,
@@ -1175,6 +1179,40 @@ export const scenarios = [
       await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
       await h.ready();
       await h.shot();
+      await h.axe("#upload-conflict-modal");
+    },
+  },
+  {
+    name: "modal-conflicto-subida-mezcla",
+    title: "Diálogo «Otra versión en O2» con archivos que no se pueden conservar",
+    how: "Como el anterior, con dos archivos enteros, uno en partes y un .zip de carpeta; después, marcando uno de cada.",
+    dark: true,
+    config: {
+      queue: {
+        paused: null,
+        jobs: [
+          upload("job-up-mixed", "/Users/usuario/Pictures/Lisboa", VIAJES, "done", {
+            size: Math.round(96 * MB),
+            message: "4 tienen otra versión en O2: elige qué hacer",
+            conflicts: [
+              conflict("IMG_2047.jpg", 5_412_220, 4_980_112, 13),
+              conflict("notas del viaje.txt", 4_100, 3_900, 14),
+              { ...conflict("Ruta en bici 4K.mp4", Math.round(9.6 * GB), Math.round(9.1 * GB), 15), cloud: { size: Math.round(9.1 * GB), modified: "2024-06-15T16:02:00Z", ids: [31, 32, 33] } },
+              { ...conflict("Lisboa.zip", Math.round(96 * MB), Math.round(90 * MB), 16), local: "/Users/usuario/Pictures/Lisboa", zip: true },
+            ],
+          }),
+        ],
+      },
+    },
+    async run(h) {
+      await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
+      await h.ready();
+      await h.shot();
+      const boxes = h.page.locator("#upload-conflict-list input");
+      await boxes.nth(0).check();
+      await boxes.nth(2).check();
+      await h.wait(100);
+      await h.shot("marcados");
       await h.axe("#upload-conflict-modal");
     },
   },

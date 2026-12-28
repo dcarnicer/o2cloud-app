@@ -89,7 +89,7 @@ pub fn year_of(date: Option<&str>) -> String {
 
 /// Seconds since the Unix epoch for an ISO-8601 stamp (`Z` or `+hh:mm`
 /// offset, optional fraction). None when it is date-only or malformed.
-fn parse_epoch(date: &str) -> Option<i64> {
+pub(crate) fn parse_epoch(date: &str) -> Option<i64> {
     let b = date.as_bytes();
     let num = |from: usize, len: usize| -> Option<i64> {
         let t = date.get(from..from + len)?;
