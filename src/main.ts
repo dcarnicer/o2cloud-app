@@ -9643,12 +9643,14 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
   // it hasn't answered for): said in full.
   const o2Says = /^O2 /.test(item.message) ? item.message : "";
   if (confirmingWithO2(item)) {
+    // A small one is confirmed in about a second: nothing to explain.
+    const slow = item.bytes_total >= 100 * 1024 * 1024 ? "O2 tarda unos minutos en confirmar los archivos grandes." : "";
     return {
       ...base,
       icon: "loader-circle",
       spin: true,
       meta: `Confirmando con ${serviceShort()}`,
-      msg: `Enviado entero (${formatSize(item.bytes_total)}). ${o2Says || "O2 tarda unos minutos en confirmar los archivos grandes."}`,
+      msg: `Enviado entero (${formatSize(item.bytes_total)}). ${o2Says || slow}`.trim(),
     };
   }
   const ratio = progressRatio(item);
