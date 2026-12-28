@@ -11,6 +11,9 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: Cúmulo
+      # Sin tilde: con ella, codesign toma el ejecutable por un recurso más y
+      # la firma no vale. El nombre que se ve es el de arriba.
+      EXECUTABLE_NAME: Cumulo
       PRODUCT_BUNDLE_IDENTIFIER: es.dabi.o2cloud
 targetTemplates:
   app:

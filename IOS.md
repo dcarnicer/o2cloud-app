@@ -232,6 +232,10 @@ abre y hay que reinstalarla; los datos se conservan) y antes de abrirla por
 primera vez hay que confiar en el desarrollador en el iPhone: Ajustes → General
 → VPN y gestión de dispositivos.
 
+Los 7 días cuentan desde que se creó el permiso, no desde que se instala: Xcode
+reutiliza el que tiene mientras dure. Para que dé uno nuevo, antes de compilar se
+aparta el suyo de `~/Library/Developer/Xcode/UserData/Provisioning Profiles`.
+
 Sin firmar, para AltStore o SideStore, que lo firman con la cuenta de cada uno:
 
 ```sh
