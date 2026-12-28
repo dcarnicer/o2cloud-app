@@ -167,6 +167,7 @@ Lo que un escenario puede configurar (`config`):
 | `openPath` | Ruta que contesta el selector nativo de carpetas (`plugin:dialog\|open`): p. ej. `/Users/usuario/Downloads` para los escenarios de descarga; sin ella, «Cancelar». |
 | `homeDu` | Lo que devuelve `home_du` (`du -d 1`): por defecto, las carpetas de primer nivel de la cuenta sintética con su tamaño, archivos y subcarpetas. |
 | `downloadPlan` | Lo que devuelve `download_plan` (el `--dry-run`): por defecto, un plan de ejemplo con lo que descargaría, actualizaría y apartaría la carpeta o etiqueta elegida. |
+| `syncPlan` | Lo que devuelve `sync_plan` (el `--dry-run` de «Sincronizar carpeta…»): las claves de `SyncPlan` (`src/main.ts`) se mezclan sobre el plan de ejemplo, p. ej. `{ no_matches: true }` para una carpeta sin archivos de los tipos elegidos. |
 | `tone` | El audio de las canciones es un tono de 440 Hz en lugar del silencio (para ver el espectro de la vista Winamp). Se sirve siempre con rangos y `Access-Control-Allow-Origin`, como lo sirve la app a esa vista (`cumulo-media://`). |
 
 Y lo que deja en `window.__harness` para el guion:

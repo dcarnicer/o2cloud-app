@@ -2476,6 +2476,33 @@ Pendiente con la release:
       `zbus` 5.19.1) y el CLI lee la sesión del llavero. En Windows: subir una carpeta
       grande como `.zip`.
 
+### 51. Conservar las dos, dos subidas a la vez y tipos de archivo — rama cumulo-1.8 (28 dic 2026)
+
+**Sin cuenta: pruebas y arnés** (no es una prueba con O2 de verdad)
+- [x] Rust: 530 pruebas (`cargo test --lib`) y web: 164 (`test:web`); `npm run build`.
+- [x] Arnés completo, 139 escenarios, con axe sin problemas. Nuevos:
+      `transferencias-dos-a-la-vez`, `sincronizar-tipos`, `descargar-tipos`; ampliado
+      `modal-conflicto`.
+- [x] Dos escenarios (`inicio`, `camara-video-corto`) buscaban el nombre de una foto
+      que ya no está donde esperaban: se corrigieron ellos, no la app.
+- [x] El arnés admite `config.syncPlan` (`scripts/ui-harness/mock-tauri.js`), para el
+      ensayo de «Sincronizar carpeta…».
+
+Pendiente con una cuenta real, o en Windows y Linux:
+- [ ] «Conservar las dos» con un archivo suelto y con uno de una subcarpeta: en O2
+      quedan los dos; pausar y seguir a mitad.
+- [ ] Sobrescribir un archivo de una subcarpeta: cambia el de la subcarpeta y no el de
+      arriba.
+- [ ] Veinte fotos seguidas: van de dos en dos, ninguna se repite, Actividad y el pie
+      dicen lo mismo. Con un límite de velocidad, de una en una. Cerrar la app con dos a
+      medias y abrirla.
+- [ ] Sincronizar con «Fotos y vídeos» una carpeta mezclada; una sin ninguna foto (lo
+      dice, no falla); descargar con tipos un archivo de más de 4 GB (se une, se
+      comprueba y no deja el `.o2split.json`).
+- [ ] Buscar «más de 4 GB» y «Vídeos»: sale un vídeo que esté en partes.
+- [ ] El selector de carpetas del sistema después de la ventana nueva, en macOS,
+      Windows y Linux.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

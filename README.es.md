@@ -83,12 +83,14 @@ los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositori
   como `.zip` (una grande, en varios de menos de 4 GB que se abren por separado).
 - **Comprobaciones antes de subir.** Nada se sube dos veces (una biblioteca de
   huellas SHA-256, guardada en tu propia cuenta, reconoce los duplicados entre
-  tus equipos), tú decides cuando O2 tiene otra versión de un archivo, y los
-  archivos que O2 rechazaría (una extensión equivocada, un JPEG que no sabe
-  leer) se detectan antes y se pueden reparar.
+  tus equipos), si O2 tiene otra versión de un archivo, tú decides si la
+  sobrescribes, la ignoras o conservas las dos, y los archivos que O2 rechazaría
+  (una extensión equivocada, un JPEG que no sabe leer) se detectan antes y se
+  pueden reparar.
 - **Sincronizar.** «Sincronizar carpeta…» pone al día en O2 una carpeta de tu
   disco, enseña antes lo que va a hacer y solo quita lo que borraste si se lo
-  dices.
+  dices. También puedes sincronizar solo algunos tipos de archivo, como fotos y
+  vídeos.
 - **Papelera y enlaces.** Papelera para restaurar, borrar para siempre o vaciar
   la papelera de O2; enlaces públicos para compartir un archivo o una carpeta, y
   Enlaces compartidos para copiarlos o quitarlos, de uno en uno o varios a la

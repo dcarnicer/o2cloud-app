@@ -79,12 +79,12 @@ in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
   large one, as several of under 4 GB that open on their own).
 - **Checks before uploading.** Nothing goes up twice (a shared library of
   SHA-256 hashes, kept in your own account, spots duplicates across your
-  devices), you choose when O2 has another version of a file, and files O2
-  would refuse (a wrong extension, a JPEG it can't read) are found first and
-  can be repaired.
+  devices), when O2 has another version of a file you choose whether to
+  overwrite it, skip it or keep both, and files O2 would refuse (a wrong
+  extension, a JPEG it can't read) are found first and can be repaired.
 - **Sync.** «Sincronizar carpeta…» brings a folder of your disk up to date in O2,
   showing what it will do first, and removes what you deleted only if you say
-  so.
+  so. You can also sync only some file types, such as photos and videos.
 - **Trash and links.** Papelera to restore, delete for good or empty O2's trash;
   public links to share a file or folder, and Enlaces compartidos to copy or
   remove them, one or several at a time.
