@@ -256,6 +256,10 @@ pub enum JobSpec {
         update: bool,
         #[serde(default)]
         delete: bool,
+        /// Only files with these extensions (`--ext`, see `file_types`);
+        /// none, everything. Never with `delete`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ext: Vec<String>,
     },
     /// The photos and videos of a label (a moment, place, person or
     /// album), into a folder of its name inside `dest`.
@@ -2116,6 +2120,7 @@ mod tests {
                 dest: "/tmp".into(),
                 update: false,
                 delete: false,
+                ext: Vec::new(),
             },
             ..upload(id, "/x")
         }
@@ -2248,6 +2253,30 @@ mod tests {
         .unwrap();
         assert!(matches!(plain, JobSpec::UploadPath { sync: None, .. }));
         assert!(!serde_json::to_string(&plain).unwrap().contains("sync"));
+    }
+
+    #[test]
+    fn a_job_of_some_types_keeps_them_and_one_without_writes_nothing() {
+        // As 1.7.0 saved them: no types, and none written back.
+        let saved = [
+            r#"{"kind":"download_folder","id":15,"name":"Viaje","dest":"/tmp","update":true,"delete":true}"#,
+            r#"{"kind":"upload_path","path":"/d","folder_id":3,"folder_path":"/F","on_conflict":null,"known_sha256":null,"sync":{"delete":false,"delete_max":null}}"#,
+        ];
+        for text in saved {
+            let spec: JobSpec = serde_json::from_str(text).unwrap();
+            assert!(!serde_json::to_string(&spec).unwrap().contains(r#""ext""#));
+        }
+        // With types, they are there again after reopening the app.
+        let typed = [
+            r#"{"kind":"download_folder","id":15,"name":"Viaje","dest":"/tmp","update":false,"delete":false,"ext":["jpg","mp4"]}"#,
+            r#"{"kind":"upload_path","path":"/d","folder_id":3,"folder_path":"/F","sync":{"delete":false,"delete_max":null,"ext":["jpg","mp4"]}}"#,
+        ];
+        for text in typed {
+            let spec: JobSpec = serde_json::from_str(text).unwrap();
+            let again = serde_json::to_string(&spec).unwrap();
+            assert!(again.contains(r#""ext":["jpg","mp4"]"#), "{again}");
+            assert_eq!(serde_json::from_str::<JobSpec>(&again).unwrap(), spec);
+        }
     }
 
     #[test]

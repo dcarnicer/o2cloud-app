@@ -664,10 +664,54 @@
     <!-- Download options and the dry run's «what would be downloaded»:
          folder mirror (`--update`/`--delete`) or a label, and a preview
          before a big folder. -->
+    <!-- «Sincronizar carpeta…»: which files, before choosing the folder
+         (main.ts, askSyncTypes). -->
+    <div id="sync-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="sync-title" aria-describedby="sync-what">
+      <form id="sync-form" class="modal-card wide">
+        <h2 id="sync-title">Sincronizar carpeta</h2>
+        <p id="sync-what" class="muted"></p>
+        <div id="sync-types-box" class="type-picker">
+          <label class="field-label" for="sync-types">Qué archivos</label>
+          <select id="sync-types" class="text-input" aria-describedby="sync-types-hint">
+            <option value="all">Todos los archivos</option>
+            <option value="media">Fotos y vídeos</option>
+            <option value="music">Música</option>
+            <option value="documents">Documentos</option>
+            <option value="custom">Otras extensiones…</option>
+          </select>
+          <div id="sync-ext-row" class="type-picker-ext hidden">
+            <label class="field-label" for="sync-ext">Extensiones</label>
+            <input id="sync-ext" class="text-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pdf, epub" aria-describedby="sync-types-hint" />
+          </div>
+          <p id="sync-types-hint" class="help" aria-live="polite"></p>
+        </div>
+        <div id="sync-error" class="login-status error" role="alert"></div>
+        <div class="modal-actions">
+          <button id="sync-cancel" type="button" class="secondary-btn">Cancelar</button>
+          <button id="sync-submit" type="submit" class="primary-btn" data-initial-focus>Elegir carpeta…</button>
+        </div>
+      </form>
+    </div>
+
     <div id="download-modal" class="modal hidden" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="download-title" aria-describedby="download-what">
       <form id="download-form" class="modal-card wide">
         <h2 id="download-title">Descargar carpetas</h2>
         <p id="download-what" class="muted"></p>
+        <div id="download-types-box" class="type-picker">
+          <label class="field-label" for="download-types">Qué archivos</label>
+          <select id="download-types" class="text-input" aria-describedby="download-types-hint">
+            <option value="all">Todos los archivos</option>
+            <option value="media">Fotos y vídeos</option>
+            <option value="music">Música</option>
+            <option value="documents">Documentos</option>
+            <option value="custom">Otras extensiones…</option>
+          </select>
+          <div id="download-ext-row" class="type-picker-ext hidden">
+            <label class="field-label" for="download-ext">Extensiones</label>
+            <input id="download-ext" class="text-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pdf, epub" aria-describedby="download-types-hint" />
+          </div>
+          <p id="download-types-hint" class="help" aria-live="polite"></p>
+        </div>
         <fieldset id="download-modes" class="download-modes">
           <legend>Qué hacer con lo que ya está en el disco</legend>
           <label class="download-mode">
@@ -680,7 +724,7 @@
           </label>
           <label class="download-mode">
             <input type="radio" name="download-mode" value="mirror" />
-            <span><strong>Espejo: actualizar y quitar lo que ya no está</strong><br />Además, lo que el disco tiene y O2 ya no está se mueve a <code>.o2cloud-trash</code> dentro de la carpeta.</span>
+            <span><strong>Espejo: actualizar y quitar lo que ya no está</strong><br />Además, lo que el disco tiene y O2 ya no está se mueve a <code>.o2cloud-trash</code> dentro de la carpeta.<span id="download-mirror-why" class="download-mode-why hidden">No se puede usar al elegir tipos de archivo: con tipos elegidos no se quita nada del disco.</span></span>
           </label>
         </fieldset>
         <label class="checkbox-field download-preview-row">

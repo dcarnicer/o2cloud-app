@@ -36,6 +36,10 @@ pub struct SyncSpec {
     /// is added. A job from before this had none: it counts as expired.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved_at: Option<u64>,
+    /// Only files with these extensions (`--ext`, see `file_types`); none,
+    /// everything. Never with `delete`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ext: Vec<String>,
 }
 
 /// How long an approved `--delete` plan stays good. A job may wait weeks in
@@ -90,6 +94,9 @@ pub struct SyncPlan {
     /// nothing to upload, a name O2 changes, a drive's root…); the plan is
     /// then without it.
     pub delete_refused: Option<String>,
+    /// With types chosen: the folder has no file of any of them (the CLI
+    /// stops there), so there is nothing to sync.
+    pub no_matches: bool,
     /// The CLI's warnings (deletions held back, over its limits…).
     pub warnings: Vec<String>,
 }
@@ -221,8 +228,15 @@ fn folder_of(path: &str, rel: &str) -> Option<String> {
 /// (`None`, the root). What the app relies on always goes, whatever the
 /// user's config.toml of the CLI says: `--on-conflict fail` (with
 /// `--update` there are no conflicts, but nothing is uploaded twice if
-/// there were) and `-j` (`transfer::DIR_JOBS`).
-fn sync_args(local: &Path, folder_id: Option<u64>, spec: &SyncSpec, dry_run: bool) -> Vec<String> {
+/// there were) and `-j` (`transfer::DIR_JOBS`). The dry run and the job
+/// both come through here, so what is shown is what is done.
+fn sync_args(
+    local: &Path,
+    folder_id: Option<u64>,
+    spec: &SyncSpec,
+    dry_run: bool,
+) -> Result<Vec<String>, String> {
+    crate::file_types::check(&spec.ext, spec.delete)?;
     let mut args = vec![
         "upload-dir".to_string(),
         local.to_string_lossy().into_owned(),
@@ -237,6 +251,7 @@ fn sync_args(local: &Path, folder_id: Option<u64>, spec: &SyncSpec, dry_run: boo
         "-j".to_string(),
         transfer::DIR_JOBS.to_string(),
     ]);
+    crate::file_types::push_ext(&mut args, &spec.ext);
     if spec.delete {
         args.push("--delete".into());
         if let Some(max) = spec.delete_max {
@@ -247,7 +262,7 @@ fn sync_args(local: &Path, folder_id: Option<u64>, spec: &SyncSpec, dry_run: boo
         args.push("--dry-run".into());
     }
     args.push("--json-lines".into());
-    args
+    Ok(args)
 }
 
 /// What syncing `local` into the O2 folder `folder_id` would do, with
@@ -258,24 +273,42 @@ pub async fn plan(
     local: &Path,
     folder_id: Option<u64>,
     delete: bool,
+    ext: &[String],
 ) -> Result<SyncPlan, String> {
-    match dry_run(app, cli_path, local, folder_id, delete).await {
+    // Refused here too: the error below mustn't be taken for the CLI
+    // refusing `--delete`, and the plan made again without it.
+    crate::file_types::check(ext, delete)?;
+    match dry_run(app, cli_path, local, folder_id, delete, ext).await {
         // Some checks the CLI makes only with `--delete` (an empty folder,
         // a name O2 changes, a drive's root): the sync can still go without.
         Err(err) if delete && err.contains("--delete") => {
-            let mut plan = dry_run(app, cli_path, local, folder_id, false).await?;
+            let mut plan = dry_run(app, cli_path, local, folder_id, false, ext).await?;
             plan.delete_refused = Some(err);
             Ok(plan)
         }
+        Err(err) if !ext.is_empty() && err == NOTHING_OF_THOSE_TYPES => Ok(SyncPlan {
+            no_matches: true,
+            ..SyncPlan::default()
+        }),
         other => other,
     }
 }
+
+const NOTHING_OF_THOSE_TYPES: &str =
+    "En la carpeta no hay ningún archivo de los tipos elegidos.";
 
 /// The error of a run of `upload-dir`, as the app says it: an ended
 /// session is `SESSION_EXPIRED`; O2's limit of folders is explained.
 fn run_error(error: &CliError) -> String {
     if error.session_ended() {
         return cli::SESSION_EXPIRED.into();
+    }
+    // `--ext` with no such file in the folder: «no .jpg, .png files in …».
+    if error.code == "not_found"
+        && error.message.contains("no .")
+        && error.message.contains(" files in ")
+    {
+        return NOTHING_OF_THOSE_TYPES.into();
     }
     let mut message = error.message_for_app();
     // The CLI keeps O2's codes out of some messages: the explanation looks
@@ -342,13 +375,15 @@ async fn dry_run(
     local: &Path,
     folder_id: Option<u64>,
     delete: bool,
+    ext: &[String],
 ) -> Result<SyncPlan, String> {
     let spec = SyncSpec {
         delete,
         delete_max: None,
         approved_at: None,
+        ext: ext.to_vec(),
     };
-    let args = sync_args(local, folder_id, &spec, true);
+    let args = sync_args(local, folder_id, &spec, true)?;
     let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
     let exit = cli::run_lines(app, cli_path, &args, events, |_| {
         std::ops::ControlFlow::Continue(())
@@ -632,6 +667,9 @@ pub async fn run(
     };
     let mut progress = Progress::default();
     transfer::emit(app, row(&progress, "upload", progress.message()));
+    // Before an expired approval drops `delete` below: types and removing
+    // together are an error, however old.
+    crate::file_types::check(&spec.ext, spec.delete)?;
     // A stale approval doesn't delete: the files still go up, and what to
     // trash is asked again (a new sync shows the folder as it is now).
     let expired = spec.plan_expired(now_secs());
@@ -639,7 +677,7 @@ pub async fn run(
         delete: spec.delete && !expired,
         ..spec.clone()
     };
-    let args = sync_args(local, folder_id, spec, false);
+    let args = sync_args(local, folder_id, spec, false)?;
     let (events, mut lines) = tokio::sync::mpsc::unbounded_channel();
     let mut watchdog = Watchdog::new();
     let mut limit = transfer::WAITING_LIMIT;
@@ -701,6 +739,7 @@ mod tests {
             delete,
             delete_max: Some(3),
             approved_at,
+            ext: Vec::new(),
         };
         assert!(!spec(true, Some(at)).plan_expired(at + PLAN_MAX_AGE_SECS));
         assert!(spec(true, Some(at)).plan_expired(at + PLAN_MAX_AGE_SECS + 1));
@@ -787,7 +826,7 @@ mod tests {
                 delete,
                 ..SyncSpec::default()
             };
-            let (code, stdout, stderr) = run(&sync_args(local, Some(folder), &spec, true));
+            let (code, stdout, stderr) = run(&sync_args(local, Some(folder), &spec, true).unwrap());
             read_dry_run(&lines(&stdout), &exit(code, &stderr)).unwrap()
         };
 
@@ -809,7 +848,8 @@ mod tests {
                 Some(folder),
                 &SyncSpec::default(),
                 false,
-            ));
+            )
+            .unwrap());
             assert_eq!(code, 0);
             // O2 lists a new upload some seconds later.
             std::thread::sleep(Duration::from_secs(15));
@@ -855,7 +895,7 @@ mod tests {
                 delete_max: Some(plan.delete_items),
                 ..SyncSpec::default()
             };
-            let (code, stdout, stderr) = run(&sync_args(&first, Some(folder), &spec, false));
+            let (code, stdout, stderr) = run(&sync_args(&first, Some(folder), &spec, false).unwrap());
             let mut progress = Progress::default();
             for line in stdout.lines() {
                 progress.take(line);
@@ -891,7 +931,7 @@ mod tests {
         // `--on-conflict fail` and `-j 2` always: a config.toml of the
         // user's CLI mustn't change them. The folder by its typed ID.
         assert_eq!(
-            sync_args(local, Some(7), &only, true),
+            sync_args(local, Some(7), &only, true).unwrap(),
             [
                 "upload-dir",
                 "/Volumes/X/fotos",
@@ -912,7 +952,7 @@ mod tests {
             ..SyncSpec::default()
         };
         assert_eq!(
-            sync_args(local, None, &mirror, false),
+            sync_args(local, None, &mirror, false).unwrap(),
             [
                 "upload-dir",
                 "/Volumes/X/fotos",
@@ -926,6 +966,59 @@ mod tests {
                 "12",
                 "--json-lines"
             ]
+        );
+    }
+
+    #[test]
+    fn chosen_types_go_in_the_dry_run_and_in_the_job() {
+        let local = Path::new("/Volumes/X/fotos");
+        let photos = SyncSpec {
+            ext: vec!["jpg".into(), "mp4".into()],
+            ..SyncSpec::default()
+        };
+        for dry_run in [true, false] {
+            let args = sync_args(local, Some(7), &photos, dry_run).unwrap();
+            let at = args.iter().position(|a| a == "--ext").unwrap();
+            assert_eq!(args[at + 1], "jpg,mp4");
+            assert!(!args.iter().any(|a| a == "--delete"));
+            // Without types, not a word about them.
+            let all = sync_args(local, Some(7), &SyncSpec::default(), dry_run).unwrap();
+            assert!(!all.iter().any(|a| a == "--ext"));
+        }
+        let both = SyncSpec {
+            delete: true,
+            delete_max: Some(2),
+            ..photos.clone()
+        };
+        assert_eq!(
+            sync_args(local, Some(7), &both, false),
+            Err(crate::file_types::NO_DELETE_WITH_TYPES.to_string())
+        );
+    }
+
+    #[test]
+    fn a_saved_sync_keeps_its_types_and_an_old_one_has_none() {
+        let old: SyncSpec = serde_json::from_str(r#"{"delete":false,"delete_max":null}"#).unwrap();
+        assert!(old.ext.is_empty());
+        assert!(!serde_json::to_string(&old).unwrap().contains("ext"));
+        let photos = SyncSpec {
+            ext: vec!["jpg".into()],
+            ..SyncSpec::default()
+        };
+        let saved = serde_json::to_string(&photos).unwrap();
+        assert_eq!(serde_json::from_str::<SyncSpec>(&saved).unwrap(), photos);
+    }
+
+    #[test]
+    fn a_folder_with_none_of_the_types_is_said_in_spanish() {
+        let end = fixture("upload-dir-delete-refused.jsonl");
+        let line = end.lines().find(|l| l.contains(r#""event":"end""#)).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(line).unwrap();
+        value["error"]["code"] = "not_found".into();
+        value["error"]["message"] = "Not found: no .jpg, .mp4 files in /x/fotos".into();
+        assert_eq!(
+            read_dry_run(&[value.to_string()], &exit(3, "")),
+            Err(NOTHING_OF_THOSE_TYPES.to_string())
         );
     }
 
