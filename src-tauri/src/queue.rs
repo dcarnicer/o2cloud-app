@@ -1,16 +1,17 @@
 //! The transfer queue. Every upload and download the app is asked for is a
-//! job, saved to disk and run in the order it was added: uploads one at a
-//! time, downloads one at a time, the two side by side. A folder O2 won't
-//! move whole is moved in parts by a job too (`move_parts`), in a lane of
-//! its own. The queue survives the app closing and carries on by itself
-//! when it opens again.
+//! job, saved to disk and started in the order it was added: uploads one at
+//! a time (photos and loose files, `UPLOADS_AT_ONCE`), downloads one at a
+//! time, the two side by side. A folder O2 won't move whole is moved in
+//! parts by a job too (`move_parts`), in a lane of its own. The queue
+//! survives the app closing and carries on by itself when it opens again.
 //!
-//! Everything can be paused (the running job goes back to wait at its
+//! Everything can be paused (the running jobs go back to wait at their
 //! place), a job removed (cancelled if it runs: an upload in parts cut
 //! half-way takes the parts it sent to O2's trash) and a failed one
 //! retried. An upload from a disk that isn't there waits for it.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +29,13 @@ const WAITING_RECHECK: Duration = Duration::from_secs(20);
 /// How long a lane waits for a disk to say whether those jobs' paths are
 /// there (see `DiskLook`).
 const DISK_ANSWER: Duration = Duration::from_secs(2);
+
+/// Photos and loose files that go up at the same time, at most
+/// (`QueueView::next_beside`): O2 takes about a second to answer for each
+/// one once it has it, however small. As many as a folder's
+/// (`transfer::DIR_JOBS`): O2 answers 408 to many started at once. On iOS
+/// the CLI runs inside the app, one upload at a time.
+const UPLOADS_AT_ONCE: usize = if cfg!(target_os = "ios") { 1 } else { 2 };
 
 /// Jobs that went well kept at most: the oldest go first, except those with
 /// something still to deal with (a conflict to answer). One that failed is
@@ -496,6 +504,19 @@ impl Paused {
 pub struct EndedUpload {
     at: Instant,
     spec: JobSpec,
+    /// It went up, and beside another one: the note the CLI keeps of what
+    /// it has just uploaded (`recent-uploads.json`), which it writes with
+    /// no lock, may have been lost to the other's. Until O2 lists its file,
+    /// nothing else may know that it is there (`next_beside`).
+    unnoted: bool,
+}
+
+/// A light upload that runs (`QueueView::light`).
+#[derive(Clone, Debug, PartialEq)]
+struct LightRun {
+    id: String,
+    /// Another one has run beside it.
+    beside: bool,
 }
 
 /// What is saved, and what the frontend gets.
@@ -537,6 +558,10 @@ pub struct QueueView {
     /// end of one, into any folder.
     #[serde(skip)]
     pub(crate) started: Option<Instant>,
+    /// The light uploads among those that run, as found when they started
+    /// (`LaneApp::light`): others may run beside them. Not saved.
+    #[serde(skip)]
+    light: Vec<LightRun>,
 }
 
 /// How a job ended.
@@ -633,6 +658,75 @@ impl QueueView {
             }
         }
         stopped
+    }
+
+    /// Whether `lane` has a job to start.
+    fn may_start(&self, lane: Lane) -> bool {
+        self.paused.is_none()
+            && self
+                .jobs
+                .iter()
+                .any(|job| job.lane() == lane && job.state == JobState::Queued)
+    }
+
+    fn running(&self, lane: Lane) -> impl Iterator<Item = &Job> {
+        self.jobs
+            .iter()
+            .filter(move |job| job.lane() == lane && job.state == JobState::Running)
+    }
+
+    /// The next job of `lane`, if it may start now: always the first one
+    /// queued, which nothing goes ahead of. With others running, up to
+    /// `at_once` in all: only beside light ones, never beside one that goes
+    /// to the same file (O2 would keep two copies, or the second not see
+    /// the first), and only if it is light too, which the caller finds out
+    /// (`LaneApp::light`). Nor, even alone, just after one to the same file
+    /// that the CLI may not know of (`EndedUpload::unnoted`).
+    fn next_beside(&self, lane: Lane, at_once: usize, now: Instant) -> Option<&Job> {
+        if !self.may_start(lane) {
+            return None;
+        }
+        let next = self
+            .jobs
+            .iter()
+            .find(|job| job.lane() == lane && job.state == JobState::Queued)?;
+        let running = self.running(lane).count();
+        let room = running == 0
+            || (running < at_once
+                && self.running(lane).all(|job| {
+                    self.light.iter().any(|light| light.id == job.id) && !same_file(job, next)
+                }));
+        let unlisted = self.ended.iter().any(|ended| {
+            ended.unnoted
+                && now.duration_since(ended.at) < crate::move_parts::AFTER_UPLOADS
+                && same_path_target(&ended.spec, &next.spec)
+        });
+        (room && !unlisted).then_some(next)
+    }
+
+    /// Start the job `id` of `lane`, `light` or not, if it still may
+    /// (`next_beside`): now marked running.
+    fn start_beside(
+        &mut self,
+        lane: Lane,
+        id: &str,
+        light: bool,
+        at_once: usize,
+        now: Instant,
+    ) -> Option<Job> {
+        let beside = self.running(lane).next().is_some();
+        self.next_beside(lane, at_once, now)
+            .filter(|next| next.id == id && (light || !beside))?;
+        if light {
+            for other in &mut self.light {
+                other.beside |= beside;
+            }
+            self.light.push(LightRun {
+                id: id.to_string(),
+                beside,
+            });
+        }
+        self.start_next(lane)
     }
 
     /// The next job of `lane` to run, now marked running.
@@ -899,13 +993,19 @@ impl QueueView {
         self.ended
             .retain(|ended| now.duration_since(ended.at) < crate::move_parts::AFTER_UPLOADS);
         for (id, spec) in running {
-            let runs = self
-                .jobs
-                .iter()
-                .any(|job| job.id == id && job.state == JobState::Running);
-            if !runs {
-                self.ended.push(EndedUpload { at: now, spec });
+            let job = self.jobs.iter().find(|job| job.id == id);
+            if job.is_some_and(|job| job.state == JobState::Running) {
+                continue;
             }
+            let went_up =
+                job.is_some_and(|job| job.state == JobState::Done && job.conflicts.is_empty());
+            let beside = self.light.iter().any(|light| light.id == id && light.beside);
+            self.light.retain(|light| light.id != id);
+            self.ended.push(EndedUpload {
+                at: now,
+                spec,
+                unnoted: went_up && beside,
+            });
         }
         (result, stopped)
     }
@@ -993,6 +1093,75 @@ fn upload_goes_into(spec: &JobSpec, id: u64, path: &str) -> bool {
             if folder_upload_reaches(&name_key(local), &name_key(folder_path), &name_key(path)))
 }
 
+/// Whether two uploads go into the same folder: by its ID, or by its path
+/// (however its accents are encoded).
+fn same_folder(a: &JobSpec, b: &JobSpec) -> bool {
+    let folder = |spec: &JobSpec| match spec {
+        JobSpec::UploadPath {
+            folder_id,
+            folder_path,
+            ..
+        }
+        | JobSpec::UploadPhoto {
+            folder_id,
+            folder_path,
+            ..
+        } => Some((
+            *folder_id,
+            file_key(folder_path.trim_end_matches('/')),
+        )),
+        _ => None,
+    };
+    let (Some(a), Some(b)) = (folder(a), folder(b)) else {
+        return false;
+    };
+    (a.0.is_some() && a.0 == b.0) || a.1 == b.1
+}
+
+/// A name to tell whether two uploads are of the same one: as O2 keeps it
+/// (`transfer::name_key`), whatever its case.
+fn file_key(name: &str) -> String {
+    crate::transfer::name_key(name).to_lowercase()
+}
+
+/// The `file_key` of the local file a job uploads.
+fn path_key(spec: &JobSpec) -> Option<String> {
+    let JobSpec::UploadPath { path, .. } = spec else {
+        return None;
+    };
+    Some(file_key(&Path::new(path).file_name()?.to_string_lossy()))
+}
+
+/// Whether two uploads of local files go to the same name of the same
+/// folder.
+fn same_path_target(a: &JobSpec, b: &JobSpec) -> bool {
+    path_key(a).is_some_and(|a| Some(a) == path_key(b)) && same_folder(a, b)
+}
+
+/// Whether two uploads may put the same file in the same folder. A Photos
+/// item goes up with its date after its name, and its other files (a Live
+/// Photo's video, a RAW) with another extension: its name without the
+/// extension is what is compared. Two items of the same size may be the
+/// same photo twice: the second is only skipped once the first is up.
+fn same_file(a: &Job, b: &Job) -> bool {
+    let stem = |job: &Job| {
+        let name = file_key(&job.name);
+        match name.rsplit_once('.') {
+            Some((stem, _)) if !stem.is_empty() => stem.to_string(),
+            _ => name,
+        }
+    };
+    if !same_folder(&a.spec, &b.spec) {
+        return false;
+    }
+    match (path_key(&a.spec), path_key(&b.spec)) {
+        (Some(a), Some(b)) => a == b,
+        (Some(path), None) => path.starts_with(&stem(b)),
+        (None, Some(path)) => path.starts_with(&stem(a)),
+        (None, None) => stem(a) == stem(b) || (a.size > 0 && a.size == b.size),
+    }
+}
+
 fn waiting_message(spec: &JobSpec) -> String {
     match spec {
         JobSpec::UploadPath { path, .. } => {
@@ -1009,8 +1178,9 @@ pub struct Queue {
     /// (`tell`).
     told: Arc<Mutex<Told>>,
     file: Option<PathBuf>,
-    /// The job each lane runs now, to stop it.
-    running: Mutex<HashMap<Lane, (String, tokio::task::AbortHandle)>>,
+    /// The jobs each lane runs now, to stop them. One is here until its end
+    /// is noted (`end_job`): one stopped, until it really has.
+    running: Mutex<HashMap<Lane, Vec<(String, tokio::task::AbortHandle)>>>,
     wake: tokio::sync::Notify,
     /// The saved queue couldn't be read on start, and was set aside.
     set_aside: bool,
@@ -1198,12 +1368,23 @@ impl Queue {
     /// one running for another service's account is stopped, as a pause
     /// stops it.
     fn change<T>(&self, app: &AppHandle, f: impl FnOnce(&mut QueueView) -> T) -> T {
+        self.change_with(f, |view, saved| {
+            self.tell_if_unsaved(app, saved);
+            self.tell(app, view);
+        })
+    }
+
+    /// `change`, with `tell` telling how the queue is and how its save went.
+    fn change_with<T>(
+        &self,
+        f: impl FnOnce(&mut QueueView) -> T,
+        tell: impl FnOnce(&QueueView, Result<(), String>),
+    ) -> T {
         let (result, stopped) = {
             let mut view = self.view.lock().unwrap();
             let (result, stopped) = view.change(Instant::now(), f);
             let saved = self.save(&view);
-            self.tell_if_unsaved(app, saved);
-            self.tell(app, &view);
+            tell(&view, saved);
             (result, stopped)
         };
         if !stopped.is_empty() {
@@ -1350,11 +1531,28 @@ impl Queue {
 
     fn stop(&self, ids: &[String]) {
         let running = self.running.lock().unwrap();
-        for (job, handle) in running.values() {
+        for (job, handle) in running.values().flatten() {
             if ids.contains(job) {
                 handle.abort();
             }
         }
+    }
+
+    /// The job `lane` may start now (`QueueView::next_beside`), and those
+    /// that run beside it. None while one it was told to stop (paused,
+    /// removed, of another account) hasn't ended: started again meanwhile,
+    /// the same file would go up twice.
+    fn next(&self, lane: Lane, at_once: usize) -> Option<(Job, Vec<Job>)> {
+        let view = self.view.lock().unwrap();
+        let next = view.next_beside(lane, at_once, Instant::now())?.clone();
+        let beside: Vec<Job> = view.running(lane).cloned().collect();
+        let stopping = self
+            .running
+            .lock()
+            .unwrap()
+            .get(&lane)
+            .is_some_and(|runs| runs.iter().any(|(id, _)| beside.iter().all(|job| job.id != *id)));
+        (!stopping).then_some((next, beside))
     }
 
     pub fn pause(&self, app: &AppHandle) {
@@ -1451,11 +1649,121 @@ impl DiskLook {
     }
 }
 
-/// Run `lane`'s jobs for as long as the app runs, one at a time, in order.
-pub async fn run_lane(app: AppHandle, lane: Lane) {
+/// What the lanes need of the app. A trait so the tests can run a lane with
+/// jobs of their own, with no app and no CLI (as `move_parts::MoveOps`).
+pub(crate) trait LaneApp: Clone + Send + Sync + 'static {
+    fn queue(&self) -> &Queue;
+    /// `Queue::change`.
+    fn change<T>(&self, f: impl FnOnce(&mut QueueView) -> T) -> T;
+    /// Uploads that may run at once now, at most.
+    fn uploads_at_once(&self) -> usize;
+    /// Whether `job` is an upload light enough to run beside others: a
+    /// single file that goes whole. `beside`: those running now. Asks the
+    /// disk, so it may take as long as the disk does.
+    fn light(&self, job: &Job, beside: &[Job]) -> bool;
+    fn run(&self, job: &Job) -> impl Future<Output = Outcome> + Send;
+    /// Tell the window that `job` ended as `outcome`.
+    fn ended(&self, job: &Job, outcome: &Outcome);
+}
+
+impl LaneApp for AppHandle {
+    fn queue(&self) -> &Queue {
+        &self.state::<crate::commands::AppState>().inner().queue
+    }
+
+    fn change<T>(&self, f: impl FnOnce(&mut QueueView) -> T) -> T {
+        LaneApp::queue(self).change(self, f)
+    }
+
+    fn uploads_at_once(&self) -> usize {
+        uploads_at_once(
+            crate::cli::uploads_limited(),
+            crate::transfer::asks_for_calm(),
+        )
+    }
+
+    fn light(&self, job: &Job, beside: &[Job]) -> bool {
+        match &job.spec {
+            JobSpec::UploadPath {
+                path,
+                zip: false,
+                sync: None,
+                ..
+            } => is_whole_file(Path::new(path)),
+            // Each is copied to the disk first: they must all fit. One whose
+            // size Photos doesn't say may be a long video.
+            JobSpec::UploadPhoto { .. } => {
+                job.size > 0
+                    && crate::transfer::goes_whole(job.size)
+                    && crate::commands::photos_fit(
+                        self,
+                        beside
+                            .iter()
+                            .chain([job])
+                            .filter(|job| matches!(job.spec, JobSpec::UploadPhoto { .. }))
+                            .map(|job| job.size),
+                    )
+            }
+            _ => false,
+        }
+    }
+
+    async fn run(&self, job: &Job) -> Outcome {
+        crate::commands::run_job(self, job).await
+    }
+
+    fn ended(&self, job: &Job, outcome: &Outcome) {
+        let _ = self.emit(
+            "queue-job-finished",
+            serde_json::json!({
+                "id": job.id,
+                "spec": job.spec,
+                "ok": outcome.ok,
+                "message": outcome.message,
+                "session_expired": outcome.session_expired,
+                "session_unreadable": outcome.session_unreadable,
+                "other_service": outcome.other_service,
+                "missing": outcome.missing,
+                "detail": outcome.detail,
+            }),
+        );
+    }
+}
+
+/// One at a time with a speed limit for uploads (`limited`: each CLI run
+/// keeps to it by itself, and two would go at twice the limit), and while
+/// O2 can't keep up (`calm`).
+fn uploads_at_once(limited: bool, calm: bool) -> usize {
+    if limited || calm { 1 } else { UPLOADS_AT_ONCE }
+}
+
+/// Whether `path` is a file that goes up whole: not a folder, nor one so
+/// large that it may go in parts.
+fn is_whole_file(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && crate::transfer::goes_whole(meta.len()))
+}
+
+/// `LaneApp::light`, asked away from the lane: a disk that doesn't answer
+/// holds whoever asks. With no answer in `DISK_ANSWER`, the job goes alone.
+async fn is_light<A: LaneApp>(app: &A, job: &Job, beside: Vec<Job>) -> bool {
+    let look = {
+        let (app, job) = (app.clone(), job.clone());
+        tokio::task::spawn_blocking(move || app.light(&job, &beside))
+    };
+    matches!(tokio::time::timeout(DISK_ANSWER, look).await, Ok(Ok(true)))
+}
+
+/// Run `lane`'s jobs for as long as the app runs, started in order: one at
+/// a time, or a few light uploads (`QueueView::next_beside`). The lane only
+/// starts them; `end_job` sees to the end of each.
+pub(crate) async fn run_lane<A: LaneApp>(app: A, lane: Lane) {
     let mut disks = DiskLook::default();
+    // The next upload, once found not to be light: it waits for the others
+    // to end, and isn't looked at again each time the queue changes.
+    let mut heavy: Option<String> = None;
     loop {
-        let queue = &app.state::<crate::commands::AppState>().queue;
+        let queue = app.queue();
         // Listening before looking, so a job added meanwhile isn't missed.
         let woken = queue.wake.notified();
         tokio::pin!(woken);
@@ -1463,27 +1771,38 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         // Jobs waiting for their disk go back at their place once it's there.
         let back = disks.back(&queue.view, Path::exists).await;
         if !back.is_empty() {
-            queue.change(&app, |view| {
+            app.change(|view| {
                 view.recheck_waiting(|path| back.iter().any(|there| there == path))
             });
         }
-        let ready = {
-            let view = queue.view.lock().unwrap();
-            view.paused.is_none()
-                && !SHUTTING_DOWN.load(Ordering::SeqCst)
-                && view
-                    .jobs
-                    .iter()
-                    .any(|job| job.lane() == lane && job.state == JobState::Queued)
-        };
-        let next = if ready {
-            queue.change(&app, |view| view.start_next(lane))
+        let at_once = if lane == Lane::Upload {
+            app.uploads_at_once()
         } else {
-            None
+            1
+        };
+        let next = match queue.next(lane, at_once) {
+            Some((job, beside)) => {
+                let alone = beside.is_empty();
+                let light = at_once > 1
+                    && heavy.as_ref() != Some(&job.id)
+                    && is_light(&app, &job, beside).await;
+                heavy = (!light).then(|| job.id.clone());
+                // Not even tried if it can't start: every change of the
+                // queue wakes the lanes, this one too.
+                if (light || alone) && !SHUTTING_DOWN.load(Ordering::SeqCst) {
+                    app.change(|view| {
+                        view.start_beside(lane, &job.id, light, at_once, Instant::now())
+                    })
+                } else {
+                    None
+                }
+            }
+            None => None,
         };
         let Some(job) = next else {
-            // Nothing to do: wait to be woken (a job added, a resume…), and
-            // now and then look at the jobs waiting for their disk.
+            // Nothing to do: wait to be woken (a job added, one that ended,
+            // a resume…), and now and then look at the jobs waiting for
+            // their disk.
             tokio::select! {
                 _ = woken => {}
                 _ = tokio::time::sleep(WAITING_RECHECK) => {}
@@ -1498,7 +1817,7 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                 missing: true,
                 ..Outcome::default()
             };
-            queue.change(&app, |view| view.finish(&job.id, &outcome));
+            app.change(|view| view.finish(&job.id, &outcome));
             continue;
         }
         // A job paused and resumed at once: its last run's CLI, asked to
@@ -1508,13 +1827,15 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         let task = {
             let app = app.clone();
             let job = job.clone();
-            tokio::spawn(async move { crate::commands::run_job(&app, &job).await })
+            tokio::spawn(async move { app.run(&job).await })
         };
         queue
             .running
             .lock()
             .unwrap()
-            .insert(lane, (job.id.clone(), task.abort_handle()));
+            .entry(lane)
+            .or_default()
+            .push((job.id.clone(), task.abort_handle()));
         // A pause or a removal that came before it could be stopped.
         let still_running = queue
             .view
@@ -1526,30 +1847,31 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
         if !still_running {
             task.abort();
         }
-        let result = task.await;
-        queue.running.lock().unwrap().remove(&lane);
+        tokio::spawn(end_job(app.clone(), lane, job, task));
+    }
+}
+
+/// Wait for `job`, which `lane` started as `task`, and note its end. Only
+/// then is it out of `Queue::running`, for the lane to start another.
+async fn end_job<A: LaneApp>(
+    app: A,
+    lane: Lane,
+    job: Job,
+    task: tokio::task::JoinHandle<Outcome>,
+) {
+    /// Two that end at once: the window hears of the end of each right
+    /// after the change it made, before the other's.
+    static ENDING: Mutex<()> = Mutex::new(());
+    let result = task.await;
+    {
+        let _one = ENDING.lock().unwrap_or_else(|error| error.into_inner());
         match result {
             Ok(outcome) => {
-                if !ends_for_the_queue(&outcome) {
-                    continue;
+                if ends_for_the_queue(&outcome)
+                    && app.change(|view| view.finish(&job.id, &outcome))
+                {
+                    app.ended(&job, &outcome);
                 }
-                if !queue.change(&app, |view| view.finish(&job.id, &outcome)) {
-                    continue;
-                }
-                let _ = app.emit(
-                    "queue-job-finished",
-                    serde_json::json!({
-                        "id": job.id,
-                        "spec": job.spec,
-                        "ok": outcome.ok,
-                        "message": outcome.message,
-                        "session_expired": outcome.session_expired,
-                        "session_unreadable": outcome.session_unreadable,
-                        "other_service": outcome.other_service,
-                        "missing": outcome.missing,
-                        "detail": outcome.detail,
-                    }),
-                );
             }
             // Stopped by a pause or a removal, which set its state.
             Err(err) if err.is_cancelled() => {}
@@ -1558,13 +1880,17 @@ pub async fn run_lane(app: AppHandle, lane: Lane) {
                     message: "Error interno al transferir".into(),
                     ..Outcome::default()
                 };
-                if !ends_for_the_queue(&outcome) {
-                    continue;
+                if ends_for_the_queue(&outcome) {
+                    app.change(|view| view.finish(&job.id, &outcome));
                 }
-                queue.change(&app, |view| view.finish(&job.id, &outcome));
             }
         }
     }
+    let queue = app.queue();
+    if let Some(runs) = queue.running.lock().unwrap().get_mut(&lane) {
+        runs.retain(|(id, _)| *id != job.id);
+    }
+    queue.wake.notify_waiters();
 }
 
 #[cfg(test)]
@@ -3198,5 +3524,573 @@ mod tests {
         // Saved, and failing anew: told at once.
         assert!(!tells_unsaved(&mut told, false, at(63)));
         assert!(tells_unsaved(&mut told, true, at(64)));
+    }
+
+    /// A Photos item of `size` bytes, into the root.
+    fn photo(id: &str, name: &str, size: u64) -> Job {
+        Job {
+            spec: JobSpec::UploadPhoto {
+                asset_id: id.into(),
+                folder_id: None,
+                folder_path: "/".into(),
+            },
+            name: name.into(),
+            size,
+            ..upload(id, "/x")
+        }
+    }
+
+    fn uploads(ids: &[&str]) -> QueueView {
+        QueueView {
+            jobs: ids.iter().map(|id| upload(id, &format!("/{id}"))).collect(),
+            ..QueueView::default()
+        }
+    }
+
+    /// Start the next upload as a lane does, if it is `light`: its ID.
+    fn start_light(view: &mut QueueView, at_once: usize, light: bool, now: Instant) -> Option<String> {
+        let id = view.next_beside(Lane::Upload, at_once, now)?.id.clone();
+        view.change(now, |view| view.start_beside(Lane::Upload, &id, light, at_once, now))
+            .0
+            .map(|job| job.id)
+    }
+
+    fn went_up() -> Outcome {
+        Outcome {
+            ok: true,
+            ..Outcome::default()
+        }
+    }
+
+    #[test]
+    fn two_light_uploads_run_together_and_a_third_waits() {
+        let now = Instant::now();
+        let mut view = uploads(&["a", "b", "c"]);
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "a");
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "b");
+        assert!(view.next_beside(Lane::Upload, 2, now).is_none());
+        // The second ends first: the third takes its place.
+        view.change(now, |view| view.finish("b", &went_up()));
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "c");
+        assert!(view.next_beside(Lane::Upload, 2, now).is_none());
+    }
+
+    #[test]
+    fn a_heavy_upload_goes_alone_and_nothing_goes_ahead_of_it() {
+        let now = Instant::now();
+        let mut view = uploads(&["a", "b", "folder", "c"]);
+        start_light(&mut view, 2, true, now);
+        start_light(&mut view, 2, true, now);
+        view.change(now, |view| view.finish("a", &went_up()));
+        // There is room, but it waits for the one that runs; «c», light,
+        // doesn't go before it.
+        assert_eq!(view.next_beside(Lane::Upload, 2, now).unwrap().id, "folder");
+        assert!(start_light(&mut view, 2, false, now).is_none());
+        assert!(
+            view.start_beside(Lane::Upload, "c", true, 2, now).is_none(),
+            "not the next one"
+        );
+        view.change(now, |view| view.finish("b", &went_up()));
+        assert_eq!(start_light(&mut view, 2, false, now).unwrap(), "folder");
+        // Nor does anything run beside it.
+        assert!(view.next_beside(Lane::Upload, 2, now).is_none());
+        view.change(now, |view| view.finish("folder", &went_up()));
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "c");
+    }
+
+    #[test]
+    fn with_a_speed_limit_or_a_busy_o2_uploads_go_one_at_a_time() {
+        assert_eq!(uploads_at_once(false, false), UPLOADS_AT_ONCE);
+        assert_eq!(uploads_at_once(true, false), 1);
+        assert_eq!(uploads_at_once(false, true), 1);
+        let now = Instant::now();
+        let mut view = uploads(&["a", "b", "c"]);
+        start_light(&mut view, 1, true, now);
+        assert!(view.next_beside(Lane::Upload, 1, now).is_none());
+        // The limit is set with two running: no other starts until both end.
+        start_light(&mut view, 2, true, now);
+        view.change(now, |view| view.finish("a", &went_up()));
+        assert!(view.next_beside(Lane::Upload, 1, now).is_none());
+        view.change(now, |view| view.finish("b", &went_up()));
+        assert_eq!(start_light(&mut view, 1, true, now).unwrap(), "c");
+    }
+
+    #[test]
+    fn downloads_and_moves_still_go_one_at_a_time() {
+        let now = Instant::now();
+        let mut view = QueueView {
+            jobs: vec![download("a"), download("b"), upload("u", "/u")],
+            ..QueueView::default()
+        };
+        assert_eq!(view.next_beside(Lane::Download, 1, now).unwrap().id, "a");
+        view.start_beside(Lane::Download, "a", false, 1, now).unwrap();
+        assert!(view.next_beside(Lane::Download, 1, now).is_none());
+        // The lanes don't wait for each other.
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "u");
+    }
+
+    #[test]
+    fn two_uploads_to_the_same_file_never_run_together() {
+        let into = |mut job: Job, id: Option<u64>, path: &str| {
+            if let JobSpec::UploadPath {
+                folder_id,
+                folder_path,
+                ..
+            }
+            | JobSpec::UploadPhoto {
+                folder_id,
+                folder_path,
+                ..
+            } = &mut job.spec
+            {
+                *folder_id = id;
+                *folder_path = path.into();
+            }
+            job
+        };
+        // Whether the second waits for the first, whichever goes first.
+        let waits = |a: Job, b: Job| {
+            let now = Instant::now();
+            let waits = |first: Job, second: Job| {
+                let mut view = QueueView {
+                    jobs: vec![first, second],
+                    ..QueueView::default()
+                };
+                start_light(&mut view, 2, true, now).unwrap();
+                view.next_beside(Lane::Upload, 2, now).is_none()
+            };
+            let (one, other) = (waits(a.clone(), b.clone()), waits(b, a));
+            assert_eq!(one, other);
+            one
+        };
+        let file = |id: &str, path: &str| upload(id, path);
+        assert!(waits(file("a", "/1/Foto.jpg"), file("b", "/2/Foto.jpg")));
+        // Whatever its case, and however its accents are encoded.
+        assert!(waits(file("a", "/1/Foto.jpg"), file("b", "/2/FOTO.JPG")));
+        assert!(waits(file("a", "/1/caf\u{e9}.txt"), file("b", "/2/cafe\u{301}.txt")));
+        // O2 leaves the emojis out of a name.
+        assert!(waits(file("a", "/1/IMG.jpg"), file("b", "/2/IMG\u{1f600}.jpg")));
+        assert!(!waits(file("a", "/1/Foto.jpg"), file("b", "/2/Foto 2.jpg")));
+        // Another folder is another file, whether told by its ID or its path.
+        let a = || file("a", "/1/Foto.jpg");
+        let b = || file("b", "/2/Foto.jpg");
+        assert!(!waits(into(a(), Some(1), "/A"), into(b(), Some(2), "/B")));
+        assert!(!waits(into(a(), None, "/"), into(b(), Some(2), "/B")));
+        assert!(waits(into(a(), Some(1), "/A"), into(b(), Some(1), "/A antes")));
+        assert!(waits(into(a(), None, "/A/"), into(b(), Some(1), "/A")));
+        // Photos: the date goes after the name, and a Live Photo's video
+        // or a RAW has another extension.
+        assert!(waits(photo("a", "IMG_1.HEIC", 10), photo("b", "IMG_1.JPG", 20)));
+        assert!(!waits(photo("a", "IMG_1.HEIC", 10), photo("b", "IMG_2.HEIC", 20)));
+        // The same photo twice: the second is skipped once the first is up.
+        assert!(waits(photo("a", "IMG_1.HEIC", 10), photo("b", "IMG_2.HEIC", 10)));
+        assert!(waits(photo("a", "IMG_1.HEIC", 10), file("b", "/2/IMG_1 2020.heic")));
+        assert!(!waits(photo("a", "IMG_1.HEIC", 10), file("b", "/2/IMG_2.heic")));
+    }
+
+    #[test]
+    fn the_same_file_again_waits_until_o2_lists_the_one_that_ran_beside_another() {
+        let start = Instant::now();
+        let at = |secs: u64| start + Duration::from_secs(secs);
+        let listed = crate::move_parts::AFTER_UPLOADS.as_secs();
+        let view = || QueueView {
+            jobs: vec![upload("a", "/1/a.txt"), upload("b", "/1/b.txt")],
+            ..QueueView::default()
+        };
+        let again = || upload("again", "/2/A.txt");
+        // Beside «b», the CLI's note of «a» may be lost.
+        let mut together = view();
+        start_light(&mut together, 2, true, at(0));
+        start_light(&mut together, 2, true, at(1));
+        together.change(at(5), |view| view.finish("a", &went_up()));
+        together.change(at(5), |view| view.finish("b", &went_up()));
+        together.jobs.push(again());
+        together.jobs.push(upload("c", "/1/c.txt"));
+        assert!(together.next_beside(Lane::Upload, 2, at(4 + listed)).is_none());
+        assert_eq!(
+            together.next_beside(Lane::Upload, 2, at(5 + listed)).unwrap().id,
+            "again"
+        );
+        // Alone, it isn't: the CLI knows of it, as before.
+        let mut alone = view();
+        start_light(&mut alone, 2, true, at(0));
+        alone.change(at(5), |view| view.finish("a", &went_up()));
+        alone.jobs[1] = again();
+        assert!(alone.next_beside(Lane::Upload, 2, at(6)).is_some());
+        // Nor does one that didn't go up, or that waits for an answer about
+        // the copy that is there, hold its next go.
+        for outcome in [
+            Outcome::default(),
+            Outcome {
+                ok: true,
+                conflicts: vec![serde_json::json!({})],
+                ..Outcome::default()
+            },
+        ] {
+            let mut not_up = view();
+            start_light(&mut not_up, 2, true, at(0));
+            start_light(&mut not_up, 2, true, at(1));
+            not_up.change(at(5), |view| view.finish("a", &outcome));
+            not_up.jobs.push(again());
+            assert!(not_up.next_beside(Lane::Upload, 2, at(6)).is_some());
+        }
+    }
+
+    #[test]
+    fn a_pause_puts_the_two_that_run_back_at_their_place() {
+        let now = Instant::now();
+        let mut view = uploads(&["done", "a", "b", "c"]);
+        start_light(&mut view, 2, true, now);
+        view.change(now, |view| view.finish("done", &went_up()));
+        start_light(&mut view, 2, true, now);
+        start_light(&mut view, 2, true, now);
+        let (stopped, _) = view.change(now, QueueView::pause);
+        assert_eq!(stopped, ["a", "b"]);
+        assert!(view.light.is_empty());
+        assert!(view.next_beside(Lane::Upload, 2, now).is_none());
+        assert_eq!(
+            states(&view)[1..],
+            [
+                ("a".into(), JobState::Queued),
+                ("b".into(), JobState::Queued),
+                ("c".into(), JobState::Queued),
+            ]
+        );
+        view.change(now, QueueView::resume);
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "a");
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "b");
+    }
+
+    #[test]
+    fn another_account_stops_the_two_that_run() {
+        let now = Instant::now();
+        let mut view = uploads(&["a", "b"]);
+        view.set_session(Service::O2);
+        start_light(&mut view, 2, true, now);
+        start_light(&mut view, 2, true, now);
+        let ((), stopped) = view.change(now, |view| view.set_session(Service::Movistar));
+        assert_eq!(stopped, ["a", "b"]);
+        assert!(view.jobs.iter().all(Job::waits_for_service));
+        // Back to theirs: again in order.
+        view.change(now, |view| view.set_session(Service::O2));
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "a");
+        assert_eq!(start_light(&mut view, 2, true, now).unwrap(), "b");
+    }
+
+    #[test]
+    fn a_queue_saved_with_two_running_comes_back_in_order() {
+        let now = Instant::now();
+        let mut view = uploads(&["a", "b", "c"]);
+        start_light(&mut view, 2, true, now);
+        start_light(&mut view, 2, true, now);
+        let saved = serde_json::to_string(&view).unwrap();
+        assert!(!saved.contains("light"));
+        let mut back = serde_json::from_str::<QueueView>(&saved).unwrap().restored();
+        assert!(back.jobs.iter().all(|job| job.state == JobState::Queued));
+        assert_eq!(start_light(&mut back, 2, true, now).unwrap(), "a");
+        assert_eq!(start_light(&mut back, 2, true, now).unwrap(), "b");
+        assert_eq!(states(&back)[2], ("c".into(), JobState::Queued));
+    }
+
+    #[test]
+    fn a_single_file_is_light_and_a_folder_or_a_huge_one_is_not() {
+        let dir = std::env::temp_dir().join(format!("o2cloud-queue-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.jpg");
+        std::fs::write(&file, b"a").unwrap();
+        assert!(is_whole_file(&file));
+        assert!(!is_whole_file(&dir));
+        assert!(!is_whole_file(&dir.join("gone.jpg")));
+        // (Sparse: it takes no room.)
+        let huge = std::fs::File::create(dir.join("huge.mov")).unwrap();
+        huge.set_len(crate::transfer::APP_CHUNK_SIZE + 1).unwrap();
+        assert!(!is_whole_file(&dir.join("huge.mov")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The app of a lane run by a test: its jobs do nothing, and end when
+    /// told to.
+    #[derive(Clone)]
+    struct FakeApp(Arc<Fake>);
+
+    struct Fake {
+        queue: Queue,
+        heavy: Vec<String>,
+        seen: Mutex<Seen>,
+        /// How each job told to end ends.
+        ends: tokio::sync::watch::Sender<HashMap<String, fn() -> Outcome>>,
+    }
+
+    #[derive(Default)]
+    struct Seen {
+        /// The jobs in the order they started, those running now, and the
+        /// most there were at once.
+        started: Vec<String>,
+        running: Vec<String>,
+        most: usize,
+        /// What the window was told: `id:state…` of the queue, `id!` of an
+        /// end.
+        told: Vec<String>,
+    }
+
+    impl FakeApp {
+        fn new(jobs: Vec<Job>, heavy: &[&str]) -> Self {
+            let queue = bare_queue(None);
+            queue.view.lock().unwrap().jobs = jobs;
+            Self(Arc::new(Fake {
+                queue,
+                heavy: heavy.iter().map(|id| id.to_string()).collect(),
+                seen: Mutex::default(),
+                ends: tokio::sync::watch::Sender::new(HashMap::new()),
+            }))
+        }
+
+        fn end(&self, id: &str, how: fn() -> Outcome) {
+            self.0.ends.send_modify(|ends| {
+                ends.insert(id.into(), how);
+            });
+        }
+
+        fn running(&self) -> Vec<String> {
+            self.0.seen.lock().unwrap().running.clone()
+        }
+
+        fn started(&self) -> Vec<String> {
+            self.0.seen.lock().unwrap().started.clone()
+        }
+
+        /// Wait until `done`, and then a little more: what mustn't happen
+        /// has its chance to.
+        async fn until(&self, done: impl Fn(&Self) -> bool) {
+            let asked = Instant::now();
+            while !done(self) {
+                assert!(
+                    asked.elapsed() < Duration::from_secs(15),
+                    "started {:?}, running {:?}, {:?}",
+                    self.started(),
+                    self.running(),
+                    states(&self.0.queue.view())
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    impl LaneApp for FakeApp {
+        fn queue(&self) -> &Queue {
+            &self.0.queue
+        }
+
+        fn change<T>(&self, f: impl FnOnce(&mut QueueView) -> T) -> T {
+            self.0.queue.change_with(f, |view, _| {
+                let told = states(view)
+                    .into_iter()
+                    .map(|(id, state)| format!("{id}:{state:?}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                self.0.seen.lock().unwrap().told.push(told);
+            })
+        }
+
+        fn uploads_at_once(&self) -> usize {
+            2
+        }
+
+        fn light(&self, job: &Job, _: &[Job]) -> bool {
+            !self.0.heavy.contains(&job.id)
+        }
+
+        async fn run(&self, job: &Job) -> Outcome {
+            /// Out of those running however it ends (stopped, too).
+            struct Running(FakeApp, String);
+            impl Drop for Running {
+                fn drop(&mut self) {
+                    let mut seen = self.0.0.seen.lock().unwrap();
+                    seen.running.retain(|id| *id != self.1);
+                }
+            }
+            let mut ends = self.0.ends.subscribe();
+            {
+                let mut seen = self.0.seen.lock().unwrap();
+                assert!(!seen.running.contains(&job.id), "twice at once: {}", job.id);
+                seen.started.push(job.id.clone());
+                seen.running.push(job.id.clone());
+                seen.most = seen.most.max(seen.running.len());
+            }
+            let _running = Running(self.clone(), job.id.clone());
+            let end = ends
+                .wait_for(|ends| ends.contains_key(&job.id))
+                .await
+                .unwrap()[&job.id];
+            end()
+        }
+
+        fn ended(&self, job: &Job, _: &Outcome) {
+            self.0.seen.lock().unwrap().told.push(format!("{}!", job.id));
+        }
+    }
+
+    /// Photos of these IDs: their files needn't be on the disk to run.
+    fn photos(ids: &[&str]) -> Vec<Job> {
+        ids.iter().map(|id| photo(id, &format!("{id}.jpg"), 0)).collect()
+    }
+
+    #[tokio::test]
+    async fn a_lane_never_runs_more_than_two_and_starts_them_in_order() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let names: Vec<String> = (0..40).map(|n| format!("j{n:02}")).collect();
+        let ids: Vec<&str> = names.iter().map(String::as_str).collect();
+        let heavy = ["j07", "j08", "j20"];
+        let app = FakeApp::new(photos(&ids), &heavy);
+        let lane = tokio::spawn(run_lane(app.clone(), Lane::Upload));
+        app.until(|app| app.running().len() == 2).await;
+        assert_eq!(app.running(), ["j00", "j01"]);
+        // Each time one of those running ends, now one, now the other.
+        for step in 0..ids.len() {
+            app.until(|app| !app.running().is_empty()).await;
+            let running = app.running();
+            if running.iter().any(|id| heavy.contains(&id.as_str())) {
+                assert_eq!(running.len(), 1, "{running:?}");
+            }
+            let ended = running[step % running.len()].clone();
+            app.end(&ended, went_up);
+            app.until(|app| !app.running().contains(&ended)).await;
+        }
+        app.until(|app| {
+            let view = app.0.queue.view();
+            view.jobs.iter().all(|job| job.state == JobState::Done)
+        })
+        .await;
+        assert_eq!(app.started(), ids);
+        assert_eq!(app.0.seen.lock().unwrap().most, 2);
+        lane.abort();
+    }
+
+    #[tokio::test]
+    async fn a_file_that_isnt_there_waits_and_the_rest_go_on_beside_the_one_that_runs() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let mut jobs = photos(&["a", "off", "c", "d"]);
+        jobs[1] = upload("off", "/Volumes/Off/off.jpg");
+        // Light or not, as its disk leaves it to be told.
+        for heavy in [&[][..], &["off"]] {
+            let app = FakeApp::new(jobs.clone(), heavy);
+            let lane = tokio::spawn(run_lane(app.clone(), Lane::Upload));
+            app.until(|app| !app.running().is_empty()).await;
+            if !heavy.is_empty() {
+                assert_eq!(app.running(), ["a"]);
+                app.end("a", went_up);
+            }
+            app.until(|app| app.running().len() == 2).await;
+            assert_eq!(app.0.queue.view().jobs[1].state, JobState::Waiting);
+            assert!(!app.started().contains(&"off".into()));
+            lane.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn removing_one_of_two_leaves_the_other_running() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let app = FakeApp::new(photos(&["a", "b", "c"]), &[]);
+        let lane = tokio::spawn(run_lane(app.clone(), Lane::Upload));
+        app.until(|app| app.running() == ["a", "b"]).await;
+        // As `Queue::remove`.
+        app.change(|view| view.remove("a"));
+        app.0.queue.stop(&["a".into()]);
+        app.until(|app| app.running() == ["b", "c"]).await;
+        assert_eq!(app.started(), ["a", "b", "c"]);
+        assert!(!app.0.seen.lock().unwrap().told.contains(&"a!".into()));
+        lane.abort();
+    }
+
+    #[tokio::test]
+    async fn a_pause_stops_both_and_a_resume_starts_them_again_in_order() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let app = FakeApp::new(photos(&["a", "b", "c"]), &[]);
+        let lane = tokio::spawn(run_lane(app.clone(), Lane::Upload));
+        app.until(|app| app.running() == ["a", "b"]).await;
+        // As `Queue::pause` and `Queue::resume`, at once: neither starts
+        // again before its last run has ended (`run` would say so).
+        let stopped = app.change(QueueView::pause);
+        app.0.queue.stop(&stopped);
+        app.change(QueueView::resume);
+        app.until(|app| app.started().len() == 4).await;
+        assert_eq!(app.started(), ["a", "b", "a", "b"]);
+        assert_eq!(app.running(), ["a", "b"]);
+        lane.abort();
+    }
+
+    #[test]
+    fn nothing_starts_while_one_told_to_stop_has_not_ended() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let queue = bare_queue(None);
+        queue.view.lock().unwrap().jobs = photos(&["a", "b", "c"]);
+        let now = Instant::now();
+        for _ in 0..2 {
+            start_light(&mut queue.view.lock().unwrap(), 2, true, now).unwrap();
+        }
+        let run = |id: &str| (id.to_string(), runtime.spawn(async {}).abort_handle());
+        queue
+            .running
+            .lock()
+            .unwrap()
+            .insert(Lane::Upload, vec![run("a"), run("b")]);
+        // «a» is removed, or both paused and resumed: there is room, but
+        // their CLI may still be sending.
+        queue.view.lock().unwrap().change(now, |view| view.remove("a"));
+        assert!(queue.next(Lane::Upload, 2).is_none());
+        queue.running.lock().unwrap().get_mut(&Lane::Upload).unwrap().remove(0);
+        let (next, beside) = queue.next(Lane::Upload, 2).unwrap();
+        assert_eq!((next.id.as_str(), beside.len()), ("c", 1));
+        queue.view.lock().unwrap().change(now, |view| {
+            view.pause();
+            view.resume();
+        });
+        assert!(queue.next(Lane::Upload, 2).is_none());
+        queue.running.lock().unwrap().clear();
+        assert_eq!(queue.next(Lane::Upload, 2).unwrap().0.id, "b");
+    }
+
+    #[tokio::test]
+    async fn a_session_that_ends_in_both_pauses_once_and_puts_both_back() {
+        let _alone = WRITERS_TIMED.lock().unwrap_or_else(|error| error.into_inner());
+        let app = FakeApp::new(photos(&["a", "b", "c"]), &[]);
+        let lane = tokio::spawn(run_lane(app.clone(), Lane::Upload));
+        app.until(|app| app.running() == ["a", "b"]).await;
+        app.0.seen.lock().unwrap().told.clear();
+        let expired: fn() -> Outcome = || Outcome {
+            session_expired: true,
+            ..Outcome::default()
+        };
+        app.0.ends.send_modify(|ends| {
+            ends.insert("a".into(), expired);
+            ends.insert("b".into(), expired);
+        });
+        app.until(|app| {
+            let told = &app.0.seen.lock().unwrap().told;
+            told.iter().filter(|told| told.ends_with('!')).count() == 2
+        })
+        .await;
+        let view = app.0.queue.view();
+        assert_eq!(view.paused, Some(Paused::Session));
+        assert_eq!(
+            states(&view),
+            [
+                ("a".into(), JobState::Queued),
+                ("b".into(), JobState::Queued),
+                ("c".into(), JobState::Queued),
+            ]
+        );
+        assert_eq!(view.jobs[0].message, view.jobs[1].message);
+        assert_eq!(app.started(), ["a", "b"], "nothing starts without a session");
+        // The end of each is told after the change it made, and before the
+        // other's: the window sees the queue pause once.
+        let told = app.0.seen.lock().unwrap().told.clone();
+        let (first, second) = if told[1] == "a!" { ("a", "b") } else { ("b", "a") };
+        assert_eq!(told.len(), 4, "{told:?}");
+        assert!(told[0].contains(&format!("{first}:Queued")), "{told:?}");
+        assert!(told[0].contains(&format!("{second}:Running")), "{told:?}");
+        assert_eq!(told[3], format!("{second}!"));
+        lane.abort();
     }
 }

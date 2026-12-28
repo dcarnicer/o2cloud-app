@@ -132,6 +132,49 @@ pub(crate) const RETRY_DELAYS: [Duration; 6] = [
     Duration::from_secs(15 * 60),
 ];
 
+/// How long uploads still go one at a time after trying again one that
+/// failed because O2 couldn't keep up (`Calm`).
+const CALM_AFTER: Duration = Duration::from_secs(5 * 60);
+
+/// Until when O2 asks for calm: an upload failed for a reason that may pass
+/// (408, 429, 5xx, a connection that died). No other starts beside one that
+/// waits to try again, nor for a while after it does (`asks_for_calm`).
+#[derive(Default)]
+struct Calm {
+    until: Option<Instant>,
+}
+
+impl Calm {
+    /// An upload failed at `now`, and goes again in `delay`.
+    fn ask(&mut self, now: Instant, delay: Duration) {
+        self.until = self.until.max(Some(now + delay + CALM_AFTER));
+    }
+
+    fn asked(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+}
+
+static CALM: std::sync::Mutex<Calm> = std::sync::Mutex::new(Calm { until: None });
+
+/// Whether uploads should go one at a time for now (see `Calm`).
+pub(crate) fn asks_for_calm() -> bool {
+    CALM.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .asked(Instant::now())
+}
+
+/// Note that an upload failed and goes again in `delay` (see `Calm`).
+fn ask_for_calm(delay: Duration) {
+    CALM.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .ask(Instant::now(), delay);
+}
+
+/// Held by each new attempt at a file of the queue: two that failed
+/// together don't go again together.
+static RETRY_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// How the error of a transfer stopped by its `Watchdog` starts.
 const STALLED: &str = "La transferencia se ha atascado";
 
@@ -269,7 +312,7 @@ async fn cli_upload(
     folder_id: Option<u64>,
     sent: impl FnMut(u64, Option<&str>),
 ) -> Result<u64, String> {
-    cli_upload_full(app, cli_path, path, folder_id, OnConflict::Ask, &[], sent)
+    cli_upload_full(app, cli_path, path, folder_id, OnConflict::Ask, &[], false, sent)
         .await?
         .single_id()
 }
@@ -297,7 +340,9 @@ pub enum OnConflict {
 /// `cli_upload` with the conflict policy, returning what the CLI said:
 /// the ID(s), and the SHA-256 it computed while sending the file.
 /// `before` (with `Duplicate`): the files of its name and of its copies'
-/// names the folder had before the first try (`named_like`).
+/// names the folder had before the first try (`named_like`). `in_turn`:
+/// each new attempt waits for that of another file to end (`RETRY_TURN`).
+#[allow(clippy::too_many_arguments)]
 async fn cli_upload_full(
     app: &AppHandle,
     cli_path: &Path,
@@ -305,6 +350,7 @@ async fn cli_upload_full(
     folder_id: Option<u64>,
     on_conflict: OnConflict,
     before: &[u64],
+    in_turn: bool,
     mut sent: impl FnMut(u64, Option<&str>),
 ) -> Result<UploadOutput, String> {
     let name = path
@@ -318,6 +364,11 @@ async fn cli_upload_full(
     let mut retries = 0;
     loop {
         let result: Result<UploadOutput, Failed> = async {
+            let _turn = if in_turn && retries > 0 {
+                Some(RETRY_TURN.lock().await)
+            } else {
+                None
+            };
             // An upload can fail after O2 got all of it; sending it again
             // would make a duplicate.
             // A copy kept next to another version isn't listed under this
@@ -347,6 +398,7 @@ async fn cli_upload_full(
         let Some(delay) = retry_delay(&failed, retries) else {
             return Err(gave_up(failed.message, retries));
         };
+        ask_for_calm(delay);
         retries += 1;
         sent(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
@@ -387,6 +439,7 @@ async fn cli_upload_split(
         let Some(delay) = retry_delay(&failed, retries) else {
             return Err(gave_up(failed.message, retries));
         };
+        ask_for_calm(delay);
         retries += 1;
         sent(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
@@ -1626,6 +1679,12 @@ fn is_cli_part_size(size: u64) -> bool {
     (CLI_PART_SIZE - CLI_PART_SHRINK_MAX..=CLI_PART_SIZE).contains(&size)
 }
 
+/// Whether a file of `size` bytes always goes up whole, whatever its folder
+/// has (see `goes_in_parts`).
+pub(crate) fn goes_whole(size: u64) -> bool {
+    size <= CLI_PART_SIZE.min(APP_CHUNK_SIZE)
+}
+
 /// Whether the CLI will send the file `name` in parts to a folder that has
 /// `existing` (its `file_pieces`): one over O2's limit; or one between
 /// `CLI_PART_SIZE` and that limit whose parts are there from a CLI up to
@@ -1909,6 +1968,7 @@ async fn upload_file(
         folder_id,
         on_conflict,
         &[],
+        true,
         |sent, notice| {
             emit(
                 app,
@@ -2149,6 +2209,7 @@ pub async fn upload_copy(
             folder_id,
             OnConflict::Duplicate,
             &before,
+            true,
             |sent, notice| {
                 let message = match notice {
                     Some(notice) => notice.to_string(),
@@ -3536,6 +3597,30 @@ pub fn app_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_go_one_at_a_time_while_o2_cant_keep_up() {
+        let start = Instant::now();
+        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let mut calm = Calm::default();
+        assert!(!calm.asked(at(0)));
+        // While the one that failed waits to go again, and a while after.
+        calm.ask(at(0), Duration::from_secs(60));
+        assert!(calm.asked(at(0)) && calm.asked(at(5)));
+        assert!(!calm.asked(at(6)));
+        // One that waits longer isn't cut short by another's failure.
+        calm.ask(at(10), Duration::from_secs(15 * 60));
+        calm.ask(at(11), Duration::from_secs(60));
+        assert!(calm.asked(at(29)));
+        assert!(!calm.asked(at(30)));
+    }
+
+    #[test]
+    fn a_file_that_may_go_in_parts_doesnt_go_whole_for_sure() {
+        assert!(goes_whole(0) && goes_whole(APP_CHUNK_SIZE));
+        assert!(!goes_whole(APP_CHUNK_SIZE + 1));
+        assert!(!goes_whole(CLI_MAX_WHOLE_SIZE));
+    }
 
     fn fixture(name: &str) -> String {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
