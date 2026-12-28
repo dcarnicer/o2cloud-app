@@ -2446,8 +2446,8 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
       y mover la barra. Lo mismo en el Centro de control.
 - [ ] Sin desbloquear, dejar que acabe la canción: empieza la siguiente. Dejarlo sonar más
       de una hora bloqueado y anotar si se para y en qué momento: los enlaces de las
-      canciones caducan, y con el teléfono bloqueado puede que la app no llegue a la
-      sesión para pedir otros.
+      canciones caducan, y es cuando la app tiene que leer la sesión, y quizá
+      renovarla, con el teléfono bloqueado.
 - [ ] Con auriculares: pausa, seguir y siguiente desde ellos. Al quitárselos o
       desconectarlos, se para y no sale por el altavoz.
 - [ ] Recibir una llamada con música: se para. Al colgar, anotar si sigue sola o hay que

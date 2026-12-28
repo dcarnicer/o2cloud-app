@@ -26,9 +26,11 @@ Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
   callado (`quiet`): entonces falla en vez de enseñarse. Qué hacer en cada
   momento lo decide `Progress`, aparte de la vista web, para probarlo en
   cualquier sistema. WebKit pierde las cookies «de sesión» cuando iOS cierra la
-  app, así que se guardan aparte (`ios-sign-in.plist`: no se lee con el iPhone
-  bloqueado ni entra en las copias de seguridad). Cerrar sesión lo borra todo.
-- **La sesión:** la guarda el CLI, con sus secretos en el llavero de iOS.
+  app, así que se guardan aparte (`ios-sign-in.plist`, que no entra en las copias
+  de seguridad). Cerrar sesión lo borra todo.
+- **La sesión:** la guarda el CLI, con sus secretos en el llavero de iOS. Tanto el
+  llavero como `ios-sign-in.plist` se leen con el iPhone bloqueado, si se ha
+  desbloqueado desde que se encendió: la música lo necesita.
 - **Lo que se le pide a iOS:** `src-tauri/src/ios_app.rs` y `ios_app.m`.
   - `ios_file` trae un archivo entero y lo enseña con Quick Look o abre la hoja
     de compartir. Lo que Quick Look no sabe enseñar, se comparte. Antes mira si
@@ -42,7 +44,8 @@ Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
   - `ios_about` da la versión, el modelo de iPhone y el CLI de dentro.
   - Al arrancar, dice a iOS que el sonido es música (para que siga con el
     teléfono bloqueado) y pinta la vista web del color de la pantalla de
-    arranque.
+    arranque. La página no se enseña hasta que sabe dónde están la isla y el
+    borde de abajo: si no, da un salto al abrirse.
 - **Configuración:** `src-tauri/tauri.ios.conf.json` (con la versión de la app
   del iPhone, aparte de la de escritorio) y el proyecto de Xcode en
   `src-tauri/gen/apple`. `src-tauri/Info.ios.plist` se mezcla en el `Info.plist`
@@ -128,6 +131,7 @@ Actividad, ListenBrainz y Movistar Cloud.
 | `move.ts` | «Mover a…» y «Copiar a…»: elegir la carpeta. |
 | `handoff.ts` | Traer un archivo entero para abrirlo o compartirlo, con su progreso. |
 | `settings.ts` | Ajustes, el tema y el aviso de versión nueva. |
+| `licences.ts` | Las licencias de lo que lleva la app, para Ajustes. |
 | `photos.ts`, `viewer.ts` | Fotos y el visor. |
 | `music.ts`, `player.ts` | Música y el reproductor, con los mandos de la pantalla de bloqueo. |
 | `files.ts` | La lógica sin pantalla (tipos, orden, fechas, grupos de fotos). |
@@ -173,6 +177,12 @@ Lo que en Chrome no se ve y en el iPhone sí; cada cosa está donde se dice:
 - **La página puede morir sola.** iOS cierra su proceso cuando necesita memoria,
   y se quedaría en blanco: `lib.rs` la recarga (`on_web_content_process_terminate`)
   y `where.ts` la devuelve a donde estaba.
+- **Los mandos de música, con la música sonando.** Registrados antes, WebKit no
+  se los pasa a iOS, que en vez de «anterior» y «siguiente» pone saltos de 15
+  segundos (`takeControls` en `player.ts`).
+- **Una columna de cuadrícula, con su ancho dicho.** Con `auto`, y dentro algo que
+  mide un tanto por ciento de ella, al girar se ensancha más que la pantalla
+  (`.sheet-content` en `styles/sheets.css`).
 - **La letra del sistema.** Todo crece con el tamaño de letra de iOS menos lo
   que tiene un alto fijo (las barras, las pestañas, el mes de la cuadrícula),
   que crece hasta donde cabe: `min(rem, px)`.
@@ -231,35 +241,55 @@ npx tauri ios build --target aarch64 --no-sign
 ## En el simulador
 
 ```sh
-npx tauri ios build --debug --target aarch64-sim --ci
-xcrun simctl boot "iPhone 17"
-xcrun simctl install booted src-tauri/gen/apple/build/arm64-sim/*.app
-xcrun simctl launch booted es.dabi.o2cloud
+node scripts/ios-sim/sim.mjs build      # la app de pruebas
+node scripts/ios-sim/sim.mjs up         # un iPhone 17 sin ventana, y la instala
+node scripts/ios-sim/sim.mjs open real  # el backend de verdad, contra un O2 de mentira
+node scripts/ios-sim/sim.mjs open mock  # datos inventados: fotos y música
+node scripts/ios-sim/sim.mjs down
 ```
 
-La ventana del simulador la abre Xcode (en Xcode 27, la app DeviceHub: ya no
-hay Simulator.app). Sin ella también funciona: `xcrun simctl io booted
-screenshot` saca la pantalla, `xcrun simctl ui booted appearance dark` y
-`content_size` cambian el tema y el tamaño de letra, y los toques de verdad
-(arrastrar, pellizcar, girar, el teclado) se dan desde una prueba de XCUITest.
+Con la app abierta se le dan toques de verdad (arrastrar, pellizcar, girar, el
+teclado, la hoja de compartir), se hacen capturas y se corta la red, la sesión o
+una descarga. La pasada que hay que repetir antes de cada versión está en
+[`scripts/ios-sim/README.md`](scripts/ios-sim/README.md).
 
-Sin cuenta: una compilación de depuración obedece al interruptor de pruebas del
-CLI (`O2CLOUD_TEST_SERVER`, solo a 127.0.0.1, y `O2CLOUD_TEST_DIR`; con
-`simctl launch` van con el prefijo `SIMCTL_CHILD_`), así que la app habla con
-un O2 de mentira. Sus enlaces no son de O2 y la app los rechaza a propósito:
-fotos, vídeo y música solo se ven con el backend simulado del arnés o con una
-cuenta de verdad.
+El O2 de mentira es el interruptor de pruebas del CLI (`O2CLOUD_TEST_SERVER`,
+solo a 127.0.0.1, y `O2CLOUD_TEST_DIR`), que una compilación de depuración
+obedece; el login también. Sus enlaces no son de O2 y la app los rechaza a
+propósito: fotos, vídeo y música solo se ven con `open mock` o con una cuenta de
+verdad.
 
-Comprobado así el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos
-inventados y la primera versión de la interfaz: las cuatro pestañas, las hojas, el visor y sus gestos, el vídeo y el
-audio, tirar para recargar, volver desde el borde, mantener pulsado, renombrar y
-buscar con el teclado, compartir con la hoja de iOS y copiar el enlace, el modo
-oscuro, la letra grande y el giro; y el backend de verdad contra el O2 de
-mentira (Inicio, carpetas, buscar, Papelera, Enlaces). Lo que se hizo después
-no pasó por ahí: abrir y compartir archivos, mover y copiar, los avisos de
-conexión y de sesión, volver a donde se estaba, Ajustes y la pantalla de
-arranque. Tampoco se ha comprobado un iPhone de verdad con la cuenta de verdad y
-su login: los pasos están en `PENDING_TESTS.md` §49.
+La ventana del simulador la abre Xcode (en Xcode 27, la app DeviceHub: ya no hay
+Simulator.app). Para verla ahí, con recarga: `npx tauri ios dev "iPhone 17"`.
+
+Comprobado el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos inventados:
+
+- **Archivos:** un PDF de tres páginas y un Word se abren enteros; «Guardar
+  imagen» y «Guardar vídeo» dejan en Fotos el mismo contenido, y «Guardar en
+  Archivos», el archivo; cancelar borra lo que iba a medias, y una descarga
+  cortada se reintenta sola.
+- **Mover y copiar**, y un rechazo de O2: lo dice en la misma hoja y se puede
+  repetir.
+- **La sesión:** el login a la vista y el callado; si vuelve a preguntar, el aviso
+  con «Entrar»; cancelar.
+- **Sin red:** lo guardado y el aviso, sin inicio de sesión.
+- **Volver** al mismo sitio, tras cerrar la app y tras morir solo la página.
+- **La música** sigue con la app fuera y la pantalla bloqueada, pasa a la
+  siguiente, y a iOS le llegan todos sus mandos.
+- **El arranque**, en claro y en oscuro, sin destello ni salto.
+- **La auditoría de accesibilidad de iOS**, limpia en Inicio, Archivos, Música y
+  Buscar; en Fotos, Ajustes, el reproductor y el visor avisa de textos pequeños
+  para tocarlos, que casi siempre son rótulos.
+- **La app compilada:** solo pide añadir a Fotos (no leer), y las cookies del login
+  y `ios-logins.json` no entran en las copias.
+
+Y en una pasada anterior, con la primera versión de la interfaz: el visor y sus
+gestos, el vídeo, tirar para recargar, volver desde el borde, el teclado, la letra
+grande y el giro.
+
+El simulador no cifra con el bloqueo, no pinta el reproductor en la pantalla
+bloqueada y no tiene AirDrop. Eso, y la cuenta y el login de verdad, están en
+`PENDING_TESTS.md` §49.
 
 ## La prueba de la sesión
 
@@ -271,9 +301,10 @@ si hubo que enseñar el login), y no sale de él.
 
 ## Lo que falta para la primera versión
 
-A 28 de diciembre de 2026. Está marcado solo lo que ya está cerrado. **En el
-código** quiere decir que está hecho, pero que nadie lo ha visto funcionar en el
-simulador ni en un iPhone.
+A 28 de diciembre de 2026. Marcado: hecho y visto funcionar con datos inventados,
+en el simulador o en el arnés. Sin marcar: falta algo que solo se puede ver con un
+iPhone, con la cuenta de verdad o con la app publicada. **Nada se ha visto aún con
+la cuenta de verdad.**
 
 ### 1. Antes de nada
 
@@ -288,46 +319,45 @@ simulador ni en un iPhone.
 
 ### 2. Que aguante
 
-- [ ] **Sin red o con mala red.** *En el código:* el aviso, reintentar, volver
-      solo, y abrir la app con lo guardado. La primera vez, «Abriendo tu sesión…»
-      dura 12 segundos como mucho.
-- [ ] **Volver del segundo plano y que iOS cierre la app.** *En el código:*
-      vuelve a la pestaña, la pantalla y la altura.
-- [ ] **La sesión caduca a mitad de uso.** *En el código:* se renueva sola, y el
-      login sale desde cualquier pantalla y se puede dejar para luego.
-- [ ] **Una cuenta grande.** *En el código:* las listas por tandas y un tope de
-      miniaturas en memoria. Sin medir con miles de fotos y archivos, ni lo que
-      ocupa la caché.
-- [ ] **Los errores de O2, con sus palabras.** *En el código:* el límite de
-      carpetas, el archivo dañado y el que O2 aún prepara tienen texto propio; el
-      movimiento rechazado usa el del escritorio.
-- [ ] **La música con el teléfono bloqueado.** *En el código:* el segundo plano,
-      los mandos y la portada. Solo se ve en un iPhone. Ojo: el llavero y
-      `ios-sign-in.plist` pueden no leerse con el teléfono bloqueado, así que un
-      enlace que caduque entonces quizá no se pueda renovar.
+- [x] **Sin red o con mala red.** El aviso, reintentar, volver solo, y abrir la app
+      con lo guardado. La primera vez, «Abriendo tu sesión…» dura 12 segundos como
+      mucho. En el escritorio, quedarse sin red todavía se toma por una sesión
+      caducada (`refused_session` en `commands.rs`): cambiarlo allí pide tocar la
+      cola, que se pausa con ese error.
+- [x] **Volver del segundo plano y que iOS cierre la app.** Vuelve a la pestaña, la
+      pantalla y la altura.
+- [x] **La sesión caduca a mitad de uso.** Se renueva sola, y el login sale desde
+      cualquier pantalla y se puede dejar para luego.
+- [ ] **Una cuenta grande.** *Medida en Chrome, con el procesador cuatro veces más
+      lento:* 40.000 fotos, 12.000 archivos en una carpeta y 8.000 canciones, sin
+      esperas de más de 0,25 s. Falta en el teléfono, con lo que ocupa la caché.
+- [x] **Los errores de O2, con sus palabras.** El límite de carpetas, el archivo
+      dañado y el que O2 aún prepara tienen texto propio; el movimiento rechazado
+      usa el del escritorio.
+- [ ] **La música con el teléfono bloqueado.** *En el simulador sigue sonando y pasa
+      de canción,* y la sesión ya se guarda para leerse con el teléfono bloqueado.
+      Falta en un iPhone: que el enlace se renueve bloqueado, la pantalla de
+      bloqueo y los auriculares.
 - [ ] **VoiceOver.** *En el código:* los nombres, los avisos y botones para lo
-      que solo se hace deslizando, y «Reducir movimiento». Falta el recorrido en
-      el teléfono: axe solo ve lo de Chrome.
+      que solo se hace deslizando, y «Reducir movimiento»; axe y la auditoría de iOS
+      no encuentran nada sin nombre. Falta el recorrido en el teléfono.
 - [x] **iPad: decidido, solo iPhone** (`TARGETED_DEVICE_FAMILY = 1`). En un iPad
       se abriría como una app de iPhone.
-- [ ] **Diagnóstico desde Ajustes.** *En el código:* «Copiar diagnóstico».
-- [ ] **Dónde queda la sesión en un iPhone de verdad.** Comprobar el llavero y
-      que `ios-sign-in.plist` no entra en las copias. El permiso de leer Fotos ya
-      lo quita el proyecto: falta mirarlo en la app compilada.
-- [ ] **La pasada del simulador, en el repositorio** (`scripts/ios-sim`), para
-      repetirla antes de cada versión. La del 28 de diciembre encontró siete
-      fallos que Chrome no enseña.
-- [ ] **Pruebas de lo propio de iOS.** `ios_login.rs`, `ios_app.rs` y
-      `embedded.rs` ya tienen las suyas. Falta pasar todas las del escritorio en
-      esta rama.
+- [x] **Diagnóstico desde Ajustes:** «Copiar diagnóstico».
+- [ ] **Dónde queda la sesión en un iPhone de verdad.** En el simulador, el llavero
+      la guarda solo para ese dispositivo y las cookies del login no entran en las
+      copias. Falta saber si Telefónica deja algo más en el almacén de WebKit del
+      login, que sí entra (`Library/WebKit`).
+- [x] **La pasada del simulador, en el repositorio:** `scripts/ios-sim`.
+- [x] **Pruebas de lo propio de iOS** y todas las del escritorio en esta rama.
 
 ### 3. Qué entra
 
 Decidido. En la primera versión:
 
-- [ ] **Guardar o compartir el archivo**, y no solo su enlace. *En el código.*
-- [ ] **Mover y copiar a otra carpeta.** *En el código.*
-- [ ] **El PDF entero y los documentos**, con Quick Look. *En el código.*
+- [x] **Guardar o compartir el archivo**, y no solo su enlace.
+- [x] **Mover y copiar a otra carpeta.**
+- [x] **El PDF entero y los documentos**, con Quick Look.
 - [ ] **Aviso de versión nueva.** *En el código:* lo mira una vez al día, pone un
       punto en Ajustes y abre la página de la release. No se puede ver entero
       hasta que haya una release `ios-v…`.
@@ -343,29 +373,28 @@ Después, y no en la primera:
 
 - [x] **El icono de Cúmulo**, a sangre y sin esquinas (`design/icono/`,
       `png/c-ventana-ios-1024.png`).
-- [ ] **La pantalla de arranque.** *En el código:* del color de la app, en claro
-      y en oscuro.
-- [ ] **Versión y «Acerca de».** *En el código:* la versión, la del CLI y las
-      licencias, en Ajustes. La numeración va aparte de la de escritorio
+- [x] **La pantalla de arranque**, del color de la app, en claro y en oscuro.
+- [ ] **Versión y «Acerca de».** La versión, la del CLI y las licencias ya están en
+      Ajustes. La numeración va aparte de la de escritorio
       (`tauri.ios.conf.json`, hoy 0.1.0): falta decidir con cuál se publica.
-- [ ] **Los textos de la bienvenida y del login.** *En el código:* la bienvenida
-      dice qué es la app, que se entra en la página de O2 con un SMS y que no es
-      de O2.
+- [x] **Los textos de la bienvenida y del login.** La bienvenida dice qué
+      es la app, que se entra en la página de O2 con un SMS y que no es de O2.
 
 ### 5. Publicarla
 
 - [ ] **El CLI dentro de la app.** Va con un parche propio
       (`src-tauri/vendor/`): escribir a su autor para que lo acepte, o asumir
       mantenerlo en cada versión del CLI.
-- [ ] **Que la rama no estorbe al escritorio.** Cargo pide `vendor/o2cloud-cli`
-      en todas las plataformas: hacerlo solo de iOS o añadir `fetch-cli.sh` a
-      `release.yml`, antes de fusionar en `main`.
+- [x] **Que la rama no estorbe al escritorio.** Cargo pide `vendor/o2cloud-cli`
+      en todas las plataformas: `release.yml`, `app.sh` y `app.ps1` lo traen antes
+      con `fetch-cli.sh`, que no hace nada si ya está bien. En Windows y Linux solo
+      se verá en la primera compilación de GitHub.
 - [ ] **El IPA, compilado en GitHub Actions** y sin firmar, para AltStore o
-      SideStore: uno hecho en un Mac lleva dentro las rutas de su carpeta de
-      usuario. Con etiqueta `ios-v…` y nunca marcado como «latest» (el
-      actualizador de escritorio lee `latest.json` de esa release). Sin
-      extensiones: con una cuenta gratuita de Apple cada una gasta un
-      identificador.
+      SideStore. *En el código:* `.github/workflows/ios.yml`, con etiqueta
+      `ios-v…` y siempre preliminar (el actualizador de escritorio lee
+      `latest.json` de la release «latest»). Comprueba que el IPA no lleve firma,
+      extensiones ni rutas de quien lo compiló. Sus pasos se han probado en un Mac;
+      en GitHub no, hasta que se suba la rama.
 - [ ] **Probar ese IPA instalado con AltStore Classic o SideStore**: lo firma
       otra cuenta, y de eso dependen el llavero y la sesión guardada. AltStore
       PAL, la de la Unión Europea, no sirve: solo instala apps notarizadas.
@@ -373,6 +402,7 @@ Después, y no en la primera:
       la página web, y `PENDING_TESTS.md` §49. Las tres primeras dicen que aún no
       hay nada que descargar: hay que cambiarlas con la primera release
       (`site/PUBLICAR.md`).
-- [ ] **Los pasos de iOS en `RELEASING.md`.**
-- [ ] Una fuente de AltStore, para que avise de las versiones nuevas
-      (opcional).
+- [x] **Los pasos de iOS en `RELEASING.md`.**
+- [x] **La fuente de AltStore**, para que avise de las versiones nuevas:
+      `scripts/altstore-source.mjs` la escribe a partir de un IPA publicado. Su
+      dirección se anuncia con la primera release.
