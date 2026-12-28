@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isSessionError } from "../src/session.ts";
 import { say } from "./dom.ts";
 import { SESSION_ENDED, closedLogin, isOffline, needsLogin, wasCancelled } from "./errors.ts";
-import type { FileEntry, FolderEntry, Track, VirtualEntry } from "./files.ts";
+import { lastSegment, parentPath, type FileEntry, type FolderEntry, type Track, type VirtualEntry } from "./files.ts";
 import { note } from "./log.ts";
 
 export interface Listing {
@@ -104,6 +104,17 @@ function renew(): Promise<void> {
     renewing = null;
   });
   return renewing;
+}
+
+/** Lo mismo, para lo que está parado hasta que haya sesión (las subidas): si
+ * hace falta el SMS, lo dice el aviso de abajo. */
+export async function renewQuietly(): Promise<void> {
+  if (connection === "login" || entering) return;
+  try {
+    await renew();
+  } catch (error) {
+    if (needsLogin(String(error))) setConnection("login");
+  }
 }
 
 /** Inicia sesión, enseñando la página de O2 si hace falta. Una vez a la vez,
@@ -213,6 +224,19 @@ export function listDir(place: Pick<Place, "id" | "path" | "virtual">, fresh: bo
     virtualPath: place.virtual,
     fresh,
   });
+}
+
+/** `place` con su ID: una carpeta abierta por su ruta no lo sabe, y sin él
+ * lo que se sube iría a la raíz. */
+export async function withId(place: Place): Promise<Place> {
+  if (place.id != null || !place.path || place.path === "/") return place;
+  const name = lastSegment(place.path);
+  for (const fresh of [false, true]) {
+    const { folders } = await listDir({ id: null, path: parentPath(place.path), virtual: null }, fresh);
+    const found = folders.find((folder) => folder.name === name);
+    if (found) return { ...place, id: found.id };
+  }
+  throw `La carpeta «${name}» ya no está en O2 Cloud.`;
 }
 
 // ---------- Miniaturas ----------

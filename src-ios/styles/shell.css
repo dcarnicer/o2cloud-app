@@ -59,13 +59,14 @@
   white-space: nowrap;
 }
 
-/* Lo que va fijo sobre las pestañas: el reproductor pequeño y, debajo, el
-   aviso de la conexión. */
+/* Lo que va fijo sobre las pestañas: las subidas, el reproductor pequeño y,
+   debajo, el aviso de la conexión. */
 .dock {
   position: absolute;
   inset: auto max(8px, var(--safe-right)) calc(var(--tabbar) + var(--safe-bottom) + 6px) max(8px, var(--safe-left));
   z-index: 5;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   pointer-events: none;
 }
@@ -105,6 +106,25 @@
   min-height: 44px;
   padding: 0 8px;
   font-weight: 700;
+}
+
+/* De lado no hay alto para apilarlos. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .dock {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: end;
+  }
+
+  /* Más estrecho, el aviso se lee en dos líneas. */
+  .notice-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.15;
+    white-space: normal;
+  }
 }
 
 /* En Ajustes hay una versión nueva. */
@@ -280,6 +300,11 @@
   padding-right: 8px;
   overflow: hidden;
   white-space: nowrap;
+}
+
+/* Con tres botones a la derecha, el sitio es para el título. */
+.bar:has(.bar-trail > :nth-child(3)) .bar-back-label {
+  display: none;
 }
 
 .bar-back .icon {

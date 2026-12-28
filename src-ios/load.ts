@@ -61,7 +61,8 @@ export function source<T>(
 /** Pinta `count` elementos en `list` por tandas, según se baja: una carpeta o
  * una discoteca pueden tener decenas de miles. Devuelve lo que va en la
  * pantalla; con ello ya puesto, `reach` llega hasta donde se estaba (o hasta
- * `top`) y sigue al bajar. `end` va detrás de todo. */
+ * `top`, o hasta tener el elemento `index`) y sigue al bajar. `end` va detrás
+ * de todo. */
 export function paged(options: {
   screen: Screen;
   list: HTMLElement;
@@ -69,7 +70,7 @@ export function paged(options: {
   make: (index: number) => HTMLElement;
   end?: HTMLElement;
   size?: number;
-}): { nodes: HTMLElement[]; reach: (top?: number) => void } {
+}): { nodes: HTMLElement[]; reach: (top?: number, index?: number) => void } {
   const { screen, list, count, make, end, size = 150 } = options;
   const more = el("div", "more");
   // Con VoiceOver no se desplaza como con el dedo: el botón trae más.
@@ -92,10 +93,47 @@ export function paged(options: {
   page();
   return {
     nodes: drawn < count ? [list, more] : [list, ...(end ? [end] : [])],
-    reach(top = 0) {
+    reach(top = 0, index = -1) {
       const wanted = Math.max(screen.reach(), top + screen.body.clientHeight);
-      while (drawn < count && list.offsetTop + list.offsetHeight < wanted) page();
+      while (drawn < count && (drawn <= index || list.offsetTop + list.offsetHeight < wanted)) page();
       if (drawn < count) observer.observe(more);
     },
   };
+}
+
+// ---------- No perder el sitio ----------
+
+/** Lo primero que se ve de una lista (`data-key`), y a qué altura. */
+export interface Anchor {
+  key: string;
+  top: number;
+}
+
+/** Dónde se está en `screen`, por lo que se ve y no por lo que se ha bajado:
+ * si al pintarla de nuevo hay algo más encima, no se mueve. Arriba del todo
+ * no hay nada que guardar: ahí se quiere ver lo que llega. */
+export function anchorOf(screen: Screen): Anchor | null {
+  if (screen.body.scrollTop < 8) return null;
+  const edge = screen.body.getBoundingClientRect().top;
+  const items = screen.content.querySelectorAll<HTMLElement>("[data-key]");
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (items[middle].getBoundingClientRect().bottom > edge + 1) high = middle;
+    else low = middle + 1;
+  }
+  const first = items[low];
+  return first ? { key: first.dataset.key!, top: first.getBoundingClientRect().top } : null;
+}
+
+/** Deja lo de `anchor` a la altura a la que estaba, si sigue ahí. */
+export function backTo(screen: Screen, anchor: Anchor | null) {
+  if (!anchor) return;
+  const find = () => screen.content.querySelector(`[data-key="${CSS.escape(anchor.key)}"]`);
+  // Dos veces: lo que no se veía mide lo que se supone hasta que se enseña.
+  for (let turn = 0; turn < 2; turn++) {
+    const now = find()?.getBoundingClientRect().top;
+    if (now != null && Math.abs(now - anchor.top) > 0.5) screen.body.scrollTop += now - anchor.top;
+  }
 }

@@ -222,6 +222,7 @@ export function startMusic(tab: TabKey) {
     ),
   );
   screen.onRefresh = () => view.load(true);
+  screen.shows = ({ kinds }) => kinds.has("music");
   screen.whenSeen(() => void view.load(false));
 }
 

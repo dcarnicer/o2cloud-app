@@ -13,6 +13,7 @@ import {
   formatDay,
   formatMoment,
   formatSize,
+  isInside,
   isPdf,
   joinPath,
   kindOf,
@@ -23,6 +24,7 @@ import {
   pictureId,
   playable,
   previewId,
+  printOf,
   sortFiles,
   sortFolders,
   type FileEntry,
@@ -31,9 +33,10 @@ import {
   type SortKey,
 } from "./files.ts";
 import { fetchFile } from "./handoff.ts";
-import { paged, source, type Source } from "./load.ts";
+import { anchorOf, backTo, paged, source, type Source } from "./load.ts";
 import { copyTo, moveTo, type Moving } from "./move.ts";
 import { playFile } from "./music.ts";
+import { uploadFiles, uploadPhotos } from "./pick.ts";
 import { openSearch } from "./search.ts";
 import { actionSheet, confirmSheet, copyText, openSheet, promptName, sayError, shareLink, toast, type Action } from "./sheets.ts";
 import { message, moreButton, openScreen, refresh, type Screen, type TabKey } from "./shell.ts";
@@ -314,6 +317,8 @@ interface Folder {
   screen: Screen;
   place: Place;
   listing: Listing | null;
+  /** La huella de lo pintado. */
+  print: string;
   files: FileEntry[];
   /** null: sola, según lo que haya. */
   grid: boolean | null;
@@ -345,6 +350,7 @@ export function openFolder(tab: TabKey, place: Place, options: { large?: boolean
     screen,
     place,
     listing: null,
+    print: "",
     files: [],
     grid: null,
     mixed: !!options.mixed,
@@ -354,14 +360,26 @@ export function openFolder(tab: TabKey, place: Place, options: { large?: boolean
     problem: "No se pudo abrir",
     read: (fresh) => listDir(place, fresh),
     draw(listing) {
+      const print = printOf([...listing.folders, ...listing.virtual_folders, ...listing.files]);
+      const same = print === folder.print;
+      // Igual que estaba: solo se vuelve a pintar por las miniaturas que faltaran.
+      if (same && !listing.files.some((file) => pictureId(file) != null)) return;
+      folder.print = print;
       folder.listing = listing;
       folder.files = folder.mixed ? listing.files : sortFiles(listing.files, sortChoice.get());
       drawActions(folder);
       draw(folder);
-      say(`${screen.title}: ${countOf(folder)}`);
+      if (!same) say(`${screen.title}: ${countOf(folder)}`);
     },
   });
   screen.onRefresh = () => view.load(true);
+  screen.shows = ({ paths, kinds }) => {
+    if (place.virtual === "recent") return true;
+    if (place.virtual === "media:documents") return kinds.has("document");
+    // Cámara, por años: lo que hay en la raíz.
+    if (place.virtual) return place.virtual.startsWith("camera") && paths.has("/");
+    return [...paths].some((path) => isInside(path, place.path ?? "/"));
+  };
   drawActions(folder);
   screen.whenSeen(() => void view.load(false));
   return screen;
@@ -375,7 +393,6 @@ function drawActions(folder: Folder) {
     actionSheet({
       title: screen.title,
       actions: [
-        real && { label: "Nueva carpeta…", icon: "folder-plus", run: () => newFolder(folder) },
         folder.files.some((file) => previewId(file) != null) && {
           label: grid ? "Ver como lista" : "Ver como cuadrícula",
           icon: grid ? "list" : "layout-grid",
@@ -389,10 +406,20 @@ function drawActions(folder: Folder) {
       ],
     });
   };
+  const add = () =>
+    actionSheet({
+      title: `Añadir a ${place.title}`,
+      actions: [
+        { label: "Subir archivos", icon: "file-up", run: () => uploadFiles(place) },
+        { label: "Subir fotos", detail: "Van a Cámara, con las del móvil", icon: "images", run: uploadPhotos },
+        { label: "Nueva carpeta", icon: "folder-plus", run: () => newFolder(folder) },
+      ],
+    });
   screen.setActions(
     iconButton("search", real ? `Buscar en ${place.title}` : "Buscar", () =>
       openSearch(screen.tab, real && place.path && place.path !== "/" ? { path: place.path, name: place.title } : null),
     ),
+    ...(real ? [iconButton("plus", `Añadir a ${place.title}`, add)] : []),
     moreButton(`Opciones de ${screen.title}`, menu),
   );
 }
@@ -436,6 +463,7 @@ function draw(folder: Folder) {
   if (!listing) return;
   const { body, content, tab } = screen;
   const at = body.scrollTop;
+  const anchor = anchorOf(screen);
   content.replaceChildren();
   const folders = el("div", "rows");
   for (const entry of listing.virtual_folders) {
@@ -453,9 +481,9 @@ function draw(folder: Folder) {
   for (const entry of sortFolders(listing.folders)) {
     const path = folder.place.path != null ? joinPath(folder.place.path, entry.name) : null;
     const open = () => void openFolder(tab, { title: entry.name, id: entry.id, path, virtual: null });
-    folders.append(
-      entryRow({ lead: folderLead(), name: entry.name, detail: folderDetail(entry), open, menu: () => folderMenu(entry, context, open) }),
-    );
+    const row = entryRow({ lead: folderLead(), name: entry.name, detail: folderDetail(entry), open, menu: () => folderMenu(entry, context, open) });
+    row.dataset.key = `d${entry.id}`;
+    folders.append(row);
   }
   if (folders.childElementCount) content.append(folders);
   if (!folders.childElementCount && !files.length) {
@@ -471,14 +499,21 @@ function draw(folder: Folder) {
     screen,
     list: el("div", grid ? "grid" : "rows"),
     count: files.length,
-    make: (index) => (grid ? cell(folder, index) : fileRow(folder, index)),
+    make: (index) => {
+      const node = grid ? cell(folder, index) : fileRow(folder, index);
+      node.dataset.key = keyOf(files[index]);
+      return node;
+    },
     end: el("p", "count", countOf(folder)),
   });
   content.append(...pages.nodes);
-  // Al recargar, de vuelta a donde se estaba.
-  pages.reach(at);
+  // Al recargar, de vuelta a donde se estaba: a lo mismo, aunque encima haya algo nuevo.
+  pages.reach(at, anchor ? files.findIndex((file) => keyOf(file) === anchor.key) : -1);
   body.scrollTop = at;
+  backTo(screen, anchor);
 }
+
+const keyOf = (file: FileEntry) => `f${file.normal_id ?? file.name}`;
 
 function fileRow(folder: Folder, index: number): HTMLElement {
   const { context } = folder;

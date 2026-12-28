@@ -26,3 +26,4 @@
 @import "./styles/sheets.css" layer(ios);
 @import "./styles/music.css" layer(ios);
 @import "./styles/home.css" layer(ios);
+@import "./styles/uploads.css" layer(ios);

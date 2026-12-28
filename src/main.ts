@@ -12,6 +12,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { icon, type IconName } from "./icons";
 import { cleanSpeedCaret, cleanSpeedText } from "./speed";
+import { aboutDuration, amountText, formatDuration, nextRate, spokenDuration, type Rate } from "./transfer-rate";
 import { safeDownloadName } from "./download-name";
 import { noticeText, noticeTimeout, noticesToClose } from "./notices";
 import { viewerSpace, type SpaceTarget } from "./viewer-keys";
@@ -9052,7 +9053,7 @@ function sharesMenu(): MenuEntry[] {
 // comes several times a second, and a row's button may have the focus.
 
 /** Smoothed speed of each running transfer, in bytes per second. */
-const transferRates = new Map<string, { bytes: number; time: number; rate: number }>();
+const transferRates = new Map<string, Rate>();
 
 function isFinished(item: TransferProgress): boolean {
   return item.phase === "done" || item.phase === "error";
@@ -9063,56 +9064,12 @@ function trackRate(item: TransferProgress) {
     transferRates.delete(item.id);
     return;
   }
-  const now = performance.now();
-  const last = transferRates.get(item.id);
-  if (!last) {
-    transferRates.set(item.id, { bytes: item.bytes_done, time: now, rate: 0 });
-    return;
-  }
-  // Back to the start: a failed attempt is being tried again.
-  if (item.bytes_done < last.bytes) {
-    transferRates.set(item.id, { bytes: item.bytes_done, time: now, rate: 0 });
-    return;
-  }
-  const seconds = (now - last.time) / 1000;
-  if (item.bytes_done <= last.bytes || seconds < 0.2) return;
-  const instant = (item.bytes_done - last.bytes) / seconds;
-  const rate = last.rate ? last.rate * 0.7 + instant * 0.3 : instant;
-  transferRates.set(item.id, { bytes: item.bytes_done, time: now, rate });
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-/** The same, in words, for a screen reader. */
-function spokenDuration(seconds: number): string {
-  if (seconds < 60) return plural(Math.max(1, Math.round(seconds)), "segundo", "segundos");
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return plural(minutes, "minuto", "minutos");
-  const hours = plural(Math.floor(minutes / 60), "hora", "horas");
-  return minutes % 60 ? `${hours} y ${plural(minutes % 60, "minuto", "minutos")}` : hours;
-}
-
-/** «Unos 11 min», the header's estimate. */
-function aboutDuration(seconds: number): string {
-  if (seconds < 60) return "Menos de un minuto";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `Unos ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60 ? ` y ${minutes % 60} min` : "";
-  return hours === 1 ? `Una hora${rest}` : `Unas ${hours} h${rest}`;
+  transferRates.set(item.id, nextRate(transferRates.get(item.id), item.bytes_done, performance.now()));
 }
 
 /** «4,3 de 9,6 GB»; «500 MB de 9,6 GB» when the units differ. */
 function amountOf(done: number, total: number): string {
-  const whole = formatSize(total);
-  const part = formatSize(done);
-  const unit = whole.slice(whole.lastIndexOf(" "));
-  return part.endsWith(unit) ? `${part.slice(0, -unit.length)} de ${whole}` : `${part} de ${whole}`;
+  return amountText(formatSize(done), formatSize(total));
 }
 
 /** How far along a running transfer is, or null while nothing can be

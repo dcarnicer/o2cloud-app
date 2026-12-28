@@ -46,6 +46,17 @@ export interface VirtualEntry {
   artists?: number;
 }
 
+/** Una huella de un listado: si al leerlo otra vez es la misma, no ha cambiado. */
+export function printOf(entries: (Partial<FileEntry> | FolderEntry | VirtualEntry)[]): string {
+  let hash = 0;
+  for (const entry of entries) {
+    const { name, size, files, id, key, normal_id, date, folder_path, incomplete } = entry as FileEntry & FolderEntry & VirtualEntry;
+    const text = `${id ?? key ?? normal_id}|${name}|${size}|${files}|${date}|${folder_path}|${incomplete}`;
+    for (let at = 0; at < text.length; at++) hash = (Math.imul(hash, 31) + text.charCodeAt(at)) | 0;
+  }
+  return `${entries.length}:${hash}`;
+}
+
 export type FileKind = "photo" | "video" | "music" | "document" | "archive" | "other";
 
 const KINDS: Record<Exclude<FileKind, "other">, string> = {

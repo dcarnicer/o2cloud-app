@@ -54,6 +54,13 @@ test("los errores de O2 se explican para el teléfono, sin las palabras del CLI"
   assert.ok(wasCancelled("Se ha cancelado."));
 });
 
+test("lo que impide subir dice dónde falta el sitio: en el iPhone o en O2", () => {
+  for (const text of ["Espacio libre insuficiente en el disco: hacen falta 180 MB.", "I/O error: No space left on device (os error 28)"]) {
+    assert.match(explain(text), /sitio en el iPhone/, text);
+  }
+  assert.match(explain("API error: Upload failed: Quota exceeded (MED-1004)"), /espacio en O2 Cloud.*Papelera/);
+});
+
 test("el diagnóstico no lleva nada de la cuenta", () => {
   const said = redact(
     [

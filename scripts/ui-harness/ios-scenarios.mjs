@@ -2,31 +2,8 @@
 // cada uno. `run(h)` recibe la página ya abierta; `dark: true` lo repite en
 // oscuro; `config` es el de mock-tauri.js.
 
-/** La pestaña `name`, ya cargada. */
-const tab = async (h, name) => {
-  await h.settle();
-  await h.page.getByRole("tab", { name, exact: true }).click();
-  await h.settle();
-};
-
-/** La fila o la tarjeta con ese nombre, de la pantalla de arriba. */
-const entry = (h, name) =>
-  h.page.locator(".pane:not([hidden]) .screen:not([inert]) button").filter({ has: h.page.getByText(name, { exact: true }) }).first();
-
-/** Un botón de la hoja abierta. */
-const sheetButton = (h, name) => h.page.locator("dialog[open]").getByRole("button", { name, exact: true });
-
-/** La pantalla que se ve. */
-const top = (h) => h.page.locator(".pane:not([hidden]) .screen:not([inert])");
-
-const notice = (h) => h.page.locator(".notice");
-const toast = (h) => h.page.locator(".toast");
-
-/** Cuántas veces se ha pedido ese listado (por el nombre de su carpeta). */
-const listings = async (h, path) => {
-  const folder = Object.entries(h.fixture.folders).find(([, one]) => one.path === path);
-  return (await h.calls("list_dir")).filter(({ args }) => args.path === path || String(args.folderId) === folder?.[0]);
-};
+import { entry, listings, notice, sheetButton, tab, toast, top } from "./ios-helpers.mjs";
+import { uploads } from "./ios-uploads.mjs";
 
 export const scenarios = [
   {
@@ -577,11 +554,13 @@ export const scenarios = [
       await h.settle();
       const doc = h.fixture.folders[1005].files.find((file) => file.name === "Informe trimestral.docx");
       await entry(h, "Informe trimestral.docx").click();
-      await h.wait(1300);
-      h.expect(Number(await h.page.getByRole("progressbar", { name: "Descarga" }).getAttribute("aria-valuenow")) > 0, "el progreso avanza");
+      // Avanza, y se corta: dura poco, y se espera desde ya, no tras la captura.
+      const cut = h.page.getByText("Se ha cortado: se intenta otra vez…").waitFor();
+      cut.catch(() => {});
+      await h.page.waitForFunction(() => Number(document.querySelector("dialog[open] [role=progressbar]")?.getAttribute("aria-valuenow")) > 0);
       await h.shot("progreso");
       if (h.dark) return;
-      await h.page.getByText("Se ha cortado: se intenta otra vez…").waitFor();
+      await cut;
       await h.page.locator("dialog[open]").waitFor({ state: "detached" });
       h.expect((await h.page.locator("dialog[open]").count()) === 0, "al llegar, la hoja se cierra");
       await h.called("ios_file", { id: doc.normal_id, name: doc.name, size: doc.size, how: "open" });
@@ -746,8 +725,8 @@ export const scenarios = [
           rename_entry: "API error: Update file failed: Not allowed (MED-1099)",
         },
       });
-      await h.page.getByRole("button", { name: "Opciones de Archivos" }).click();
-      await sheetButton(h, "Nueva carpeta…").click();
+      await h.page.getByRole("button", { name: "Añadir a O2 Cloud" }).click();
+      await sheetButton(h, "Nueva carpeta").click();
       await h.page.locator("dialog[open] input").fill("Otra");
       await sheetButton(h, "Crear").click();
       await h.settle();
@@ -884,8 +863,8 @@ export const scenarios = [
       await h.shot("renombrado");
 
       // Un nombre que no vale se dice y no se manda.
-      await h.page.getByRole("button", { name: "Opciones de Viajes" }).click();
-      await sheetButton("Nueva carpeta…").click();
+      await h.page.getByRole("button", { name: "Añadir a Viajes" }).click();
+      await sheetButton("Nueva carpeta").click();
       await h.page.locator("dialog[open] input").fill("a/b");
       await sheetButton("Crear").click();
       await h.wait(200);
@@ -926,4 +905,5 @@ export const scenarios = [
       h.expect(restored?.args.items.length === 1 && typeof restored.args.items[0].kind === "string", "trash_restore lleva el elemento con su tipo");
     },
   },
+  ...uploads,
 ];

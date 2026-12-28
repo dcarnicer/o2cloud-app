@@ -5,6 +5,7 @@
 import { allowLogin } from "./backend.ts";
 import { button, el, icon, iconButton, lastPressed, reducedMotion, type IconName } from "./dom.ts";
 import { explain, needsLogin } from "./errors.ts";
+import type { FileKind } from "./files.ts";
 import { keepable, type Route, type TabKey, type Visited, type Where } from "./where.ts";
 
 export type { TabKey };
@@ -38,10 +39,19 @@ export interface Screen {
   settle(): void;
   /** Cómo volver a abrirla (where.ts). */
   route: Route | null;
+  /** Si lo recién subido sale en ella. Entonces se pone al día sola: ya, si
+   * es la que se ve, o al volver a ella. */
+  shows: ((news: Uploaded) => boolean) | null;
   /** Vuelve a estar a la vista: al volver de otra pantalla o de otra pestaña. */
   onShow: (() => void) | null;
   /** Se va de la pila: lo que haya que soltar. */
   onLeave: (() => void)[];
+}
+
+/** Lo que se acaba de subir: a qué carpetas (sus rutas) y qué es. */
+export interface Uploaded {
+  paths: ReadonlySet<string>;
+  kinds: ReadonlySet<FileKind>;
 }
 
 interface Tab {
@@ -63,6 +73,10 @@ interface Inner {
   goal: number | null;
   /** Por dónde va: con su pestaña oculta, `scrollTop` dice 0. */
   scroll: number;
+  /** Cuándo se desplazó por última vez. */
+  movedAt: number;
+  /** Ha cambiado sin estar a la vista: al volver, se lee otra vez. */
+  stale: boolean;
   heading: HTMLElement;
   /** Lo que se pulsó para abrirla. */
   opener: HTMLElement | null;
@@ -73,6 +87,7 @@ const inner = new WeakMap<Screen, Inner>();
 const tabs = new Map<TabKey, Tab>();
 let current: TabKey | null = null;
 let shell: HTMLElement | null = null;
+let uploadsSlot: HTMLElement | null = null;
 let playerSlot: HTMLElement | null = null;
 let noticeSlot: HTMLElement | null = null;
 /** Las pantallas de antes de cerrarse la app, de las pestañas aún sin abrir. */
@@ -96,7 +111,10 @@ function seen(screen: Screen | undefined) {
     inner.get(screen)!.waiting = null;
     waiting();
   } else if (screen.retry) screen.retry();
-  else screen.onShow?.();
+  else if (inner.get(screen)!.stale) {
+    inner.get(screen)!.stale = false;
+    update(screen);
+  } else screen.onShow?.();
 }
 
 /** Vuelve a leer una pantalla porque se ha pedido: tirando, con «Recargar» o
@@ -116,6 +134,29 @@ export function update(screen: Screen | null = topScreen()) {
 function reload(screen: Screen | null) {
   if (screen?.retry) screen.retry();
   else void screen?.onRefresh?.();
+}
+
+/** Ha acabado de subir algo: las pantallas donde sale se ponen al día. Con
+ * `later`, ninguna se mueve ahora, y cada una lo hace cuando se vuelva a ella. */
+export function noteUploaded(news: Uploaded, later = false) {
+  for (const tab of tabs.values()) {
+    for (const screen of tab.stack) {
+      if (!screen.shows?.(news)) continue;
+      if (later || screen !== topScreen()) inner.get(screen)!.stale = true;
+      else catchUp(screen);
+    }
+  }
+}
+
+/** Pone al día la que se ve, cuando nadie la está moviendo ni leyendo. */
+function catchUp(screen: Screen) {
+  const own = inner.get(screen)!;
+  if (screen !== topScreen() || document.hidden) own.stale = true;
+  else if (Date.now() - own.movedAt < 1200 || screen.root.hasAttribute("aria-busy")) window.setTimeout(() => catchUp(screen), 1200);
+  else {
+    own.stale = false;
+    update(screen);
+  }
 }
 
 /** Monta el armazón en `app`. `before`: las pantallas que había al cerrarse
@@ -148,11 +189,12 @@ export function buildShell(
     panes.append(pane);
     bar.append(tabButton);
   }
+  uploadsSlot = el("div", "");
   playerSlot = el("div", "");
   noticeSlot = el("div", "");
   // Lo que pasa con la conexión lo dice también VoiceOver, sin mover el foco.
   noticeSlot.setAttribute("role", "status");
-  shell = el("div", "shell", panes, el("div", "dock", playerSlot, noticeSlot), bar);
+  shell = el("div", "shell", panes, el("div", "dock", uploadsSlot, playerSlot, noticeSlot), bar);
   app.replaceChildren(shell);
 }
 
@@ -161,6 +203,12 @@ export function buildShell(
 export function setDock(node: HTMLElement | null) {
   playerSlot?.replaceChildren(...(node ? [node] : []));
   shell?.classList.toggle("has-player", !!node);
+}
+
+/** Cómo van las subidas, encima del reproductor; `null` lo quita. */
+export function setUploadsBar(node: HTMLElement | null) {
+  uploadsSlot?.replaceChildren(...(node ? [node] : []));
+  shell?.classList.toggle("has-uploads", !!node);
 }
 
 /** Un aviso que se queda mientras dura lo que dice (sin conexión, la sesión
@@ -279,18 +327,19 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
     },
     onRefresh: null,
     retry: null,
+    shows: null,
     onShow: null,
     onLeave: [],
     route: options.route ?? null,
   };
   const heading = largeTitle ?? title;
   heading.tabIndex = -1;
-  const own: Inner = { waiting: null, goal: null, scroll: 0, heading, opener: below ? lastPressed() : null };
+  const own: Inner = { waiting: null, goal: null, scroll: 0, movedAt: 0, stale: false, heading, opener: below ? lastPressed() : null };
   inner.set(screen, own);
 
   if (below) {
     const short = below.title.length <= 12 ? below.title : "Atrás";
-    const back = button("bar-back", `Volver a ${below.title}`, () => popScreen(tab), icon("chevron-left", "lg"), short);
+    const back = button("bar-back", `Volver a ${below.title}`, () => popScreen(tab), icon("chevron-left", "lg"), el("span", "bar-back-label", short));
     back.setAttribute("aria-label", `Volver a ${below.title}`);
     lead.append(back);
     below.root.inert = true;
@@ -305,6 +354,7 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
     "scroll",
     () => {
       own.scroll = Math.max(0, body.scrollTop);
+      own.movedAt = Date.now();
       root.classList.toggle("is-scrolled", body.scrollTop > (largeTitle ? largeTitle.offsetHeight - 8 : 2));
       pull.style.opacity = String(Math.max(0, Math.min(1, -body.scrollTop / 64)));
       pull.style.transform = `rotate(${-body.scrollTop * 3}deg)`;
@@ -424,6 +474,7 @@ export function clearShell() {
   tabs.clear();
   current = null;
   shell = null;
+  uploadsSlot = null;
   playerSlot = null;
   noticeSlot = null;
   earlier = {};

@@ -96,7 +96,7 @@ Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código
 | `docs-shots.mjs` | Las capturas del README: hace las de `docs-scenarios.mjs` con `capture.mjs`, les pone el marco de ventana y las deja en `docs/screenshots/`. |
 | `docs-scenarios.mjs` | Qué captura `docs-shots.mjs`: una ventana por captura, casi todas reutilizando un escenario de `scenarios.mjs`. |
 | `a11y.mjs`, `a11y-page.js` | Las comprobaciones de accesibilidad y sus utilidades en la página. |
-| `ios.mjs`, `ios-scenarios.mjs` | Lo mismo para la interfaz del móvil (`src-ios`): ver [La interfaz del móvil](#la-interfaz-del-móvil-iosmjs). |
+| `ios.mjs`, `ios-scenarios.mjs`, `ios-uploads.mjs`, `ios-helpers.mjs` | Lo mismo para la interfaz del móvil (`src-ios`), con los escenarios de subir desde el iPhone aparte: ver [La interfaz del móvil](#la-interfaz-del-móvil-iosmjs). |
 
 ## Los datos
 
@@ -176,6 +176,10 @@ Lo que un escenario puede configurar (`config`):
 | `iosLogin` | El inicio de sesión del iPhone: `"ok"` (se renueva solo, por defecto), `"asks"` (hace falta el SMS: con `quiet` falla, y enseñado entra) o `"closed"` (se cierra sin entrar). |
 | `iosFileDelay`, `iosFileCut` | Lo que tarda `ios_file` en traer un archivo entero, avisando por su `Channel` (ms, o `"never"` hasta `ios_file_cancel`); y si se corta una vez y vuelve a empezar. |
 | `iosUpdate` | Lo que devuelve `ios_update`: `{ version, url }`, o `null` si no hay versión nueva (por defecto). |
+| `photosAnswer` | Lo que contesta el iPhone al pedir permiso para ver las fotos (con `photosStatus: "not_determined"`). |
+| `iosPhotos`, `iosUnreadable`, `iosFiles` | Lo que se elige al subir desde el iPhone: cuántas fotos (3) o la lista entera, cuántas no se pueden leer con el acceso limitado, y los archivos. |
+| `iosNetwork`, `iosCut`, `iosMobileData` | La red (`"wifi"`, `"mobile"` o `"none"`), si iOS ha parado las subidas, y si pueden usar los datos móviles. |
+| `uploading` | La cola sube de una en una, y lo que llega sale en los listados: `{ ms, pace, hold, there, conflicts, fail }` (lo que tarda cada una, en cuántos avisos, la que se queda a medias, las que ya estaban, las que tienen otra versión y las que fallan, `{ nombre: mensaje }`). Sin ella no se mueve, como en el escritorio. |
 
 Y lo que deja en `window.__harness` para el guion:
 
@@ -184,6 +188,7 @@ Y lo que deja en `window.__harness` para el guion:
 | `emit(evento, payload)` | Emite un evento a la app: `transfer-progress`, `queue-changed`, `tauri://drag-enter`, `tauri://drag-drop`, y `menu` con el id de una opción de la barra de menús de macOS (`settings`, `toggle-sidebar`, `toggle-activity`, `zoom-in`…: `src-tauri/src/app_menu.rs`)… |
 | `progress(item, { to, steps, every })` | Varios `transfer-progress` espaciados en el tiempo, para que la app calcule velocidad y tiempo restante. Cada uno sale con `performance.now()` fijado en su paso exacto (`stable.js`), así que la velocidad es siempre la misma. |
 | `setQueue(view)` | Cambia la cola y emite `queue-changed`. |
+| `uploads(cambio)` | Cambia `iosNetwork`, `iosCut` o `iosMobileData` y emite `ios-uploads-changed`: la cola simulada se para o sigue. |
 | `configure(cambio)` | Cambia `config` a mitad del escenario (quedarse sin conexión, que algo empiece a fallar); sigue cambiado si la página se recarga. |
 | `pending` | Comandos contestándose ahora (el guion espera a que sea 0). |
 | `calls`, `unknown`, `dialogs` | Registro de llamadas, comandos sin simular y diálogos nativos pedidos. |
@@ -306,7 +311,7 @@ con la pantalla de un iPhone (393×852 a 3×, táctil), con el mismo `stable.js`
 de git) o en `--out`, y acaba con error si un escenario falla, si la página
 escribe un error en la consola o si pide un comando sin simular. Van varios
 escenarios a la vez, cada uno en su página (`--jobs`). Uno que falla dice la
-línea de `ios-scenarios.mjs` y deja una captura de cómo estaba la pantalla,
+línea de su guion y deja una captura de cómo estaba la pantalla,
 `nombre[-oscuro]-FALLO.png`.
 
 Las zonas seguras del iPhone (la isla y la barra de inicio) no existen en
@@ -337,6 +342,14 @@ backend), `abrir` (el progreso, cancelar, que no quepa, que esté en partes),
 `mover`, `sin-conexion`, `musica-sin-conexion`, `sesion` (que caduque y se
 renueve sola o con el SMS), `volver` (la app cerrada por iOS), `errores`,
 `ajustes-app` y `foco` (dónde queda al abrir y cerrar hojas).
+
+Los de subir desde el iPhone están en `ios-uploads.mjs` (`--only subi` los pasa
+todos). Los `subir-…` van de los botones a lo que se le manda al backend: fotos,
+una sola, archivos, desde Inicio, las que ya están, con datos móviles y sin
+permiso. Los `subidas-…` son la hoja y el aviso sobre las pestañas: cada estado,
+los conflictos, el tiempo que queda, la letra grande, de lado y ponerse al día al
+acabar. `subidas-miles` abre una cola de 4.000: falla si las pinta todas o si
+cada cambio repinta la hoja, y dice la tarea más larga.
 
 `cuenta-grande` mide: 40.000 fotos, carpetas de 12.000 archivos y 8.000
 canciones con el procesador cuatro veces más lento. Dice los nodos de la

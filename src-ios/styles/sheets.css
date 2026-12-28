@@ -167,6 +167,12 @@
 
 .sheet-content > .group {
   width: 100%;
+  margin: 0;
+}
+
+/* La nota de una tarjeta empieza donde ella, también si es de una línea. */
+.sheet-content > :is(.group, .facts) + .note {
+  justify-self: start;
 }
 
 .licence {
@@ -357,6 +363,15 @@
 .menu-label {
   flex: 1;
   min-width: 0;
+}
+
+.menu-label > span {
+  display: block;
+}
+
+.menu-detail {
+  font-size: 0.78rem;
+  color: var(--ui-text-secondary);
 }
 
 .menu-row > .icon-md {

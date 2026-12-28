@@ -34,6 +34,10 @@ function chooseFolder(options: {
   refuses: (place: Place) => string | null;
   /** La carpeta que se mueve: no se puede entrar en ella. */
   skip?: FolderEntry;
+  /** Bajo la lista: qué se va a dejar ahí. */
+  note?: string;
+  /** Se ha cerrado (también después de elegir). */
+  closed?: () => void;
   /** Devuelve lo que queda por hacer con la hoja ya cerrada: decirlo. */
   run: (place: Place) => Promise<() => void>;
 }) {
@@ -50,6 +54,7 @@ function chooseFolder(options: {
     onClose: () => {
       closed = true;
       seq++;
+      options.closed?.();
     },
   });
   sheet.root.classList.add("sheet--picker");
@@ -63,7 +68,7 @@ function chooseFolder(options: {
   const problem = el("p", "note is-problem");
   problem.setAttribute("role", "alert");
   const confirm = button("primary", options.confirm, () => void go());
-  sheet.content.append(el("div", "picker-bar", back, place, create), list, el("div", "picker-foot", problem, confirm));
+  sheet.content.append(el("div", "picker-bar", back, place, create), list, el("div", "picker-foot", options.note ? el("p", "note", options.note) : null, problem, confirm));
 
   async function go() {
     if (busy) return;
@@ -240,5 +245,20 @@ export function copyTo(moving: Moving, done: () => void) {
         done();
       };
     },
+  });
+}
+
+/** Elige en qué carpeta dejar lo que se va a subir. `null`: ha dicho que no. */
+export function chooseUploadFolder(note: string): Promise<Place | null> {
+  return new Promise((resolve) => {
+    chooseFolder({
+      title: "Subir a…",
+      confirm: "Subir aquí",
+      doing: "Subir aquí",
+      note,
+      refuses: () => null,
+      run: async (place) => () => resolve(place),
+      closed: () => resolve(null),
+    });
   });
 }

@@ -7,6 +7,8 @@ import { explain, isLong, isOffline, needsLogin, wasCancelled } from "./errors.t
 
 export interface Action {
   label: string;
+  /** Debajo del rótulo, lo que conviene saber antes de pulsarla. */
+  detail?: string;
   icon?: IconName;
   /** Borra o quita algo: en rojo. */
   danger?: boolean;
@@ -117,8 +119,13 @@ export function actionSheet(options: {
   /** Bajo el mensaje: lo que las acciones manejan (un enlace). */
   detail?: HTMLElement;
   actions: (Action | string | null | false)[];
-}) {
+  /** Cómo se llama el botón de cerrar sin elegir. Por defecto, «Cancelar». */
+  cancel?: string;
+  /** Se ha cerrado sin elegir ninguna. */
+  onCancel?: () => void;
+}): { close(): void } {
   const dialog = el("dialog", "sheet sheet--menu");
+  let chosen = false;
   const groups = el("div", "menus");
   let list: HTMLElement | null = null;
   const group = (label?: string) => {
@@ -147,12 +154,15 @@ export function actionSheet(options: {
           note.textContent = action.blocked;
           return;
         }
+        chosen = true;
         // Cerrada ya: lo que la acción abra (otra hoja) no queda debajo.
         dialog.close();
         void action.run();
       },
       action.icon ? icon(action.icon, "lg") : el("span", "menu-gap"),
-      el("span", "menu-label", action.label),
+      action.detail
+        ? el("span", "menu-label", el("span", "", action.label), el("span", "menu-detail", action.detail))
+        : el("span", "menu-label", action.label),
       action.checked ? icon("check", "md") : "",
     );
     if (action.checked != null) row.setAttribute("aria-pressed", String(action.checked));
@@ -172,9 +182,12 @@ export function actionSheet(options: {
   }
   if (options.message) head.append(el("p", "menu-message", options.message));
   if (options.detail) head.append(options.detail);
-  const cancel = button("menu-cancel", "Cancelar", () => closeDialog(dialog));
+  const cancel = button("menu-cancel", options.cancel ?? "Cancelar", () => closeDialog(dialog));
   dialog.append(el("span", "sheet-grabber"), head, groups, note, cancel);
-  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (!chosen) options.onCancel?.();
+  });
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     closeDialog(dialog);
@@ -183,6 +196,25 @@ export function actionSheet(options: {
   dragToClose(dialog, head);
   document.body.append(dialog);
   show(dialog);
+  return { close: () => closeDialog(dialog) };
+}
+
+/** Un menú del que se espera la respuesta: `null`, si se cierra sin elegir. */
+export function askSheet<T extends string>(options: {
+  title: string;
+  message?: string;
+  cancel?: string;
+  choices: (Pick<Action, "label" | "detail" | "icon"> & { key: T })[];
+}): Promise<T | null> {
+  return new Promise((resolve) => {
+    actionSheet({
+      title: options.title,
+      message: options.message,
+      cancel: options.cancel,
+      onCancel: () => resolve(null),
+      actions: options.choices.map(({ key, ...choice }) => ({ ...choice, run: () => resolve(key) })),
+    });
+  });
 }
 
 /** «¿Seguro?», con el botón de hacerlo y «Cancelar». */
@@ -294,16 +326,28 @@ export function promptName(options: {
 
 let toastTimer = 0;
 
+interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
+/** El último que había que leer (`stays`), y dónde está puesto. */
+let standing: { node: HTMLElement; text: string; action?: ToastAction } | null = null;
+
 /** Un aviso corto encima de la barra de pestañas; se va solo (`stays`: tarda
- * más, hay que leerlo). Uno a la vez: el nuevo sustituye al anterior. */
-export function toast(text: string, options: { error?: boolean; action?: { label: string; run: () => void }; stays?: boolean } = {}) {
+ * más, hay que leerlo). Uno a la vez: el nuevo sustituye al anterior. Con
+ * `joins`, si el que está puesto hay que leerlo, se dice detrás del nuevo. */
+export function toast(text: string, options: { error?: boolean; action?: ToastAction; stays?: boolean; joins?: boolean } = {}) {
+  const kept = options.joins && standing?.node.isConnected ? standing : null;
   document.querySelector(".toast")?.remove();
   window.clearTimeout(toastTimer);
-  const node = el("div", options.error ? "toast is-error" : "toast", el("span", "toast-text", text));
+  const node = el("div", options.error ? "toast is-error" : "toast", el("span", "toast-text", kept ? `${text}. ${kept.text}` : text));
   node.setAttribute("role", options.error ? "alert" : "status");
   const close = () => node.remove();
-  if (options.action) {
-    const { label, run } = options.action;
+  const action = options.action ?? kept?.action;
+  standing = kept ? { ...kept, node } : options.stays ? { node, text, action } : null;
+  if (action) {
+    const { label, run } = action;
     node.append(
       button("toast-action", label, () => {
         close();
@@ -315,7 +359,7 @@ export function toast(text: string, options: { error?: boolean; action?: { label
   // Dentro de la hoja abierta, si hay una que se queda: lo de fuera va debajo.
   const host = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]:not(.is-closing)")].at(-1) ?? document.body;
   host.append(node);
-  toastTimer = window.setTimeout(close, options.error || options.action || options.stays ? 7000 : 3500);
+  toastTimer = window.setTimeout(close, options.error || action || options.stays || kept ? 7000 : 3500);
 }
 
 /** Dice que algo no ha salido: en un aviso, o en una hoja si hay más que leer

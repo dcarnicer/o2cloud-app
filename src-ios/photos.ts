@@ -7,18 +7,20 @@ import { plural } from "../src/counts.ts";
 import { PhotoGrid, type GridLayout } from "../src/photo-grid.ts";
 import { call, listDir, loadVideoLengths, videoLength, wantThumbnail } from "./backend.ts";
 import { KIND_ICONS, fileMenu, type Context } from "./browse.ts";
-import { button, el, icon, loadImage, remembered, say, whenNear } from "./dom.ts";
+import { button, el, icon, iconButton, loadImage, remembered, say, whenNear } from "./dom.ts";
 import {
   formatDay,
   kindOf,
   photoGroups,
   photosText,
   previewId,
+  printOf,
   sortPhotos,
   type FileEntry,
   type Grouping,
   type VirtualEntry,
 } from "./files.ts";
+import { uploadPhotos } from "./pick.ts";
 import { actionSheet } from "./sheets.ts";
 import { paged, source, type Source } from "./load.ts";
 import { message, moreButton, openScreen, refresh, segmented, type Screen, type TabKey } from "./shell.ts";
@@ -59,6 +61,8 @@ interface Photos {
   grid: PhotoGrid;
   files: FileEntry[];
   set(files: FileEntry[], grouping: Grouping, label: string): void;
+  /** Lo mismo, dejando a la vista las que se veían: ha llegado alguna más. */
+  update(files: FileEntry[], grouping: Grouping, label: string): void;
   relayout(): void;
 }
 
@@ -110,6 +114,18 @@ function photoGrid(root: HTMLElement, scroller: HTMLElement, context: Context): 
     set(files, grouping, label) {
       photos.files = files;
       photos.grid.set(files.length, photoGroups(files, grouping), label, layoutNow());
+    },
+    update(files, grouping, label) {
+      const top = scroller.getBoundingClientRect().top;
+      const place = (index: number) => photos.grid.cellOf(index)?.getBoundingClientRect().top;
+      // Arriba del todo se quiere ver lo que llega.
+      const seen = scroller.scrollTop < 8 ? undefined : photos.grid.inView().sort((a, b) => a - b).find((index) => place(index)! > top);
+      const before = seen == null ? undefined : { id: photos.files[seen].normal_id, top: place(seen)! };
+      photos.set(files, grouping, label);
+      const index = before ? files.findIndex((file) => file.normal_id === before.id) : -1;
+      if (index < 0) return;
+      photos.grid.reveal(index);
+      scroller.scrollTop += (place(index) ?? before!.top) - before!.top;
     },
     relayout() {
       photos.grid.setSize(sizeNow());
@@ -242,6 +258,8 @@ export function startPhotos(tab: TabKey) {
   const screen = openScreen(tab, { title: "Fotos" });
   const context: Context = { tab, reload: () => void views[shown].load(true) };
   let shown: Part = partChoice.get();
+  /** Se ha subido alguna mientras se veía otra parte. */
+  let cameraStale = false;
 
   const views: Record<Part, View> = {
     camera: cameraView(screen, context),
@@ -262,10 +280,18 @@ export function startPhotos(tab: TabKey) {
     const view = views[part];
     view.root.hidden = false;
     screen.body.scrollTop = view.scroll;
-    screen.setActions(...(view.menu ? [moreButton("Opciones", view.menu)] : []));
+    screen.setActions(iconButton("plus", "Subir fotos", uploadPhotos), ...(view.menu ? [moreButton("Opciones", view.menu)] : []));
     // Lo que falló era de la otra parte.
     screen.retry = null;
     if (!view.loaded()) screen.whenSeen(() => void view.load(false));
+    else if (part === "camera" && cameraStale) void view.load(true);
+    if (part === "camera") cameraStale = false;
+  };
+  screen.shows = ({ paths, kinds }) => {
+    if (!paths.has("/") || !(kinds.has("photo") || kinds.has("video"))) return false;
+    if (shown === "camera") return true;
+    cameraStale = true;
+    return false;
   };
   screen.setSubbar(segmented("Qué fotos", PARTS, shown, show));
   screen.onRefresh = () => views[shown].load(true);
@@ -278,6 +304,7 @@ function cameraView(screen: Screen, context: Context): View {
   const status = el("div", "part-status");
   root.append(status, holder);
   let photos: Photos | null = null;
+  let print = "";
   const view = source(screen, {
     host: status,
     wait: "Cargando tus fotos…",
@@ -288,13 +315,17 @@ function cameraView(screen: Screen, context: Context): View {
       holder.hidden = !files.length;
       if (!files.length) {
         status.replaceChildren(
-          message("camera", "Sin fotos todavía", "Aquí salen las fotos y los vídeos que el móvil sincroniza con O2 Cloud."),
+          message("camera", "Sin fotos todavía", "Aquí salen las que subas y las que el móvil sincronice con O2 Cloud.", button("primary", "Subir fotos", uploadPhotos)),
         );
         return;
       }
       status.replaceChildren();
+      const now = printOf(files);
+      // Las mismas: solo faltaba alguna miniatura.
+      if (now === print) return photos?.grid.redraw();
+      print = now;
       photos ??= photoGrid(holder, screen.body, context);
-      photos.set(files, groupingChoice.get(), "Cámara");
+      photos.update(files, groupingChoice.get(), "Cámara");
       say(`Cámara: ${photosText(files.length, files.filter((file) => kindOf(file.name) === "video").length)}`);
       void loadVideoLengths(() => photos?.grid.redraw());
     },

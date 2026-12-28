@@ -41,6 +41,11 @@ const KNOWN: [RegExp, string][] = [
     /MED-1000/,
     "O2 no acepta este archivo: suele pasar con los que están dañados. Ábrelo o repáralo en el ordenador.",
   ],
+  [/MED-1004/, "No queda espacio en O2 Cloud. Borra algo, vacía la Papelera (está en Inicio) y reinténtalo."],
+  [
+    /Espacio libre insuficiente|No space left on device|os error 28/,
+    "No queda sitio en el iPhone para preparar la subida. Libera espacio y reinténtalo.",
+  ],
   [/MED-1017/, "O2 aún está preparando este archivo. Prueba otra vez dentro de un momento."],
 ];
 

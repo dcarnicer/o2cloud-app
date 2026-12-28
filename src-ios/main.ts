@@ -1,6 +1,7 @@
 // Cúmulo en el móvil: Inicio, Archivos, Fotos y Música en una barra de
 // pestañas, cada una con su pila de pantallas. Usa el mismo backend que el
-// escritorio; lo que aún no hace (subir, los archivos en partes) no está aquí.
+// escritorio; lo que aún no hace (subir carpetas, los archivos en partes) no
+// está aquí.
 
 import { ROOT, allowLogin, currentConnection, forgetAccount, logIn, onConnection, probe, status, type Connection } from "./backend.ts";
 import { openDocuments, openFolder, openRecents } from "./browse.ts";
@@ -16,6 +17,8 @@ import { closePlayer, forgetTracks } from "./player.ts";
 import { applyTheme, checkForUpdate } from "./settings.ts";
 import { toast } from "./sheets.ts";
 import { buildShell, clearShell, message, setNotice, showTab, topScreen, update, whereNow, type TabKey } from "./shell.ts";
+import { openUploads } from "./uploads-sheet.ts";
+import { setUploadsSheet, startUploads, stopUploads } from "./uploads.ts";
 import { forgetWhere, saveWhere, takeWhere, type Route } from "./where.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -58,6 +61,7 @@ function clear() {
 
 /** Fuera lo de la cuenta: al cerrar sesión. */
 function forget() {
+  stopUploads();
   setEntered(false);
   forgetWhere();
   forgetHome();
@@ -135,6 +139,7 @@ function home() {
     before?.stacks ?? {},
     reopen,
   );
+  startUploads();
   showTab(before?.tab ?? "home");
   tell(currentConnection());
   checkForUpdate();
@@ -219,4 +224,5 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("error", (event) => note("página", event.message));
 window.addEventListener("unhandledrejection", (event) => note("página", event.reason));
 
+setUploadsSheet(openUploads);
 void start();

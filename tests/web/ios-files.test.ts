@@ -17,6 +17,7 @@ import {
   pictureId,
   playable,
   previewId,
+  printOf,
   sortFiles,
   sortPhotos,
   summarize,
@@ -68,6 +69,14 @@ test("las demás, por nombre y con los números en orden", () => {
     sortFiles(files).map((f) => f.name),
     ["Á.pdf", "a2.pdf", "a10.pdf", "b.pdf"],
   );
+});
+
+test("un listado que vuelve igual tiene la misma huella, y con algo nuevo no", () => {
+  const files = [file("a.jpg"), file("b.jpg")];
+  assert.equal(printOf(files), printOf([file("a.jpg"), file("b.jpg")]));
+  assert.notEqual(printOf(files), printOf([...files, file("c.jpg")]));
+  assert.notEqual(printOf(files), printOf([files[0], { ...files[1], size: files[1].size + 1 }]));
+  assert.notEqual(printOf(files), printOf([files[1], files[0]]));
 });
 
 test("los tamaños y los tiempos, como en el escritorio", () => {

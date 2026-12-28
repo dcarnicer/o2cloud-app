@@ -98,6 +98,24 @@
       keepListings: false,
       // Una discoteca con estas canciones.
       songCount: null,
+      // Subir desde el iPhone. Lo que se elige en los selectores (una lista, o
+      // cuántas fotos), y las que el acceso limitado no deja leer.
+      iosPhotos: 3,
+      iosUnreadable: 0,
+      iosFiles: null,
+      // Lo que se contesta al pedir permiso para ver las fotos.
+      photosAnswer: "authorized",
+      // La red («wifi», «mobile» o «none»), si iOS ha parado la app, y si se
+      // puede subir con datos móviles. `__harness.uploads(…)` los cambia.
+      iosNetwork: "wifi",
+      iosCut: false,
+      iosMobileData: false,
+      // La cola sube de verdad, de una en una. null: no se mueve, como en el
+      // escritorio. `ms`: lo que tarda cada una; `pace`: en
+      // cuántos avisos (4); `hold`: el nombre de una que
+      // se queda a medias; `there`, `conflicts` y `fail` ({nombre: mensaje}):
+      // las que ya estaban, las que tienen otra versión y las que fallan.
+      uploading: null,
     },
     window.__HARNESS_CONFIG__ || {},
   );
@@ -1112,6 +1130,7 @@
     queue = { ...queue, ...clone(change) };
     queue.jobs = settled(queue.jobs);
     emit("queue-changed", clone(queue));
+    if (C.uploading) queueMicrotask(moveUploads);
   }
 
   /** Resume the queue, as the backend does (queue.rs, `resume`). */
@@ -1215,7 +1234,10 @@
     },
     save_settings: ({ settings: next }) => Object.assign(settings, next),
     photos_access_status: () => ({ available: true, status: C.photosStatus }),
-    photos_request_access: () => ({ available: true, status: "authorized" }),
+    photos_request_access: () => {
+      configure({ photosStatus: C.photosAnswer });
+      return { available: true, status: C.photosAnswer };
+    },
     library_status: () => ({ ...F.library, last_sync: Date.now() - 40 * 60_000 }),
     library_sync: () => ({ ...F.library, last_sync: Date.now() }),
     library_reconcile: () => ({ ...F.library, last_sync: Date.now() }),
@@ -1516,6 +1538,12 @@
       if (parts && service !== C.service) return { trashed: 0, kept: parts, kept_in: service };
       return { trashed: 0, kept: 0 };
     },
+    queue_remove_many: ({ ids }) => {
+      const gone = queue.jobs.filter((job) => ids.includes(job.id));
+      changeQueue({ jobs: queue.jobs.filter((job) => !gone.includes(job)) });
+      const elsewhere = gone.filter((job) => job.partials?.length && (job.service ?? "o2") !== C.service);
+      return { trashed: 0, kept: elsewhere.length, ...(elsewhere.length ? { kept_in: elsewhere[0].service ?? "o2" } : {}) };
+    },
     queue_retry: ({ ids }) => {
       const again = queue.jobs.filter((job) => job.state === "failed" && ids.includes(job.id));
       changeQueue({
@@ -1536,7 +1564,8 @@
       return null;
     },
     queue_clear_finished: () => {
-      const finished = (job) => (job.state === "done" || job.state === "failed") && !job.conflicts?.length;
+      // Las fallidas se quedan (queue.rs, `clear_finished`).
+      const finished = (job) => job.state === "done" && !job.conflicts?.length;
       changeQueue({ jobs: queue.jobs.filter((job) => !finished(job)) });
       return { trashed: 0, kept: 0 };
     },
@@ -1564,6 +1593,9 @@
   /** Lo que contesta sin preguntar a O2. */
   const LOCAL = new Set([
     "get_settings", "cache_usage", "clear_cache", "ios_logins", "ios_about", "ios_file_cancel", "ios_open_page", "logout", "queue_view",
+    "queue_add", "queue_remove", "queue_remove_many", "queue_retry", "queue_pause", "queue_resume", "queue_clear_finished", "queue_conflicts_answered",
+    "photos_access_status", "photos_request_access", "ios_pick_photos", "ios_pick_files", "ios_discard_files", "ios_open_settings",
+    "ios_uploads", "ios_uploads_mobile_data",
   ]);
   /** Los listados que el backend guarda en el teléfono, por su carpeta o vista. */
   const keptListings = new Map(Object.entries(JSON.parse(sessionStorage.getItem("harness.listings") ?? "{}")));
@@ -1614,7 +1646,126 @@
     return null;
   }
 
+  // ---------- Subir desde el iPhone (ios_uploads.rs) ----------
+
+  const uploadsNow = () => {
+    const may = C.iosNetwork === "wifi" || (C.iosNetwork === "mobile" && C.iosMobileData);
+    return { mobile_data: C.iosMobileData, network: C.iosNetwork, held: C.iosCut ? "background" : may ? null : "network" };
+  };
+  /** Cambia la red, el permiso o si iOS la ha parado, y lo avisa. */
+  function changeUploads(change) {
+    configure(change);
+    emit("ios-uploads-changed", uploadsNow());
+    if (C.uploading) moveUploads();
+  }
+
+  const isUpload = (job) => /^upload_/.test(job.spec?.kind ?? "");
+  const setJob = (id, change) => changeQueue({ jobs: queue.jobs.map((job) => (job.id === id ? { ...job, ...change } : job)) });
+  /** Lo que ha llegado a O2, para que salga en los listados. */
+  const arrived = [];
+  let turn = 0;
+
+  /** El carril de las subidas: empieza la siguiente si puede, y si no puede
+   * ninguna, la que iba vuelve a su sitio. */
+  function moveUploads() {
+    const running = queue.jobs.find((job) => isUpload(job) && job.state === "running");
+    if (queue.paused || uploadsNow().held) {
+      turn++;
+      if (running) setJob(running.id, { state: "queued", message: "" });
+      return;
+    }
+    if (running && running.id === moveUploads.now) return;
+    const next = running ?? queue.jobs.find((job) => isUpload(job) && job.state === "queued");
+    moveUploads.now = next?.id;
+    if (!next) return;
+    if (next.state !== "running") setJob(next.id, { state: "running", message: "" });
+    void uploadOne(next, ++turn);
+  }
+
+  async function uploadOne(job, mine) {
+    const { ms = 400, pace = 0, hold, there = [], conflicts = [], fail = {} } = C.uploading;
+    const photo = job.spec.kind === "upload_photo";
+    const size = job.size || 2_400_000;
+    const gone = () => mine !== turn || !queue.jobs.some((one) => one.id === job.id && one.state === "running");
+    const tell = (phase, done, message = "") =>
+      emit("transfer-progress", { id: job.id, kind: "upload", name: job.name, phase, current: 1, total: 1, bytes_done: done, bytes_total: size, message });
+    const steps = [...(photo ? [["export", 1]] : [["hash", 0]]), ...(pace ? Array.from({ length: pace }, (_, at) => ["upload", (at + 1) / pace]) : [["upload", 0.2], ["upload", 0.45], ["upload", 0.8], ["upload", 1]])];
+    for (const [phase, part] of steps) {
+      await new Promise((resolve) => setTimeout(resolve, ms / steps.length));
+      if (gone()) return;
+      tell(phase, Math.round(size * part), phase === "export" ? "Descargando de Fotos…" : "");
+      if (hold === job.name && part === 0.45) return;
+    }
+    moveUploads.now = null;
+    if (fail[job.name]) return setJob(job.id, { state: "failed", message: `${job.name}: ${fail[job.name]}` });
+    if (!photo && conflicts.includes(job.name) && job.spec.on_conflict !== "overwrite") {
+      const conflict = {
+        local: job.spec.path, name: job.name, size, modified: "2026-12-06T10:12:00Z",
+        cloud: { size: Math.round(size * 0.7), modified: "2026-10-02T09:00:00Z" },
+      };
+      return setJob(job.id, { state: "done", message: "Hay otra versión en O2: elige qué hacer", conflicts: [conflict] });
+    }
+    if (there.includes(job.name)) return setJob(job.id, { state: "done", message: "Ya estaba en O2" });
+    const now = new Date().toISOString();
+    arrived.push({
+      name: job.name, size, date: now, added: now, normal_id: 990_000 + arrived.length, parts: [], incomplete: false,
+      folder_path: job.spec.folder_path || "/", folder_id: job.spec.folder_id ?? null,
+    });
+    setJob(job.id, { state: "done", message: "Subido" });
+    // Las que han ido bien se olvidan cuando son muchas (queue.rs).
+    const done = queue.jobs.filter((one) => one.state === "done" && !one.conflicts?.length);
+    if (done.length > 100) {
+      const old = new Set(done.slice(0, done.length - 100).map((one) => one.id));
+      changeQueue({ jobs: queue.jobs.filter((one) => !old.has(one.id)) });
+    }
+  }
+
+  /** Un listado, con lo que ha llegado desde el iPhone. */
+  function withArrived(args) {
+    const listing = listDir(args);
+    const here = arrived.filter((file) => {
+      if (args.virtualPath === "recent") return true;
+      if (args.virtualPath === "camera") return file.folder_path === "/" && /\.(heic|jpe?g|mov|mp4)$/i.test(file.name);
+      if (args.virtualPath) return false;
+      return args.folderId != null ? file.folder_id === args.folderId : file.folder_path === (args.path || "/");
+    });
+    return here.length ? { ...listing, files: [...here].reverse().concat(listing.files) } : listing;
+  }
+
+  function pickedPhotos() {
+    if (Array.isArray(C.iosPhotos)) return clone(C.iosPhotos);
+    return Array.from({ length: C.iosPhotos }, (_, index) => {
+      const video = index % 5 === 4;
+      // Números que `photoMatches` no reconoce: son nuevas.
+      const n = 9000 + index * 35 + 1;
+      return {
+        asset_id: `ELEGIDA-${index}/L0/001`,
+        name: `IMG_${n}.${video ? "MOV" : "HEIC"}`,
+        size: video ? 48_000_000 + index * 1000 : 2_600_000 + index * 1000,
+        kind: video ? "video" : "image",
+      };
+    });
+  }
+
   Object.assign(handlers, {
+    list_dir: withArrived,
+    home_overview: () => {
+      const overview = homeOverview();
+      return { ...overview, recent: [...[...arrived].reverse(), ...overview.recent].slice(0, 8) };
+    },
+    ios_pick_photos: () => ({ photos: pickedPhotos(), unreadable: C.iosUnreadable }),
+    ios_pick_files: () =>
+      clone(C.iosFiles) ?? [
+        { path: "/ios-picked/1/Presupuesto reforma.pdf", name: "Presupuesto reforma.pdf", size: 1_840_000 },
+        { path: "/ios-picked/2/Notas de la reunión.txt", name: "Notas de la reunión.txt", size: 12_400 },
+      ],
+    ios_discard_files: () => null,
+    ios_open_settings: () => null,
+    ios_uploads: uploadsNow,
+    ios_uploads_mobile_data: ({ allow }) => {
+      changeUploads({ iosMobileData: allow });
+      return null;
+    },
     ios_file: iosFile,
     ios_file_cancel: () => {
       stopFile?.();
@@ -1763,7 +1914,10 @@
     setQueue(view) {
       queue = clone(view);
       emit("queue-changed", clone(queue));
+      if (C.uploading) moveUploads();
     },
+    /** Subir desde el iPhone: cambia la red, si iOS la ha parado… y lo avisa. */
+    uploads: changeUploads,
     /**
      * Progreso de una transferencia en pasos de `every` ms (para su velocidad).
      * Con stable.js, cada evento sale con `performance.now()` en su paso exacto:

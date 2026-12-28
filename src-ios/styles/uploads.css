@@ -1,0 +1,284 @@
+/* Las subidas: el indicador sobre las pestañas, la hoja y el interruptor de
+   Ajustes. */
+
+/* ---- El indicador: de la misma hechura que el reproductor pequeño ---- */
+
+.uploads-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 10px 0 14px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ui-surface-raised) 84%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: 0 0 0 0.5px var(--ui-black-a12), 0 6px 20px var(--ui-black-a16);
+  font-size: min(0.85rem, 18px);
+}
+
+.uploads-bar:active {
+  filter: brightness(0.94);
+}
+
+/* Con la esquina redonda, los primeros pasos no se verían. */
+.uploads-bar > .mini-progress {
+  inset: auto 14px 0;
+  border-radius: 1px;
+}
+
+.uploads-bar-mark {
+  display: grid;
+  color: var(--ui-accent-text);
+}
+
+.uploads-bar.is-problem .uploads-bar-mark {
+  color: var(--ui-danger-fg);
+}
+
+.uploads-bar-text {
+  overflow: hidden;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uploads-bar > .icon {
+  color: var(--ui-text-secondary);
+  opacity: 0.6;
+}
+
+/* ---- La hoja ---- */
+
+.up-card,
+.up-part {
+  width: 100%;
+  min-width: 0;
+}
+
+.up-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 10px 8px;
+  align-items: center;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: var(--ui-surface-sunken);
+}
+
+.up-card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.up-title {
+  font-size: 1.1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.up-detail {
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+
+.up-pause {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--ui-accent-text);
+  background: var(--ui-accent-subtle-bg);
+}
+
+.up-pause:active,
+.up-button:active {
+  opacity: 0.6;
+}
+
+/* Sin el botón de pausar, el texto usa todo el ancho. */
+.up-card:has(.up-pause[hidden]) .up-card-text {
+  grid-column: 1 / -1;
+}
+
+.up-card > .meter {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin: 0;
+}
+
+.up-card > .secondary {
+  grid-column: 1 / -1;
+  max-width: none;
+  min-height: 46px;
+}
+
+.up-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-top: 6px;
+}
+
+.up-part-head .sheet-heading {
+  margin: 0;
+}
+
+.up-all {
+  flex: none;
+  min-height: 44px;
+  font-size: 0.85rem;
+  color: var(--ui-accent-text);
+}
+
+.up-list {
+  margin: 0;
+  background: var(--ui-surface-sunken);
+}
+
+.up-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 4px 8px 10px;
+  box-sizing: border-box;
+}
+
+.up-row + .up-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 66px;
+  height: 0.5px;
+  background: var(--ui-border-default);
+}
+
+.up-row .row-icon {
+  background: var(--ui-surface-raised);
+}
+
+.up-text {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.up-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.up-text > .meter {
+  transition: opacity 150ms;
+}
+
+/* Aún no se puede medir: que no parezca parada en cero. */
+.up-text > .meter.is-waiting {
+  opacity: 0.5;
+}
+
+.up-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--ui-text-secondary);
+}
+
+.up-button + .up-button {
+  margin-left: -12px;
+}
+
+.up-check {
+  flex: none;
+  padding-right: 10px;
+  color: var(--ui-accent-text);
+}
+
+.up-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.up-answer {
+  min-height: 44px;
+  color: var(--ui-accent-text);
+}
+
+.up-answer.is-main {
+  font-weight: 600;
+}
+
+.up-start {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.up-start .primary {
+  margin: 0;
+}
+
+.up-looking {
+  display: grid;
+  justify-items: start;
+  color: var(--ui-text-secondary);
+}
+
+.up-looking .icon {
+  animation: spin 900ms linear infinite;
+}
+
+/* ---- El interruptor de Ajustes ---- */
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  border-radius: 16px;
+  background: var(--ui-border-strong);
+  transition: background 200ms;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: var(--ui-neutral-0);
+  box-shadow: 0 2px 5px var(--ui-black-a25);
+  transition: transform 200ms var(--ease-out);
+}
+
+[aria-checked="true"] > .switch {
+  background: var(--ui-accent-solid);
+}
+
+[aria-checked="true"] > .switch::after {
+  transform: translateX(20px);
+}

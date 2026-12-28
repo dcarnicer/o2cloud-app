@@ -9,11 +9,12 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --bar: 44px;
   --tabbar: 50px;
-  /* Lo que va fijo sobre las pestañas, cuando está: el reproductor pequeño y
-     el aviso de la conexión. */
+  /* Lo que va fijo sobre las pestañas, cuando está: las subidas, el
+     reproductor pequeño y el aviso de la conexión. */
+  --uploads: 0px;
   --player: 0px;
   --notice: 0px;
-  --dock: calc(var(--player) + var(--notice));
+  --dock: calc(var(--uploads) + var(--player) + var(--notice));
   --side: 16px;
   --hairline: 0.5px solid var(--ui-border-subtle);
   /* Sobre el fondo de una pantalla: las tarjetas y grupos de filas (--card),
@@ -53,12 +54,23 @@
   --knob: var(--ui-neutral-600);
 }
 
+:root:has(.shell.has-uploads) {
+  --uploads: 50px;
+}
+
 :root:has(.shell.has-player) {
   --player: 64px;
 }
 
 :root:has(.shell.has-notice) {
   --notice: 50px;
+}
+
+/* De lado no hay alto para apilarlos: van uno junto a otro (shell.css). */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --dock: max(var(--uploads), var(--player), var(--notice));
+  }
 }
 
 html,

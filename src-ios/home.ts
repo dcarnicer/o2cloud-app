@@ -8,10 +8,12 @@ import { openDocuments, openFile, openFolder, openRecents, picture, type Context
 import { button, el, icon, iconButton, say, type IconName } from "./dom.ts";
 import { formatAgo, formatSize, lastSegment, type FileEntry } from "./files.ts";
 import { openShares, openTrash } from "./more.ts";
+import { uploadFiles, uploadPhotos } from "./pick.ts";
 import { openSearch } from "./search.ts";
 import { hasUpdate, onUpdate, openSettings } from "./settings.ts";
-import { sayQuietly } from "./sheets.ts";
+import { actionSheet, sayQuietly } from "./sheets.ts";
 import { failure, openScreen, showTab, type TabKey } from "./shell.ts";
+import { onUploads, showUploads, uploadsValue } from "./uploads.ts";
 
 interface Overview {
   recent: FileEntry[];
@@ -79,7 +81,15 @@ export function forgetHome() {
 export function startHome(tab: TabKey, logOut: () => void) {
   const screen = openScreen(tab, { title: "Inicio", large: true });
   const settings = iconButton("settings", "Ajustes", () => openSettings(logOut));
-  screen.setActions(settings);
+  const add = () =>
+    actionSheet({
+      title: "Subir a O2 Cloud",
+      actions: [
+        { label: "Subir fotos", detail: "Van a Cámara, con las del móvil", icon: "images", run: uploadPhotos },
+        { label: "Subir archivos", detail: "Eliges en qué carpeta", icon: "file-up", run: () => uploadFiles() },
+      ],
+    });
+  screen.setActions(iconButton("plus", "Subir a O2 Cloud", add), settings);
   const drawUpdate = () => {
     settings.classList.toggle("has-dot", hasUpdate());
     settings.setAttribute("aria-label", hasUpdate() ? "Ajustes: hay una versión nueva" : "Ajustes");
@@ -100,6 +110,14 @@ export function startHome(tab: TabKey, logOut: () => void) {
   const links = el("div", "group");
   const link = (name: IconName, label: string, open: () => void, value?: HTMLElement) =>
     links.append(button("group-row", label, open, el("span", "group-icon", icon(name, "md")), el("span", "group-label", label), value ?? "", icon("chevron-right")));
+  const uploads = el("span", "link-value");
+  const drawUploads = () => {
+    const value = uploadsValue();
+    if (uploads.textContent !== value) uploads.textContent = value;
+  };
+  drawUploads();
+  onUploads((news) => news === "queue" && drawUploads());
+  link("cloud-upload", "Subidas", showUploads, uploads);
   link("clock", "Recientes", () => openRecents(tab));
   link("file-text", "Documentos", () => openDocuments(tab));
   link("link", "Enlaces compartidos", () => openShares(tab));
@@ -144,6 +162,8 @@ export function startHome(tab: TabKey, logOut: () => void) {
   function drawRecent(files: FileEntry[]) {
     if (!files.length) return recent.replaceChildren();
     const strip = el("div", "strip");
+    // Si se había deslizado, se queda donde estaba.
+    const at = recent.querySelector(".strip")?.scrollLeft ?? 0;
     files.forEach((file, index) => {
       const tile = button(
         "tile",
@@ -156,6 +176,7 @@ export function startHome(tab: TabKey, logOut: () => void) {
       strip.append(tile);
     });
     recent.replaceChildren(heading("Recientes", button("section-more", "Ver todos", () => openRecents(tab))), strip);
+    strip.scrollLeft = at;
   }
 
   function drawKinds(list: Overview["kinds"]) {
@@ -251,6 +272,7 @@ export function startHome(tab: TabKey, logOut: () => void) {
   }
 
   screen.onRefresh = () => load(true);
+  screen.shows = () => true;
   // Al volver a Inicio, lo que haya cambiado mientras (la papelera, lo último).
   let loadedAt = 0;
   screen.onShow = () => {

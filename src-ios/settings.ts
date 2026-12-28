@@ -2,7 +2,7 @@
 // iPhone y lo que es la app (su versión, sus licencias y el diagnóstico).
 
 import { invoke } from "@tauri-apps/api/core";
-import { plural } from "../src/counts.ts";
+import { agree, plural } from "../src/counts.ts";
 import { currentConnection, logIn, status } from "./backend.ts";
 import { button, el, icon, remembered, type IconName } from "./dom.ts";
 import { explain, wasCancelled } from "./errors.ts";
@@ -11,6 +11,7 @@ import { readNotices } from "./licences.ts";
 import { note, noted, report } from "./log.ts";
 import { confirmSheet, copyText, openSheet, sayError, toast } from "./sheets.ts";
 import { segmented } from "./shell.ts";
+import { copiesNow, mobileAllowed, onUploads, setMobileData, uploadsValue } from "./uploads.ts";
 
 const PROJECT = "https://github.com/dcarnicer/o2cloud-app";
 
@@ -94,10 +95,32 @@ function row(name: IconName, label: string, run: () => void, value = ""): HTMLBu
   return button("group-row", label, run, el("span", "group-icon", icon(name, "md")), el("span", "group-label", label), el("span", "link-value", value));
 }
 
+/** Una fila que se enciende y se apaga. `turn` hace el cambio; si no sale, se
+ * queda como estaba. */
+function toggle(label: string, on: boolean, turn: (on: boolean) => Promise<unknown>): HTMLButtonElement {
+  const node = button(
+    "group-row",
+    label,
+    () => {
+      const next = node.getAttribute("aria-checked") !== "true";
+      node.setAttribute("aria-checked", String(next));
+      void turn(next).catch((error) => {
+        node.setAttribute("aria-checked", String(!next));
+        sayError(error, "No se ha cambiado");
+      });
+    },
+    el("span", "group-label", label),
+    el("span", "switch"),
+  );
+  node.setAttribute("role", "switch");
+  node.setAttribute("aria-checked", String(on));
+  return node;
+}
+
 const openPage = (path: string) => invoke("ios_open_page", { url: PROJECT + path }).catch((error) => sayError(error));
 
 export function openSettings(logOut: () => void) {
-  const sheet = openSheet({ title: "Ajustes", tall: true });
+  const sheet = openSheet({ title: "Ajustes", tall: true, onClose: () => stopFollowing() });
   const about = invoke<About>("ios_about").catch(() => null);
 
   // ---------- La cuenta y la sesión ----------
@@ -134,7 +157,7 @@ export function openSettings(logOut: () => void) {
   const out = button("danger", "Cerrar sesión", async () => {
     const sure = await confirmSheet({
       title: "¿Cerrar sesión?",
-      message: "Para volver a entrar hará falta el SMS de O2.",
+      message: `Para volver a entrar hará falta el SMS de O2.${uploadsValue() ? " Lo que queda por subir seguirá cuando vuelvas a entrar con esta cuenta." : ""}`,
       confirm: "Cerrar sesión",
       danger: true,
     });
@@ -161,6 +184,20 @@ export function openSettings(logOut: () => void) {
     (error) => account.replaceChildren(fact("Cuenta", explain(error))),
   );
   void drawSession();
+
+  // ---------- Las subidas ----------
+
+  const mobile = toggle("Subir con datos móviles", mobileAllowed(), (on) => setMobileData(on));
+  const copies = el("p", "note");
+  const drawUploads = () => {
+    mobile.setAttribute("aria-checked", String(mobileAllowed()));
+    const { count, bytes } = copiesNow();
+    copies.textContent = `Sin activarlo, lo que elijas espera a la Wi‑Fi.${
+      count ? ` Ahora ${agree(count, "espera", "esperan")} ${plural(count, "archivo", "archivos")}: ${formatSize(bytes)} en el iPhone, hasta que ${agree(count, "suba", "suban")}.` : ""
+    }`;
+  };
+  drawUploads();
+  const stopFollowing = onUploads((news) => news === "queue" && drawUploads());
 
   // ---------- Lo que ocupa en el iPhone ----------
 
@@ -221,6 +258,9 @@ export function openSettings(logOut: () => void) {
       themeChoice.set(key);
       applyTheme();
     }),
+    heading("Subidas"),
+    el("div", "group", mobile),
+    copies,
     heading("Sesión"),
     session,
     el("p", "note", "O2 cierra la sesión al rato de no usarla. Cúmulo la renueva sin SMS mientras Telefónica te recuerde: aquí se mide cuánto."),
