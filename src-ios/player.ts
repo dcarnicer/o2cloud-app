@@ -293,7 +293,11 @@ function skipFailed() {
   emit("state");
 }
 
-if ("mediaSession" in navigator) {
+/** Los mandos de fuera: la pantalla de bloqueo, el centro de control y los
+ * auriculares. Se registran con la música ya sonando: antes, WebKit no se los
+ * pasa a iOS, que en vez de «anterior» y «siguiente» pone saltos de 15 s. */
+function takeControls() {
+  if (!("mediaSession" in navigator)) return;
   const handle = (action: MediaSessionAction, run: (details: MediaSessionActionDetails) => void) => {
     try {
       navigator.mediaSession.setActionHandler(action, run);
@@ -301,11 +305,12 @@ if ("mediaSession" in navigator) {
       // Una acción que este sistema no tiene.
     }
   };
-  // Los mandos dicen qué quieren, no «lo contrario de ahora»: con unos
-  // auriculares que se quitan, «pausa» puede llegar dos veces.
+  // Dicen qué quieren, no «lo contrario de ahora»: con unos auriculares que
+  // se quitan, «pausa» puede llegar dos veces.
   handle("play", () => audio.paused && togglePlay());
   handle("pause", () => audio.pause());
   handle("previoustrack", () => previousTrack());
   handle("nexttrack", () => nextTrack());
   handle("seekto", (details) => details.seekTime != null && seek(details.seekTime));
 }
+audio.addEventListener("playing", takeControls);

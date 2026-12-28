@@ -287,8 +287,11 @@ void cumulo_login_keep(void) {
                              withIntermediateDirectories:YES
                                               attributes:nil
                                                    error:nil];
-      // Not readable while the iPhone is locked, nor in its backups.
-      [data writeToURL:file options:NSDataWritingAtomic | NSDataWritingFileProtectionComplete error:nil];
+      // Readable with the iPhone locked (music may need to sign in again),
+      // but not before it is first unlocked, nor in its backups.
+      [data writeToURL:file
+               options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication
+                 error:nil];
       [file setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     }];
   });

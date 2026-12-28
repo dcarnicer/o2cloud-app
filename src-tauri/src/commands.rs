@@ -610,7 +610,25 @@ async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStat
     if status.logged_in {
         Ok(status)
     } else {
-        Err(SESSION_EXPIRED.into())
+        Err(refused_session(
+            status.session.as_deref(),
+            cfg!(target_os = "ios"),
+        ))
+    }
+}
+
+/// Why no command runs with a session that `status` found as `session`.
+///
+/// Without a network `status` can't tell (`unknown`), and the iPhone is
+/// often without one: there it is said as what it is, or the app would open
+/// O2's login instead of showing what it has kept. The desktop still takes
+/// it as ended: its queue pauses for that, and any other error would fail
+/// its jobs one after another.
+fn refused_session(session: Option<&str>, ios: bool) -> String {
+    if ios && session == Some("unknown") {
+        "No se ha podido conectar con O2 Cloud. Comprueba la conexión a Internet.".into()
+    } else {
+        SESSION_EXPIRED.into()
     }
 }
 
@@ -13212,6 +13230,16 @@ mod tests {
             cli2_envelope("faces-app-renewal-refused.json");
         assert_eq!(refused.into_result().unwrap_err(), SESSION_EXPIRED);
         assert!(cli::session_ended_since_active());
+    }
+
+    #[test]
+    fn without_a_network_the_iphone_doesnt_ask_for_a_login() {
+        let offline = refused_session(Some("unknown"), true);
+        assert!(offline.contains("No se ha podido conectar"), "{offline}");
+        assert_eq!(refused_session(Some("expired"), true), SESSION_EXPIRED);
+        assert_eq!(refused_session(None, true), SESSION_EXPIRED);
+        // The desktop's queue pauses for an ended session only.
+        assert_eq!(refused_session(Some("unknown"), false), SESSION_EXPIRED);
     }
 
     fn status_with_service(service: &str) -> SessionStatus {

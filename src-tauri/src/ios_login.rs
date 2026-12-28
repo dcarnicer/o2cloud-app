@@ -198,6 +198,36 @@ impl Progress {
     }
 }
 
+/// A debug build's login against the fake O2 of `scripts/ios-sim`: where it
+/// is, as the CLI's switch says (`O2CLOUD_TEST_SERVER`; only this machine's).
+#[cfg(all(target_os = "ios", debug_assertions))]
+fn test_server() -> Option<String> {
+    std::env::var("O2CLOUD_TEST_SERVER")
+        .ok()
+        .filter(|server| server.starts_with("http://127.0.0.1:"))
+}
+
+/// `now` as if the fake O2 at `server` were `service` (and its
+/// `/telefonica/` pages, Telefónica's), so that what is tested is what runs.
+#[cfg(any(test, debug_assertions))]
+fn as_real(mut now: Snapshot, server: &str, service: Service) -> Snapshot {
+    if let Some(path) = now.url.strip_prefix(server) {
+        let site = if path.starts_with("/telefonica/") {
+            "https://apiseg.telefonica.es"
+        } else {
+            service.base_url()
+        };
+        now.url = format!("{site}{path}");
+    }
+    let host = service.base_url().trim_start_matches("https://");
+    for cookie in &mut now.cookies {
+        if cookie.domain == "127.0.0.1" {
+            cookie.domain = host.into();
+        }
+    }
+    now
+}
+
 /// Whether the page at `url` may be asking for something: one of
 /// Telefónica's (not the service's own `host`), loaded.
 fn waits_for_user(url: &str, loading: bool, host: &str) -> bool {
@@ -263,8 +293,18 @@ mod device {
         crate::ios_app::no_backup(&file);
 
         let c = |text: &str| CString::new(text).map_err(|e| e.to_string());
-        let host = service.base_url().trim_start_matches("https://");
-        let (url, host) = (c(&service.authorize_url(&device))?, c(host)?);
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut url = service.authorize_url(&device);
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut host = service.base_url().trim_start_matches("https://");
+        #[cfg(debug_assertions)]
+        let test = test_server();
+        #[cfg(debug_assertions)]
+        if let Some(server) = &test {
+            url = url.replace(service.base_url(), server);
+            host = "127.0.0.1";
+        }
+        let (url, host) = (c(&url)?, c(host)?);
         let title = c(service.name())?;
         // SAFETY: the strings are copied before it returns.
         unsafe { cumulo_login_start(url.as_ptr(), host.as_ptr()) };
@@ -273,7 +313,13 @@ mod device {
         let mut progress = Progress::new(service, quiet, Instant::now());
         loop {
             tokio::time::sleep(POLL).await;
-            match progress.step(poll(), Instant::now()) {
+            let now = poll();
+            #[cfg(debug_assertions)]
+            let now = match &test {
+                Some(server) => as_real(now, server, service),
+                None => now,
+            };
+            match progress.step(now, Instant::now()) {
                 Step::Wait => {}
                 // SAFETY: the string is copied before it returns.
                 Step::Show => unsafe { cumulo_login_show(title.as_ptr()) },
@@ -317,6 +363,33 @@ mod tests {
 
     const O2: &str = "https://cloud.o2online.es";
     const ASKING: &str = "https://apiseg.telefonica.es/login?paso=1";
+
+    /// The simulator's run goes through the same decisions as a real login.
+    #[test]
+    fn the_fake_o2_counts_as_the_real_one() {
+        const SERVER: &str = "http://127.0.0.1:8788";
+        let page = |path: &str| Snapshot {
+            url: format!("{SERVER}{path}"),
+            ..Snapshot::default()
+        };
+        let asking = as_real(page("/telefonica/login"), SERVER, Service::O2);
+        assert_eq!(asking.url, "https://apiseg.telefonica.es/telefonica/login");
+        let mut inside = page("/ui/");
+        for name in ["JSESSIONID", "validationKey"] {
+            inside.cookies.push(Cookie {
+                name: name.into(),
+                domain: "127.0.0.1".into(),
+                value: name.to_lowercase(),
+            });
+        }
+        let inside = as_real(inside, SERVER, Service::O2);
+        assert_eq!(inside.url, format!("{O2}/ui/"));
+        let start = Instant::now();
+        assert_eq!(
+            Progress::new(Service::O2, true, start).step(inside, start),
+            Step::Done("jsessionid".into(), "validationkey".into())
+        );
+    }
 
     fn page(url: &str) -> Snapshot {
         Snapshot {

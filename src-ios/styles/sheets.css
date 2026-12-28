@@ -102,6 +102,9 @@
 
 .sheet-content {
   display: grid;
+  /* Nada de `auto`: al girar, WebKit la ensancha con lo que mide un tanto por
+     ciento de ella (la cola del reproductor), y la hoja se sale de lado. */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 10px;
   padding: 4px var(--side) 12px;

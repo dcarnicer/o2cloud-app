@@ -14,6 +14,7 @@ unsafe extern "C" {
     fn cumulo_present_file(path: *const c_char, share: bool) -> bool;
     fn cumulo_dress(view: *mut std::ffi::c_void);
     fn cumulo_audio_session();
+    fn cumulo_readable_locked();
     fn cumulo_work_begin();
     fn cumulo_work_end();
     fn cumulo_free_space() -> i64;
@@ -205,8 +206,11 @@ mod device {
     pub fn prepare(app: &AppHandle, window: &tauri::WebviewWindow) {
         // SAFETY: the web view, on the main thread, where `with_webview` runs.
         let _ = window.with_webview(|view| unsafe { cumulo_dress(view.inner()) });
-        // SAFETY: may be called at any time.
-        unsafe { cumulo_audio_session() };
+        // SAFETY: both may be called at any time.
+        unsafe {
+            cumulo_audio_session();
+            cumulo_readable_locked();
+        }
         if let Ok(root) = open_dir(app) {
             let _ = std::fs::remove_dir_all(root);
         }

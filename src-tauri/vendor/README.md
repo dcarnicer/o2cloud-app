@@ -24,7 +24,10 @@ Qué cambia el parche:
   `o2cloud` es una ejecución, como siempre.
 - `Embedded::start(args, salida)` lanza una dentro de otro programa, en un hilo
   propio; soltarla la para. Puede haber varias a la vez (`tests/embedded*.rs`).
-- En iOS la sesión se guarda en el llavero del sistema.
+- En iOS la sesión se guarda en el llavero del sistema, y se puede leer con el
+  iPhone bloqueado (una vez desbloqueado desde que se encendió): la música sigue
+  entonces, y el enlace de la siguiente canción puede pedir que se renueve. No
+  pasa a otro dispositivo con una copia de seguridad.
 
 Para cambiarlo: editar `o2cloud-cli/`, pasar sus pruebas, rehacer el parche con
 un `git diff` contra la etiqueta (sin `.fetch-cli`) y volver a ejecutar el

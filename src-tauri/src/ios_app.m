@@ -10,6 +10,7 @@
 @import QuickLook;
 @import UIKit;
 @import WebKit;
+@import Security;
 #include <sys/utsname.h>
 
 static void in_main(dispatch_block_t work) {
@@ -36,8 +37,36 @@ static UIViewController *top_controller(void) {
   return top;
 }
 
-/// Until the page paints itself, the web view is as the launch screen: not
-/// a white flash in the dark.
+/// Show the page once it knows its safe areas: WebKit paints it a couple of
+/// times before it does, with its title under the clock. Asked again until
+/// `until`, and shown then in any case.
+static void show_when_placed(WKWebView *web, NSDate *until) {
+  NSString *placed = @"const probe = document.createElement('div');"
+                      "probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 0 "
+                      "env(safe-area-inset-left)';"
+                      "document.documentElement.append(probe);"
+                      "const { paddingTop, paddingLeft } = getComputedStyle(probe);"
+                      "probe.remove();"
+                      "if (!parseFloat(paddingTop) && !parseFloat(paddingLeft)) return false;"
+                      "await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));"
+                      "return true;";
+  [web callAsyncJavaScript:placed
+                 arguments:nil
+                   inFrame:nil
+            inContentWorld:WKContentWorld.defaultClientWorld
+         completionHandler:^(id yes, __unused NSError *error) {
+           if ([yes isKindOfClass:NSNumber.class] && [yes boolValue]) {
+             web.alpha = 1;
+           } else if (web.alpha == 0 && until.timeIntervalSinceNow > 0) {
+             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 60), dispatch_get_main_queue(), ^{
+               show_when_placed(web, until);
+             });
+           }
+         }];
+}
+
+/// Until the page paints itself, what is seen is as the launch screen: not
+/// a white flash in the dark, nor the page before it has its place.
 void cumulo_dress(void *view) {
   WKWebView *web = (__bridge WKWebView *)view;
   UIColor *color = [UIColor colorNamed:@"LaunchBackground"];
@@ -46,6 +75,14 @@ void cumulo_dress(void *view) {
   web.backgroundColor = color;
   web.scrollView.backgroundColor = color;
   web.underPageBackgroundColor = color;
+  web.superview.backgroundColor = color;
+  web.window.backgroundColor = color;
+  const NSTimeInterval most = 2;
+  web.alpha = 0;
+  show_when_placed(web, [NSDate dateWithTimeIntervalSinceNow:most]);
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(most * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    web.alpha = 1;
+  });
 }
 
 /// The one file Quick Look shows.
@@ -157,6 +194,30 @@ int64_t cumulo_free_space(void) {
 /// Leave a file out of the iPhone's backups.
 void cumulo_no_backup(const char *path) {
   [[NSURL fileURLWithPath:@(path)] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+}
+
+/// Let the session be read with the iPhone locked (once unlocked since it
+/// started): music goes on then, and the next song's address may ask for it
+/// to be renewed. The CLI and the sign-in (`login_ios.m`) save theirs that
+/// way; this is for what an earlier version left, «only while unlocked».
+void cumulo_readable_locked(void) {
+  NSDictionary *session = @{
+    (id)kSecClass : (id)kSecClassGenericPassword,
+    (id)kSecAttrService : @"o2cloud-cli",
+  };
+  NSDictionary *readable = @{(id)kSecAttrAccessible : (id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly};
+  OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)session, (__bridge CFDictionaryRef)readable);
+  if (status != errSecSuccess && status != errSecItemNotFound) NSLog(@"Cúmulo: keychain accessibility: %d", (int)status);
+  NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                       inDomains:NSUserDomainMask]
+                       .firstObject;
+  NSString *file = [[support URLByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier ?: @"cumulo"]
+                       URLByAppendingPathComponent:@"ios-sign-in.plist"]
+                       .path;
+  [NSFileManager.defaultManager
+      setAttributes:@{NSFileProtectionKey : NSFileProtectionCompleteUntilFirstUserAuthentication}
+       ofItemAtPath:file
+              error:nil];
 }
 
 /// Open an address outside the app.

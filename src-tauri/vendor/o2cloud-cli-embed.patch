@@ -766,7 +766,7 @@ index 0000000..333530f
 +    }
 +}
 diff --git a/src/secrets.rs b/src/secrets.rs
-index 1e74f71..c536465 100644
+index 1e74f71..3b95f2e 100644
 --- a/src/secrets.rs
 +++ b/src/secrets.rs
 @@ -183,7 +183,9 @@ pub fn system() -> Option<Box<dyn SecretStore>> {
@@ -811,7 +811,7 @@ index 1e74f71..c536465 100644
  impl SecretStore for Keychain {
      fn get(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
          match self.entry(key)?.get_secret() {
-@@ -260,6 +262,45 @@ impl SecretStore for Keychain {
+@@ -260,6 +262,56 @@ impl SecretStore for Keychain {
      }
  }
  
@@ -819,6 +819,7 @@ index 1e74f71..c536465 100644
 +#[cfg(all(feature = "keychain", target_os = "ios"))]
 +mod ios {
 +    use super::{account, SecretStore, SERVICE};
++    use security_framework::access_control::{ProtectionMode, SecAccessControl};
 +    use security_framework::passwords;
 +
 +    /// `errSecItemNotFound`.
@@ -835,9 +836,19 @@ index 1e74f71..c536465 100644
 +                Err(e) => Err(e.to_string()),
 +            }
 +        }
++        /// Readable with the device locked, once unlocked since it started:
++        /// an app that goes on then may have to renew the session, and each
++        /// save is a new entry. Never in another device, from a backup.
 +        fn set(&self, key: &str, value: &[u8]) -> Result<(), String> {
-+            passwords::set_generic_password(SERVICE, &account(key), value)
-+                .map_err(|e| e.to_string())
++            let readable = SecAccessControl::create_with_protection(
++                Some(ProtectionMode::AccessibleAfterFirstUnlockThisDeviceOnly),
++                0,
++            )
++            .map_err(|e| e.to_string())?;
++            let mut options =
++                passwords::PasswordOptions::new_generic_password(SERVICE, &account(key));
++            options.set_access_control(readable);
++            passwords::set_generic_password_options(value, options).map_err(|e| e.to_string())
 +        }
 +        fn delete(&self, key: &str) -> Result<(), String> {
 +            match passwords::delete_generic_password(SERVICE, &account(key)) {
