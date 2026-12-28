@@ -138,10 +138,10 @@ como `*.mp4` no encuentra los archivos que están en partes.
 
 **Personas**, en Fotos: en el menú «⋯» de la pantalla de cada una (o al mantener
 pulsada su tarjeta), «Poner nombre» o «Cambiar nombre», y «Es la misma persona que…»,
-que deja elegir otra y enseña las dos caras
-(«Desaparece» y «Se queda») antes de «Fusionar». O2 no permite deshacer la fusión, y
-se dice antes. La fusión se manda una sola vez y nunca se repite sola; si falla a
-medias, se vuelven a leer las personas y se dice.
+que deja elegir otra y enseña las dos caras («Desaparece» y «Se queda») antes de
+«Fusionar». O2 no permite deshacer la fusión, y se dice antes. La fusión se manda una
+sola vez y nunca se repite sola; si falla a medias, se vuelven a leer las personas y
+se dice.
 
 **Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, subir con
 datos móviles, lo que ocupa la caché y vaciarla, la versión, buscar una nueva, las

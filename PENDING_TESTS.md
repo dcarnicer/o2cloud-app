@@ -2506,7 +2506,7 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
 - [ ] «Compartir enlace…» › Compartir…: el enlace se abre en otro dispositivo sin sesión.
       Quitarlo luego en Enlaces compartidos: deja de abrirse.
 
-**Buscar con Filtros y Personas** (con una carpeta de prueba para poner nombres y juntar)
+**Buscar con Filtros y Personas** (juntar dos personas no se puede deshacer)
 
 - [x] Buscar con Filtros: el calendario de iOS en «Entre dos fechas». *En el simulador, con datos inventados.*
 - [x] Fusionar dos personas. *En el simulador, con datos inventados.*
