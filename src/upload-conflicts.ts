@@ -130,8 +130,8 @@ export function conflictButtons(groups: ConflictGroup[], ticked: boolean[]) {
   const target = marked || all;
   let keep = "Conservar las dos";
   if (!single && kept) {
-    const of = !marked ? `los ${count(all)}` : marked === 1 ? "el marcado" : `los ${count(marked)} marcados`;
-    keep += kept < target ? ` de ${count(kept)} de ${of}` : marked === 1 ? " del marcado" : ` de ${of}`;
+    const some = kept < target ? `${count(kept)} de ${count(target)}` : count(kept);
+    keep += ` (${some}${!marked ? "" : target === 1 ? " marcado" : " marcados"})`;
   }
   return {
     overwrite: `Sobrescribir${which}`,

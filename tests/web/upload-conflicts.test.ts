@@ -97,9 +97,9 @@ test("the buttons of several say how many each is for, ticked or not", () => {
     const { overwrite, keep, ignore } = conflictButtons(groups, ticked);
     return [overwrite, keep?.label, ignore];
   };
-  assert.deepEqual(texts(false, false, false), ["Sobrescribir los 3", "Conservar las dos de los 3", "Ignorar los 3"]);
-  assert.deepEqual(texts(true, false, false), ["Sobrescribir el marcado", "Conservar las dos del marcado", "Ignorar los 3"]);
-  assert.deepEqual(texts(true, true, false), ["Sobrescribir los 2 marcados", "Conservar las dos de los 2 marcados", "Ignorar los 3"]);
+  assert.deepEqual(texts(false, false, false), ["Sobrescribir los 3", "Conservar las dos (3)", "Ignorar los 3"]);
+  assert.deepEqual(texts(true, false, false), ["Sobrescribir el marcado", "Conservar las dos (1 marcado)", "Ignorar los 3"]);
+  assert.deepEqual(texts(true, true, false), ["Sobrescribir los 2 marcados", "Conservar las dos (2 marcados)", "Ignorar los 3"]);
   assert.deepEqual(
     conflictChoice(groups, [false, true, false], "keep").map((group) => group.name),
     ["b"],
@@ -110,8 +110,8 @@ test("the buttons of several say how many each is for, ticked or not", () => {
 test("keeping both never takes along what can't be kept, and says so", () => {
   const groups = groupConflicts([whole("a"), inParts("x.bin"), whole("c")]);
   const keep = (...ticked: boolean[]) => conflictButtons(groups, ticked).keep;
-  assert.deepEqual(keep(false, false, false), { label: "Conservar las dos de 2 de los 3", disabled: false });
-  assert.deepEqual(keep(true, true, false), { label: "Conservar las dos de 1 de los 2 marcados", disabled: false });
+  assert.deepEqual(keep(false, false, false), { label: "Conservar las dos (2 de 3)", disabled: false });
+  assert.deepEqual(keep(true, true, false), { label: "Conservar las dos (1 de 2 marcados)", disabled: false });
   assert.deepEqual(keep(false, true, false), { label: "Conservar las dos", disabled: true });
   assert.deepEqual(
     conflictChoice(groups, [false, false, false], "keep").map((group) => group.name),
