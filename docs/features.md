@@ -325,14 +325,14 @@ and folders onto the window.
   «Música», «Documentos» or «Otras extensiones…» («Extensiones», e.g.
   `pdf, epub`), then «Elegir carpeta…». With types chosen, only files of those
   types are synced (by name, as the CLI's `--ext`; what is inside a `.zip`
-  doesn't count), folders with none of them aren't created, and nothing is
-  removed from O2. The job keeps its types through a retry, a pause or a
+  doesn't count), folders with none of them aren't created, and what the disk no
+  longer has stays in O2. The job keeps its types through a retry, a pause or a
   restart, and Actividad says so: «Solo fotos y vídeos», or «Solo archivos
   .pdf, .epub». A dry run comes first and is shown; if O2 has files or folders
   the disk no longer has, the question offers «Sincronizar y quitar lo borrado»
   (`--delete`, capped with `--delete-max` at what was shown: if there is more
-  by then, nothing is deleted) or «Sincronizar sin quitar nada». Names are matched however their accents are
-  encoded (NFD on a macOS disk, NFC in O2) by the CLI since 1.8.2
+  by then, nothing is deleted) or «Sincronizar sin quitar nada». Names are
+  matched however their accents are encoded (NFD on a macOS disk, NFC in O2) by the CLI since 1.8.2
   ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84));
   0.5.2, with CLI 1.8.1, refused syncs that would have uploaded such folders a
   second time. It runs as a queue job, with CLI 1.8.1's waits after a 504, and
