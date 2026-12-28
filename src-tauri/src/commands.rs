@@ -8193,6 +8193,11 @@ fn date_filter(value: Option<String>, what: &str) -> Result<Option<String>, Stri
 /// `find`'s arguments for `filters`: options first, then `--` and the
 /// text, so text that starts with `-` is looked for, not taken for an
 /// option (as `rename_args`). Without text, only the filters go.
+/// `find` looks at each part of a file in parts on its own: a small last
+/// part, none of them over 4 GB, and all of them documents by their names
+/// (`clip.mp4.001`). So a size is asked for as any size, and photos,
+/// videos and music with the documents too: `search_result` picks among
+/// the whole files.
 fn search_args(filters: &SearchFilters) -> Result<Vec<String>, String> {
     let query = filters.query.trim();
     let name = clean_search_value(filters.name.clone());
@@ -8243,9 +8248,13 @@ fn search_args(filters: &SearchFilters) -> Result<Vec<String>, String> {
         args.push("--type".into());
         args.push(kind.clone());
     }
+    if types.iter().any(|kind| kind != "folder") && !types.iter().any(|kind| kind == "document") {
+        args.push("--type".into());
+        args.push("document".into());
+    }
+    let any_size = (min_size.is_some() || max_size.is_some()).then(|| "0".to_string());
     for (flag, value) in [
-        ("--min-size", min_size),
-        ("--max-size", max_size),
+        ("--min-size", any_size),
         ("--after", after),
         ("--before", before),
         ("--added-after", added_after),
@@ -8286,7 +8295,7 @@ pub async fn search_account(
     ensure_session(&app, &cli_path).await?;
     let args = search_args(&filters)?;
     let found = cli::run_envelope_ok(&app, &cli_path, &args).await?;
-    Ok(search_result(FindOutput::from_envelope(found)))
+    Ok(search_result(FindOutput::from_envelope(found), &filters))
 }
 
 /// Whether the folder at `path` is hidden, or inside one.
@@ -8294,7 +8303,46 @@ fn hidden_dir(path: &str) -> bool {
     in_hidden_folder(Some(&format!("{}/x", path.trim_end_matches('/'))))
 }
 
-fn search_result(found: FindOutput) -> SearchResult {
+/// Whether the whole file `file` is of the kinds and sizes `filters` asks
+/// for (see `search_args`).
+fn asked_for(file: &LogicalFile, filters: &SearchFilters) -> bool {
+    let kind = match crate::home::kind_of(&file.name) {
+        "photos" => "photo",
+        "videos" => "video",
+        "music" => "music",
+        _ => "document",
+    };
+    let size = |value: &Option<String>| value.as_deref().and_then(parse_find_size);
+    let mut kinds = filters.types.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).peekable();
+    (kinds.peek().is_none() || kinds.any(|asked| asked.eq_ignore_ascii_case(kind)))
+        && size(&filters.min_size).is_none_or(|min| file.size >= min)
+        && size(&filters.max_size).is_none_or(|max| file.size <= max)
+}
+
+/// `files` in the order `filters` asks for (by name, if none), before any
+/// is left out for being too many: the largest are the account's. The ones
+/// O2 gives no date go last either way, and equals go by name.
+fn sort_found(files: &mut [FoundFile], filters: &SearchFilters) {
+    use std::cmp::Ordering;
+    let turned = |order: Ordering| if filters.reverse { order.reverse() } else { order };
+    let by_date = |a: &Option<String>, b: &Option<String>| match (a, b) {
+        // The CLI writes every date as `YYYY-MM-DDTHH:MM:SSZ`: as text, in order.
+        (Some(a), Some(b)) => turned(a.cmp(b)),
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    };
+    files.sort_by_cached_key(|found| found.file.name.to_lowercase());
+    match filters.sort.as_deref().map(str::trim) {
+        Some("size") => files.sort_by(|a, b| turned(a.file.size.cmp(&b.file.size))),
+        Some("date") => files.sort_by(|a, b| by_date(&a.file.date, &b.file.date)),
+        Some("added") => files.sort_by(|a, b| by_date(&a.file.added, &b.file.added)),
+        _ if filters.reverse => files.reverse(),
+        _ => {}
+    }
+}
+
+/// What `find` gave, as the search shows it: parts as the file they are,
+/// and of the files, those `filters` asks for (`asked_for`), in its order.
+fn search_result(found: FindOutput, filters: &SearchFilters) -> SearchResult {
     let mut folders: Vec<FoundFolder> = found
         .folders
         .into_iter()
@@ -8319,12 +8367,13 @@ fn search_result(found: FindOutput) -> SearchResult {
     let mut files = Vec::new();
     for (folder_path, raw) in by_folder {
         let (logical, _) = transfer::group_logical_files(raw);
-        files.extend(logical.into_iter().map(|file| FoundFile {
+        let asked = logical.into_iter().filter(|file| asked_for(file, filters));
+        files.extend(asked.map(|file| FoundFile {
             file,
             folder_path: folder_path.clone(),
         }));
     }
-    files.sort_by_key(|found| found.file.name.to_lowercase());
+    sort_found(&mut files, filters);
     let truncated = folders.len() > SEARCH_LIMIT || files.len() > SEARCH_LIMIT;
     folders.truncate(SEARCH_LIMIT);
     files.truncate(SEARCH_LIMIT);
@@ -10458,7 +10507,8 @@ mod tests {
                 let (code, out) = run(&["find", &tag, "--json"]);
                 assert_eq!(code, 0, "{}", out.stderr);
                 let found_now = crate::cli_schema::parse_envelope(&out.stdout).unwrap();
-                let result = search_result(FindOutput::from_envelope(found_now));
+                let result =
+                    search_result(FindOutput::from_envelope(found_now), &Default::default());
                 found = result.files.into_iter().find(|f| f.file.name == zip);
                 if found.is_some() {
                     break;
@@ -11212,7 +11262,7 @@ mod tests {
             name: path.rsplit('/').next().unwrap().into(),
             path: path.into(),
         };
-        let result = search_result(FindOutput {
+        let found = FindOutput {
             folders: vec![
                 folder(1, "/"),
                 folder(2, "/Fotos/pueblo"),
@@ -11224,7 +11274,8 @@ mod tests {
                 file(11, "pueblo.jpg", "/pueblo.jpg"),
                 file(12, "pueblo.json", "/.o2cloud-gui/library/pueblo.json"),
             ],
-        });
+        };
+        let result = search_result(found, &SearchFilters::default());
         let folders: Vec<_> = result.folders.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(folders, ["/Backups/Pueblo", "/Fotos/pueblo"]);
         let mut files: Vec<_> = result
@@ -11307,10 +11358,10 @@ mod tests {
                 "photo",
                 "--type",
                 "video",
+                "--type",
+                "document",
                 "--min-size",
-                "512000",
-                "--max-size",
-                "2097152",
+                "0",
                 "--after",
                 "2024",
                 "--before",
@@ -11336,8 +11387,18 @@ mod tests {
         };
         assert_eq!(
             search_args(&typed),
-            Ok(["find", "--json", "--type", "photo"].map(String::from).to_vec())
+            Ok(["find", "--json", "--type", "photo", "--type", "document"].map(String::from).to_vec())
         );
+        for alone in ["folder", "document"] {
+            let typed = SearchFilters {
+                types: vec![alone.into()],
+                ..Default::default()
+            };
+            assert_eq!(
+                search_args(&typed),
+                Ok(["find", "--json", "--type", alone].map(String::from).to_vec())
+            );
+        }
         assert_eq!(
             search_args(&SearchFilters::default()),
             Err("Escribe al menos 2 letras o elige algún filtro para buscar en toda la cuenta.".into())
@@ -11363,7 +11424,7 @@ mod tests {
             ),
             (3, "2024", "/Fotos/2024")
         );
-        let result = search_result(found);
+        let result = search_result(found, &SearchFilters::default());
         assert_eq!(result.files[0].folder_path, "/Documentos");
         assert_eq!(result.files[0].file.normal_id, Some(105));
         let front = serde_json::to_value(&result).unwrap();
@@ -11378,7 +11439,7 @@ mod tests {
         assert_eq!((all.folders.len(), all.files.len()), (6, 13));
         let existing: HashSet<String> = all.folders.iter().map(|f| path_key(&f.path)).collect();
         assert!(existing.contains(&path_key("/Música")));
-        let result = search_result(all);
+        let result = search_result(all, &SearchFilters::default());
         assert_eq!(result.folders.len(), 4);
         assert!(
             result
@@ -11392,8 +11453,96 @@ mod tests {
                 .iter()
                 .any(|f| f.file.name.starts_with("o2app-library"))
         );
-        let none = search_result(FindOutput::from_envelope(cli2_envelope("find-none.json")));
+        let none = search_result(
+            FindOutput::from_envelope(cli2_envelope("find-none.json")),
+            &SearchFilters::default(),
+        );
         assert!(none.folders.is_empty() && none.files.is_empty());
+    }
+
+    #[test]
+    fn a_search_takes_a_file_in_parts_for_the_whole_file_it_is() {
+        const MB: u64 = 1024 * 1024;
+        let file = |id: u64, name: &str, size: u64, date: Option<&str>| RemoteFile {
+            id,
+            name: name.into(),
+            size: Some(size),
+            date: date.map(Into::into),
+            added: date.map(Into::into),
+            path: Some(format!("/Viajes/{name}")),
+        };
+        let search = |filters: SearchFilters| -> Vec<String> {
+            search_args(&filters).expect("filters `find` takes");
+            let found = FindOutput {
+                folders: Vec::new(),
+                files: vec![
+                    // 9 GB in parts, the last of 1 GB.
+                    file(1, "clip.mp4.001", 4000 * MB, Some("2024-06-02T10:00:00Z")),
+                    file(2, "clip.mp4.002", 4000 * MB, Some("2024-06-02T10:00:00Z")),
+                    file(3, "clip.mp4.003", 1000 * MB, Some("2024-06-02T10:00:00Z")),
+                    file(4, "corto.mp4", 50 * MB, Some("2024-06-03T10:00:00Z")),
+                    file(5, "Bruto.mov", 4096 * MB, None),
+                    file(6, "copia.zip", 2000 * MB, Some("2024-06-01T10:00:00Z")),
+                ],
+            };
+            let result = search_result(found, &filters);
+            result.files.into_iter().map(|found| found.file.name).collect()
+        };
+        let sized = |types: &[&str], min: Option<&str>, max: Option<&str>| SearchFilters {
+            types: types.iter().map(|t| t.to_string()).collect(),
+            min_size: min.map(Into::into),
+            max_size: max.map(Into::into),
+            ..Default::default()
+        };
+        // The whole file's size: over 4 GB, though none of its parts is;
+        // and not among the small ones for its last part.
+        assert_eq!(search(sized(&[], Some("5G"), None)), ["clip.mp4"]);
+        assert_eq!(search(sized(&[], None, Some("1G"))), ["corto.mp4"]);
+        assert_eq!(search(sized(&[], Some("2000M"), Some("4G"))), ["Bruto.mov", "copia.zip"]);
+        // A video, not the documents its parts are.
+        assert_eq!(search(sized(&["video"], None, None)), ["Bruto.mov", "clip.mp4", "corto.mp4"]);
+        assert_eq!(search(sized(&["Video"], Some("1G"), None)), ["Bruto.mov", "clip.mp4"]);
+        assert_eq!(search(sized(&["document"], None, None)), ["copia.zip"]);
+        assert!(search(sized(&["music", "photo"], None, None)).is_empty());
+        // In the order asked for; one with no date, last either way.
+        let sorted = |sort: &str, reverse: bool| {
+            search(SearchFilters {
+                query: "o".into(),
+                types: vec!["video".into(), "document".into()],
+                sort: Some(sort.into()),
+                reverse,
+                ..Default::default()
+            })
+        };
+        assert_eq!(sorted("size", true), ["clip.mp4", "Bruto.mov", "copia.zip", "corto.mp4"]);
+        assert_eq!(sorted("size", false), ["corto.mp4", "copia.zip", "Bruto.mov", "clip.mp4"]);
+        assert_eq!(sorted("date", true), ["corto.mp4", "clip.mp4", "copia.zip", "Bruto.mov"]);
+        assert_eq!(sorted("added", false), ["copia.zip", "clip.mp4", "corto.mp4", "Bruto.mov"]);
+        assert_eq!(sorted("name", true), ["corto.mp4", "copia.zip", "clip.mp4", "Bruto.mov"]);
+    }
+
+    #[test]
+    fn a_search_leaves_out_the_last_of_the_order_asked_for() {
+        let files = (0..SEARCH_LIMIT as u64 + 5)
+            .map(|id| RemoteFile {
+                id,
+                name: format!("{id:05}.bin"),
+                size: Some(id),
+                date: None,
+                added: None,
+                path: Some(format!("/{id:05}.bin")),
+            })
+            .collect();
+        let found = FindOutput { folders: Vec::new(), files };
+        let largest = SearchFilters {
+            sort: Some("size".into()),
+            reverse: true,
+            ..Default::default()
+        };
+        let result = search_result(found, &largest);
+        assert!(result.truncated);
+        assert_eq!(result.files.len(), SEARCH_LIMIT);
+        assert_eq!(result.files[0].file.size, SEARCH_LIMIT as u64 + 4);
     }
 
     #[test]
