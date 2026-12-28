@@ -64,9 +64,9 @@ que se está lleva a su principio).
 
 | Pestaña | Qué tiene |
 | --- | --- |
-| **Inicio** | Buscar, el espacio y las carpetas usadas, Recientes, Documentos, Enlaces compartidos, Papelera, qué ocupa sitio y Ajustes (el engranaje, con un punto si hay versión nueva). |
+| **Inicio** | Buscar (con Filtros), el espacio y las carpetas usadas, Recientes, Documentos, Enlaces compartidos, Papelera, qué ocupa sitio y Ajustes (el engranaje, con un punto si hay versión nueva). |
 | **Archivos** | Las carpetas de la cuenta: lista o cuadrícula, orden, buscar dentro, nueva carpeta. |
-| **Fotos** | Cámara por años, meses o días, Momentos, Lugares (lista, sin mapa) y Personas. |
+| **Fotos** | Cámara por años, meses o días, Momentos, Lugares (lista, sin mapa) y Personas, donde se pone o se cambia su nombre y se junta con otra. |
 | **Música** | Canciones, Álbumes, Artistas y Géneros, con el reproductor pequeño sobre las pestañas y el grande al tocarlo. |
 
 Al tocar un archivo:
@@ -129,6 +129,20 @@ aquí los diálogos nativos del escritorio (`capabilities/ios.json` solo da
 `core:default`). En la cuadrícula de Fotos, pellizcar cambia el tamaño de las
 miniaturas.
 
+**Buscar** tiene el botón «Filtros», junto al campo. Abre una hoja con el tamaño (más
+de 10 MB, 100 MB, 1 GB o 4 GB), la fecha (última semana, último mes, este año, o entre
+dos fechas; la del archivo o la de cuando se añadió a O2), el nombre (un patrón, como
+`IMG_*.heic`) y el orden. Cada filtro puesto sale como una etiqueta que se quita. Con
+filtros se puede buscar sin escribir nada. El CLI cuenta los días en UTC. Un patrón
+como `*.mp4` no encuentra los archivos que están en partes.
+
+**Personas**, en Fotos: en el menú «⋯» de la pantalla de cada una (o al mantener
+pulsada su tarjeta), «Poner nombre» o «Cambiar nombre», y «Es la misma persona que…»,
+que deja elegir otra y enseña las dos caras
+(«Desaparece» y «Se queda») antes de «Fusionar». O2 no permite deshacer la fusión, y
+se dice antes. La fusión se manda una sola vez y nunca se repite sola; si falla a
+medias, se vuelven a leer las personas y se dice.
+
 **Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, subir con
 datos móviles, lo que ocupa la caché y vaciarla, la versión, buscar una nueva, las
 licencias y «Copiar diagnóstico»: la versión, el iPhone y los últimos errores, sin
@@ -149,9 +163,9 @@ altura de antes, durante 24 horas; Buscar no se vuelve a abrir. Pasados diez
 minutos fuera, lo que se ve se recarga.
 
 **Lo que no hace todavía:** subir solas las fotos nuevas, subir o descargar
-carpetas enteras, actuar sobre varios archivos a la vez, abrir o cambiar los que están en partes (se ven, pero se
-llevan desde el ordenador), editar personas, el mapa de Lugares, el panel de
-Actividad, ListenBrainz y Movistar Cloud.
+carpetas enteras, actuar sobre varios archivos a la vez, abrir o cambiar los que
+están en partes (se ven, pero se llevan desde el ordenador), el mapa de Lugares, el
+panel de Actividad, ListenBrainz y Movistar Cloud.
 
 | En `src-ios/` | Qué es |
 | --- | --- |
@@ -163,6 +177,7 @@ Actividad, ListenBrainz y Movistar Cloud.
 | `where.ts` | Dónde se estaba, para volver ahí. |
 | `log.ts` | Los últimos errores, sin nada de la cuenta, para «Copiar diagnóstico». |
 | `home.ts`, `browse.ts`, `search.ts`, `more.ts` | Inicio; las carpetas y lo que se hace con un archivo; Buscar; Enlaces compartidos y Papelera. |
+| `search-filters.ts`, `search-sheet.ts` | Los Filtros de Buscar: lo que se elige y se manda, y la hoja. |
 | `move.ts` | «Mover a…» y «Copiar a…»: elegir la carpeta. |
 | `handoff.ts` | Traer un archivo entero para abrirlo o compartirlo, con su progreso. |
 | `pick.ts` | Elegir qué subir, el permiso de Fotos y lo que se pregunta antes. |
@@ -171,12 +186,14 @@ Actividad, ListenBrainz y Movistar Cloud.
 | `settings.ts` | Ajustes, el tema y el aviso de versión nueva. |
 | `licences.ts` | Las licencias de lo que lleva la app, para Ajustes. |
 | `photos.ts`, `viewer.ts` | Fotos y el visor. |
+| `people.ts`, `people-sheets.ts` | Personas: poner o cambiar un nombre, y juntarla con otra. |
 | `music.ts`, `player.ts` | Música y el reproductor, con los mandos de la pantalla de bloqueo. |
 | `files.ts` | La lógica sin pantalla (tipos, orden, fechas, grupos de fotos). |
 | `ios.css`, `styles/` | Los estilos: medidas del iPhone, zonas seguras, claro y oscuro. |
 
-`files.ts`, `queue.ts`, `errors.ts`, `log.ts` y `where.ts` no tocan la pantalla: sus
-pruebas son `tests/web/ios-*.test.ts` (`npm run test:web`).
+`files.ts`, `queue.ts`, `errors.ts`, `log.ts`, `where.ts`, `people.ts` y
+`search-filters.ts` no tocan la pantalla: sus pruebas son `tests/web/ios-*.test.ts`
+(`npm run test:web`).
 
 Para verla sin teléfono ni simulador, con datos inventados:
 
@@ -328,6 +345,8 @@ Comprobado el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos inventado
   «Quitar todo», y cerrar la app y abrirla. Sin red, con la sesión caducada, con O2
   rechazando un archivo y con una subida cortada, que se reintenta al minuto. Al salir
   de la app siguen unos 30 segundos, y lo que quede, al volver.
+- **Buscar con Filtros y Personas:** el calendario de iOS en los Filtros, y fusionar
+  dos personas.
 - **La app compilada:** las cookies del login y `ios-logins.json` no entran en las
   copias.
 
@@ -417,8 +436,7 @@ Decidido. En la primera versión:
 Después, y no en la primera:
 
 - **Subir solas las fotos nuevas** del carrete, sin elegirlas: por decidir.
-- El mapa de Lugares, editar personas, los archivos en partes, Actividad y
-  ListenBrainz.
+- El mapa de Lugares, los archivos en partes, Actividad y ListenBrainz.
 
 ### 4. Acabado
 

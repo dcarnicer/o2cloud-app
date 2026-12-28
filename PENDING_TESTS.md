@@ -2506,6 +2506,17 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
 - [ ] «Compartir enlace…» › Compartir…: el enlace se abre en otro dispositivo sin sesión.
       Quitarlo luego en Enlaces compartidos: deja de abrirse.
 
+**Buscar con Filtros y Personas** (con una carpeta de prueba para poner nombres y juntar)
+
+- [x] Buscar con Filtros: el calendario de iOS en «Entre dos fechas». *En el simulador, con datos inventados.*
+- [x] Fusionar dos personas. *En el simulador, con datos inventados.*
+- [ ] Buscar con Filtros en el iPhone y con la cuenta de verdad: tamaño, fecha, nombre y orden; tocar
+      una etiqueta la quita y «Quitar filtros» las quita todas.
+- [ ] Poner un nombre a una persona sin nombre, y cambiarlo después.
+- [ ] Juntar dos personas que de verdad son la misma: «Desaparece» y «Se queda» dicen lo que
+      pasa, y después de «Fusionar» no hay vuelta atrás. Anotar qué nombre queda.
+- [ ] La hoja de Filtros con VoiceOver y con la letra más grande de iOS.
+
 **Subir** (pocas cosas, y a una carpeta de prueba los archivos)
 
 - [ ] Fotos › «+»: iOS pide permiso para leer Fotos. Elegir tres fotos y un vídeo corto:
