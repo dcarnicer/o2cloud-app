@@ -13,6 +13,17 @@
     consoleError(...all);
   };
 
+  /** Un comando del backend, como lo pide la interfaz. */
+  window.ask = (command, args) => window.__CUMULO_IPC__.invoke(command, args).catch((error) => ({ error }));
+  /** Apunta en `heard` lo que el backend cuente con ese nombre. */
+  window.heard = [];
+  window.hear = (event) =>
+    ask("plugin:event|listen", {
+      event,
+      target: { kind: "Any" },
+      handler: window.__CUMULO_IPC__.transformCallback(({ payload }) => heard.push({ event, at: Date.now(), payload })),
+    });
+
   window.sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   window.vis = (e) => {
     const r = e.getBoundingClientRect();

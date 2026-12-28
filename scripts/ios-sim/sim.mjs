@@ -4,7 +4,8 @@
 //   node scripts/ios-sim/sim.mjs <orden> [lo que lleve]
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -50,6 +51,64 @@ function makeMedia() {
   writeFileSync(text, "Una carta inventada, para Quick Look.\n");
   run("textutil", ["-convert", "docx", text, "-output", join(dir, "carta.docx")]);
   writeFileSync(join(dir, "apuntes.pdf"), pdf(["Pagina uno", "Pagina dos", "Pagina tres"]));
+}
+
+/** `jpeg` con la fecha en que se hizo, donde la deja una cámara (EXIF). */
+function withDate(jpeg, date) {
+  // Un directorio de TIFF: [etiqueta, tipo, cuántos, valor]; un texto va
+  // detrás, y su sitio se cuenta desde `base`.
+  const directory = (entries, base) => {
+    const head = Buffer.alloc(2 + entries.length * 12 + 4);
+    head.writeUInt16BE(entries.length);
+    let tail = Buffer.alloc(0);
+    entries.forEach(([tag, type, count, value], i) => {
+      const at = 2 + i * 12;
+      head.writeUInt16BE(tag, at);
+      head.writeUInt16BE(type, at + 2);
+      head.writeUInt32BE(count, at + 4);
+      if (typeof value === "number") return head.writeUInt32BE(value, at + 8);
+      head.writeUInt32BE(base + head.length + tail.length, at + 8);
+      tail = Buffer.concat([tail, value, Buffer.alloc(value.length % 2)]);
+    });
+    return Buffer.concat([head, tail]);
+  };
+  const ascii = (text) => Buffer.from(`${text}\0`);
+  const taken = date.toISOString().slice(0, 19).replaceAll("-", ":").replace("T", " ");
+  const first = directory([[0x8769, 4, 1, 26]], 8);
+  const dates = directory([[0x9003, 2, 20, ascii(taken)], [0x9011, 2, 7, ascii("+00:00")]], 8 + first.length);
+  const body = Buffer.concat([Buffer.from("Exif\0\0MM\0\x2a\0\0\0\x08", "latin1"), first, dates]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([jpeg.subarray(0, 2), head, body, jpeg.subarray(2)]);
+}
+
+/** Lo que se sube: fotos (la 5, una Live Photo) y un vídeo para la fototeca, y
+ * archivos sueltos. */
+function makeOriginals() {
+  const photos = join(WORK, "originals", "photos");
+  const files = join(WORK, "originals", "files");
+  if (!existsSync(join(files, "Presupuesto año nuevo.pdf"))) {
+    for (const dir of [photos, files]) mkdirSync(dir, { recursive: true });
+    const ffmpeg = (...args) => run("ffmpeg", ["-loglevel", "error", "-y", ...args]);
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=1", "-frames:v", "5", join(photos, "MUESTRA_%d.JPG"));
+    for (let i = 1; i <= 5; i++) {
+      const path = join(photos, `MUESTRA_${i}.JPG`);
+      writeFileSync(path, withDate(readFileSync(path), new Date(Date.UTC(2023, 5, i, 10, 20, 30))));
+    }
+    const video = (out, seconds) =>
+      ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-t", seconds, ..."-c:v libx264 -b:v 24M -minrate 24M -pix_fmt yuv420p -metadata creation_time=2023-06-06T10:20:30Z".split(" "), out);
+    video(join(photos, "MUESTRA_6.MOV"), "12");
+    const [still, moving] = [join(WORK, "originals", "viva.jpg"), join(WORK, "originals", "viva.mov")];
+    renameSync(join(photos, "MUESTRA_5.JPG"), still);
+    video(moving, "2");
+    run("swift", ["-suppress-warnings", join(HERE, "live.swift"), still, moving, join(photos, "MUESTRA_5.JPG"), join(photos, "MUESTRA_5.MOV")]);
+    writeFileSync(join(files, "Presupuesto año nuevo.pdf"), pdf(["Presupuesto"]));
+    writeFileSync(join(files, "notas.txt"), "Unas notas inventadas.\n");
+    writeFileSync(join(files, "grande.bin"), Buffer.alloc(30 * 1024 * 1024, "relleno "));
+    readdirSync(files).forEach((name, i) => utimesSync(join(files, name), new Date(), new Date(Date.UTC(2022, 1, i + 1, 9, 8, 7))));
+  }
+  const all = (dir) => readdirSync(dir).map((name) => join(dir, name));
+  return { photos: all(photos), files: all(files) };
 }
 
 /** Un PDF mínimo, con una página por texto. */
@@ -240,6 +299,42 @@ const orders = {
       const why = readFileSync(join(WORK, "touch.log"), "utf8").split("\n").filter((line) => /error:/.test(line));
       console.error([...new Set(why)].slice(0, 6).join("\n") || `Ha fallado: ${join(WORK, "touch.log")}`);
       process.exitCode = 1;
+    }
+  },
+
+  /** Llena la fototeca y «En mi iPhone» con lo que se va a subir. */
+  originals() {
+    const { udid } = device();
+    const { photos, files } = makeOriginals();
+    simctl("addmedia", udid, ...photos);
+    const groups = simctl("get_app_container", udid, "com.apple.DocumentsApp", "groups");
+    const local = /group\.com\.apple\.FileProvider\.LocalStorage\t(.+)/.exec(groups)?.[1];
+    if (!local) throw new Error("No encuentro «En mi iPhone»: abre Archivos una vez en el simulador.");
+    const storage = join(local, "File Provider Storage");
+    mkdirSync(storage, { recursive: true });
+    for (const path of files) cpSync(path, join(storage, path.split("/").pop()), { preserveTimestamps: true });
+    console.log(`${photos.length} en Fotos y ${files.length} en Archivos.`);
+  },
+
+  /** El permiso de Fotos: `all`, `no` o `ask` (sin decidir). iOS cierra la app. */
+  access(what) {
+    simctl("privacy", device().udid, { all: "grant", no: "revoke", ask: "reset" }[what], "photos", APP);
+  },
+
+  /** Lo que ha llegado al O2 de mentira, y de qué original es cada cosa. */
+  uploads() {
+    const log = join(WORK, "uploads", "uploads.jsonl");
+    const { photos, files } = makeOriginals();
+    const hash = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+    const known = new Map([...photos, ...files].map((path) => [hash(path), path]));
+    const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n") : [];
+    for (const line of lines.filter(Boolean)) {
+      const one = JSON.parse(line);
+      // Lo que la app apunta de cada subida (biblioteca), no un original.
+      if (/^library-.+\.json$/.test(one.name)) continue;
+      const path = known.get(one.sha256);
+      const date = path && files.includes(path) ? ` (era ${statSync(path).mtime.toISOString()})` : "";
+      console.log(`${one.id} ${one.name} en ${one.folderid}, ${one.size} bytes, ${one.modificationdate}${date}: ${path ? `igual que ${path.split("/").pop()}` : "no es ninguno de los de `originals`"}`);
     }
   },
 

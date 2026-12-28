@@ -8,7 +8,8 @@
 //
 // Los arranca `sim.mjs up`.
 
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, join } from "node:path";
 
@@ -17,6 +18,12 @@ import { DRIVER_PORT, O2_PORT, WORK } from "./where.mjs";
 const O2 = `http://127.0.0.1:${O2_PORT}`;
 const LOG = join(WORK, "o2.log");
 writeFileSync(LOG, "");
+/** Lo que llega subido, y con qué datos (una línea por archivo). */
+const UPLOADS = join(WORK, "uploads");
+rmSync(UPLOADS, { recursive: true, force: true });
+mkdirSync(UPLOADS, { recursive: true });
+// La cuenta empieza de nuevo: lo que el CLI recordaba de la de antes, no vale.
+rmSync(join(WORK, "o2", "cache"), { recursive: true, force: true });
 
 /** Cómo se porta el O2 de mentira; se cambia con `sim.mjs control`. */
 const state = {
@@ -26,9 +33,9 @@ const state = {
   asks: false,
   /** No se llega a O2: la conexión se rechaza. */
   offline: false,
-  /** Bytes por segundo de los archivos; 0, sin límite. */
+  /** Bytes por segundo de los archivos, al bajar y al subir; 0, sin límite. */
   rate: 0,
-  /** Cuántas descargas se cortan a la mitad antes de dejar pasar una. */
+  /** Cuántas descargas o subidas se cortan a la mitad antes de dejar pasar una. */
   cuts: 0,
   /** El siguiente cambio en la cuenta falla con este código de O2 (FOL-1010…). */
   refuse: "",
@@ -59,9 +66,9 @@ function send(response, body, { code = 200, type = "application/json", headers =
   response.end(data);
 }
 
-/** Un archivo de muestra, entero o el trozo que se pida. */
-async function sendFile(request, response, name, { slow = false } = {}) {
-  const path = join(WORK, "media", basename(name));
+/** Un archivo de muestra (o de los subidos), entero o el trozo que se pida. */
+async function sendFile(request, response, name, { slow = false, dir = join(WORK, "media") } = {}) {
+  const path = join(dir, basename(name));
   if (!existsSync(path)) return send(response, "no", { code: 404, type: "text/plain" });
   const size = statSync(path).size;
   const range = /bytes=(\d*)-(\d*)/.exec(request.headers.range ?? "");
@@ -121,10 +128,12 @@ createServer(async (request, response) => {
     answer?.("null");
     waiting.length = 0;
     waiting.push(body);
-    const late = setTimeout(() => answer?.(Buffer.from('"SIN RESPUESTA: ¿está la app abierta y a la vista?"')), 40_000);
-    const result = await new Promise((done) => (answer = done));
+    let mine;
+    const answered = new Promise((done) => (answer = mine = done));
+    const late = setTimeout(() => mine(Buffer.from('"SIN RESPUESTA: ¿está la app abierta y a la vista?"')), 40_000);
+    const result = await answered;
     clearTimeout(late);
-    answer = null;
+    if (answer === mine) answer = null;
     return send(response, result);
   }
   send(response, "no", { code: 404, type: "text/plain" });
@@ -214,6 +223,95 @@ function login(url, request, response, body) {
   return body && false;
 }
 
+/** De lo que se sube no se guardan más de estos bytes: de ahí en adelante, solo
+ * cuántos y su huella (un vídeo de más de 4 GB no cabe en memoria). */
+const KEPT = 64 * 1024 * 1024;
+
+/** Lo que llega con una subida, al ritmo de `rate`: sus datos (`data`), y del
+ * archivo, su tamaño, su huella y lo que se guarda. `null` si se corta. */
+async function receive(request) {
+  const cut = state.cuts > 0 && state.cuts--;
+  const half = Number(request.headers["content-length"]) / 2;
+  const hash = createHash("sha256");
+  const chunks = [];
+  let head = Buffer.alloc(0);
+  let meta = null;
+  let [got, size] = [0, 0];
+  // El formulario son dos partes: `data` (JSON) y `file`, de `data.size` bytes.
+  const take = (bytes) => {
+    const part = bytes.subarray(0, meta.size - size);
+    size += part.length;
+    hash.update(part);
+    if (meta.size <= KEPT) chunks.push(part);
+  };
+  try {
+    for await (const chunk of request) {
+      got += chunk.length;
+      if (cut && got > half) {
+        request.destroy();
+        return null;
+      }
+      if (meta) take(chunk);
+      else {
+        head = Buffer.concat([head, chunk]);
+        const start = head.indexOf("\r\n\r\n", head.indexOf('name="file"'));
+        if (head.includes('name="file"') && start > 0) {
+          const text = head.subarray(0, start).toString();
+          meta = JSON.parse(/\{"data":\{.*\}\}/.exec(text)[0]).data;
+          take(head.subarray(start + 4));
+        }
+      }
+      if (state.rate) await new Promise((done) => setTimeout(done, (chunk.length / state.rate) * 1000));
+    }
+  } catch {
+    return null;
+  }
+  return { data: meta, size, sha256: hash.digest("hex"), content: Buffer.concat(chunks) };
+}
+
+const KINDS = { image: "picture", video: "video", audio: "audio" };
+/** «20240102T030405Z», en milisegundos. */
+const dateOf = (text) => Date.parse(text.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
+let nextId = 5000;
+
+/** Lo que ha cambiado en la cuenta, como lo cuenta O2: el CLI no vuelve a
+ * pedir lo que no sale aquí. */
+const changes = [];
+const changed = (one, op) => changes.push({ at: Date.now(), kind: one.mediatype, op, id: Number(one.id) });
+function changesSince(from) {
+  const data = {};
+  for (const { at, kind, op, id } of changes) {
+    if (at < from) continue;
+    for (const ids of Object.values(data[kind] ?? {})) if (ids.includes(id)) ids.splice(ids.indexOf(id), 1);
+    ((data[kind] ??= {})[op] ??= []).push(id);
+  }
+  return data;
+}
+
+/** Un archivo subido: queda en la cuenta, y lo que ha llegado, en `uploads/`. */
+function store({ data, size, sha256, content }) {
+  if (size !== data.size) return { error: { code: "MED-1000", message: "Incomplete file" } };
+  const id = nextId++;
+  const mediatype = KINDS[data.contenttype.split("/")[0]] ?? "file";
+  if (size === content.length) writeFileSync(join(UPLOADS, String(id)), content);
+  appendFileSync(join(UPLOADS, "uploads.jsonl"), `${JSON.stringify({ id, ...data, sha256 })}\n`);
+  media.push({
+    id: String(id),
+    name: data.name,
+    mediatype,
+    folder: Number(data.folderid),
+    size: data.size,
+    date: Date.now(),
+    uploaded: Date.now(),
+    creationdate: dateOf(data.creationdate),
+    modificationdate: dateOf(data.modificationdate),
+    url: `${O2}/up/${id}`,
+    ...(mediatype === "picture" || mediatype === "video" ? { thumbnails: thumbnails(id) } : {}),
+  });
+  changed(media.at(-1), "N");
+  return { success: "Media uploaded successfully", id: String(id) };
+}
+
 function api(path, action, query, data) {
   const first = Number(query.get("offset") ?? 0) === 0;
   const kind = /^\/sapi\/media\/(picture|video|audio|file)$/.exec(path)?.[1];
@@ -236,17 +334,45 @@ function api(path, action, query, data) {
     return { data: { links: [{ id: 70, url: "https://cloud.o2online.es/s/InventadoB2", creationdate: NOW - 4 * DAY, numberofmedia: 1, cover }] } };
   }
   if (path === "/sapi/label" && action === "get") return { data: { more: false, labels: [] } };
-  if (path === "/sapi/profile/changes") return { requesttime: Date.now(), responsetime: Date.now(), data: {} };
+  if (path === "/sapi/profile/changes") {
+    return { requesttime: Date.now(), responsetime: Date.now(), data: changesSince(Number(query.get("from"))) };
+  }
   if (path === "/sapi/profile/role") return { data: { roles: [] } };
+  if (path === "/sapi/media/folder" && action === "save") {
+    const known = folders.find(([id]) => id === Number(data.id));
+    const id = known ? known[0] : nextId++;
+    if (known) known.splice(1, 2, data.name, Number(data.parentid));
+    else folders.push([id, data.name, Number(data.parentid)]);
+    return { success: "Folder saved", id };
+  }
+  if (path === "/sapi/media/file" && action === "delete" && data.files) {
+    for (const id of data.files.map(String)) {
+      const at = media.findIndex((other) => other.id === id);
+      if (at < 0) continue;
+      const [gone] = media.splice(at, 1);
+      changed(gone, "D");
+      trash.push({ type: "media", mediatype: gone.mediatype, name: gone.name, id: Number(id), date: Date.now(), size: gone.size });
+    }
+    return { success: "Deleted" };
+  }
+  if (path === "/sapi/media" && action === "delete" && data.ids) {
+    for (const id of data.ids.map(Number)) {
+      const at = trash.findIndex((other) => other.id === id);
+      if (at >= 0) trash.splice(at, 1);
+    }
+    return { success: "Deleted" };
+  }
   // Mover y copiar un archivo, de verdad: la carpeta de después lo enseña.
   const one = media.find(({ id }) => id === String(data.id));
   if (path === "/sapi/upload/file" && action === "save-metadata" && one && data.folderid) {
     one.folder = data.folderid;
+    changed(one, "U");
     return { data: {} };
   }
   if (path === "/sapi/media/file" && action === "copy" && one) {
     const id = String(900 + media.length);
     media.push({ ...one, id, folder: data.parentid });
+    changed(media.at(-1), "N");
     return { data: { id: Number(id) } };
   }
   return null;
@@ -254,18 +380,30 @@ function api(path, action, query, data) {
 
 const o2 = createServer(async (request, response) => {
   const url = new URL(request.url, O2);
-  const body = await bodyOf(request);
+  const uploading = url.pathname === "/sapi/upload";
+  const body = uploading ? await receive(request) : await bodyOf(request);
   const action = url.searchParams.get("action");
-  const log = (note = "") => appendFileSync(LOG, `${note}${request.method} ${url.pathname} ${action ?? ""} ${request.headers.range ?? ""} ${body.toString().slice(0, 200)}\n`);
+  const log = (note = "", what = uploading ? JSON.stringify(body.data) : body.toString().slice(0, 200)) =>
+    appendFileSync(LOG, `${note}${request.method} ${url.pathname} ${action ?? ""} ${request.headers.range ?? ""} ${what}\n`);
+  if (!body) return log("CORTADA ", "");
   if (url.pathname.startsWith("/t/")) return sendFile(request, response, "foto.jpg");
   if (url.pathname.startsWith("/file/")) {
     log();
     return sendFile(request, response, url.pathname, { slow: true });
   }
+  if (url.pathname.startsWith("/up/")) {
+    log();
+    return sendFile(request, response, url.pathname, { slow: true, dir: UPLOADS });
+  }
   if (login(url, request, response, body) !== false && response.headersSent) return log("LOGIN ");
   if (state.expired) {
     log("401 ");
     return send(response, { error: { code: "SEC-1000", message: "Invalid session" } }, { code: 401 });
+  }
+  if (uploading && !state.refuse) {
+    const stored = store(body);
+    log(stored.error ? `${stored.error.code} ` : "", JSON.stringify(body.data));
+    return send(response, stored);
   }
   let data = {};
   try {

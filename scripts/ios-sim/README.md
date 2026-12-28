@@ -32,13 +32,23 @@ shot abierto'                                  # pasos: touch/Steps/Steps.swift
 sim touch 'audit inicio'                       # la auditoría de accesibilidad
 sim controls                                   # los mandos de música que ve iOS
 sim control '{"offline":true}'                 # cómo se porta el O2 de mentira
+sim originals                                  # llena Fotos y «En mi iPhone»
+sim access ask                                 # el permiso de Fotos: all, no o ask
+sim uploads                                    # lo que ha llegado subido
 ```
+
+En los guiones de `js`, `ask(comando, datos)` llama al backend como la
+interfaz, y `hear(evento)` va apuntando en `heard` lo que cuente.
 
 `control` cambia: `offline` (no se llega a O2), `expired` (la sesión no
 vale), `asks` (Telefónica pide el SMS), `rate` (bytes por segundo de los
-archivos), `cuts` (cuántas descargas se cortan a la mitad) y `refuse` (O2
-rechaza el siguiente cambio con ese código). Lo que se le pide queda en
-`o2.log`.
+archivos, al bajar y al subir), `cuts` (cuántas descargas o subidas se cortan
+a la mitad) y `refuse` (O2 rechaza el siguiente cambio o la siguiente subida
+con ese código). Lo que se le pide queda en `o2.log`.
+
+`originals` hace cuatro fotos, una Live Photo, un vídeo y tres archivos, con
+sus fechas. `uploads` compara con ellos, byte a byte, lo que ha llegado, y
+dice con qué fecha. La cuenta de mentira empieza de nuevo con cada `sim up`.
 
 ## Qué mirar
 
@@ -58,6 +68,20 @@ rechaza el siguiente cambio con ese código). Lo que se le pide queda en
 6. **Arranque**: `simctl ui … appearance dark|light` y grabar con
    `simctl io … recordVideo`: ni destello ni salto.
 
+7. **Subir** (`open real`, tras `originals`): con «Añadir», fotos y archivos,
+   y `sim uploads`: los mismos bytes, la fecha del original y, de la Live
+   Photo, sus dos archivos. Otra vez las mismas: no se repiten.
+   - **Permiso**: con `access ask`, los tres botones (`springboard Seleccionar
+     fotos`…); con acceso a algunas, elegir también otra. Con `access no`, el
+     aviso lleva a Ajustes. Cerrar los selectores con su botón y deslizando.
+   - **A medias**, con `rate`: pausar, quitar, «Quitar todo», cerrar la app y
+     abrirla; con `cuts`, que lo reintente (al minuto); `refuse` con
+     `MED-1000`; `offline`; `expired` y `asks`, y entrar.
+   - **Segundo plano**: `sim touch home` y esperar más de medio minuto. Lo que
+     subía vuelve a la cola, sin pausa ni fallo, y sigue solo al volver.
+   - **Los archivos elegidos** se copian en `ios-picked`, en los datos de la
+     app: ahí no queda nada de lo que ya ha subido o se ha quitado.
+
 ## Lo que hay que saber
 
 - Los sonidos salen por los altavoces del Mac: los de muestra son mudos.
@@ -72,3 +96,9 @@ rechaza el siguiente cambio con ese código). Lo que se le pide queda en
   `gen/apple/o2cloud-app_iOS/Info.plist` (Tauri se los junta): se confirma.
 - El simulador no cifra con el bloqueo ni pinta el reproductor en la pantalla
   bloqueada: eso, en un iPhone.
+- Tampoco tiene la tarea con la que iOS 26 deja seguir las subidas en segundo
+  plano (`BGContinuedProcessingTask`): ahí se prueban solo los segundos que da
+  a cualquier app. Ni datos móviles: `network_changed(2)`, de
+  `ios_uploads.rs`, llamada con `lldb`, hace como si los hubiera.
+- Instalar la app puede cambiar de sitio sus datos: `simctl get_app_container`
+  otra vez antes de mirarlos.
