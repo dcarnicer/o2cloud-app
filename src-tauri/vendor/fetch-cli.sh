@@ -10,8 +10,8 @@ set -eu
 cd "$(dirname "$0")"
 
 REPO=https://github.com/danielperez9430/o2cloud-cli
-TAG=v2.8.0
-COMMIT=b72555b90e35a9ceb58bc17969279007dd23c200
+TAG=v2.9.1
+COMMIT=0fd99c83ba95e450484b0d69bbd810a836101e4a
 
 PATCH=o2cloud-cli-embed.patch
 # What the folder was made from. The last line is a checksum of its files, to

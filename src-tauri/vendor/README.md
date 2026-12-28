@@ -21,7 +21,9 @@ Qué cambia el parche:
 
 - Lo que era global al proceso (salida, servicio, perfil, ajustes, límite de
   velocidad, cachés) pasa a ser de cada ejecución: `src/run.rs`. El programa
-  `o2cloud` es una ejecución, como siempre.
+  `o2cloud` es una ejecución, como siempre. También es de la suya lo que se
+  sube, aunque lo lea el cliente HTTP en una tarea aparte (`carried_stream`):
+  sin eso, una subida ni diría cuánto lleva ni respetaría el límite.
 - `Embedded::start(args, salida)` lanza una dentro de otro programa, en un hilo
   propio; soltarla la para. Puede haber varias a la vez (`tests/embedded*.rs`).
 - En iOS la sesión se guarda en el llavero del sistema, y se puede leer con el

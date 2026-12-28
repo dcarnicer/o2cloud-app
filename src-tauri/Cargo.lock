@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "o2cloud-cli"
-version = "2.8.0"
+version = "2.9.1"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",

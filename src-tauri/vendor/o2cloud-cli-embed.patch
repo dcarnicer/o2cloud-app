@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index cccd9e9..6178c8e 100644
+index c821c6d..5a3d702 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -2500,6 +2500,7 @@ dependencies = [
@@ -11,7 +11,7 @@ index cccd9e9..6178c8e 100644
   "serde_json",
   "sha2 0.11.3",
 diff --git a/Cargo.toml b/Cargo.toml
-index ee4407e..a428fda 100644
+index d33296b..7c8f3a7 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -8,17 +8,22 @@ repository = "https://github.com/danielperez9430/o2cloud-cli"
@@ -68,6 +68,19 @@ index ee4407e..a428fda 100644
  # The test switch (src/testing.rs) in a release build, to time it against
  # a mock account (examples/bench_server.rs). Never in a published build.
  bench = []
+diff --git a/src/api.rs b/src/api.rs
+index 4322724..afd51db 100644
+--- a/src/api.rs
++++ b/src/api.rs
+@@ -3331,7 +3331,7 @@ impl O2Client {
+                 }
+             }
+         });
+-        let body = reqwest::Body::wrap_stream(stream);
++        let body = reqwest::Body::wrap_stream(crate::run::carried_stream(stream));
+         let file_part = reqwest::multipart::Part::stream_with_length(body, meta.size)
+             .file_name(meta.name.clone())
+             .mime_str(&meta.contenttype)?;
 diff --git a/src/bin.rs b/src/bin.rs
 new file mode 100644
 index 0000000..2bb9243
@@ -199,7 +212,7 @@ index f70739e..501d85d 100644
  
  /// An event, to `output`: `item` an item, `start` the run's start (with
 diff --git a/src/main.rs b/src/main.rs
-index 2188978..d1e8cab 100644
+index 6f3abff..c949c0b 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -11,6 +11,7 @@ mod ops;
@@ -210,7 +223,7 @@ index 2188978..d1e8cab 100644
  mod secrets;
  mod service;
  mod settings;
-@@ -1645,8 +1646,141 @@ async fn run(cli: Cli) -> Result<(), O2Error> {
+@@ -1666,8 +1667,141 @@ async fn run(cli: Cli) -> Result<(), O2Error> {
      Ok(())
  }
  
@@ -353,7 +366,7 @@ index 2188978..d1e8cab 100644
      // Exit quietly when stdout is closed early (`o2cloud ls | head`)
      // instead of panicking on the write: Rust ignores SIGPIPE by default.
      #[cfg(unix)]
-@@ -1679,33 +1813,12 @@ async fn main() {
+@@ -1700,33 +1834,12 @@ async fn main() {
              // A mistake in the command line, as the format asked for says.
              output::init(asked, &command_name_from(&args[1..]));
              let detail = e.render().to_string();
@@ -389,7 +402,7 @@ index 2188978..d1e8cab 100644
      // Commands that only look don't keep a log (unless --debug): they'd
      // push the logs of transfers out of the last ten.
      let only_looks = matches!(
-@@ -1730,9 +1843,6 @@ async fn main() {
+@@ -1751,9 +1864,6 @@ async fn main() {
      );
      log::init(cli.debug, !only_looks);
      ui::set_level(cli.quiet, cli.verbose);
@@ -400,7 +413,7 @@ index 2188978..d1e8cab 100644
      tokio::spawn(async {
          cancelled().await;
 diff --git a/src/ops/upload.rs b/src/ops/upload.rs
-index 6790d5b..ae3ffe0 100644
+index 6d9d6a0..7cfd97c 100644
 --- a/src/ops/upload.rs
 +++ b/src/ops/upload.rs
 @@ -976,14 +976,10 @@ pub(super) async fn fresh_folder_listing(
@@ -421,7 +434,7 @@ index 6790d5b..ae3ffe0 100644
          return Ok(media.clone());
      }
 diff --git a/src/ops/upload_zip.rs b/src/ops/upload_zip.rs
-index cb05422..c385d42 100644
+index f3facc2..0b6a238 100644
 --- a/src/ops/upload_zip.rs
 +++ b/src/ops/upload_zip.rs
 @@ -11,12 +11,14 @@ where
@@ -663,10 +676,10 @@ index 61edefb..83504f8 100644
          Err(std::sync::TryLockError::WouldBlock) => return,
 diff --git a/src/run.rs b/src/run.rs
 new file mode 100644
-index 0000000..333530f
+index 0000000..c394b12
 --- /dev/null
 +++ b/src/run.rs
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,112 @@
 +//! What belongs to one run of the CLI: its arguments, output, service,
 +//! profile, settings, speed limit and the caches it keeps while it lasts.
 +//!
@@ -764,6 +777,20 @@ index 0000000..333530f
 +        Some(run) => RUN.sync_scope(run, f),
 +        None => f(),
 +    }
++}
++
++/// `stream`, to be read outside this task as part of the run that asks for
++/// it: the HTTP client reads an upload's body in a task of its own, where
++/// its `progress` events and its speed limit would be the process's.
++pub(crate) fn carried_stream<S: futures_util::Stream>(
++    stream: S,
++) -> impl futures_util::Stream<Item = S::Item> {
++    let run = RUN.try_with(Arc::clone).ok();
++    let mut stream = Box::pin(stream);
++    futures_util::stream::poll_fn(move |cx| match &run {
++        Some(run) => RUN.sync_scope(run.clone(), || stream.as_mut().poll_next(cx)),
++        None => stream.as_mut().poll_next(cx),
++    })
 +}
 diff --git a/src/secrets.rs b/src/secrets.rs
 index 1e74f71..3b95f2e 100644
@@ -1253,4 +1280,83 @@ index 0000000..1817833
 +            .collect();
 +        assert_eq!(names, [if movistar { "De Movistar" } else { "De O2" }]);
 +    }
++}
+diff --git a/tests/embedded_upload.rs b/tests/embedded_upload.rs
+new file mode 100644
+index 0000000..cd43a25
+--- /dev/null
++++ b/tests/embedded_upload.rs
+@@ -0,0 +1,73 @@
++//! An upload embedded in another program, against a mock server: the HTTP
++//! client reads the file in a task of its own, and what it says there is
++//! still the run's. In a file (a process) of its own, as `embedded_at_once`.
++#![cfg(debug_assertions)]
++
++mod common;
++
++use std::io::Write;
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++use common::*;
++use serde_json::{json, Value};
++use wiremock::matchers::{method, path};
++use wiremock::{Mock, ResponseTemplate};
++
++#[derive(Clone, Default)]
++struct Out(Arc<Mutex<Vec<u8>>>);
++
++impl Write for Out {
++    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
++        self.0.lock().unwrap().extend_from_slice(buf);
++        Ok(buf.len())
++    }
++    fn flush(&mut self) -> std::io::Result<()> {
++        Ok(())
++    }
++}
++
++#[tokio::test(flavor = "multi_thread")]
++async fn an_upload_says_how_it_goes_and_keeps_its_speed_limit() {
++    let o2 = O2::start().await;
++    o2.folders(&[(1, "/", 0)]).await;
++    o2.media(json!([])).await;
++    o2.changes().await;
++    Mock::given(method("POST"))
++        .and(path("/sapi/upload"))
++        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "555"})))
++        .mount(&o2.server)
++        .await;
++    std::env::set_var("O2CLOUD_TEST_SERVER", o2.server.uri());
++    std::env::set_var("O2CLOUD_TEST_DIR", o2.dir.path());
++    let size = 300 * 1024;
++    let file = write(&o2.local(), "a.bin", &vec![7u8; size]);
++
++    let args = [
++        "upload",
++        file.to_str().unwrap(),
++        "--bwlimit",
++        "200K",
++        "--format",
++        "jsonl",
++    ];
++    let out = Out::default();
++    let started = Instant::now();
++    let mut run = o2cloud_cli::Embedded::start(
++        args.iter().map(|a| a.to_string()).collect(),
++        Box::new(out.clone()),
++    )
++    .unwrap();
++    let code = run.wait().await;
++    let text = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
++    assert_eq!(code, Some(0), "{text}");
++    assert!(started.elapsed() > Duration::from_secs(1), "not limited");
++    let bytes: Vec<u64> = text
++        .lines()
++        .map(|line| serde_json::from_str::<Value>(line).unwrap())
++        .filter(|event| event["event"] == "progress")
++        .map(|event| event["bytes"].as_u64().unwrap())
++        .collect();
++    assert!(bytes.len() >= 3, "{text}");
++    assert!(bytes.is_sorted() && bytes.iter().all(|n| *n <= size as u64));
 +}
