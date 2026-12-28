@@ -10,5 +10,14 @@
     <key>UIApplicationSupportsMultipleScenes</key>
     <false/>
   </dict>
+  <!-- La música sigue con el iPhone bloqueado o con otra app delante. -->
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>audio</string>
+  </array>
+  <!-- «Guardar imagen» y «Guardar vídeo» de la hoja de compartir: sin este
+       texto, iOS cierra la app al tocarlos. -->
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>Cúmulo guarda en Fotos las fotos y los vídeos que elijas.</string>
 </dict>
 </plist>

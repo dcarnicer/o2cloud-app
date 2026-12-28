@@ -108,7 +108,9 @@ impl AppState {
             library_sync_lock: Mutex::new(()),
             all_files: RwLock::new(AllFilesCache::default()),
             root_folder_files: RwLock::new(None),
-            service: RwLock::new(None),
+            // The iPhone app is only O2 Cloud's: knowing it from the start,
+            // the listings kept are shown with no network too.
+            service: RwLock::new(cfg!(target_os = "ios").then_some(Service::O2)),
             phone: RwLock::new(None),
             session_watch: crate::keep_alive::SessionWatch::default(),
             listenbrainz: crate::listenbrainz::ListenBrainz::new(app),
@@ -691,6 +693,8 @@ impl AppCredentials {
 /// stopped for the session, unless `resume_queue` says not (the app is
 /// updating itself): here, since a login to the other service loads the
 /// window again before it could.
+///
+/// `quiet` (the iPhone's): only if it comes by itself, with nothing shown.
 #[tauri::command]
 pub async fn login(
     app: AppHandle,
@@ -700,6 +704,7 @@ pub async fn login(
     client_id: Option<String>,
     client_secret: Option<String>,
     resume_queue: Option<bool>,
+    quiet: Option<bool>,
 ) -> Result<SessionStatus, String> {
     // No `status` to keep the session alive meanwhile (`keep_alive`).
     let _change = state.session_watch.change();
@@ -738,7 +743,8 @@ pub async fn login(
             result
         }
         None => {
-            let (jsessionid, validationkey) = login_cookies(&app, service).await?;
+            let (jsessionid, validationkey) =
+                login_cookies(&app, service, quiet.unwrap_or(false)).await?;
             let env = [
                 ("O2CLOUD_JSESSIONID", jsessionid.as_str()),
                 ("O2CLOUD_VALIDATIONKEY", validationkey.as_str()),
@@ -929,7 +935,11 @@ fn login_device_id() -> String {
 /// `validationKey` on the service's host; the CLI validates and saves them,
 /// so its private API handling stays in one place.
 #[cfg(not(target_os = "ios"))]
-async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, String), String> {
+async fn login_cookies(
+    app: &AppHandle,
+    service: Service,
+    _quiet: bool,
+) -> Result<(String, String), String> {
     let device_id = login_device_id();
     let url = tauri::Url::parse(&service.authorize_url(&device_id)).map_err(|e| e.to_string())?;
 
@@ -972,8 +982,12 @@ async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, Str
 
 /// iOS: in a web view that remembers Telefónica's sign-in (`ios_login`).
 #[cfg(target_os = "ios")]
-async fn login_cookies(app: &AppHandle, service: Service) -> Result<(String, String), String> {
-    crate::ios_login::cookies(app, service).await
+async fn login_cookies(
+    app: &AppHandle,
+    service: Service,
+    quiet: bool,
+) -> Result<(String, String), String> {
+    crate::ios_login::cookies(app, service, quiet).await
 }
 
 /// The session cookie `name` of `service`'s host (see `Service::cookie`).

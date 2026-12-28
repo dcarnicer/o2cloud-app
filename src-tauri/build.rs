@@ -22,13 +22,17 @@ fn main() {
     }
 
     if target_os == "ios" {
-        // The login's web view (ios_login.rs). UIKit and WebKit are linked
-        // by the Xcode project.
+        // The login's web view (ios_login.rs), and what the app asks of iOS
+        // (ios_app.rs). UIKit and WebKit are linked by the Xcode project; the
+        // frameworks of ios_app.m, by its modules.
         println!("cargo:rerun-if-changed=src/login_ios.m");
+        println!("cargo:rerun-if-changed=src/ios_app.m");
         cc::Build::new()
             .file("src/login_ios.m")
+            .file("src/ios_app.m")
             .flag("-fobjc-arc")
-            .compile("cumulo_login");
+            .flag("-fmodules")
+            .compile("cumulo_ios");
     }
 
     if target_os == "windows" {

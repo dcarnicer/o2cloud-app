@@ -10,10 +10,16 @@ mod cli;
 mod cli_schema;
 mod commands;
 mod download_dir;
-#[cfg(target_os = "ios")]
+// The iPhone's: what doesn't need one is tested on any system.
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod embedded;
 mod home;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod ios_app;
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod ios_login;
 mod keep_alive;
 mod library;
@@ -115,6 +121,14 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
+    // iOS may end the page's process while the app is behind (it wants the
+    // memory): the web view would stay blank. Loaded again, the page goes
+    // back to where it was (src-ios/where.ts).
+    #[cfg(target_os = "ios")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        let _ = webview.reload();
+    });
+
     builder
         .plugin(tauri_plugin_dialog::init())
         // The player's songs through the app for the Winamp view (its
@@ -132,9 +146,10 @@ pub fn run() {
             #[cfg(target_os = "ios")]
             {
                 let config = app.config().app.windows[0].clone();
-                tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
                     .with_input_accessory_view_builder(|_webview| None)
                     .build()?;
+                ios_app::prepare(app.handle(), &window);
             }
             let state = commands::AppState::new(app.handle());
             // The theme chosen in Ajustes, as the window first shows: a
@@ -242,6 +257,16 @@ pub fn run() {
             app_menu::sync_view_menu,
             #[cfg(target_os = "ios")]
             ios_login::ios_logins,
+            #[cfg(target_os = "ios")]
+            ios_app::ios_about,
+            #[cfg(target_os = "ios")]
+            ios_app::ios_file,
+            #[cfg(target_os = "ios")]
+            ios_app::ios_file_cancel,
+            #[cfg(target_os = "ios")]
+            ios_app::ios_update,
+            #[cfg(target_os = "ios")]
+            ios_app::ios_open_page,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

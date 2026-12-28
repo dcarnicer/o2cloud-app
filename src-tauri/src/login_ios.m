@@ -13,6 +13,7 @@
 @interface CumuloLogin : UIViewController <WKNavigationDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, strong) WKWebView *web;
 @property(nonatomic, copy) NSString *host;
+@property(nonatomic, strong) NSURL *start;
 @property(nonatomic, copy) NSString *failure;
 @property(nonatomic) BOOL shown;
 @property(nonatomic) BOOL closed;
@@ -103,6 +104,19 @@ static void set_snapshot(NSDictionary *state) {
       [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
                                                     target:self
                                                     action:@selector(cancel)];
+  // A page that didn't load (no network for a moment) is loaded again.
+  self.navigationItem.rightBarButtonItem =
+      [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh
+                                                    target:self
+                                                    action:@selector(reload)];
+}
+
+- (void)reload {
+  if (self.web.URL) {
+    [self.web reload];
+  } else {
+    [self.web loadRequest:[NSURLRequest requestWithURL:self.start]];
+  }
 }
 
 - (void)cancel {
@@ -157,6 +171,7 @@ void cumulo_login_start(const char *url, const char *host) {
     end_current();
     CumuloLogin *login = [CumuloLogin new];
     login.host = service;
+    login.start = address;
     current = login;
     WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
     configuration.websiteDataStore = store();

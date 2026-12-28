@@ -8,6 +8,17 @@ use std::task::{Context, Poll, ready};
 use tokio::io::{AsyncRead, ReadBuf};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+/// The two ends of what a run writes.
+fn output() -> (Sink, Output) {
+    let (tx, chunks) = unbounded_channel();
+    let output = Output {
+        chunks,
+        chunk: Vec::new(),
+        read: 0,
+    };
+    (Sink(tx), output)
+}
+
 /// Where a run writes its output.
 struct Sink(UnboundedSender<Vec<u8>>);
 
@@ -55,15 +66,11 @@ impl AsyncRead for Output {
 }
 
 /// Start the CLI with `args`. Dropping the run stops it.
+#[cfg(target_os = "ios")]
 pub fn start(args: Vec<String>) -> Result<(o2cloud_cli::Embedded, Output), String> {
-    let (tx, chunks) = unbounded_channel();
-    let run = o2cloud_cli::Embedded::start(args, Box::new(Sink(tx)))
+    let (sink, output) = output();
+    let run = o2cloud_cli::Embedded::start(args, Box::new(sink))
         .map_err(|e| format!("No se pudo iniciar el CLI de O2 Cloud: {e}"))?;
-    let output = Output {
-        chunks,
-        chunk: Vec::new(),
-        read: 0,
-    };
     Ok((run, output))
 }
 
@@ -79,4 +86,67 @@ pub fn with_login(mut args: Vec<String>, env: &[(&str, &str)]) -> Vec<String> {
         args.push(format!("{flag}={value}"));
     }
     args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    /// Read in pieces smaller and bigger than what was written, to its end.
+    #[tokio::test]
+    async fn the_output_is_read_whole_as_it_comes() {
+        let (mut sink, mut output) = output();
+        sink.write_all(b"{\"a\":").unwrap();
+        let mut start = [0; 3];
+        output.read_exact(&mut start).await.unwrap();
+        assert_eq!(&start, b"{\"a");
+        // An empty write isn't the end.
+        sink.write_all(b"").unwrap();
+        let writer = std::thread::spawn(move || {
+            for n in 0..1000 {
+                write!(sink, "{n},").unwrap();
+            }
+            sink.write_all("«ñ»}".as_bytes()).unwrap();
+        });
+        let mut rest = String::new();
+        output.read_to_string(&mut rest).await.unwrap();
+        writer.join().unwrap();
+        assert!(
+            rest.starts_with("\":0,1,2,") && rest.ends_with("998,999,«ñ»}"),
+            "{rest}"
+        );
+    }
+
+    #[test]
+    fn a_run_nobody_reads_finds_a_closed_pipe() {
+        let (mut sink, output) = output();
+        drop(output);
+        assert_eq!(
+            sink.write(b"x").unwrap_err().kind(),
+            std::io::ErrorKind::BrokenPipe
+        );
+    }
+
+    #[test]
+    fn the_login_cookies_go_as_options() {
+        let line = with_login(
+            vec!["login".into(), "--json".into()],
+            &[
+                ("O2CLOUD_JSESSIONID", "-abc"),
+                ("O2CLOUD_VALIDATIONKEY", "k y"),
+                ("O2CLOUD_CLIENT_SECRET", "no"),
+            ],
+        );
+        assert_eq!(
+            line,
+            [
+                "login",
+                "--json",
+                "--jsessionid=-abc",
+                "--validationkey=k y"
+            ]
+        );
+        assert_eq!(with_login(vec!["status".into()], &[]), ["status"]);
+    }
 }

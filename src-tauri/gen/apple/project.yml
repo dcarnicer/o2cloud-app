@@ -51,11 +51,6 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
     entitlements:
@@ -67,6 +62,8 @@ targets:
     settings:
       base:
         ENABLE_BITCODE: false
+        # Solo iPhone: en un iPad se abre como una app de iPhone.
+        TARGETED_DEVICE_FAMILY: "1"
         ARCHS: [arm64]
         VALID_ARCHS: arm64 
         LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
@@ -92,3 +89,16 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+    postBuildScripts:
+      # El permiso de leer Fotos es de la app de macOS (src-tauri/Info.plist,
+      # que Tauri mezcla también en la de iOS): aquí no se sube nada. El de
+      # guardar en Fotos (Info.ios.plist) se queda.
+      - name: Leave out what only macOS asks for
+        script: |
+          plist="${TARGET_BUILD_DIR:?}/${INFOPLIST_PATH:?}"
+          if /usr/libexec/PlistBuddy -c "Print :NSPhotoLibraryUsageDescription" "$plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryUsageDescription" "$plist"
+          fi
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)

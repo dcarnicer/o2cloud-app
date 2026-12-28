@@ -2,7 +2,7 @@
 // Capturas de la interfaz del móvil (src-ios) con el IPC de Tauri simulado.
 //
 //   node scripts/ui-harness/ios.mjs [--only nombre[,nombre…]] [--out carpeta]
-//        [--no-build] [--axe] [--list] [--port 5198]
+//        [--no-build] [--axe] [--list] [--port 5198] [--jobs 5]
 //
 // Compila `src-ios` (`npm run build:ios`), sirve `dist-ios` desde aquí mismo y
 // abre el Chrome del sistema en headless con la pantalla de un iPhone (393×852
@@ -32,7 +32,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
 const DIST = join(REPO, "dist-ios");
 
-const args = { only: null, out: join(HERE, "out", "ios"), build: true, axe: false, list: false, port: 5198 };
+const args = { only: null, out: join(HERE, "out", "ios"), build: true, axe: false, list: false, port: 5198, jobs: 5 };
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   const value = () => {
@@ -46,6 +46,7 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (arg === "--axe") args.axe = true;
   else if (arg === "--list") args.list = true;
   else if (arg === "--port") args.port = Number(value());
+  else if (arg === "--jobs") args.jobs = Math.max(1, Number(value()));
   else throw new Error(`Argumento desconocido: ${arg}`);
 }
 
@@ -121,146 +122,156 @@ mkdirSync(args.out, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 let failed = 0;
 
-for (const scenario of selected) {
-  for (const dark of scenario.dark ? [false, true] : [false]) {
-    const context = await browser.newContext({
-      ...PHONE,
-      ...(scenario.size ? { viewport: scenario.size } : {}),
-      locale: "es-ES",
-      timezoneId: "Europe/Madrid",
-      colorScheme: dark ? "dark" : "light",
-      reducedMotion: "reduce",
-    });
-    await context.route("**/*", (route) => {
-      const url = new URL(route.request().url());
-      if (url.origin === new URL(BASE_URL).origin) return route.continue();
-      if (["blob:", "data:"].includes(url.protocol)) return route.continue();
-      if (url.hostname === "media.harness.invalid") {
-        return route.fulfill({ status: 200, contentType: "audio/wav", body: WAV, headers: { "accept-ranges": "bytes" } });
-      }
-      if (url.hostname === "tile.openstreetmap.org") return route.fulfill({ status: 200, contentType: "image/png", body: TILE });
-      return route.abort();
-    });
-    const page = await context.newPage();
-    const problems = [];
-    page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
-    page.on("console", (message) => {
-      if (message.type() === "error") problems.push(`console: ${message.text()}`);
-    });
-    await page.addInitScript({
-      content: `window.__HARNESS_FIXTURE__ = ${JSON.stringify(fixture)};\nwindow.__HARNESS_CONFIG__ = ${JSON.stringify(scenario.config ?? {})};`,
-    });
-    await page.addInitScript({ content: STABLE });
-    await page.addInitScript({ content: MOCK });
-    await page.addInitScript({ content: safeScript(SAFE_AREAS[scenario.safe ?? "portrait"]) });
-
-    const suffix = dark ? "-oscuro" : "";
-    const h = {
-      page,
-      fixture,
-      dark,
-      wait: (ms) => page.waitForTimeout(ms),
-      /** Nada pendiente en el backend simulado y las imágenes cargadas. */
-      async settle(extra = 200) {
-        for (let round = 0; round < 3; round++) {
-          await page.waitForFunction(() => window.__harness && window.__harness.pending === 0, null, { timeout: 15000 });
-          await page.waitForTimeout(150);
-        }
-        await page
-          .waitForFunction(() => [...document.images].every((image) => image.complete), null, { timeout: 8000 })
-          .catch(() => {});
-        await page.waitForTimeout(extra);
-      },
-      /** Toca el primer elemento con ese nombre accesible o ese texto. */
-      async tap(name, { role = null, exact = true } = {}) {
-        const target = role
-          ? page.getByRole(role, { name, exact })
-          : page.getByRole("button", { name, exact }).or(page.getByRole("tab", { name, exact })).or(page.getByRole("link", { name, exact }));
-        await target.filter({ visible: true }).first().click();
-        await h.settle();
-      },
-      /** Arrastra un dedo de un punto a otro (CDP: Playwright solo sabe tocar). */
-      async swipe(from, to, steps = 8) {
-        const cdp = await context.newCDPSession(page);
-        const at = (x, y) => [{ x: Math.round(x), y: Math.round(y), id: 1 }];
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from.x, from.y) });
-        for (let step = 1; step <= steps; step++) {
-          const part = step / steps;
-          await cdp.send("Input.dispatchTouchEvent", {
-            type: "touchMove",
-            touchPoints: at(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part),
-          });
-          await page.waitForTimeout(16);
-        }
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await cdp.detach();
-        await page.waitForTimeout(350);
-      },
-      async shot(part = "") {
-        const file = `${scenario.name}${part ? `-${part}` : ""}${suffix}.png`;
-        await page.screenshot({ path: join(args.out, file), animations: "disabled" });
-        console.log(`  ${file}`);
-        if (!args.axe) return;
-        await page.evaluate(AXE_SOURCE);
-        // Lo que está a la vista: la hoja abierta, o la página.
-        const violations = await page.evaluate(async (tags) => {
-          const open = document.querySelector("dialog[open]");
-          const out = await window.axe.run(open ?? document, {
-            runOnly: { type: "tag", values: tags },
-            // `meta-viewport`: la app no se amplía con un pellizco, como
-            // cualquier app (lo que crece es su letra, con la del sistema).
-            rules: { "meta-viewport": { enabled: false } },
-            resultTypes: ["violations"],
-          });
-          return out.violations.map((rule) => ({
-            id: rule.id,
-            impact: rule.impact,
-            help: rule.help,
-            nodes: rule.nodes.slice(0, 6).map((node) => ({
-              target: node.target.join(" "),
-              html: node.html.replace(/\s+/g, " ").slice(0, 140),
-              failure: (node.failureSummary ?? "").replace(/\s+/g, " ").trim().slice(0, 240),
-            })),
-            count: rule.nodes.length,
-          }));
-        }, AXE_TAGS);
-        for (const violation of violations) axeFound.push({ shot: file, ...violation });
-      },
-      /** Las llamadas a ese comando, con sus argumentos. */
-      calls: (command) => page.evaluate((c) => window.__harness.calls.filter((call) => call.cmd === c), command),
-      /** La última llamada a ese comando lleva esos argumentos (y puede llevar más). */
-      async called(command, wanted) {
-        const last = (await h.calls(command)).at(-1);
-        const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-        if (!last) problems.push(`no se llamó a ${command}`);
-        else if (!Object.entries(wanted).every(([key, value]) => same(last.args[key], value))) {
-          problems.push(`${command} llevó ${JSON.stringify(last.args)}, no ${JSON.stringify(wanted)}`);
-        }
-      },
-      expect(condition, text) {
-        if (!condition) problems.push(`no se cumple: ${text}`);
-      },
-    };
-    console.log(`${scenario.name}${suffix}: ${scenario.title}`);
-    try {
-      await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
-      await scenario.run(h);
-      const unknown = await page.evaluate(() => window.__harness?.unknown ?? []);
-      if (unknown.length) problems.push(`comandos sin simular: ${[...new Set(unknown)].join(", ")}`);
-    } catch (error) {
-      problems.push(`fallo: ${error.message.split("\n")[0]}`);
-      await page.screenshot({ path: join(args.out, `${scenario.name}${suffix}-ERROR.png`) }).catch(() => {});
+/** Un escenario, en su propia página: varios van a la vez, y lo que dice
+ *  cada uno sale junto al acabar. */
+async function runScenario({ scenario, dark }) {
+  const lines = [];
+  const context = await browser.newContext({
+    ...PHONE,
+    ...(scenario.size ? { viewport: scenario.size } : {}),
+    locale: "es-ES",
+    timezoneId: "Europe/Madrid",
+    colorScheme: dark ? "dark" : "light",
+    reducedMotion: "reduce",
+  });
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === new URL(BASE_URL).origin) return route.continue();
+    if (["blob:", "data:"].includes(url.protocol)) return route.continue();
+    if (url.hostname === "media.harness.invalid") {
+      return route.fulfill({ status: 200, contentType: "audio/wav", body: WAV, headers: { "accept-ranges": "bytes" } });
     }
-    for (const problem of problems) console.log(`  ✗ ${problem}`);
-    failed += problems.length ? 1 : 0;
-    await context.close();
+    if (url.hostname === "tile.openstreetmap.org") return route.fulfill({ status: 200, contentType: "image/png", body: TILE });
+    return route.abort();
+  });
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(`console: ${message.text()}`);
+  });
+  await page.addInitScript({
+    content: `window.__HARNESS_FIXTURE__ = ${JSON.stringify(fixture)};\nwindow.__HARNESS_CONFIG__ = ${JSON.stringify(scenario.config ?? {})};`,
+  });
+  await page.addInitScript({ content: STABLE });
+  await page.addInitScript({ content: MOCK });
+  await page.addInitScript({ content: safeScript(SAFE_AREAS[scenario.safe ?? "portrait"]) });
+
+  const suffix = dark ? "-oscuro" : "";
+  const h = {
+    page,
+    fixture,
+    dark,
+    wait: (ms) => page.waitForTimeout(ms),
+    /** Nada pendiente en el backend simulado y las imágenes cargadas. */
+    async settle(extra = 200) {
+      for (let round = 0; round < 3; round++) {
+        await page.waitForFunction(() => window.__harness && window.__harness.pending === 0, null, { timeout: 15000 });
+        await page.waitForTimeout(150);
+      }
+      await page
+        .waitForFunction(() => [...document.images].every((image) => image.complete), null, { timeout: 8000 })
+        .catch(() => {});
+      await page.waitForTimeout(extra);
+    },
+    /** Toca el primer elemento con ese nombre accesible o ese texto. */
+    async tap(name, { role = null, exact = true } = {}) {
+      const target = role
+        ? page.getByRole(role, { name, exact })
+        : page.getByRole("button", { name, exact }).or(page.getByRole("tab", { name, exact })).or(page.getByRole("link", { name, exact }));
+      await target.filter({ visible: true }).first().click();
+      await h.settle();
+    },
+    /** Arrastra un dedo de un punto a otro (CDP: Playwright solo sabe tocar). */
+    async swipe(from, to, steps = 8) {
+      const cdp = await context.newCDPSession(page);
+      const at = (x, y) => [{ x: Math.round(x), y: Math.round(y), id: 1 }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from.x, from.y) });
+      for (let step = 1; step <= steps; step++) {
+        const part = step / steps;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: at(from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part),
+        });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await cdp.detach();
+      await page.waitForTimeout(350);
+    },
+    async shot(part = "") {
+      const file = `${scenario.name}${part ? `-${part}` : ""}${suffix}.png`;
+      await page.screenshot({ path: join(args.out, file), animations: "disabled" });
+      lines.push(`  ${file}`);
+      if (!args.axe) return;
+      await page.evaluate(AXE_SOURCE);
+      // Lo que está a la vista: la hoja abierta, o la página.
+      const violations = await page.evaluate(async (tags) => {
+        const open = document.querySelector("dialog[open]");
+        const out = await window.axe.run(open ?? document, {
+          runOnly: { type: "tag", values: tags },
+          // `meta-viewport`: la app no se amplía con un pellizco, como
+          // cualquier app (lo que crece es su letra, con la del sistema).
+          rules: { "meta-viewport": { enabled: false } },
+          resultTypes: ["violations"],
+        });
+        return out.violations.map((rule) => ({
+          id: rule.id,
+          impact: rule.impact,
+          help: rule.help,
+          nodes: rule.nodes.slice(0, 6).map((node) => ({
+            target: node.target.join(" "),
+            html: node.html.replace(/\s+/g, " ").slice(0, 140),
+            failure: (node.failureSummary ?? "").replace(/\s+/g, " ").trim().slice(0, 240),
+          })),
+          count: rule.nodes.length,
+        }));
+      }, AXE_TAGS);
+      for (const violation of violations) axeFound.push({ shot: file, ...violation });
+    },
+    /** Las llamadas a ese comando, con sus argumentos. */
+    calls: (command) => page.evaluate((c) => window.__harness.calls.filter((call) => call.cmd === c), command),
+    /** La última llamada a ese comando lleva esos argumentos (y puede llevar más). */
+    async called(command, wanted) {
+      const last = (await h.calls(command)).at(-1);
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      if (!last) problems.push(`no se llamó a ${command}`);
+      else if (!Object.entries(wanted).every(([key, value]) => same(last.args[key], value))) {
+        problems.push(`${command} llevó ${JSON.stringify(last.args)}, no ${JSON.stringify(wanted)}`);
+      }
+    },
+    expect(condition, text) {
+      if (!condition) problems.push(`no se cumple: ${text}`);
+    },
+  };
+  lines.push(`${scenario.name}${suffix}: ${scenario.title}`);
+  try {
+    await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
+    await scenario.run(h);
+    const unknown = await page.evaluate(() => window.__harness?.unknown ?? []);
+    if (unknown.length) problems.push(`comandos sin simular: ${[...new Set(unknown)].join(", ")}`);
+  } catch (error) {
+    problems.push(`fallo: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: join(args.out, `${scenario.name}${suffix}-ERROR.png`) }).catch(() => {});
   }
+  for (const problem of problems) lines.push(`  ✗ ${problem}`);
+  failed += problems.length ? 1 : 0;
+  await context.close();
+  console.log(lines.join("\n"));
 }
+
+const pending = selected.flatMap((scenario) => (scenario.dark ? [false, true] : [false]).map((dark) => ({ scenario, dark })));
+await Promise.all(
+  Array.from({ length: Math.min(args.jobs, pending.length) }, async () => {
+    for (let next = pending.shift(); next; next = pending.shift()) await runScenario(next);
+  }),
+);
 
 await browser.close();
 server.close();
 if (args.axe) {
   writeFileSync(join(args.out, "axe.json"), JSON.stringify(axeFound, null, 2));
+  axeFound.sort((a, b) => a.shot.localeCompare(b.shot));
   const rules = new Map();
   for (const found of axeFound) rules.set(found.id, [...(rules.get(found.id) ?? []), found]);
   console.log(axeFound.length ? "\naxe:" : "\naxe: nada");

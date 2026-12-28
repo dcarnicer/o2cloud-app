@@ -22,6 +22,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0958DCC327823D80FFD21064 /* embedded.rs */ = {isa = PBXFileReference; path = embedded.rs; sourceTree = "<group>"; };
 		0A492AA7609796E14F94BCCA /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		0AE7DB70598BEA80D6CF507B /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		0AEA05C36A6CAF193580C437 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
@@ -40,7 +41,10 @@
 		5A2EC1522DD5096B56249010 /* winamp_skin.rs */ = {isa = PBXFileReference; path = winamp_skin.rs; sourceTree = "<group>"; };
 		62173FFDF8130D434FFC1BAB /* queue.rs */ = {isa = PBXFileReference; path = queue.rs; sourceTree = "<group>"; };
 		6D05F6D94995366FF84E4858 /* sync_dir.rs */ = {isa = PBXFileReference; path = sync_dir.rs; sourceTree = "<group>"; };
+		6E77BF73BCBC460380106EA1 /* ios_app.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ios_app.m; sourceTree = "<group>"; };
+		730C22026F38207477F5492F /* ios_app.rs */ = {isa = PBXFileReference; path = ios_app.rs; sourceTree = "<group>"; };
 		7E925115A8BD424813AEFA39 /* cli_schema.rs */ = {isa = PBXFileReference; path = cli_schema.rs; sourceTree = "<group>"; };
+		7EE65DCCCE70FD83A5DE4735 /* ios_login.rs */ = {isa = PBXFileReference; path = ios_login.rs; sourceTree = "<group>"; };
 		7FAC46C5712C12EAA46D4735 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		85683B6960B88230B07C6015 /* rename.rs */ = {isa = PBXFileReference; path = rename.rs; sourceTree = "<group>"; };
 		89A8D19C2A3BE8EFF951682C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -57,6 +61,7 @@
 		C41A6DE36A13E45C0F9BF790 /* transfer.rs */ = {isa = PBXFileReference; path = transfer.rs; sourceTree = "<group>"; };
 		C575C740C5E017ED2AABCD21 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		C57B4B0C964B44C40449A14E /* listenbrainz.rs */ = {isa = PBXFileReference; path = listenbrainz.rs; sourceTree = "<group>"; };
+		C5CC484511D80C6BC8C4B784 /* login_ios.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = login_ios.m; sourceTree = "<group>"; };
 		C7571119360EA7FEDBD5A5A7 /* photo_cache.rs */ = {isa = PBXFileReference; path = photo_cache.rs; sourceTree = "<group>"; };
 		CA32DE1EAFAF5975D4DC0C28 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 		CC5FD75B2F8475071CC725B0 /* download_dir.rs */ = {isa = PBXFileReference; path = download_dir.rs; sourceTree = "<group>"; };
@@ -181,12 +186,17 @@
 				380BE76AA2C49AD403F372DE /* cli.rs */,
 				D6B8C9DEAEF6AB5EF3F5BBFC /* commands.rs */,
 				CC5FD75B2F8475071CC725B0 /* download_dir.rs */,
+				0958DCC327823D80FFD21064 /* embedded.rs */,
 				A14BD4080B9B04A6113F27F3 /* home.rs */,
+				6E77BF73BCBC460380106EA1 /* ios_app.m */,
+				730C22026F38207477F5492F /* ios_app.rs */,
+				7EE65DCCCE70FD83A5DE4735 /* ios_login.rs */,
 				CD40F656C531BA3840AC48C1 /* keep_alive.rs */,
 				494F96D9FAE93F1E59BC503A /* lib.rs */,
 				EB6E6C72A35DB6E44276773A /* library.rs */,
 				C57B4B0C964B44C40449A14E /* listenbrainz.rs */,
 				ABBBD4729B642D0E228A2756 /* local_cache.rs */,
+				C5CC484511D80C6BC8C4B784 /* login_ios.m */,
 				CA32DE1EAFAF5975D4DC0C28 /* main.rs */,
 				134D271E3C0F86A8258E403D /* media_proxy.rs */,
 				248CD02917DE17864B8CD6CE /* move_parts.rs */,
@@ -221,6 +231,7 @@
 				1AAFD1BCA449BC3764640795 /* Sources */,
 				A7CD6228C7A79C8E300A6619 /* Resources */,
 				0F63B5AD9229B0B18EB41EEC /* Frameworks */,
+				99430BF2026BFB48F7FAF48A /* Leave out what only macOS asks for */,
 			);
 			buildRules = (
 			);
@@ -277,6 +288,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		99430BF2026BFB48F7FAF48A /* Leave out what only macOS asks for */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Leave out what only macOS asks for";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "plist=\"${TARGET_BUILD_DIR:?}/${INFOPLIST_PATH:?}\"\nif /usr/libexec/PlistBuddy -c \"Print :NSPhotoLibraryUsageDescription\" \"$plist\" >/dev/null 2>&1; then\n  /usr/libexec/PlistBuddy -c \"Delete :NSPhotoLibraryUsageDescription\" \"$plist\"\nfi\n";
+		};
 		EE20C3D6ECD8657612ADA677 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -338,7 +369,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = es.dabi.o2cloud;
 				PRODUCT_NAME = "Cúmulo";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
 			};
 			name = debug;
@@ -488,7 +519,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = es.dabi.o2cloud;
 				PRODUCT_NAME = "Cúmulo";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
 			};
 			name = release;

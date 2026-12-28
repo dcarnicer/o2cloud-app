@@ -1010,6 +1010,25 @@ async fn download_attempt(
     }
 }
 
+/// One run of `download` for someone waiting for the file (`ios_app`), who
+/// is told soon rather than after `cli_download`'s minutes: its error, and
+/// whether trying again may work. Nothing is left of one that failed.
+#[cfg(target_os = "ios")]
+pub(crate) async fn download_once(
+    app: &AppHandle,
+    cli_path: &Path,
+    target: &str,
+    path: &Path,
+    mut received: impl FnMut(u64),
+) -> Result<(), (String, bool)> {
+    let mut grown = |bytes: u64, _: Option<&str>| received(bytes);
+    let done = download_attempt(app, cli_path, target, path, &mut grown).await;
+    if done.is_err() {
+        let _ = tokio::fs::remove_file(download_marker(path)).await;
+    }
+    done.map_err(|failed| (failed.message, failed.retry))
+}
+
 /// The files of the O2 folder `folder_id` (`None`: the root), each part of
 /// a file in parts on its own (`ls --json`, schema 2).
 async fn folder_files(

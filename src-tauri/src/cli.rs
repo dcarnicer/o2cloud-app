@@ -1847,7 +1847,7 @@ async fn run_inner(
 
 /// `run_inner` on iOS: the CLI runs inside the app (`embedded`). Dropping it
 /// stops the run. What the CLI says on stderr goes to the app's own, and
-/// there is no process for `watch` to look at.
+/// the process `watch` is told of is the app's.
 #[cfg(target_os = "ios")]
 #[allow(clippy::too_many_arguments)]
 async fn run_inner(
@@ -1858,7 +1858,7 @@ async fn run_inner(
     _allow_cli_login_window: bool,
     watched: Option<Arc<Watched>>,
     events: Option<tokio::sync::mpsc::UnboundedSender<String>>,
-    _watch: impl FnMut(u32) -> ControlFlow<String>,
+    mut watch: impl FnMut(u32) -> ControlFlow<String>,
 ) -> Result<CliExit, String> {
     if QUITTING.load(std::sync::atomic::Ordering::SeqCst) {
         return Err("La app se está cerrando.".into());
@@ -1876,7 +1876,19 @@ async fn run_inner(
         events,
         Arc::new(Vec::new()),
     ));
-    let code = run.wait().await;
+    let mut ticks = tokio::time::interval(WATCH_INTERVAL);
+    ticks.tick().await; // the first tick is immediate
+    let code = loop {
+        tokio::select! {
+            code = run.wait() => break code,
+            _ = ticks.tick() => {
+                if let ControlFlow::Break(reason) = watch(std::process::id()) {
+                    // Stalled: dropping the run stops it.
+                    return Err(reason);
+                }
+            }
+        }
+    };
     if service_answered(code)
         && let Some(run) = service_run.as_mut()
     {
