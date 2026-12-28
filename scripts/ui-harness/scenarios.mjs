@@ -32,6 +32,12 @@ function upload(id, local, folder, state, { size, message = "", partials = [], c
   };
 }
 
+/** Una carpeta «Como .zip». */
+function zipUpload(...args) {
+  const job = upload(...args);
+  return { ...job, name: `${job.name}.zip`, spec: { ...job.spec, zip: true } };
+}
+
 function download(id, name, size, state, message = "") {
   return {
     id,
@@ -65,6 +71,9 @@ const ROOT = { id: null, path: "/" };
 
 const conflict = (name, size, cloudSize, day) => ({
   local: `/Users/usuario/Pictures/Lisboa/${name}`,
+  // Dentro de la carpeta subida: la subcarpeta de O2 a la que iba.
+  folder_id: folderAt("/Viajes").id,
+  folder_path: "/Viajes",
   name,
   size,
   modified: `2024-06-${day}T18:20:00Z`,
@@ -108,6 +117,28 @@ const MIXED_QUEUE = {
       message: "Descargada",
       partials: [],
     },
+  ],
+};
+
+/** Carpetas «Como .zip»: una grande en varios, una en uno, una a medias y otra con versiones distintas en O2. */
+const ZIP_QUEUE = {
+  paused: null,
+  jobs: [
+    zipUpload("job-zip-run", "/Volumes/Externo/Fotos 2019", ROOT, "running", { size: Math.round(14.6 * GB) }),
+    zipUpload("job-zip-one", "/Users/usuario/Pictures/Porto", VIAJES, "running", { size: Math.round(640 * MB) }),
+    zipUpload("job-zip-fail", "/Volumes/Externo/Vídeos boda", ROOT, "failed", {
+      size: Math.round(9.1 * GB),
+      message: "1 de 3 .zip ya está en O2; «Reintentar» sigue por el que ha fallado.\nO2 cortó la conexión (timeout).",
+    }),
+    zipUpload("job-zip-conflict", "/Users/usuario/Pictures/Lisboa", VIAJES, "done", {
+      size: Math.round(7.9 * GB),
+      message: "Subidos 1; 2 tienen otra versión en O2: elige qué hacer",
+      conflicts: [1, 2].map((n) => ({
+        ...conflict(`Lisboa.00${n}.zip`, Math.round(3.8 * GB), Math.round((3.1 + n / 10) * GB), 12 + n),
+        local: "/Users/usuario/Pictures/Lisboa",
+        zip: true,
+      })),
+    }),
   ],
 };
 
@@ -301,6 +332,23 @@ const CAMERA_UPLOADS = {
     };
   }),
 };
+
+/** Fotos de 9 MB que suben a la raíz de dos en dos, con `done` ya subidas. */
+const PHOTO_PAIRS = 24;
+function photoPairs(done) {
+  return {
+    paused: null,
+    jobs: Array.from({ length: PHOTO_PAIRS }, (_, n) => ({
+      id: `job-pair-${n}`,
+      spec: { kind: "upload_photo", asset_id: `pair-${n}`, folder_id: null, folder_path: "/" },
+      name: `IMG_${5201 + n}.HEIC`,
+      size: 9 * MB,
+      state: n < done ? "done" : n < done + 2 ? "running" : "queued",
+      message: n < done ? "Subido" : "",
+      partials: [],
+    })),
+  };
+}
 
 /** Ajustes, with its «Caché» box measured: it grows from «Midiendo…» to a
  * line per kind, which moves what is under it (scroll only after that). */
@@ -1137,6 +1185,7 @@ export const scenarios = [
     name: "modal-conflicto-subida",
     title: "Diálogo «Otra versión en O2» (conflicto de subida)",
     how: "Arranque con una subida terminada que dejó 2 archivos con otro tamaño en O2 y nada más en cola hacia esa carpeta.",
+    dark: true,
     config: {
       queue: {
         paused: null,
@@ -1147,6 +1196,40 @@ export const scenarios = [
       await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
       await h.ready();
       await h.shot();
+      await h.axe("#upload-conflict-modal");
+    },
+  },
+  {
+    name: "modal-conflicto-subida-mezcla",
+    title: "Diálogo «Otra versión en O2» con archivos que no se pueden conservar",
+    how: "Como el anterior, con dos archivos enteros, uno en partes y un .zip de carpeta; después, marcando uno de cada.",
+    dark: true,
+    config: {
+      queue: {
+        paused: null,
+        jobs: [
+          upload("job-up-mixed", "/Users/usuario/Pictures/Lisboa", VIAJES, "done", {
+            size: Math.round(96 * MB),
+            message: "4 tienen otra versión en O2: elige qué hacer",
+            conflicts: [
+              conflict("IMG_2047.jpg", 5_412_220, 4_980_112, 13),
+              conflict("notas del viaje.txt", 4_100, 3_900, 14),
+              { ...conflict("Ruta en bici 4K.mp4", Math.round(9.6 * GB), Math.round(9.1 * GB), 15), cloud: { size: Math.round(9.1 * GB), modified: "2024-06-15T16:02:00Z", ids: [31, 32, 33] } },
+              { ...conflict("Lisboa.zip", Math.round(96 * MB), Math.round(90 * MB), 16), local: "/Users/usuario/Pictures/Lisboa", zip: true },
+            ],
+          }),
+        ],
+      },
+    },
+    async run(h) {
+      await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
+      await h.ready();
+      await h.shot();
+      const boxes = h.page.locator("#upload-conflict-list input");
+      await boxes.nth(0).check();
+      await boxes.nth(2).check();
+      await h.wait(100);
+      await h.shot("marcados");
       await h.axe("#upload-conflict-modal");
     },
   },
@@ -4322,6 +4405,138 @@ export const scenarios = [
       if (!/1\.?300 seleccionados/.test(status)) throw new Error(`⌘A no elige las 1.300: «${status}»`);
       await h.settle(200);
       await h.shot();
+    },
+  },
+  {
+    name: "transferencias-zip",
+    title: "Actividad: carpetas subidas como .zip, una grande en varios (el segundo, «Comprimiendo»), otra en uno, y una a medias que falló",
+    how: "Cola con carpetas «Como .zip» y los eventos de la app: el de la carpeta (1 de 4) y los de cada .zip (`<id>/<n>`).",
+    caveat: "Velocidades de los eventos del arnés, cada 300 ms.",
+    parts: { conflicto: "varios .zip de una carpeta con otra versión en O2: una sola casilla, porque se vuelven a subir juntos" },
+    dark: true,
+    config: { queue: ZIP_QUEUE },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const progress = (id, name, phase, done, total, message) => ({
+        id, kind: "upload", name, phase, current: 0, total: 1, bytes_done: done, bytes_total: total, message,
+      });
+      await h.emit("transfer-progress", {
+        ...progress("job-zip-run", "Fotos 2019.zip", "upload", 0, 0, "1 de 4 archivos"),
+        current: 1,
+        total: 4,
+      });
+      const rows = [
+        progress("job-zip-run/2", "Fotos 2019.002.zip", "zip", Math.round(1.2 * GB), Math.round(3.8 * GB), "Comprimiendo"),
+        progress("job-zip-one", "Porto.zip", "zip", Math.round(210 * MB), Math.round(640 * MB), "Comprimiendo"),
+      ];
+      await h.page.evaluate(
+        (rows) =>
+          Promise.all(rows.map((row) => window.__harness.progress(row, { to: row.bytes_done + 90 * 1024 ** 2, steps: 6, every: 300 }))),
+        rows,
+      );
+      await openActivity(h);
+      await h.shot();
+      await h.axe("#activity");
+      if (h.base) {
+        await activityButton(h, "Elegir qué hacer con 2 archivos de Lisboa.zip");
+        await h.page.waitForSelector("#upload-conflict-modal:not(.hidden)", { timeout: 15000 });
+        await h.wait(200);
+        await h.shot("conflicto");
+        await h.axe("#upload-conflict-modal");
+      }
+    },
+  },
+  {
+    name: "transferencias-dos-a-la-vez",
+    title: "Actividad: dos fotos subiendo a la vez, con la velocidad y el tiempo de las dos juntas",
+    how:
+      "Cola de fotos de 9 MB: doce segundos de subidas de dos en dos (cada una, un segundo enviando y otro esperando a que O2 " +
+      "conteste), y botón de Actividad.",
+    caveat:
+      "Los doce segundos pasan de golpe, con `performance.now()` en cada paso. Falla si, pasados los primeros momentos, la " +
+      "velocidad de la cabecera se pierde o salta de una foto a otra, o si el lector de pantalla oye más de un aviso.",
+    parts: { videos: "dos vídeos largos a la vez: la velocidad es la suma, y el pie de la barra lateral dice lo que falta para los dos" },
+    dark: true,
+    config: { queue: photoPairs(0) },
+    async run(h) {
+      await h.ready();
+      await closeToasts(h);
+      const spoken = h.page.locator("#activity-announcer");
+      const said = await h.page.evaluate(
+        async ({ queues, bytes }) => {
+          const said = [];
+          const announcer = document.querySelector("#activity-announcer");
+          new MutationObserver(() => announcer.textContent && said.push(announcer.textContent)).observe(announcer, { childList: true });
+          const { emit, setQueue } = window.__harness;
+          const row = (id, name, phase, sent) =>
+            emit("transfer-progress", {
+              id,
+              kind: "upload",
+              name,
+              phase,
+              current: 0,
+              total: 1,
+              bytes_done: Math.round(sent * bytes),
+              bytes_total: bytes,
+              message: phase === "done" ? "Subido" : `Subiendo ${name}`,
+            });
+          const TICKS = 125;
+          const start = performance.now() - TICKS * 100;
+          const speeds = [];
+          for (let tick = 0; tick <= TICKS; tick++) {
+            window.__harnessClock.at(start + tick * 100, () => {
+              // La foto `n` empieza un segundo después que la anterior.
+              for (let n = 0; n * 10 <= tick; n++) {
+                const { id, name } = queues[0].jobs[n];
+                const step = tick - n * 10;
+                if (step === 20) {
+                  row(id, name, "done", 1);
+                  setQueue(queues[n + 1]);
+                } else if (step < 20) row(id, name, "upload", Math.min(step / 10, 1));
+              }
+            });
+            speeds.push(document.querySelector("#activity-totals").textContent);
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 700));
+          return { said, speeds };
+        },
+        { queues: Array.from({ length: PHOTO_PAIRS }, (_, done) => photoPairs(done)), bytes: 9 * MB },
+      );
+      const speeds = said.speeds.slice(30).map((text) => Number(/([\d,]+) MB\/s/.exec(text)?.[1].replace(",", ".") ?? 0));
+      if (Math.min(...speeds) < 7 || Math.max(...speeds) > 11) throw new Error(`La velocidad salta: ${speeds.join(" ")}`);
+      if (said.said.length !== 1) throw new Error(`Un solo aviso al lector de pantalla: ${JSON.stringify(said.said)}`);
+      if (!/^\d+ transferencias terminadas\.$/.test(await spoken.textContent())) throw new Error(`Aviso: ${await spoken.textContent()}`);
+      await openActivity(h);
+      await h.shot();
+      await h.axe("#activity");
+      const videos = [4201, 4202].map((n) =>
+        upload(`job-video-${n}`, `/Users/usuario/Movies/IMG_${n}.MOV`, ROOT, "running", { size: Math.round(1.6 * GB) }),
+      );
+      await h.page.evaluate(
+        ({ queue, rows }) => {
+          // Una pausa entre medias: lo que iban las fotos ya no cuenta.
+          window.__harness.setQueue({ paused: "user", jobs: [] });
+          window.__harness.setQueue(queue);
+          return Promise.all(
+            rows.map((row) => window.__harness.progress(row, { to: row.bytes_done + 9 * 1024 ** 2, steps: 6, every: 300 })),
+          );
+        },
+        {
+          queue: { paused: null, jobs: videos },
+          rows: videos.map((job, n) => ({
+            ...UP_PROGRESS,
+            id: job.id,
+            name: job.name,
+            current: 0,
+            total: 1,
+            bytes_done: Math.round((0.3 + 0.5 * n) * GB),
+            bytes_total: job.size,
+            message: `Subiendo ${job.name}`,
+          })),
+        },
+      );
+      await h.shot("videos");
     },
   },
 ];

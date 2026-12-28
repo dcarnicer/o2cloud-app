@@ -233,7 +233,7 @@ git log --oneline v0.1.0..v0.2.0
 Smoke-test the installers when possible:
 
 - macOS: mount the `.dmg`, open the app, accept the Gatekeeper prompt, check
-  that Settings shows the bundled CLI 2.8.0.
+  that Settings shows the bundled CLI 2.9.1.
 - Windows: install the `.msi` or `-setup.exe`, accept the SmartScreen prompt,
   check the same.
 - Linux: run the `.AppImage` or install the `.deb`, check the same.
@@ -340,7 +340,7 @@ release. Bump the version.
 
 ## Changing the bundled CLI
 
-The workflow pins `o2cloud` 2.8.0 (JSON schema 2) in three places, all
+The workflow pins `o2cloud` 2.9.1 (JSON schema 2) in three places, all
 official release assets checked by SHA-256:
 
 - macOS: the Apple Silicon and Intel archives, combined with `lipo` into one
@@ -349,7 +349,7 @@ official release assets checked by SHA-256:
 - Linux: the `x86_64-linux-desktop` archive (`x86_64-unknown-linux-gnu` before
   2.8.0). The step fails if its firm
   glibc needs (not counting weak references) go past Ubuntu 22.04's
-  GLIBC_2.35; 2.8.0 needs GLIBC_2.34. Never the `-headless` builds: they have no
+  GLIBC_2.35; 2.9.1 needs GLIBC_2.34. Never the `-headless` builds: they have no
   keychain and no login window.
 
 The repo also tracks the universal macOS CLI at `src-tauri/bin/macos/o2cloud`

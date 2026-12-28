@@ -840,10 +840,9 @@ mod tests {
     }
 
     fn queue(jobs: Vec<Job>) -> QueueView {
-        QueueView {
-            jobs,
-            ..QueueView::default()
-        }
+        let mut view = QueueView::default();
+        view.jobs = jobs;
+        view
     }
 
     fn scratch() -> PathBuf {

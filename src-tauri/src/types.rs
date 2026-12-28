@@ -582,6 +582,13 @@ pub struct UploadConflict {
     /// that went as a .zip.
     #[serde(default)]
     pub local: String,
+    /// The folder it was going to, for a file inside an uploaded folder:
+    /// not the job's, which is where the folder went. Both absent for a
+    /// file uploaded on its own (and in a queue saved by 1.7.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_path: Option<String>,
     /// A folder sent as a .zip: uploading it again zips it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub zip: bool,

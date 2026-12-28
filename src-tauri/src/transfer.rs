@@ -25,7 +25,7 @@ pub(crate) const CLI_PART_SIZE: u64 = 4000 * 1024 * 1024;
 /// The largest file the CLI sends whole: O2's own limit, 4 GiB to the byte
 /// (its `MAX_WHOLE_SIZE`, since 2.7.1). Up to 2.7.0 it split them from
 /// `CLI_PART_SIZE` on (see `goes_in_parts`).
-const CLI_MAX_WHOLE_SIZE: u64 = 4096 * 1024 * 1024;
+pub(crate) const CLI_MAX_WHOLE_SIZE: u64 = 4096 * 1024 * 1024;
 
 /// How much smaller than `CLI_PART_SIZE` the CLI's full parts may be: it
 /// takes some bytes off when the file is an exact multiple of it (its
@@ -131,6 +131,49 @@ pub(crate) const RETRY_DELAYS: [Duration; 6] = [
     Duration::from_secs(15 * 60),
     Duration::from_secs(15 * 60),
 ];
+
+/// How long uploads still go one at a time after trying again one that
+/// failed because O2 couldn't keep up (`Calm`).
+const CALM_AFTER: Duration = Duration::from_secs(5 * 60);
+
+/// Until when O2 asks for calm: an upload failed for a reason that may pass
+/// (408, 429, 5xx, a connection that died). No other starts beside one that
+/// waits to try again, nor for a while after it does (`asks_for_calm`).
+#[derive(Default)]
+struct Calm {
+    until: Option<Instant>,
+}
+
+impl Calm {
+    /// An upload failed at `now`, and goes again in `delay`.
+    fn ask(&mut self, now: Instant, delay: Duration) {
+        self.until = self.until.max(Some(now + delay + CALM_AFTER));
+    }
+
+    fn asked(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+}
+
+static CALM: std::sync::Mutex<Calm> = std::sync::Mutex::new(Calm { until: None });
+
+/// Whether uploads should go one at a time for now (see `Calm`).
+pub(crate) fn asks_for_calm() -> bool {
+    CALM.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .asked(Instant::now())
+}
+
+/// Note that an upload failed and goes again in `delay` (see `Calm`).
+fn ask_for_calm(delay: Duration) {
+    CALM.lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .ask(Instant::now(), delay);
+}
+
+/// Held by each new attempt at a file of the queue: two that failed
+/// together don't go again together.
+static RETRY_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// How the error of a transfer stopped by its `Watchdog` starts.
 const STALLED: &str = "La transferencia se ha atascado";
@@ -269,7 +312,7 @@ async fn cli_upload(
     folder_id: Option<u64>,
     sent: impl FnMut(u64, Option<&str>),
 ) -> Result<u64, String> {
-    cli_upload_full(app, cli_path, path, folder_id, OnConflict::Ask, sent)
+    cli_upload_full(app, cli_path, path, folder_id, OnConflict::Ask, &[], false, sent)
         .await?
         .single_id()
 }
@@ -288,16 +331,26 @@ pub enum OnConflict {
     /// Leave the cloud's copy: used to resume a split upload, whose parts
     /// already in the folder are skipped.
     Skip,
+    /// Keep both: O2 names the new one `name (1)` and the one there stays
+    /// (`--on-conflict duplicate`). Only for a file sent whole
+    /// (`upload_copy`): the parts of two versions would get mixed up.
+    Duplicate,
 }
 
 /// `cli_upload` with the conflict policy, returning what the CLI said:
 /// the ID(s), and the SHA-256 it computed while sending the file.
+/// `before` (with `Duplicate`): the files of its name and of its copies'
+/// names the folder had before the first try (`named_like`). `in_turn`:
+/// each new attempt waits for that of another file to end (`RETRY_TURN`).
+#[allow(clippy::too_many_arguments)]
 async fn cli_upload_full(
     app: &AppHandle,
     cli_path: &Path,
     path: &Path,
     folder_id: Option<u64>,
     on_conflict: OnConflict,
+    before: &[u64],
+    in_turn: bool,
     mut sent: impl FnMut(u64, Option<&str>),
 ) -> Result<UploadOutput, String> {
     let name = path
@@ -305,16 +358,30 @@ async fn cli_upload_full(
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    let size = std::fs::metadata(path)
-        .map_err(|e| format!("No se puede leer {}: {e}", path.display()))?
-        .len();
+    let meta = std::fs::metadata(path)
+        .map_err(|e| format!("No se puede leer {}: {e}", path.display()))?;
+    let size = meta.len();
     let mut retries = 0;
     loop {
         let result: Result<UploadOutput, Failed> = async {
+            let _turn = if in_turn && retries > 0 {
+                Some(RETRY_TURN.lock().await)
+            } else {
+                None
+            };
             // An upload can fail after O2 got all of it; sending it again
             // would make a duplicate.
+            // A copy kept next to another version isn't listed under this
+            // name, but as `name (1)`.
             if retries > 0
-                && let Some(id) = find_uploaded(app, cli_path, folder_id, &name, size).await?
+                && let Some(id) = match on_conflict {
+                    OnConflict::Duplicate => {
+                        let files = folder_files(app, cli_path, folder_id).await?;
+                        own_copy(&files, &name, size, modified_secs(&meta), before)
+                            .map(|file| file.id)
+                    }
+                    _ => find_uploaded(app, cli_path, folder_id, &name, size).await?,
+                }
             {
                 return Ok(UploadOutput {
                     id: Some(id),
@@ -331,6 +398,7 @@ async fn cli_upload_full(
         let Some(delay) = retry_delay(&failed, retries) else {
             return Err(gave_up(failed.message, retries));
         };
+        ask_for_calm(delay);
         retries += 1;
         sent(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
@@ -371,6 +439,7 @@ async fn cli_upload_split(
         let Some(delay) = retry_delay(&failed, retries) else {
             return Err(gave_up(failed.message, retries));
         };
+        ask_for_calm(delay);
         retries += 1;
         sent(0, Some(&retry_notice(&failed.message, delay, retries)));
         tokio::time::sleep(delay).await;
@@ -392,6 +461,121 @@ async fn find_uploaded(
         .find(|file| file.name == name && file.size == Some(size))
         .map(|file| file.id))
 }
+
+fn modified_secs(meta: &std::fs::Metadata) -> Option<i64> {
+    let since = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH);
+    Some(since.ok()?.as_secs() as i64)
+}
+
+/// Whether `candidate` is what O2 names a second upload of `name`:
+/// `a (2).txt` for `a.txt` (the CLI's `is_numbered_copy`).
+fn is_numbered_copy(candidate: &str, name: &str) -> bool {
+    let (candidate, name) = (name_key(candidate), name_key(name));
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, Some(ext)),
+        _ => (name.as_str(), None),
+    };
+    let rest = match ext {
+        Some(ext) => candidate
+            .strip_suffix(ext)
+            .and_then(|rest| rest.strip_suffix('.')),
+        None => Some(candidate.as_str()),
+    };
+    rest.and_then(|rest| rest.strip_prefix(stem))
+        .and_then(|rest| rest.strip_prefix(" ("))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The files with `name` or a copy's name: none of them is what a
+/// `Duplicate` upload of `name` starting now will send.
+fn named_like(files: &[RemoteFile], name: &str) -> Vec<u64> {
+    files
+        .iter()
+        .filter(|file| {
+            name_key(&file.name) == name_key(name) || is_numbered_copy(&file.name, name)
+        })
+        .map(|file| file.id)
+        .collect()
+}
+
+/// A photo or a video: O2 may give it the date it reads inside the file,
+/// not the one it was sent with.
+fn has_own_date(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase());
+    matches!(
+        ext.as_deref(),
+        Some(
+            "jpg" | "jpeg" | "png" | "gif" | "webp" | "heic" | "heif" | "tif" | "tiff" | "dng"
+                | "cr2" | "cr3" | "nef" | "arw" | "mp4" | "mov" | "m4v" | "avi" | "mkv" | "3gp"
+                | "mts" | "m2ts" | "webm"
+        )
+    )
+}
+
+/// The copy a `Duplicate` upload of `name` already left in the folder: not
+/// there `before` it started, of its size, named as it or as a copy of it,
+/// and (a photo or video apart) of the date it was sent with, so another
+/// file that came meanwhile under one of those names isn't taken for it.
+fn own_copy<'a>(
+    files: &'a [RemoteFile],
+    name: &str,
+    size: u64,
+    modified: Option<i64>,
+    before: &[u64],
+) -> Option<&'a RemoteFile> {
+    let same_date = |file: &RemoteFile| {
+        let listed = file.date.as_deref().and_then(crate::camera::parse_epoch);
+        match (listed, modified) {
+            (Some(listed), Some(modified)) => listed.abs_diff(modified) <= 2,
+            _ => true,
+        }
+    };
+    let ids = named_like(files, name);
+    files
+        .iter()
+        .filter(|file| ids.contains(&file.id) && !before.contains(&file.id))
+        .filter(|file| file.size == Some(size))
+        .filter(|file| has_own_date(name) || same_date(file))
+        .min_by_key(|file| file.id)
+}
+
+/// The name O2 gives the copy when its listing doesn't show it yet: the
+/// first `name (n)` not taken.
+fn free_copy_name(files: &[RemoteFile], name: &str) -> String {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    let taken = |candidate: &str| {
+        files
+            .iter()
+            .any(|file| name_key(&file.name) == name_key(candidate))
+    };
+    (1..)
+        .map(|n| format!("{stem} ({n}){ext}"))
+        .find(|candidate| !taken(candidate))
+        .unwrap_or_else(|| name.to_string())
+}
+
+/// Whether `name` (`size` bytes) is, or would be, in parts in this folder:
+/// its own size or what is there of that name.
+fn in_parts(existing: &ExistingFiles, name: &str, size: u64) -> bool {
+    size > CLI_MAX_WHOLE_SIZE
+        || goes_in_parts(existing, name, size)
+        || [".o2split.json", ".o2manifest.json", ".o2part.001"]
+            .iter()
+            .any(|end| has_name(existing, &format!("{name}{end}")))
+        || existing
+            .get(&name_key(&format!("{name}.001")))
+            .is_some_and(|sizes| sizes.iter().any(|size| is_cli_part_size(*size)))
+}
+
+/// Why both versions of a file in parts, or of a `.zip` of a folder, aren't
+/// kept.
+pub(crate) const NO_COPY: &str =
+    "No se pueden conservar las dos versiones de un .zip de carpeta ni de un archivo en partes; \
+     no se ha subido nada.";
 
 /// What `upload_attempt` keeps between its looks at a run (every
 /// `cli::WATCH_INTERVAL`), to tell a transfer that moves, or waits for O2,
@@ -576,7 +760,8 @@ async fn upload_attempt(
 /// CLI's zip, and the session had ended when its upload began).
 pub(crate) const SESSION_KEEPALIVE: Duration = Duration::from_secs(5 * 60);
 
-/// The name of the `.zip` made of `dir`: the folder's name.
+/// The name of the `.zip` made of `dir`: the folder's name (of each, when it
+/// goes in several: `zipper::volumes`).
 pub fn zip_name(dir: &Path) -> String {
     let name = dir
         .file_name()
@@ -595,6 +780,7 @@ fn upload_args(path: &Path, folder_id: Option<u64>, on_conflict: OnConflict) -> 
         OnConflict::Ask => "fail",
         OnConflict::Overwrite => "overwrite",
         OnConflict::Skip => "skip",
+        OnConflict::Duplicate => "duplicate",
     };
     let mut args = vec![
         "upload".to_string(),
@@ -694,6 +880,8 @@ pub(crate) fn read_upload(
         (Some(Action::Conflict), _) if upload.existing.is_some() => {
             let conflict = UploadConflict {
                 local: upload.item.local.clone().unwrap_or_default(),
+                folder_id: None,
+                folder_path: None,
                 zip: false,
                 name,
                 size: upload.item.size.unwrap_or_default(),
@@ -1510,6 +1698,12 @@ fn is_cli_part_size(size: u64) -> bool {
     (CLI_PART_SIZE - CLI_PART_SHRINK_MAX..=CLI_PART_SIZE).contains(&size)
 }
 
+/// Whether a file of `size` bytes always goes up whole, whatever its folder
+/// has (see `goes_in_parts`).
+pub(crate) fn goes_whole(size: u64) -> bool {
+    size <= CLI_PART_SIZE.min(APP_CHUNK_SIZE)
+}
+
 /// Whether the CLI will send the file `name` in parts to a folder that has
 /// `existing` (its `file_pieces`): one over O2's limit; or one between
 /// `CLI_PART_SIZE` and that limit whose parts are there from a CLI up to
@@ -1698,6 +1892,11 @@ async fn upload_file(
     known_sha256: Option<&str>,
     on_conflict: OnConflict,
 ) -> Result<UploadReceipt, String> {
+    // Keeping both goes by `upload_copy`: from here, the CLI would upload
+    // everything again, next to what is there.
+    if on_conflict == OnConflict::Duplicate {
+        return Err(NO_COPY.to_string());
+    }
     let meta = tokio::fs::metadata(path)
         .await
         .map_err(|e| format!("No se puede leer {}: {e}", path.display()))?;
@@ -1787,6 +1986,8 @@ async fn upload_file(
         path,
         folder_id,
         on_conflict,
+        &[],
+        true,
         |sent, notice| {
             emit(
                 app,
@@ -1826,11 +2027,23 @@ async fn upload_file(
         )
         .await;
     }
-    finish_whole(app, path, name, size, transfer_id, known_sha256, uploaded).await
+    finish_whole(
+        app,
+        path,
+        name,
+        size,
+        transfer_id,
+        known_sha256,
+        uploaded,
+        None,
+    )
+    .await
 }
 
 /// The end of the upload of a file the CLI sent whole (`uploaded`): its
-/// SHA-256 and its receipt.
+/// SHA-256 and its receipt. `kept_as`: the name O2 gave it, next to the
+/// version already there (`upload_copy`).
+#[allow(clippy::too_many_arguments)]
 async fn finish_whole(
     app: &AppHandle,
     path: &Path,
@@ -1839,6 +2052,7 @@ async fn finish_whole(
     transfer_id: &str,
     known_sha256: Option<&str>,
     uploaded: UploadOutput,
+    kept_as: Option<String>,
 ) -> Result<UploadReceipt, String> {
     let id = uploaded.single_id()?;
     // O2 had it, with that size (the CLI looked; the app's listing was
@@ -1897,7 +2111,9 @@ async fn finish_whole(
             total: 1,
             bytes_done: size,
             bytes_total: size,
-            message: if already_there {
+            message: if let Some(kept) = &kept_as {
+                format!("Subido como «{kept}»")
+            } else if already_there {
                 format!("Ya estaba en O2 (id {id})")
             } else {
                 format!("Subido (id {id})")
@@ -1908,9 +2124,146 @@ async fn finish_whole(
         outcome: UploadOutcome::Uploaded,
         sha256,
         remote_id: Some(id),
-        remote_name: name,
+        remote_name: kept_as.unwrap_or(name),
         size,
     })
+}
+
+/// «Conservar las dos»: upload `path` next to the version O2 has under its
+/// name, which stays as it is. `noted`: what of its name the folder had
+/// before this job first sent it (`named_like`), if it did: a copy that got
+/// there since is the job's own, and isn't sent again. `note` saves that
+/// before anything is sent, so a retry or a restart knows it.
+#[allow(clippy::too_many_arguments)]
+pub async fn upload_copy(
+    app: &AppHandle,
+    cli_path: &Path,
+    path: &Path,
+    folder_id: Option<u64>,
+    transfer_id: &str,
+    known_sha256: Option<&str>,
+    noted: Option<Vec<u64>>,
+    note: impl FnOnce(&[u64]),
+) -> Result<UploadReceipt, String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("Nombre de archivo inválido")?
+        .to_string();
+    let result = async {
+        let meta = tokio::fs::metadata(path)
+            .await
+            .map_err(|e| format!("No se puede leer {}: {e}", path.display()))?;
+        if !meta.is_file() {
+            return Err(format!("{} no es un archivo", path.display()));
+        }
+        let size = meta.len();
+        // Asked to O2 now: the version chosen to keep may have come, or the
+        // copy gone up, since any listing the app has.
+        let files = current_folder_files(app, cli_path, folder_id).await?;
+        let existing = existing_files(&files);
+        if in_parts(&existing, &name, size) {
+            return Err(NO_COPY.to_string());
+        }
+        let ours = noted.as_deref().and_then(|before| {
+            own_copy(&files, &name, size, modified_secs(&meta), before).cloned()
+        });
+        if let Some(file) = ours {
+            let uploaded = UploadOutput {
+                id: Some(file.id),
+                ..Default::default()
+            };
+            return finish_whole(
+                app,
+                path,
+                name.clone(),
+                size,
+                transfer_id,
+                known_sha256,
+                uploaded,
+                Some(file.name),
+            )
+            .await;
+        }
+        let progress = |phase: &str, bytes_done: u64, message: String| {
+            emit(
+                app,
+                TransferProgress {
+                    id: transfer_id.into(),
+                    kind: "upload".into(),
+                    name: name.clone(),
+                    phase: phase.into(),
+                    current: u64::from(phase == "done"),
+                    total: 1,
+                    bytes_done,
+                    bytes_total: size,
+                    message,
+                },
+            );
+        };
+        // This very version got there meanwhile: nothing to keep twice.
+        if already_uploaded(&existing, &name, size) {
+            progress("done", size, "Ya estaba en O2; no se vuelve a subir".into());
+            return Ok(UploadReceipt {
+                outcome: UploadOutcome::Skipped,
+                sha256: None,
+                remote_id: None,
+                remote_name: name.clone(),
+                size,
+            });
+        }
+        let before = match noted {
+            Some(before) => before,
+            None => {
+                let before = named_like(&files, &name);
+                note(&before);
+                before
+            }
+        };
+        progress("upload", 0, format!("Subiendo {name}"));
+        let uploaded = cli_upload_full(
+            app,
+            cli_path,
+            path,
+            folder_id,
+            OnConflict::Duplicate,
+            &before,
+            true,
+            |sent, notice| {
+                let message = match notice {
+                    Some(notice) => notice.to_string(),
+                    None if sent >= size => "Enviado; O2 lo está procesando…".into(),
+                    None => format!("Subiendo {name}"),
+                };
+                progress("upload", sent.min(size), message);
+            },
+        )
+        .await?;
+        // The CLI says the name it sent; the one O2 gave it is in the folder.
+        let id = uploaded.single_id()?;
+        let kept = current_folder_files(app, cli_path, folder_id)
+            .await
+            .ok()
+            .and_then(|now| now.into_iter().find(|file| file.id == id))
+            .map(|file| file.name)
+            .unwrap_or_else(|| free_copy_name(&files, &name));
+        finish_whole(
+            app,
+            path,
+            name.clone(),
+            size,
+            transfer_id,
+            known_sha256,
+            uploaded,
+            Some(kept),
+        )
+        .await
+    }
+    .await;
+    if let Err(err) = &result {
+        emit_failed(app, transfer_id, "upload", &name, err);
+    }
+    result
 }
 
 /// The SHA-256 the library records for a file the CLI uploaded whole: the
@@ -2029,7 +2382,17 @@ async fn upload_cli_split(
     // there, since the app listed it (see `goes_in_parts`).
     if output.id.is_some() && size <= CLI_MAX_WHOLE_SIZE {
         let name = name.to_string();
-        return finish_whole(app, path, name, size, transfer_id, known_sha256, output).await;
+        return finish_whole(
+            app,
+            path,
+            name,
+            size,
+            transfer_id,
+            known_sha256,
+            output,
+            None,
+        )
+        .await;
     }
     finish_cli_split(
         app,
@@ -3254,6 +3617,30 @@ pub fn app_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn uploads_go_one_at_a_time_while_o2_cant_keep_up() {
+        let start = Instant::now();
+        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let mut calm = Calm::default();
+        assert!(!calm.asked(at(0)));
+        // While the one that failed waits to go again, and a while after.
+        calm.ask(at(0), Duration::from_secs(60));
+        assert!(calm.asked(at(0)) && calm.asked(at(5)));
+        assert!(!calm.asked(at(6)));
+        // One that waits longer isn't cut short by another's failure.
+        calm.ask(at(10), Duration::from_secs(15 * 60));
+        calm.ask(at(11), Duration::from_secs(60));
+        assert!(calm.asked(at(29)));
+        assert!(!calm.asked(at(30)));
+    }
+
+    #[test]
+    fn a_file_that_may_go_in_parts_doesnt_go_whole_for_sure() {
+        assert!(goes_whole(0) && goes_whole(APP_CHUNK_SIZE));
+        assert!(!goes_whole(APP_CHUNK_SIZE + 1));
+        assert!(!goes_whole(CLI_MAX_WHOLE_SIZE));
+    }
+
     fn fixture(name: &str) -> String {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/cli2/transfers")
@@ -3284,6 +3671,104 @@ mod tests {
 
     fn first_line(message: &str) -> &str {
         message.lines().next().unwrap_or_default()
+    }
+
+    fn listed(id: u64, name: &str, size: u64, date: &str) -> RemoteFile {
+        RemoteFile {
+            id,
+            name: name.into(),
+            size: Some(size),
+            date: Some(date.into()),
+            added: None,
+            path: None,
+        }
+    }
+
+    const SENT: &str = "2024-05-01T10:00:00Z";
+    const OTHER: &str = "2024-04-01T10:00:00Z";
+
+    fn sent_secs() -> Option<i64> {
+        crate::camera::parse_epoch(SENT)
+    }
+
+    #[test]
+    fn a_retry_knows_the_copy_it_already_sent_as_name_1() {
+        let before = [listed(1, "a.txt", 3, OTHER)];
+        let noted = named_like(&before, "a.txt");
+        assert_eq!(noted, [1]);
+        let now = [before[0].clone(), listed(2, "a (1).txt", 5, SENT)];
+        let ours = own_copy(&now, "a.txt", 5, sent_secs(), &noted).unwrap();
+        assert_eq!((ours.id, ours.name.as_str()), (2, "a (1).txt"));
+        // The version there was trashed meanwhile: it took the name itself.
+        let alone = [listed(2, "a.txt", 5, SENT)];
+        assert_eq!(own_copy(&alone, "a.txt", 5, sent_secs(), &noted).unwrap().id, 2);
+    }
+
+    #[test]
+    fn a_retry_does_not_take_a_copy_that_was_there_before_for_its_own() {
+        let before = [
+            listed(1, "a.txt", 3, OTHER),
+            listed(2, "a (1).txt", 5, SENT),
+        ];
+        let noted = named_like(&before, "a.txt");
+        assert_eq!(noted, [1, 2]);
+        assert!(own_copy(&before, "a.txt", 5, sent_secs(), &noted).is_none());
+        // Its own is the next one.
+        let mut now = before.to_vec();
+        now.push(listed(3, "a (2).txt", 5, SENT));
+        assert_eq!(own_copy(&now, "a.txt", 5, sent_secs(), &noted).unwrap().id, 3);
+    }
+
+    #[test]
+    fn another_file_that_came_meanwhile_is_not_taken_for_the_copy() {
+        for other in [
+            // Another size, another name, or another date.
+            listed(2, "a (1).txt", 4, SENT),
+            listed(2, "a (b).txt", 5, SENT),
+            listed(2, "b (1).txt", 5, SENT),
+            listed(2, "a (1).txt", 5, OTHER),
+        ] {
+            assert!(
+                own_copy(std::slice::from_ref(&other), "a.txt", 5, sent_secs(), &[1]).is_none(),
+                "{other:?}"
+            );
+        }
+        // A photo is listed with the date O2 reads inside it.
+        let photo = [listed(2, "a (1).JPG", 5, OTHER)];
+        assert!(own_copy(&photo, "a.JPG", 5, sent_secs(), &[1]).is_some());
+    }
+
+    #[test]
+    fn the_copy_of_a_file_o2_does_not_list_yet_gets_the_first_free_number() {
+        let files = [listed(1, "a.txt", 3, OTHER), listed(2, "a (1).txt", 4, OTHER)];
+        assert_eq!(free_copy_name(&files, "a.txt"), "a (2).txt");
+        assert_eq!(free_copy_name(&files, "README"), "README (1)");
+        assert_eq!(free_copy_name(&files, ".bashrc"), ".bashrc (1)");
+        assert!(is_numbered_copy("README (1)", "README"));
+    }
+
+    #[test]
+    fn a_file_in_parts_cannot_be_kept_twice() {
+        let folder = |names: &[(&str, u64)]| {
+            let files: Vec<RemoteFile> = names
+                .iter()
+                .map(|(name, size)| listed(1, name, *size, OTHER))
+                .collect();
+            existing_files(&files)
+        };
+        let whole = folder(&[("a.bin", 3)]);
+        assert!(!in_parts(&whole, "a.bin", 5));
+        assert!(in_parts(&whole, "a.bin", CLI_MAX_WHOLE_SIZE + 1));
+        for parts in [
+            folder(&[("a.bin.001", CLI_PART_SIZE)]),
+            folder(&[("a.bin.o2split.json", 100)]),
+            folder(&[("a.bin.o2manifest.json", 100)]),
+            folder(&[("a.bin.o2part.001", 100)]),
+        ] {
+            assert!(in_parts(&parts, "a.bin", 5));
+        }
+        // Someone's own volumes aren't the CLI's parts.
+        assert!(!in_parts(&folder(&[("a.bin.001", 100)]), "a.bin", 5));
     }
 
     #[test]
@@ -3418,6 +3903,8 @@ mod tests {
             conflict,
             UploadConflict {
                 local: "/fixture/local/a.txt".into(),
+                folder_id: None,
+                folder_path: None,
                 zip: false,
                 name: "a.txt".into(),
                 size: 5,
@@ -4015,6 +4502,9 @@ mod tests {
             ]
         );
         assert!(upload_args(p, None, OnConflict::Skip).contains(&"skip".to_string()));
+        let args = upload_args(p, Some(5), OnConflict::Duplicate);
+        let at = args.iter().position(|a| a == "--on-conflict").unwrap();
+        assert_eq!(args[at + 1], "duplicate");
     }
 
     /// A `--json-lines` fixture as `--json` writes the same run: one

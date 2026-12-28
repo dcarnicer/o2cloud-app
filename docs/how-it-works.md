@@ -17,6 +17,7 @@ in [features.md](features.md); building and testing it, in
 - [Cámara](#cámara)
 - [Subir desde Fotos and PhotoKit](#subir-desde-fotos-and-photokit)
 - [The folder limit](#the-folder-limit)
+- [Folders as .zip](#folders-as-zip)
 - [Known limitations](#known-limitations)
 
 ## A graphical layer over the CLI
@@ -267,8 +268,8 @@ failed item is named, and the notice says how many were moved.
 
 ### Version and output
 
-The app requires `o2cloud` **2.8.0 or newer within 2.x**; release builds bundle
-**2.8.0**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
+The app requires `o2cloud` **2.9.1 or newer within 2.x**; release builds bundle
+**2.9.1**. 1.x is no longer supported: 2.0 changed the JSON the app reads and
 moved the session's secrets to the system's keychain
 ([Session and keychain](#session-and-keychain)).
 
@@ -278,7 +279,7 @@ each item's `ids`; with `--json-lines` (`--format jsonl`), one event per line,
 the last always `end`. Errors are typed and carry O2's HTTP status and SAPI
 code, so the app tells retries and O2's refusals by those rather than by a
 message's text; cancelling ends with exit code 130. The app reads schema 2 only
-([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.8.0/docs/SCHEMA.md)).
+([the CLI's `docs/SCHEMA.md`](https://github.com/danielperez9430/o2cloud-cli/blob/v2.9.1/docs/SCHEMA.md)).
 
 Everything the app names by its ID goes with its kind (2.5.0's typed IDs,
 `src-tauri/src/target.rs`): `file:<id>`, `folder:<id>` (also as a path's
@@ -322,12 +323,12 @@ In this order:
 3. `o2cloud` in `PATH`.
 4. `~/.local/bin` and `~/.cargo/bin`.
 
-A 1.x CLI, or a 2.x older than 2.8.0, is detected but not used; an older CLI is
+A 1.x CLI, or a 2.x older than 2.9.1, is detected but not used; an older CLI is
 kept only as a last resort, so the app can show which version needs updating.
 
 ### The bundled CLI
 
-Release builds bundle `o2cloud` **2.8.0** on every platform, the official
+Release builds bundle `o2cloud` **2.9.1** on every platform, the official
 release binaries, each checked against the SHA-256 in the CLI release's
 `SHA256SUMS` (and its build attestation when pinned):
 
@@ -344,7 +345,7 @@ release binaries, each checked against the SHA-256 in the CLI release's
   or later, so it runs on Ubuntu 22.04 and later; it is built on Ubuntu 24.04,
   and its only GLIBC 2.39 references are weak ones that the loader skips when
   they're missing (earlier notes gave GLIBC 2.39 for 0.13 and later; on 1.9.1,
-  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0, 2.7.1 and 2.8.0 that
+  2.2.0, 2.2.1, 2.3.0, 2.5.0, 2.6.0, 2.7.0, 2.7.1, 2.8.0 and 2.9.1 that
   figure comes only from those weak references). The
   release workflow checks it before bundling it. Up to 0.5.x the app compiled
   the CLI from source for this; the published 0.9.0–0.12.0 binaries did need
@@ -461,6 +462,16 @@ first (`-y` without a terminal).
   Settings looks for this system's file by name (`cli::asset_name`), so Cúmulo
   up to 1.6.1 on Linux can't install it from there. If a newer CLI has no file
   under the name it knows, Settings now says so instead of «Estás al día».
+- **2.9.0**: `upload-zip` sends a folder whose zip could pass 4 GiB in several
+  zips, each made, uploaded and deleted before the next
+  ([o2cloud-cli#118](https://github.com/danielperez9430/o2cloud-cli/issues/118)).
+  The app makes its own zips ([why](#folders-as-zip)) and does the same, with the
+  same names. When an upload needs more folders than the account can have, the
+  CLI's message says the limit is on the whole account; so does the app's.
+- **2.9.1**: `zbus` 5.19.1, for RUSTSEC-2026-0724. On Linux, another program on
+  the same D-Bus could cut the CLI off from the keychain (the Secret Service).
+  The app had the same `zbus` on Linux, for keeping to one copy of itself, and
+  updates it too.
 
 Before 2.0, in the order the app came to rely on them:
 
@@ -521,11 +532,12 @@ Before 2.0, in the order the app came to rely on them:
   refuses an upload that needs more folders than the account has room for, and
   the app's folder upload does the same check.
 - **1.8.0** keeps `upload-zip`'s zip until it's uploaded (the app makes its
-  own). **1.8.1** waits, after a `502`/`504` or a dead connection once a whole
-  file or part was sent, for it to show up in its folder (2 min plus 4 per GB, up
-  to 20), with a `waiting` event (`reason: "unanswered"`): the app shows it on
-  the row and doesn't take the wait for a stall, and if it didn't show up waits
-  at least 10 minutes before trying again. **1.8.2** matches local names with
+  own, [why](#folders-as-zip)). **1.8.1** waits, after a `502`/`504` or a dead
+  connection once a whole file or part was sent, for it to show up in its folder
+  (2 min plus 4 per GB, up to 20), with a `waiting` event
+  (`reason: "unanswered"`): the app shows it on the row and doesn't take the wait
+  for a stall, and if it didn't show up waits at least 10 minutes before trying
+  again. **1.8.2** matches local names with
   O2's however their accents are encoded
   ([o2cloud-cli#84](https://github.com/danielperez9430/o2cloud-cli/issues/84)) in
   `upload`, `upload-dir` and its `--delete`, and cloud paths too, and no longer
@@ -767,10 +779,51 @@ Spanish. Folders in the trash still count until the trash is emptied: on
 to the trash freed none. O2 deletes what is in the trash for good after 60 days
 on this account (`quota --json` gives it).
 
-Deep trees (backups, app data, photo catalogue previews) use up the limit fast:
+The limit is on all the account has: uploading fewer folders at a time doesn't
+help. Deep trees (backups, app data, photo catalogue previews) use it up fast:
 zip them before uploading («Carpeta como .zip…»). The app checks a folder upload
 against the limit before it starts, and doesn't create empty subfolders by
 default ([features](features.md#uploading)).
+
+## Folders as .zip
+
+«Carpeta como .zip…» makes the zip in the app (`src-tauri/src/zipper.rs`) and
+uploads it with the CLI's `upload`, instead of running its `upload-zip`, because
+that command:
+
+- leaves empty folders out;
+- says nothing in JSON while it zips but one event before and one after, so a
+  long zip would have no progress (77 GB took it 1 h 40 min);
+- compresses at a slower level, and gives a zip made again another date, where
+  the app's comes out byte for byte the same and an upload cut halfway carries on
+  even if the zip is gone.
+
+**A large folder goes in several zips.** One zip of up to 4 GiB is `Fotos.zip`.
+If it could take more, the folder goes as `Fotos.001.zip`, `Fotos.002.zip`… of
+under 4 GiB, in the folder's order, as the CLI's `upload-zip` does since 2.9.0:
+
+- Each is made, uploaded and deleted before the next, so the disk needs room for
+  one, not for the whole folder. A file over 4 GiB has a zip of its own, as large
+  as the file, which goes up in parts.
+- Each opens by itself with the files it has. To restore the folder, unzip them
+  all into the same place.
+- What a zip will take isn't known before making it, so its files count
+  uncompressed, plus an eighth for those deflate could make larger. A folder of
+  text that would have fitted in one zip can go in two.
+- If one fails, the job stops there and its zip is kept; «Reintentar» (or the
+  queue, after a login or a restart) goes on from it. Those already up are
+  written down in `volumes.json`, next to the zip, by name, target folder, size
+  and what they were made of, and aren't made again unless their files changed
+  or the folder in O2 no longer has them.
+- One that O2 has in another version doesn't stop the rest: it is asked about at
+  the end, once for all the folder's zips.
+- If the folder changes after an upload that ended, uploading it again can give
+  another number of zips: the ones left over from before stay in O2, to be
+  deleted by hand.
+- An upload begun as a single zip over 4 GiB (Cúmulo up to 1.6) carries on as it
+  was: its parts are in O2.
+- A folder Cúmulo up to 1.6 sent whole as a single zip over 4 GiB goes up again,
+  in several, if it is sent again: the old zip stays in O2.
 
 ## Known limitations
 

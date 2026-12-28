@@ -2258,14 +2258,29 @@ Comprobado en el worktree, sin cuenta real de O2 (arnés con IPC simulado y test
       probó a 1280, 900 y 550 px y en claro/oscuro.
 - [x] `a11y.mjs --no-build --out ... --baseline design/diagnostico/a11y.json`: 0 fallos,
       0 empeoran, 0 mejoran.
-- [ ] En la app real: escuchar canciones MP3, FLAC, M4A, Ogg/Opus y WAV reales de O2 y
-      comprobar la calidad que muestran (y que un enlace caducado o un formato no
-      soportado dice «Calidad no disponible»).
-- [ ] VoiceOver con la vista retro, el diálogo de listas y el selector de lista; y las
-      mismas comprobaciones en Windows y Linux.
-- [ ] Probar «Importar M3U…» y «Exportar M3U…» con un archivo elegido en los
-      selectores nativos reales de los tres sistemas, y el cierre de sesión con listas
-      guardadas.
+- [x] En la app real (macOS 1.6.2, cuenta real de O2, 25 dic 2026): calidad de MP3
+      (320 kbps, 48 kHz, MPEG-1 Layer III) y de M4A/ALAC (`Glamour Punks`, 44,1 kHz,
+      16 bits, 1165 kbps; `太陽を目指してる`, 706 kbps; `noise`, 722 kbps) leída de las
+      cabeceras. La carpeta «[CD FLAC]» tenía en realidad `.m4a` ALAC (comprobado con
+      `file` y `ffprobe` al descargar `noise.m4a`), así que sus pistas no eran FLAC. La
+      ventana de Winamp recorta a 3 cifras la tasa (1165 kbps); la línea del reproductor
+      normal la muestra entera.
+- [ ] FLAC, Ogg/Opus y WAV reales en reproducción: O2 no trata los `.flac` como música
+      (al pulsar uno en `/musica/Fennel - Mixed up ... [WEB FLAC]`, Cúmulo avisa «O2 no
+      trata estas canciones como música (por ejemplo .flac u .ogg)… Descárgalas para
+      oírlas»), así que no se pueden escuchar desde Música; los parsers están cubiertos
+      por tests. Tampoco se probó en vivo un enlace caducado (requiere esperar su
+      caducidad) ni un formato no soportado; los tests cubren el reintento.
+- [ ] VoiceOver con las listas y el selector de lista (y con Webamp, §45); y las mismas
+      comprobaciones en Windows y Linux.
+- [x] En la app real (macOS 1.6.2): «Exportar M3U…» con el selector nativo guarda un
+      `.m3u8` con `#EXTINF`, `#CUMULO-ID` y rutas; «Importar M3U…» con un archivo que
+      tenía una canción de la cuenta y una inexistente crea la lista con 1 canción y
+      avisa «1 entrada omitida». Crear, añadir canciones, renombrar, reordenar,
+      reproducir en el orden de la lista y borrar con confirmación, probados; las
+      listas y el orden sobreviven a cerrar y abrir la app. Queda probar en real el
+      borrado al cerrar sesión (habría que cerrar la sesión de O2; cubierto por tests)
+      y los selectores en Windows/Linux.
 
 ### 45. Vista Winamp (Webamp) y ListenBrainz en lugar de Last.fm — en `main` (18 dic 2026)
 
@@ -2286,13 +2301,21 @@ Comprobado sin la app real (tests, arnés con IPC simulado y una app de prueba a
       continuación» detrás de la canción, ecualizador guardado, expulsar abre las
       listas, cerrar vuelve al reproductor normal sin parar la música; axe sin
       violaciones en la tira.
-- [ ] En la app real con O2: abrir la vista Winamp con una canción sonando (debe
-      seguir desde donde iba), comprobar que suena, que el ecualizador y el balance se
-      oyen y que el espectro se mueve; saltar a mitad de una canción larga (FLAC
-      incluido), pasar de canción sola (precarga) y dejarla un buen rato (enlace
-      caducado: debe pedir enlaces nuevos y seguir).
-- [ ] Elegir una skin `.wsz` real (p. ej. del Winamp Skin Museum), cerrar y abrir la
-      app (debe seguir), y volver a la original.
+- [x] En la app real (macOS 1.6.2, cuenta real de O2, 25 dic 2026): abrir la vista
+      Winamp con una canción sonando (siguió desde donde iba, 3:34→3:38, y pasó sola a
+      la siguiente), tiempo, título, lista y tasa/frecuencia en sus ventanas, y el
+      espectro moviéndose entre capturas. Ecualizador (60 Hz a +12 dB) y balance (a la
+      izquierda) aplicados y guardados en `o2cloud.winamp` (no se comprobó de oído el
+      cambio de tono/balance; el espectro siguió moviéndose; luego se dejaron planos).
+      Saltar a mitad de una canción (MP3 de 4:55 a 2:16; ALAC de 3:29 a 1:37), pasar de
+      canción sola con precarga varias veces y una lista propia de 2 canciones
+      reproduciéndose en el orden de la lista (la lista de Webamp la refleja). Queda
+      sin probar en vivo el enlace caducado (haría falta esperar su caducidad).
+- [x] Skin real `.wsz` del Winamp Skin Museum (`Winamp5_Classified_v5.5.wsz`): elegida
+      con el selector nativo, aplicada, copiada a `…/es.dabi.o2cloud/winamp/skin.wsz`,
+      seguía tras cerrar y abrir la app, y «Skin original de Webamp» la quita y vuelve
+      la de Webamp. La vista Winamp, la canción restaurada en pausa y la lista propia
+      también siguieron tras reabrir.
 - [ ] Windows (WebView2, `http://cumulo-media.localhost`) y Linux (WebKitGTK): que
       suene y que el espectro se mueva en la vista Winamp.
 - [ ] ListenBrainz con una cuenta real: conectar con el token, «Escuchando ahora», una
@@ -2559,6 +2582,50 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
       algo de la sesión anterior.
 - [ ] Con una versión más nueva publicada: en el engranaje de Inicio sale un punto y
       Ajustes dice «Hay una versión nueva». Al tocarlo se abre su página en el navegador.
+
+### 50. CLI 2.9.1 y carpetas grandes en varios `.zip` — 1.7.0 (28 dic 2026)
+
+**CLI 2.9.1, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
+- [x] Los archivos de la release coinciden con el `SHA256SUMS` de la 2.9.1 y pasan
+      `gh attestation verify` para la etiqueta `v2.9.1`. El universal del repo, con las
+      dos arquitecturas idénticas a las oficiales; `--version` da 2.9.1. Linux: pide
+      GLIBC_2.34 (los símbolos de la 2.39 son opcionales).
+- [x] `capabilities --json` da los mismos comandos y funciones que la 2.8.0. El JSON de
+      `upload` no cambia; el mensaje del límite de carpetas de `upload-dir`, sí, y la app
+      lo reconoce (`explains_the_folder_limit_in_spanish`). Visto en el código del CLI: el
+      binario publicado no se puede dirigir a un servidor simulado.
+- [x] `zbus` 5.19.1 en el `Cargo.lock` de la app (RUSTSEC-2026-0724, solo Linux).
+
+**Carpetas grandes en varios `.zip`** (`zipper::volumes`, `commands::send_zips`)
+- [x] Con los tamaños de O2 (11,5 GiB, prueba `a_folder_over_4_gib_goes_up_in_zips_under_it`,
+      que se lanza aparte): cuatro `.zip`, tres por debajo de 4 GiB y el de un archivo de
+      5 GiB, que va en partes; solo uno en el disco cada vez.
+- [x] Si uno falla, «Reintentar» sigue por él sin rehacer los anteriores; también tras
+      quedarse sin sesión o sin sitio. Los que O2 tiene en otra versión no paran al resto y
+      se preguntan al final, con una sola casilla por carpeta.
+- [x] Un `.zip` nunca ocupa más de lo calculado (con datos que no se comprimen); un archivo
+      de más de 4 GiB sin ZIP64 da error, y con él no.
+- [x] Arnés `transferencias-zip`: «Comprimiendo · x de y» en un `.zip` solo y en el segundo
+      de varios, el fallo a medias y la pregunta de conflictos.
+
+Pendiente con una cuenta real (sube más de 4 GB; ojo con los límites de O2 a las subidas
+grandes, no hacerlo solo por probar):
+- [ ] Una carpeta de más de 4 GiB como `.zip`: suben `Nombre.001.zip`, `Nombre.002.zip`…,
+      Actividad acaba en «Subido en N .zip» y en el disco no se acumulan. Descargar uno
+      desde la web de O2 y abrirlo.
+- [ ] Pausar o cerrar la app a mitad del segundo: al seguir, no vuelve a hacer el primero.
+- [ ] Una pequeña: sigue siendo un solo `Nombre.zip`.
+- [ ] Una subida de un `.zip` de más de 4 GiB empezada con la 1.6.2: con la 1.7.0 sigue
+      desde sus partes.
+
+Pendiente con la release:
+- [ ] `live_cli` con el CLI firmado (pendiente desde la 1.6.1: la sesión web de la cuenta
+      estaba caducada).
+- [ ] Actualizar desde la app con «Actualizar y reiniciar»; Ajustes dice CLI 2.9.1 y la
+      sesión sigue sin que macOS pida la contraseña del llavero.
+- [ ] En Linux: la app arranca, abrirla otra vez trae la ventana que ya estaba (D-Bus,
+      `zbus` 5.19.1) y el CLI lee la sesión del llavero. En Windows: subir una carpeta
+      grande como `.zip`.
 
 ## Cómo limpiar después de una prueba
 

@@ -238,6 +238,10 @@ eventos.
   El JSON no cambia; las salidas nuevas son las `cli271_` del arnés.
 - **CLI 2.8.0** (22 dic, para Cúmulo 1.6.2): exigida e incluida. El mismo código
   que la 2.7.1; solo cambian los nombres de las descargas de Linux.
+- **CLI 2.9.1** (28 dic, para Cúmulo 1.7.0): exigida e incluida. La 2.9.0 parte
+  en varios zips una carpeta grande en `upload-zip`, que la app no usa: hace los
+  suyos y ahora también los parte (`zipper::volumes`). La 2.9.1 actualiza `zbus`
+  (RUSTSEC-2026-0724, solo Linux). El JSON de lo que usa la app no cambia.
 - **Desde la fase 7** la rama incluye el CLI 2.x (hoy la 2.2.1) y arranca con
   él. En `tauri dev`, el CLI del repositorio no está firmado como en CI, así que
   macOS pide la contraseña del llavero; para evitarlo, `O2CLOUD_CLI` apunta a una

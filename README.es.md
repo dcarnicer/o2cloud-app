@@ -83,7 +83,7 @@ descargar: mira [En el iPhone (en pruebas)](#en-el-iphone-en-pruebas).
 - **Carpetas grandes.** O2 no mueve de una vez una carpeta con más de 1.000
   elementos: Cúmulo la mueve por partes, sola. Comprueba el límite de unas
   10.000 carpetas de O2 antes de subir una carpeta, y puede subir una carpeta
-  como un solo `.zip`.
+  como `.zip` (una grande, en varios de menos de 4 GB que se abren por separado).
 - **Comprobaciones antes de subir.** Nada se sube dos veces (una biblioteca de
   huellas SHA-256, guardada en tu propia cuenta, reconoce los duplicados entre
   tus equipos), tú decides cuando O2 tiene otra versión de un archivo, y los

@@ -78,7 +78,8 @@ download yet: see [iPhone (in testing)](#iphone-in-testing).
   whole file when downloaded, and resumed from the parts already in O2 if cut.
 - **Big folders.** O2 won't move a folder with more than 1,000 items at once:
   Cúmulo moves it in parts on its own. It checks O2's limit of about 10,000
-  folders before uploading a folder, and can upload a folder as one `.zip`.
+  folders before uploading a folder, and can upload a folder as a `.zip` (a
+  large one, as several of under 4 GB that open on their own).
 - **Checks before uploading.** Nothing goes up twice (a shared library of
   SHA-256 hashes, kept in your own account, spots duplicates across your
   devices), you choose when O2 has another version of a file, and files O2

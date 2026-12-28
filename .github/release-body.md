@@ -2,6 +2,44 @@
 **Movistar Cloud** (Telefónica España), built with Tauri 2 and backed by
 [`o2cloud-cli`](https://github.com/danielperez9430/o2cloud-cli).
 
+## 1.7.0
+
+Large folders sent as `.zip` go up in several, each under 4 GiB, with the new
+CLI 2.9.1.
+
+- **«Carpeta como .zip…» with a large folder.** Up to 1.6.2 it was one zip,
+  which above 4 GiB went up in parts (`.001`, `.002`…) that only open once
+  joined. Now it goes as `Fotos.001.zip`, `Fotos.002.zip`…, and each opens by
+  itself, also if you download it from O2's website. To restore the folder,
+  unzip them all into the same place. A folder that fits in 4 GiB is still one
+  `Fotos.zip`.
+- **Room on disk for one zip, not for the whole folder.** Each is made, uploaded
+  and deleted before the next. Only a file over 4 GiB needs more: it has a zip
+  of its own, which goes up in parts as before.
+- **«Reintentar» goes on from the zip that failed**, as does the queue after a
+  new login or a restart: the ones already in O2 aren't made or sent again. An
+  upload that an earlier version began as a single large zip carries on as it
+  was.
+- **Actividad says «Comprimiendo»** with its progress and time left while a zip
+  is being made. It said «Subiendo», and counted it as upload speed.
+- **A zip with a file just under 4 GiB** that doesn't compress could fail while
+  being made. Fixed.
+- **O2's limit of about 10,000 folders:** the message now says it is on the
+  whole account. It suggested uploading fewer folders at a time, which doesn't
+  help.
+- **Linux: security update** of `zbus` (RUSTSEC-2026-0724), in the CLI and in
+  the app. Another program on the same D-Bus could cut the CLI off from the
+  keychain.
+- **CLI 2.9.1** is bundled and required.
+
+Two things to know when sending a large folder again. If it has changed, the
+number of zips can be another, and the ones left over from before stay in O2, for
+you to delete. And one that an earlier version already sent as a single zip over
+4 GiB goes up again, in several: the old zip stays there too.
+
+Coming from 1.6.2? That's all. Coming from 1.6.1 or older? The sections below
+apply too, down to your version.
+
 ## 1.6.2
 
 A small release for the new CLI 2.8.0. Nothing changes in how the app works
@@ -448,7 +486,7 @@ file with the same name.
 
 ## Under the hood
 
-- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 in 1.3.0, 2.7.1 in 1.6.1, 2.8.0 since 1.6.2). Bundled and required;
+- **CLI 2.x** (2.2.1 in 1.0.0, 2.3.0 in 1.1.0, 2.6.0 in 1.2.0, 2.7.0 in 1.3.0, 2.7.1 in 1.6.1, 2.8.0 in 1.6.2, 2.9.1 since 1.7.0). Bundled and required;
   CLI 1.x is no longer supported. The
   app reads the CLI's new JSON (schema 2), and retries and O2's refusals are
   told by O2's own status and error codes rather than by a message's text.
@@ -488,7 +526,7 @@ file with the same name.
 - **Windows** — x64 `.msi` or NSIS `.exe` installer.
 - **Linux** — x64 `.AppImage` or `.deb` package.
 
-The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.8.0 CLI is
+The [`o2cloud`](https://github.com/danielperez9430/o2cloud-cli) 2.9.1 CLI is
 included with every installer, so the app works without a separate CLI install.
 On Windows and Linux the app also accepts a newer 2.x CLI from Settings or
 `O2CLOUD_CLI`; on macOS, from `O2CLOUD_CLI`.

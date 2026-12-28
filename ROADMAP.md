@@ -1,6 +1,25 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.6.2, publicada (23 dic 2026)
+## Ahora: Cúmulo 1.7.0 (28 dic 2026)
+
+- **CLI 2.9.1**, exigido e incluido. La 2.9.0 parte en varios `.zip` las
+  carpetas grandes de `upload-zip`; la 2.9.1 actualiza `zbus`
+  (RUSTSEC-2026-0724, solo Linux). La app llevaba el mismo `zbus` y también lo
+  actualiza.
+- **«Carpeta como .zip…» con carpetas grandes:** en vez de un `.zip` de más de
+  4 GiB subido en partes, varios de menos (`Fotos.001.zip`…) que se abren por
+  separado. Cada uno se hace, se sube y se borra antes del siguiente: en el disco
+  solo hace falta sitio para uno. Si uno falla, «Reintentar» sigue por él. La app
+  sigue haciendo sus propios zips en vez de llamar a `upload-zip`
+  (`docs/how-it-works.md`, «Folders as .zip»): así no se pierden las carpetas
+  vacías, hay progreso mientras comprime y una subida cortada sigue donde iba.
+- **Actividad dice «Comprimiendo»** mientras hace el `.zip`; antes decía
+  «Subiendo».
+- **El aviso del límite de carpetas** dice que es de toda la cuenta; ya no
+  aconseja subir menos a la vez, que no servía.
+- Queda probarlo con una cuenta real (`PENDING_TESTS.md` §50).
+
+## Cúmulo 1.6.2, publicada (23 dic 2026)
 
 - **CLI 2.8.0**, exigido e incluido: el mismo código que la 2.7.1, con las
   descargas de Linux renombradas. En Linux, Ajustes vuelve a encontrar las

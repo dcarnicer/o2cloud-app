@@ -62,10 +62,22 @@ import { listSpace, type ListSpaceTarget } from "./list-keys";
 import { choose, confirmAction, inform } from "./dialogs";
 import { agree, plural } from "./counts";
 import { transferVerb } from "./activity";
+import { LaneRate } from "./lane-rate";
 import { cleanupNotices, type Cleanup } from "./cleanup";
 import { cliReleaseText, installable } from "./cli-release";
 import { shareKey, trashKey } from "./row-keys";
 import { revealStep } from "./reveal";
+import {
+  canKeepBoth,
+  conflictButtons,
+  conflictChoice,
+  conflictFolder,
+  conflictQuestion,
+  groupConflicts,
+  type ConflictAction,
+  type ConflictGroup,
+  type UploadConflict,
+} from "./upload-conflicts";
 import { formatClipTime, playedLength } from "./clip-time";
 import { VideoLengths, type VideoLength } from "./video-lengths";
 import { PDF_WAIT_MS, PdfsRead, pdfNote, pdfPlan, pdfSupported } from "./viewer-pdf";
@@ -511,17 +523,6 @@ interface UploadSummary {
   /** Files O2 already has with the same name and another size. */
   conflicts?: UploadConflict[];
   library_warning?: string | null;
-}
-
-/** A file the CLI didn't upload because O2 has one of another size (exit 5). */
-interface UploadConflict {
-  local: string;
-  /** A folder that went as a .zip: uploading it again zips it again. */
-  zip?: boolean;
-  name: string;
-  size: number;
-  modified?: string | null;
-  cloud: { size: number; modified?: string | null };
 }
 
 interface LibraryStats {
@@ -9067,6 +9068,18 @@ function trackRate(item: TransferProgress) {
   transferRates.set(item.id, nextRate(transferRates.get(item.id), item.bytes_done, performance.now()));
 }
 
+/** The speed of all the uploads together, while files come and go. */
+const uploadsRate = new LaneRate();
+
+function trackUploads(item: TransferProgress) {
+  if (item.kind !== "upload") return;
+  const now = performance.now();
+  if (sending(item)) uploadsRate.note(item.id, item.bytes_done, now);
+  // One O2 already had says its whole size, none of it sent.
+  else if (item.phase === "done") uploadsRate.end(item.id, /^Ya estaba/.test(item.message) ? 0 : item.bytes_done, now);
+  else if (item.phase === "error") uploadsRate.end(item.id, 0, now);
+}
+
 /** «4,3 de 9,6 GB»; «500 MB de 9,6 GB» when the units differ. */
 function amountOf(done: number, total: number): string {
   return amountText(formatSize(done), formatSize(total));
@@ -9239,9 +9252,12 @@ function laneTotals(view: ActivityView) {
     const own = lane(item);
     if (!own || item.bytes_total <= 0) continue;
     own.left += item.bytes_total - (sending(item) ? Math.min(item.bytes_done, item.bytes_total) : 0);
-    const rate = transferRates.get(item.id)?.rate ?? 0;
+    // A zip being made or a hash worked out has its speed, but not the line's.
+    const rate = sending(item) ? (transferRates.get(item.id)?.rate ?? 0) : 0;
     if (rate > 0 && item.bytes_done < item.bytes_total) own.rate += rate;
   }
+  // Files that come and go: what all of them have sent lately.
+  lanes.upload.rate = uploadsRate.rate(performance.now()) || lanes.upload.rate;
   // The longest lane, if each one with something left has a speed.
   const times = Object.values(lanes)
     .filter((each) => each.left > 0)
@@ -9594,12 +9610,14 @@ function runningItem(item: TransferProgress, sub = false): ActivityItem {
   // it hasn't answered for): said in full.
   const o2Says = /^O2 /.test(item.message) ? item.message : "";
   if (confirmingWithO2(item)) {
+    // A small one is confirmed in about a second: nothing to explain.
+    const slow = item.bytes_total >= 100 * 1024 * 1024 ? "O2 tarda unos minutos en confirmar los archivos grandes." : "";
     return {
       ...base,
       icon: "loader-circle",
       spin: true,
       meta: `Confirmando con ${serviceShort()}`,
-      msg: `Enviado entero (${formatSize(item.bytes_total)}). ${o2Says || "O2 tarda unos minutos en confirmar los archivos grandes."}`,
+      msg: `Enviado entero (${formatSize(item.bytes_total)}). ${o2Says || slow}`.trim(),
     };
   }
   const ratio = progressRatio(item);
@@ -10379,10 +10397,18 @@ function renderActivitySummary(view: ActivityView) {
     const downs = running.every((item) => item.kind === "download");
     const moves = running.every((item) => item.kind === "move");
     // The longest of what's running (uploads and downloads go at once);
-    // the header of Actividad says how long the whole queue takes.
+    // the header of Actividad says how long the whole queue takes. Several
+    // uploads count as one, at the speed of them all, and only while it is
+    // worth saying: with small files it would come and go.
+    const uploads = running.filter((item) => item.kind === "upload");
+    const several = uploads.length > 1;
+    const left = (item: TransferProgress) => Math.max(0, item.bytes_total - (sending(item) ? item.bytes_done : 0));
+    const up = several ? laneTotals(view).up : 0;
+    const together = up > 0 ? uploads.reduce((sum, item) => sum + left(item), 0) / up : 0;
     const seconds = Math.max(
-      0,
+      together >= 5 ? together : 0,
       ...running.map((item) => {
+        if (several && item.kind === "upload") return 0;
         const rate = transferRates.get(item.id)?.rate ?? 0;
         return rate > 0 && item.bytes_total > item.bytes_done ? (item.bytes_total - item.bytes_done) / rate : 0;
       }),
@@ -10709,8 +10735,9 @@ function cycleRegions(back: boolean) {
 // ---------- The transfer queue ----------
 //
 // The backend keeps the queue, saved to disk so it outlives the app, and
-// runs it: uploads one at a time and downloads one at a time, each in the
-// order they were added. Here every job is a row of Actividad.
+// runs it: uploads one at a time (photos and loose files, two) and
+// downloads one at a time, started in the order they were added. Here every
+// job is a row of Actividad.
 
 type JobSpec =
   | {
@@ -10718,9 +10745,9 @@ type JobSpec =
       path: string;
       folder_id: number | null;
       folder_path: string;
-      on_conflict?: "overwrite" | null;
+      on_conflict?: "overwrite" | "duplicate" | null;
       known_sha256?: string | null;
-      /** A folder sent as one .zip (`o2cloud upload-zip`). */
+      /** A folder sent as a .zip (several, if large), made by the app. */
       zip?: boolean;
       /** «Sincronizar carpeta»: the CLI's `upload-dir --update`, and
        * `--delete` (up to `delete_max` items) if so. */
@@ -10902,6 +10929,7 @@ function applyQueueView(view: QueueState) {
   const hadPending = [...queueJobs.values()].some((job) => jobPending(job) || job.state === "waiting");
   queuePaused = view.paused ?? null;
   queuePauseReason = view.pause_reason ?? "";
+  if (queuePaused) uploadsRate.clear();
   const now = new Map(view.jobs.map((job) => [job.id, job]));
   let pendingGone = false;
   for (const [id, job] of queueJobs) {
@@ -11167,36 +11195,57 @@ function askPendingConflicts() {
 }
 
 /** Ask what to do with these jobs' conflicts (one question at a time),
- * then upload the ones to overwrite: the old copies go to O2's trash. */
+ * then upload those to overwrite (the old copies go to O2's trash) or to
+ * keep next to the old ones. */
 function answerConflicts(jobs: QueueJob[]) {
   const spec = jobs[0].spec;
   if (!isUploadSpec(spec)) return;
   for (const job of jobs) askingConflicts.add(job.id);
   conflictQueue = conflictQueue.then(async () => {
     try {
-      const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
-      const overwrite = await askUploadConflicts(conflicts, spec.folder_path);
+      // A file inside an uploaded folder goes back to its own subfolder.
+      const found = jobs.flatMap((job) =>
+        (job.conflicts ?? []).map((conflict) => ({
+          conflict,
+          folder: job.spec.kind === "upload_path" ? conflictFolder(conflict, job.spec) : null,
+        })),
+      );
+      const conflicts = found.filter((one) => one.folder).map((one) => one.conflict);
+      const folders = new Map(found.map((one) => [one.conflict.local, one.folder]));
+      const unknown = found.length - conflicts.length;
+      if (unknown) {
+        toast(
+          `No se sabe en qué subcarpeta ${unknown === 1 ? "estaba 1 archivo" : `estaban ${unknown.toLocaleString("es-ES")} archivos`} con otra versión, y no se sube. Vuelve a subir la carpeta para elegir.`,
+          "info",
+          12000,
+        );
+      }
+      const paths = new Set(found.flatMap((one) => (one.folder ? [one.folder.folder_path] : [])));
+      const { action, chosen } = conflicts.length
+        ? await askUploadConflicts(conflicts, paths.size === 1 ? [...paths][0] : null)
+        : ignoreAll;
       // The session turned out to be the other service's meanwhile (the
       // first status, after a login there from outside): they are asked
       // again with a session of theirs.
       if (jobs.some((job) => jobService(job) !== currentService)) return;
-      // A folder that went as a .zip goes again as one.
-      const zips = new Set(conflicts.filter((conflict) => conflict.zip).map((conflict) => conflict.local));
-      if (overwrite.length) {
+      // Once each, even if two jobs sent it: keeping it twice would.
+      const unique = [...new Map(chosen.map((group) => [group.local, group])).values()];
+      if (unique.length) {
         await addJobs(
-          overwrite.map((path) => ({
-            spec: {
-              kind: "upload_path" as const,
-              path,
-              folder_id: spec.folder_id,
-              folder_path: spec.folder_path,
-              on_conflict: "overwrite" as const,
-              zip: zips.has(path) || undefined,
-            },
-            name: zips.has(path)
-              ? `${path.split(/[\\/]/).filter(Boolean).pop() || path}.zip`
-              : path.split(/[\\/]/).pop() || path,
-          })),
+          unique.map((group) => {
+            const base = group.local.split(/[\\/]/).filter(Boolean).pop() || group.local;
+            return {
+              spec: {
+                kind: "upload_path" as const,
+                path: group.local,
+                ...folders.get(group.local)!,
+                on_conflict: action === "keep" ? ("duplicate" as const) : ("overwrite" as const),
+                // A folder that went as a .zip goes again as one.
+                zip: group.zip || undefined,
+              },
+              name: group.zip ? `${base}.zip` : base,
+            };
+          }),
         );
       }
       await Promise.all(jobs.map((job) => invoke("queue_conflicts_answered", { id: job.id })));
@@ -12646,7 +12695,7 @@ async function chooseSyncFolder() {
   toast(`«${name}» se sincronizará con ${where}.`, "info");
 }
 
-/** Choose local folders and send each as one .zip to the folder shown. */
+/** Choose local folders and send each as .zip (several, if large) to the folder shown. */
 async function chooseZipFolders() {
   const selected = await open({
     multiple: true,
@@ -12657,9 +12706,10 @@ async function chooseZipFolders() {
   await uploadZips(Array.isArray(selected) ? selected : [selected]);
 }
 
-/** Add these local folders to the upload queue, each to go as one .zip
- * into `target` or the folder shown. A .zip takes no folders from O2's
- * limit of about 10,000; the CLI makes it on the Mac's disk first. */
+/** Add these local folders to the upload queue, each to go as a .zip (or
+ * several, of under 4 GB) into `target` or the folder shown. A .zip takes no
+ * folders from O2's limit of about 10,000; the app makes it on this disk
+ * first. */
 async function uploadZips(paths: string[], onConflict?: "overwrite", target?: Crumb) {
   if (!paths.length) return;
   if (!state.session?.logged_in) {
@@ -13057,24 +13107,36 @@ function conflictBoxes(listId: string, checkedOnly = false): HTMLInputElement[] 
  * ticked the main button skips them all, with some it does `act` with those
  * (and skips the rest); «Marcar todos» shows whether all, some or none are.
  */
-function syncConflictDialog(prefix: "library" | "upload", skip: [string, string], act: string) {
+/** A conflict dialog's «Marcar todos», from its boxes, which it returns. */
+function syncConflictAll(prefix: "library" | "upload") {
   const boxes = conflictBoxes(`#${prefix}-conflict-list`);
   const ticked = boxes.filter((box) => box.checked).length;
   const all = $(`#${prefix}-conflict-all`) as HTMLInputElement;
   all.checked = ticked > 0 && ticked === boxes.length;
   all.indeterminate = ticked > 0 && ticked < boxes.length;
   all.parentElement?.classList.toggle("hidden", boxes.length < 2);
-  $(`#${prefix}-conflict-continue`).textContent = !ticked
-    ? skip[boxes.length === 1 ? 0 : 1]
-    : `${act} ${ticked === 1 ? "el marcado" : `los ${ticked.toLocaleString("es-ES")} marcados`}`;
+  return boxes;
 }
 
 function syncLibraryConflict() {
-  syncConflictDialog("library", ["Saltar", "Saltar todos"], "Subir");
+  const boxes = syncConflictAll("library");
+  const ticked = boxes.filter((box) => box.checked).length;
+  $("#library-conflict-continue").textContent = !ticked
+    ? boxes.length === 1
+      ? "Saltar"
+      : "Saltar todos"
+    : `Subir ${ticked === 1 ? "el marcado" : `los ${ticked.toLocaleString("es-ES")} marcados`}`;
 }
 
 function syncUploadConflicts() {
-  syncConflictDialog("upload", ["Ignorar", "Ignorar todos"], "Sobrescribir");
+  const boxes = syncConflictAll("upload");
+  const texts = conflictButtons(uploadConflictGroups, boxes.map((box) => box.checked));
+  $("#upload-conflict-overwrite").textContent = texts.overwrite;
+  $("#upload-conflict-continue").textContent = texts.ignore;
+  const keep = $("#upload-conflict-keep") as HTMLButtonElement;
+  keep.classList.toggle("hidden", !texts.keep);
+  keep.textContent = texts.keep?.label ?? "";
+  keep.disabled = !!texts.keep?.disabled;
 }
 
 /** Ask, file by file, which duplicates to upload again. `others`: how many
@@ -13126,28 +13188,41 @@ function askLibraryConflict(
   });
 }
 
-let uploadConflictResolve: ((overwrite: string[]) => void) | null = null;
+/** What the «Otra versión en O2» dialog was closed with: «keep» both or
+ * overwrite these (none: all ignored). */
+interface UploadChoice {
+  action: ConflictAction;
+  chosen: ConflictGroup[];
+}
+
+let uploadConflictResolve: ((choice: UploadChoice) => void) | null = null;
+/** The open dialog's boxes, in order. */
+let uploadConflictGroups: ConflictGroup[] = [];
+
+const ignoreAll: UploadChoice = { action: "overwrite", chosen: [] };
 
 /**
- * Ask which files to overwrite, of those O2 already has with the same name and
- * another size. Resolves with their local paths (none: all skipped).
+ * Ask what to do with the files O2 already has with the same name and another
+ * size: ignore them, overwrite them or keep both.
  */
-function askUploadConflicts(conflicts: UploadConflict[], destination: string): Promise<string[]> {
-  if (uploadConflictResolve) uploadConflictResolve([]);
-  const where = destination === "/" ? `la raíz de ${serviceName()}` : destination;
-  $("#upload-conflict-text").textContent =
-    conflicts.length === 1
-      ? `«${conflicts[0].name}» ya está en ${where} con otro tamaño. Ignóralo o sobrescríbelo (la versión de ${serviceShort()} irá a la papelera).`
-      : `${conflicts.length.toLocaleString("es-ES")} archivos ya están en ${where} con otro tamaño. Ignóralos, sobrescríbelos todos (las versiones de ${serviceShort()} irán a la papelera) o marca solo los que quieras sobrescribir.`;
-  $("#upload-conflict-overwrite").textContent = conflicts.length === 1 ? "Sobrescribir" : "Sobrescribir todos";
+function askUploadConflicts(conflicts: UploadConflict[], destination: string | null): Promise<UploadChoice> {
+  if (uploadConflictResolve) uploadConflictResolve(ignoreAll);
+  const where =
+    destination === null
+      ? `sus carpetas de ${serviceShort()}`
+      : destination === "/"
+        ? `la raíz de ${serviceName()}`
+        : destination;
+  const groups = groupConflicts(conflicts);
+  uploadConflictGroups = groups;
+  $("#upload-conflict-text").textContent = conflictQuestion(groups, where, serviceShort());
   const list = $("#upload-conflict-list");
   list.replaceChildren();
-  for (const conflict of conflicts) {
+  for (const conflict of groups) {
     const row = document.createElement("label");
     row.className = "conflict-item";
     const check = document.createElement("input");
     check.type = "checkbox";
-    check.dataset.local = conflict.local;
     check.checked = false;
     const copy = document.createElement("div");
     copy.className = "conflict-copy";
@@ -13156,7 +13231,9 @@ function askUploadConflicts(conflicts: UploadConflict[], destination: string): P
     const sizes = document.createElement("span");
     sizes.textContent =
       `Aquí: ${formatSize(conflict.size)}, ${formatDate(conflict.modified ?? null)} · ` +
-      `En ${serviceShort()}: ${formatSize(conflict.cloud.size)}, ${formatDate(conflict.cloud.modified ?? null)}`;
+      `En ${serviceShort()}: ${formatSize(conflict.cloud.size)}, ${formatDate(conflict.cloud.modified ?? null)}` +
+      // Which ones «Conservar las dos» leaves out, when it is for others.
+      (!canKeepBoth(conflict) && groups.some(canKeepBoth) ? " · No se pueden conservar las dos" : "");
     copy.append(name, sizes);
     row.append(check, copy);
     list.appendChild(row);
@@ -13168,16 +13245,15 @@ function askUploadConflicts(conflicts: UploadConflict[], destination: string): P
   });
 }
 
-/** Close the «Otra versión en O2» dialog overwriting all, or those ticked
- * (none: all ignored). */
-function finishUploadConflicts(all = false) {
-  const overwrite = conflictBoxes("#upload-conflict-list", !all)
-    .map((box) => box.dataset.local)
-    .filter((local): local is string => !!local);
+/** Close the «Otra versión en O2» dialog: overwriting or keeping both of
+ * those ticked (none: of all), or ignoring them all. */
+function finishUploadConflicts(action?: ConflictAction) {
+  const ticked = conflictBoxes("#upload-conflict-list").map((box) => box.checked);
+  const choice = action ? { action, chosen: conflictChoice(uploadConflictGroups, ticked, action) } : ignoreAll;
   $("#upload-conflict-modal").classList.add("hidden");
   const resolve = uploadConflictResolve;
   uploadConflictResolve = null;
-  resolve?.(overwrite);
+  resolve?.(choice);
 }
 
 /** Close the «Ya está en O2» dialog: cancelled, uploading all again, or
@@ -16780,7 +16856,6 @@ function closeDialogs() {
     finishLibraryConflict("cancel");
   } else if (uploadConflictResolve) {
     // Escape ignores them all, ticked or not.
-    for (const box of conflictBoxes("#upload-conflict-list")) box.checked = false;
     finishUploadConflicts();
   } else {
     hideSettings();
@@ -17239,6 +17314,9 @@ async function bootstrap() {
     const item = event.payload;
     // A late word from a job that was paused or removed meanwhile.
     if (goneJobs.has(item.id) || goneJobs.has(folderOf(item.id) ?? "")) return;
+    // Counted even if the window doesn't know yet that it runs (a big queue
+    // is told now and then).
+    if (!queuePaused) trackUploads(item);
     const job = jobOf(item.id);
     if (job && job.state !== "running") return;
     trackRate(item);
@@ -17643,7 +17721,8 @@ async function bootstrap() {
     for (const box of conflictBoxes("#library-conflict-list")) box.checked = checked;
     syncLibraryConflict();
   });
-  $("#upload-conflict-overwrite").addEventListener("click", () => finishUploadConflicts(true));
+  $("#upload-conflict-overwrite").addEventListener("click", () => finishUploadConflicts("overwrite"));
+  $("#upload-conflict-keep").addEventListener("click", () => finishUploadConflicts("keep"));
   $("#upload-conflict-continue").addEventListener("click", () => finishUploadConflicts());
   $("#upload-conflict-list").addEventListener("change", syncUploadConflicts);
   $("#upload-conflict-all").addEventListener("change", (event) => {
