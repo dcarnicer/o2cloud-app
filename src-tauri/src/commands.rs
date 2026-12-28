@@ -3848,6 +3848,17 @@ impl UploadSummary {
         }
     }
 
+    /// `fail` for a file inside an uploaded folder: its conflict says the
+    /// folder it was going to, where uploading it again must take it.
+    fn fail_in(&mut self, label: &str, err: &str, folder_id: Option<u64>, folder_path: &str) {
+        let conflicts = self.conflicts.len();
+        self.fail(label, Some(label), err);
+        if let Some(conflict) = self.conflicts.get_mut(conflicts) {
+            conflict.folder_id = folder_id;
+            conflict.folder_path = Some(folder_path.to_string());
+        }
+    }
+
     fn add(&mut self, outcome: &UploadOutcome) {
         match outcome {
             UploadOutcome::Uploaded => self.uploaded += 1,
@@ -4770,7 +4781,7 @@ async fn upload_paths(
                             None,
                             "file",
                             parent_id,
-                            parent_path,
+                            parent_path.clone(),
                         ) {
                             sent.uploads.push(upload);
                         }
@@ -4778,7 +4789,7 @@ async fn upload_paths(
                     Err(err) if err == SESSION_EXPIRED => return Err(err),
                     Err(err) => {
                         let label = local.display().to_string();
-                        summary.fail(&label, Some(&label), &err)
+                        summary.fail_in(&label, &err, parent_id, &parent_path)
                     }
                 }
                 folder_done += 1;
@@ -9364,6 +9375,31 @@ pub async fn install_cli_update(
 mod tests {
 
     #[test]
+    fn a_conflict_inside_an_uploaded_folder_keeps_the_folder_it_was_going_to() {
+        let conflict = crate::types::UploadConflict {
+            name: "a.txt".into(),
+            ..Default::default()
+        };
+        let err = format!(
+            "{}{}",
+            transfer::CONFLICT_PREFIX,
+            serde_json::to_string(&conflict).unwrap()
+        );
+        let mut summary = UploadSummary::default();
+        summary.fail_in("/disk/Trip/Day/a.txt", &err, Some(9), "/Copies/Trip/Day");
+        let kept = &summary.conflicts[0];
+        assert_eq!(kept.local, "/disk/Trip/Day/a.txt");
+        assert_eq!(
+            (kept.folder_id, kept.folder_path.as_deref()),
+            (Some(9), Some("/Copies/Trip/Day"))
+        );
+        // Another kind of failure adds no conflict, and touches none.
+        summary.fail_in("/disk/Trip/b.txt", "no", Some(7), "/Copies/Trip");
+        assert_eq!(summary.conflicts[0].folder_id, Some(9));
+        assert_eq!(summary.failed, ["/disk/Trip/b.txt: no"]);
+    }
+
+    #[test]
     fn a_file_in_parts_comes_from_the_window_as_it_lists_it() {
         let in_parts: RenameInParts = serde_json::from_str(
             r#"{"name":"a.bin","parts":[{"id":4,"name":"a.bin.o2part.001","size":2}],"manifestId":5,"folderId":null,"cliSplit":false}"#,
@@ -12851,6 +12887,8 @@ mod tests {
                 Some((there, _)) if !self.overwrite => {
                     summary.conflicts.push(crate::types::UploadConflict {
                         local: zip.display().to_string(),
+                        folder_id: None,
+                        folder_path: None,
                         zip: false,
                         name,
                         size,
