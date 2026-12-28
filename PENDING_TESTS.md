@@ -2432,6 +2432,50 @@ grandes, no hacerlo solo por probar):
       de la cuenta sigue caducada.
 - [ ] En Linux, con un CLI posterior a la 2.8.0 publicado: Ajustes lo ofrece y lo instala.
 
+### 50. CLI 2.9.1 y carpetas grandes en varios `.zip` — 1.7.0 (28 dic 2026)
+
+**CLI 2.9.1, exigido e incluido** (`RELEASING.md`, «Changing the bundled CLI»)
+- [x] Los archivos de la release coinciden con el `SHA256SUMS` de la 2.9.1 y pasan
+      `gh attestation verify` para la etiqueta `v2.9.1`. El universal del repo, con las
+      dos arquitecturas idénticas a las oficiales; `--version` da 2.9.1. Linux: pide
+      GLIBC_2.34 (los símbolos de la 2.39 son opcionales).
+- [x] `capabilities --json` da los mismos comandos y funciones que la 2.8.0. El JSON de
+      `upload` no cambia; el mensaje del límite de carpetas de `upload-dir`, sí, y la app
+      lo reconoce (`explains_the_folder_limit_in_spanish`). Visto en el código del CLI: el
+      binario publicado no se puede dirigir a un servidor simulado.
+- [x] `zbus` 5.19.1 en el `Cargo.lock` de la app (RUSTSEC-2026-0724, solo Linux).
+
+**Carpetas grandes en varios `.zip`** (`zipper::volumes`, `commands::send_zips`)
+- [x] Con los tamaños de O2 (11,5 GiB, prueba `a_folder_over_4_gib_goes_up_in_zips_under_it`,
+      que se lanza aparte): cuatro `.zip`, tres por debajo de 4 GiB y el de un archivo de
+      5 GiB, que va en partes; solo uno en el disco cada vez.
+- [x] Si uno falla, «Reintentar» sigue por él sin rehacer los anteriores; también tras
+      quedarse sin sesión o sin sitio. Los que O2 tiene en otra versión no paran al resto y
+      se preguntan al final, con una sola casilla por carpeta.
+- [x] Un `.zip` nunca ocupa más de lo calculado (con datos que no se comprimen); un archivo
+      de más de 4 GiB sin ZIP64 da error, y con él no.
+- [x] Arnés `transferencias-zip`: «Comprimiendo · x de y» en un `.zip` solo y en el segundo
+      de varios, el fallo a medias y la pregunta de conflictos.
+
+Pendiente con una cuenta real (sube más de 4 GB; ojo con los límites de O2 a las subidas
+grandes, no hacerlo solo por probar):
+- [ ] Una carpeta de más de 4 GiB como `.zip`: suben `Nombre.001.zip`, `Nombre.002.zip`…,
+      Actividad acaba en «Subido en N .zip» y en el disco no se acumulan. Descargar uno
+      desde la web de O2 y abrirlo.
+- [ ] Pausar o cerrar la app a mitad del segundo: al seguir, no vuelve a hacer el primero.
+- [ ] Una pequeña: sigue siendo un solo `Nombre.zip`.
+- [ ] Una subida de un `.zip` de más de 4 GiB empezada con la 1.6.2: con la 1.7.0 sigue
+      desde sus partes.
+
+Pendiente con la release:
+- [ ] `live_cli` con el CLI firmado (pendiente desde la 1.6.1: la sesión web de la cuenta
+      estaba caducada).
+- [ ] Actualizar desde la app con «Actualizar y reiniciar»; Ajustes dice CLI 2.9.1 y la
+      sesión sigue sin que macOS pida la contraseña del llavero.
+- [ ] En Linux: la app arranca, abrirla otra vez trae la ventana que ya estaba (D-Bus,
+      `zbus` 5.19.1) y el CLI lee la sesión del llavero. En Windows: subir una carpeta
+      grande como `.zip`.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.
