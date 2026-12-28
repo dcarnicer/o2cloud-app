@@ -769,7 +769,8 @@ Spanish. Folders in the trash still count until the trash is emptied: on
 to the trash freed none. O2 deletes what is in the trash for good after 60 days
 on this account (`quota --json` gives it).
 
-Deep trees (backups, app data, photo catalogue previews) use up the limit fast:
+The limit is on all the account has: uploading fewer folders at a time doesn't
+help. Deep trees (backups, app data, photo catalogue previews) use it up fast:
 zip them before uploading («Carpeta como .zip…»). The app checks a folder upload
 against the limit before it starts, and doesn't create empty subfolders by
 default ([features](features.md#uploading)).

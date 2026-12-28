@@ -3962,11 +3962,18 @@ fn folder_room_problem(live: usize, trashed: usize, new: usize) -> Option<String
     } else {
         String::new()
     };
+    // The limit is on all the account has: fewer at a time doesn't help.
+    let advice = if new > MAX_FOLDERS {
+        "no cabe ni en una cuenta vacía. Súbela como .zip (Subir › Carpeta como .zip…), que no \
+         gasta carpetas."
+    } else {
+        "se pararía a medias. Súbela como .zip (Subir › Carpeta como .zip…), que no gasta \
+         carpetas, o haz hueco borrando carpetas y vaciando la papelera."
+    };
     Some(format!(
         "No cabe: esta subida necesita {} nuevas en O2, pero la cuenta ya tiene {}{trash}, y O2 \
-         no deja pasar de {} (FOL-1035): se pararía a medias. Súbela como .zip (Subir › \
-         Carpeta como .zip…), sube menos carpetas a la vez, o haz hueco borrando carpetas y \
-         vaciando la papelera.",
+         no deja pasar de {} (FOL-1035) en toda la cuenta, sea en una subida o en varias: \
+         {advice}",
         plural_es(new, "carpeta", "carpetas"),
         plural_es(live, "carpeta", "carpetas"),
         thousands(MAX_FOLDERS),
@@ -11246,6 +11253,13 @@ mod tests {
         );
         assert!(first.contains("vacía la papelera"), "{first}");
         assert_eq!(rest, cli);
+        // What `upload-dir` («Sincronizar carpeta») says since CLI 2.9.0,
+        // before uploading anything.
+        let cli = "Invalid argument: this needs 117 new folder(s), but the account has 9884 \
+                   folder(s) and O2 Cloud allows 10000 in the whole account, however many \
+                   uploads make them (FOL-1035): delete folders to make room. `o2cloud \
+                   upload-zip` uploads the directory zipped, which takes no folders";
+        assert_eq!(explain_folder_limit(cli).split_once('\n').expect("two lines"), (first, cli));
         // Anything else, the session included, is left as it is.
         for other in [SESSION_EXPIRED, "HTTP request failed: timed out"] {
             assert_eq!(explain_folder_limit(other), other);
@@ -13064,6 +13078,13 @@ mod tests {
         );
         let trash = folder_room_problem(8_927, 957, 117).unwrap();
         assert!(trash.contains("8.927 carpetas y 957 carpetas en la papelera"), "{trash}");
+        assert!(trash.contains("o haz hueco borrando carpetas"), "{trash}");
+        // Making room is no use for more than the most there can be.
+        let never = folder_room_problem(4, 0, 34_803).unwrap();
+        assert!(
+            never.contains("no cabe ni en una cuenta vacía. Súbela como .zip") && !never.contains("haz hueco"),
+            "{never}"
+        );
         assert!(folder_room_problem(9_999, 0, 1).is_none());
         assert_eq!(thousands(1_000_000), "1.000.000");
         assert_eq!(thousands(999), "999");

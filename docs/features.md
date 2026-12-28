@@ -265,7 +265,8 @@ and folders onto the window.
   counts the folders it would create (comparing names as they're compared on
   upload, accents either way) against the account's (one `find ""`) and the
   trash's, as the CLI's `upload-dir` does since 1.7.1. One that doesn't fit
-  doesn't start, and the row says how many it needs and suggests a .zip
+  doesn't start, and the row says how many it needs, that the limit is on the
+  whole account (fewer at a time doesn't help), and suggests a .zip
   ([the folder limit](how-it-works.md#the-folder-limit)).
 - **Files O2 would refuse, checked first:** before an upload, the app runs the
   CLI's `fix` (it only reads) on what was chosen: photos, videos, audio and
