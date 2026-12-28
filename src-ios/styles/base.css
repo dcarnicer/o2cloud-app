@@ -202,9 +202,17 @@ button:disabled {
   text-align: center;
 }
 
-#app > .message,
-.welcome {
+#app > .message {
   min-height: 100%;
+}
+
+/* Con la letra grande o en un iPhone pequeño no cabe: se desplaza. */
+.welcome {
+  position: absolute;
+  inset: 0;
+  align-content: safe center;
+  padding: calc(var(--safe-top) + 20px) max(32px, var(--safe-right)) calc(var(--safe-bottom) + 20px) max(32px, var(--safe-left));
+  overflow: hidden auto;
 }
 
 .message h2 {

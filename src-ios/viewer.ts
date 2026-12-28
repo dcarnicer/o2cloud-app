@@ -204,9 +204,14 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
     title.textContent = file.name;
     detail.textContent = [`${at + 1} de ${files.length}`, formatDay(file.date ?? file.added), formatSize(file.size)].filter(Boolean).join(" · ");
     linkTool.classList.toggle("is-blocked", !!cantChange(file));
+    linkTool.setAttribute("aria-disabled", String(!!cantChange(file)));
     track.style.transition = "none";
     track.style.transform = "";
-    track.replaceChildren(slide(at - 1), slide(at), slide(at + 1));
+    const slides = [slide(at - 1), slide(at), slide(at + 1)];
+    // Las de los lados están solo para pasar a ellas: sus botones no se tocan.
+    slides[0].inert = true;
+    slides[2].inert = true;
+    track.replaceChildren(...slides);
   };
 
   const go = (step: number, aloud = false) => {
@@ -333,6 +338,8 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
   });
 
   app.inert = true;
+  // Un aviso de lo anterior taparía lo de abajo.
+  document.querySelector(".toast")?.remove();
   document.body.append(viewer);
   document.addEventListener("keydown", onKey);
   draw();

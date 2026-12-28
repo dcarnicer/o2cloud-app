@@ -20,10 +20,10 @@ export function redact(text: string): string {
       .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)"'»]+/gi, "<enlace>")
       .replace(/[^\s@«"']+@[^\s@»"']+\.[a-z]{2,}/gi, "<correo>")
       // Los nombres van entre comillas, y una ruta puede llevar espacios:
-      // hasta los dos puntos que la separan del error.
+      // hasta los dos puntos, o el código de O2, que la separan del error.
       .replace(/«[^»]*»/g, "«…»")
       .replace(/"[^"\n]*"/g, '"…"')
-      .replace(/(^|[\s(:])\/[^\n:]*/g, "$1<ruta>")
+      .replace(/(^|[\s(:])\/[^\n:]*?(?=\s*\([A-Z]{3}-\d{4}\)|:|\n|$)/g, "$1<ruta>")
       .replace(/[^\s:]+\.[a-z0-9]{2,5}(?=[\s:,;)]|\.?$)/gi, (name) => (/^\d+(\.\d+)+$/.test(name) ? name : "<archivo>"))
       // Los códigos de O2 llevan cuatro cifras; un teléfono o un ID, más.
       .replace(/\+?\d[\d ]{6,}\d/g, "<número>")

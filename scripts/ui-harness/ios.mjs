@@ -126,6 +126,7 @@ let failed = 0;
  *  cada uno sale junto al acabar. */
 async function runScenario({ scenario, dark }) {
   const lines = [];
+  let h = null;
   const context = await browser.newContext({
     ...PHONE,
     ...(scenario.size ? { viewport: scenario.size } : {}),
@@ -139,15 +140,20 @@ async function runScenario({ scenario, dark }) {
     if (url.origin === new URL(BASE_URL).origin) return route.continue();
     if (["blob:", "data:"].includes(url.protocol)) return route.continue();
     if (url.hostname === "media.harness.invalid") {
+      if (h.mediaDown) return route.abort();
       return route.fulfill({ status: 200, contentType: "audio/wav", body: WAV, headers: { "accept-ranges": "bytes" } });
     }
     if (url.hostname === "tile.openstreetmap.org") return route.fulfill({ status: 200, contentType: "image/png", body: TILE });
     return route.abort();
   });
+  // Algo que no aparece se sabe en unos segundos: el backend es simulado.
+  context.setDefaultTimeout(8_000);
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
+    // Con la música cortada a propósito, que falle es lo que se prueba.
+    if (message.location().url.includes("media.harness.invalid") && message.text().includes("ERR_FAILED")) return;
     if (message.type() === "error") problems.push(`console: ${message.text()}`);
   });
   await page.addInitScript({
@@ -158,7 +164,9 @@ async function runScenario({ scenario, dark }) {
   await page.addInitScript({ content: safeScript(SAFE_AREAS[scenario.safe ?? "portrait"]) });
 
   const suffix = dark ? "-oscuro" : "";
-  const h = {
+  h = {
+    /** Los enlaces de la música y los vídeos no abren. */
+    mediaDown: false,
     page,
     fixture,
     dark,
@@ -229,6 +237,13 @@ async function runScenario({ scenario, dark }) {
       }, AXE_TAGS);
       for (const violation of violations) axeFound.push({ shot: file, ...violation });
     },
+    /** Cambia lo que simula el backend (mock-tauri.js), también al recargar. */
+    configure: (change) => page.evaluate((c) => window.__harness.configure(c), change),
+    /** La página otra vez, como cuando iOS cierra la app y se vuelve a abrir. */
+    async reload() {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await h.settle();
+    },
     /** Las llamadas a ese comando, con sus argumentos. */
     calls: (command) => page.evaluate((c) => window.__harness.calls.filter((call) => call.cmd === c), command),
     /** La última llamada a ese comando lleva esos argumentos (y puede llevar más). */
@@ -240,6 +255,8 @@ async function runScenario({ scenario, dark }) {
         problems.push(`${command} llevó ${JSON.stringify(last.args)}, no ${JSON.stringify(wanted)}`);
       }
     },
+    /** Una línea más en lo que se dice de este escenario: una medida. */
+    note: (text) => lines.push(`  ${text}`),
     expect(condition, text) {
       if (!condition) problems.push(`no se cumple: ${text}`);
     },
@@ -251,8 +268,9 @@ async function runScenario({ scenario, dark }) {
     const unknown = await page.evaluate(() => window.__harness?.unknown ?? []);
     if (unknown.length) problems.push(`comandos sin simular: ${[...new Set(unknown)].join(", ")}`);
   } catch (error) {
-    problems.push(`fallo: ${error.message.split("\n")[0]}`);
-    await page.screenshot({ path: join(args.out, `${scenario.name}${suffix}-ERROR.png`) }).catch(() => {});
+    const line = /ios-scenarios\.mjs:\d+/.exec(error.stack ?? "")?.[0] ?? "";
+    problems.push(`fallo: ${error.message.split("\n")[0]} ${line}`);
+    await page.screenshot({ path: join(args.out, `${scenario.name}${suffix}-FALLO.png`) }).catch(() => {});
   }
   for (const problem of problems) lines.push(`  ✗ ${problem}`);
   failed += problems.length ? 1 : 0;

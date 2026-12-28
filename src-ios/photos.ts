@@ -7,7 +7,7 @@ import { plural } from "../src/counts.ts";
 import { PhotoGrid, type GridLayout } from "../src/photo-grid.ts";
 import { call, listDir, loadVideoLengths, videoLength, wantThumbnail } from "./backend.ts";
 import { KIND_ICONS, fileMenu, type Context } from "./browse.ts";
-import { button, el, icon, loadImage, remembered, say } from "./dom.ts";
+import { button, el, icon, loadImage, remembered, say, whenNear } from "./dom.ts";
 import {
   formatDay,
   kindOf,
@@ -363,18 +363,6 @@ function face(entry: VirtualEntry): HTMLElement {
   return slot;
 }
 
-const covers = new IntersectionObserver(
-  (entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const slot = entry.target as HTMLElement;
-      covers.unobserve(slot);
-      loadImage(slot.dataset.url!, (image) => slot.replaceChildren(image));
-    }
-  },
-  { rootMargin: "400px" },
-);
-
 function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
   const root = el("div", "part");
   const { title, one, many, empty } = LABELS[part];
@@ -386,10 +374,14 @@ function labelsView(screen: Screen, part: Exclude<Part, "camera">): View {
     if (part === "people") {
       return button("face-card", name, () => open(entry), face(entry), el("strong", "card-name", name), el("span", "card-detail", count));
     }
-    const cover = el("span", "card-cover", icon(part === "places" ? "map-pin" : "sparkles", "lg"));
-    if (entry.thumbnail) {
-      cover.dataset.url = entry.thumbnail;
-      covers.observe(cover);
+    const mark = () => icon(part === "places" ? "map-pin" : "sparkles", "lg");
+    const cover = el("span", "card-cover", mark());
+    const { thumbnail } = entry;
+    if (thumbnail) {
+      whenNear(cover, () => {
+        loadImage(thumbnail, (image) => cover.replaceChildren(image));
+        return () => cover.replaceChildren(mark());
+      });
     }
     const detail = [part === "moments" ? formatDay(entry.date) : "", count].filter(Boolean).join(" · ");
     return button("card", name, () => open(entry), cover, el("strong", "card-name", name), el("span", "card-detail", detail));

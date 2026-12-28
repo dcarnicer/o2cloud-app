@@ -156,8 +156,11 @@ export async function withSession<T>(work: () => Promise<T>, options: CallOption
 export async function call<T>(command: string, args?: Record<string, unknown>, options: CallOptions = {}): Promise<T> {
   try {
     const done = await withSession(() => invoke<T>(command, args), options);
-    // Puede haber salido de lo guardado: se mira si O2 vuelve a contestar.
-    if (connection === "offline") void probe();
+    if (connection === "offline") {
+      // Lo pedido de nuevo ha llegado de O2; lo demás puede ser lo guardado.
+      if (args?.fresh === true) setConnection("ok");
+      else void probe();
+    }
     return done;
   } catch (error) {
     const text = String(error);

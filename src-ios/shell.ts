@@ -61,6 +61,8 @@ interface Inner {
   waiting: (() => void) | null;
   /** Dónde estaba el desplazamiento al cerrarse la app. */
   goal: number | null;
+  /** Por dónde va: con su pestaña oculta, `scrollTop` dice 0. */
+  scroll: number;
   heading: HTMLElement;
   /** Lo que se pulsó para abrirla. */
   opener: HTMLElement | null;
@@ -101,11 +103,17 @@ function seen(screen: Screen | undefined) {
  * con «Reintentar». */
 export function refresh(screen: Screen | null = topScreen()) {
   allowLogin();
-  update(screen);
+  reload(screen);
 }
 
-/** Lo mismo, pero solo: al volver a la app o al recuperar la conexión. */
+/** Lo mismo, pero solo: al volver a la app o al recuperar la conexión. Lo que
+ * ya se está leyendo sigue por su cuenta. */
 export function update(screen: Screen | null = topScreen()) {
+  if (screen?.root.hasAttribute("aria-busy")) return;
+  reload(screen);
+}
+
+function reload(screen: Screen | null) {
   if (screen?.retry) screen.retry();
   else void screen?.onRefresh?.();
 }
@@ -170,7 +178,7 @@ export function whereNow(): Omit<Where, "at"> | null {
   const stacks: Where["stacks"] = { ...earlier };
   for (const tab of tabs.values()) {
     if (!tab.stack.length) continue;
-    const stack = tab.stack.map((screen): Visited => ({ route: screen.route, scroll: Math.max(0, inner.get(screen)!.goal ?? screen.body.scrollTop) }));
+    const stack = tab.stack.map((screen): Visited => ({ route: screen.route, scroll: inner.get(screen)!.goal ?? inner.get(screen)!.scroll }));
     stacks[tab.key] = keepable(stack);
   }
   return { tab: current, stacks };
@@ -277,7 +285,7 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
   };
   const heading = largeTitle ?? title;
   heading.tabIndex = -1;
-  const own: Inner = { waiting: null, goal: null, heading, opener: below ? lastPressed() : null };
+  const own: Inner = { waiting: null, goal: null, scroll: 0, heading, opener: below ? lastPressed() : null };
   inner.set(screen, own);
 
   if (below) {
@@ -296,6 +304,7 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
   body.addEventListener(
     "scroll",
     () => {
+      own.scroll = Math.max(0, body.scrollTop);
       root.classList.toggle("is-scrolled", body.scrollTop > (largeTitle ? largeTitle.offsetHeight - 8 : 2));
       pull.style.opacity = String(Math.max(0, Math.min(1, -body.scrollTop / 64)));
       pull.style.transform = `rotate(${-body.scrollTop * 3}deg)`;

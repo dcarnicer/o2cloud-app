@@ -174,7 +174,24 @@
   white-space: pre-line;
 }
 
+.sheet-content > .meter {
+  width: 100%;
+  height: 6px;
+  margin-top: 2px;
+}
+
 /* ---- Elegir una carpeta (Mover a…, Copiar a…) ---- */
+
+/* Se desplaza la lista, no la hoja: el botón de abajo está siempre. */
+.sheet--picker[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sheet--picker .sheet-bar {
+  flex: none;
+}
 
 .sheet--picker .sheet-content {
   flex: 1;

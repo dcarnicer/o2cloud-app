@@ -82,6 +82,58 @@ export function loadImage(url: string, onLoad: (image: HTMLImageElement) => void
   return image;
 }
 
+// ---------- Imágenes de listas largas ----------
+
+/** Cuántas de las que ya no se ven se quedan: al volver un poco atrás siguen
+ * ahí, y diez mil fotos no se quedan todas en memoria. */
+const KEPT_AWAY = 400;
+
+interface Slot {
+  /** Carga lo del hueco; devuelve cómo soltarlo. */
+  show: () => () => void;
+  release: (() => void) | null;
+}
+
+const slots = new WeakMap<Element, Slot>();
+/** Las cargadas que se han alejado, la que se fue antes la primera. */
+const away = new Set<Element>();
+
+const near = new IntersectionObserver(
+  (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const slot = slots.get(target);
+      if (!slot) continue;
+      if (isIntersecting) {
+        away.delete(target);
+        slot.release ??= slot.show();
+      } else if (!target.isConnected) {
+        // Su lista ya no está.
+        near.unobserve(target);
+        away.delete(target);
+        slot.release?.();
+        slot.release = null;
+      } else if (slot.release) away.add(target);
+    }
+    for (const target of away) {
+      if (away.size <= KEPT_AWAY) break;
+      away.delete(target);
+      const slot = slots.get(target)!;
+      slot.release?.();
+      slot.release = null;
+    }
+  },
+  // Un poco antes de verse (`scrollMargin`: dentro de lo que se desplaza;
+  // donde no lo hay, al entrar en la pantalla).
+  { rootMargin: "600px", scrollMargin: "600px" } as IntersectionObserverInit,
+);
+
+/** Llama a `show` cuando `node` se acerca a la vista, y a lo que devuelve
+ * cuando se ha alejado y hace falta sitio. */
+export function whenNear(node: HTMLElement, show: Slot["show"]) {
+  slots.set(node, { show, release: null });
+  near.observe(node);
+}
+
 /** Mantener pulsado, como el menú contextual de iOS: `run` tras 450 ms sin
  * moverse; el toque que lo abre no cuenta después como pulsación. */
 export function onLongPress(node: HTMLElement, run: () => void) {

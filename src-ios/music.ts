@@ -5,7 +5,7 @@
 import { formatClipTime } from "../src/clip-time.ts";
 import { plural } from "../src/counts.ts";
 import { listDir } from "./backend.ts";
-import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say } from "./dom.ts";
+import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say, whenNear } from "./dom.ts";
 import { tintOf, trackTitle, type FileEntry, type Track, type VirtualEntry } from "./files.ts";
 import {
   allTracks,
@@ -46,8 +46,14 @@ export function cover(name: string, seed: string, url?: string | null, className
   node.dataset.tint = String(tintOf(seed));
   node.setAttribute("aria-hidden", "true");
   if (url) {
-    const image = loadImage(url, () => node.classList.add("has-image"), () => image.remove());
-    node.append(image);
+    whenNear(node, () => {
+      const image = loadImage(url, () => node.classList.add("has-image"), () => image.remove());
+      node.append(image);
+      return () => {
+        image.remove();
+        node.classList.remove("has-image");
+      };
+    });
   }
   return node;
 }

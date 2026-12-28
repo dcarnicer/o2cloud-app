@@ -34,7 +34,8 @@ function chooseFolder(options: {
   refuses: (place: Place) => string | null;
   /** La carpeta que se mueve: no se puede entrar en ella. */
   skip?: FolderEntry;
-  run: (place: Place) => Promise<void>;
+  /** Devuelve lo que queda por hacer con la hoja ya cerrada: decirlo. */
+  run: (place: Place) => Promise<() => void>;
 }) {
   let trail = [...last];
   let seq = 0;
@@ -72,9 +73,10 @@ function chooseFolder(options: {
     confirm.disabled = true;
     const chosen = here();
     try {
-      await options.run(chosen);
+      const after = await options.run(chosen);
       last = trail;
       sheet.close();
+      after();
     } catch (error) {
       // Cerrada mientras tanto: se dice fuera.
       if (closed) return sayError(error);
@@ -193,9 +195,11 @@ export function moveTo(moving: Moving, done: () => void) {
         folderNames: folder ? [folder.name] : [],
       });
       if (moved?.failed?.length) throw moved.failed[0];
-      if (moved?.in_parts.length) watchParts(moved.in_parts[0], place, done);
-      else toast(`«${name}» está en ${place.title}`);
-      done();
+      return () => {
+        if (moved?.in_parts.length) watchParts(moved.in_parts[0], place, done);
+        else toast(`«${name}» está en ${place.title}`);
+        done();
+      };
     },
   });
 }
@@ -231,8 +235,10 @@ export function copyTo(moving: Moving, done: () => void) {
         ],
         to: place.id,
       });
-      toast(`Copia de «${name}» en ${place.title}`);
-      done();
+      return () => {
+        toast(`Copia de «${name}» en ${place.title}`);
+        done();
+      };
     },
   });
 }

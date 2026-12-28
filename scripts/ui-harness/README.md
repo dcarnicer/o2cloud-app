@@ -169,6 +169,13 @@ Lo que un escenario puede configurar (`config`):
 | `homeDu` | Lo que devuelve `home_du` (`du -d 1`): por defecto, las carpetas de primer nivel de la cuenta sintética con su tamaño, archivos y subcarpetas. |
 | `downloadPlan` | Lo que devuelve `download_plan` (el `--dry-run`): por defecto, un plan de ejemplo con lo que descargaría, actualizaría y apartaría la carpeta o etiqueta elegida. |
 | `tone` | El audio de las canciones es un tono de 440 Hz en lugar del silencio (para ver el espectro de la vista Winamp). Se sirve siempre con rangos y `Access-Control-Allow-Origin`, como lo sirve la app a esa vista (`cumulo-media://`). |
+| `songCount` | Una discoteca con esas canciones: las de la cuenta sintética y las que falten, inventadas (12 por álbum, 5 álbumes por artista). |
+| `offline` | Sin conexión: falla todo lo que pregunta a O2; un listado guardado sale con `stale`. |
+| `keepListings` | Guarda cada listado que da `list_dir`, como el backend, y sigue ahí al recargar (con `offline` o `iosSessionEnded`). |
+| `iosSessionEnded` | La sesión ha caducado: todo lo que pregunta a O2 falla hasta un `login` que entre. |
+| `iosLogin` | El inicio de sesión del iPhone: `"ok"` (se renueva solo, por defecto), `"asks"` (hace falta el SMS: con `quiet` falla, y enseñado entra) o `"closed"` (se cierra sin entrar). |
+| `iosFileDelay`, `iosFileCut` | Lo que tarda `ios_file` en traer un archivo entero, avisando por su `Channel` (ms, o `"never"` hasta `ios_file_cancel`); y si se corta una vez y vuelve a empezar. |
+| `iosUpdate` | Lo que devuelve `ios_update`: `{ version, url }`, o `null` si no hay versión nueva (por defecto). |
 
 Y lo que deja en `window.__harness` para el guion:
 
@@ -177,6 +184,7 @@ Y lo que deja en `window.__harness` para el guion:
 | `emit(evento, payload)` | Emite un evento a la app: `transfer-progress`, `queue-changed`, `tauri://drag-enter`, `tauri://drag-drop`, y `menu` con el id de una opción de la barra de menús de macOS (`settings`, `toggle-sidebar`, `toggle-activity`, `zoom-in`…: `src-tauri/src/app_menu.rs`)… |
 | `progress(item, { to, steps, every })` | Varios `transfer-progress` espaciados en el tiempo, para que la app calcule velocidad y tiempo restante. Cada uno sale con `performance.now()` fijado en su paso exacto (`stable.js`), así que la velocidad es siempre la misma. |
 | `setQueue(view)` | Cambia la cola y emite `queue-changed`. |
+| `configure(cambio)` | Cambia `config` a mitad del escenario (quedarse sin conexión, que algo empiece a fallar); sigue cambiado si la página se recarga. |
 | `pending` | Comandos contestándose ahora (el guion espera a que sea 0). |
 | `calls`, `unknown`, `dialogs` | Registro de llamadas, comandos sin simular y diálogos nativos pedidos. |
 | `thumbnailIds` | Cada ID pedido con `file_thumbnails`, en orden: `camara-50000` comprueba que la cuadrícula solo pide las miniaturas de lo que se ve. |
@@ -289,14 +297,17 @@ capturas está al principio del script. Cómo se publica la página: `site/PUBLI
 ## La interfaz del móvil (`ios.mjs`)
 
 ```sh
-node scripts/ui-harness/ios.mjs [--only nombre[,nombre…]] [--out carpeta] [--no-build] [--axe] [--list] [--port 5198]
+node scripts/ui-harness/ios.mjs [--only nombre[,nombre…]] [--out carpeta] [--no-build] [--axe] [--list] [--port 5198] [--jobs 5]
 ```
 
 Compila `src-ios` (`npm run build:ios`), sirve `dist-ios` y la abre en Chrome
 con la pantalla de un iPhone (393×852 a 3×, táctil), con el mismo `stable.js`,
 `mock-tauri.js` y la misma cuenta inventada. Deja los PNG en `out/ios/` (fuera
 de git) o en `--out`, y acaba con error si un escenario falla, si la página
-escribe un error en la consola o si pide un comando sin simular.
+escribe un error en la consola o si pide un comando sin simular. Van varios
+escenarios a la vez, cada uno en su página (`--jobs`). Uno que falla dice la
+línea de `ios-scenarios.mjs` y deja una captura de cómo estaba la pantalla,
+`nombre[-oscuro]-FALLO.png`.
 
 Las zonas seguras del iPhone (la isla y la barra de inicio) no existen en
 Chrome: `src-ios/styles/base.css` las toma de `env()` en `--safe-top`,
@@ -314,11 +325,22 @@ true` para repetirlo en oscuro, `config` (el de `mock-tauri.js`), `size` y
 | `shot(parte)` | Una captura: `nombre[-parte][-oscuro].png`. |
 | `swipe(desde, hasta)` | Arrastra un dedo entre dos puntos (por CDP: Playwright solo sabe tocar). |
 | `calls(comando)`, `called(comando, argumentos)` | Las llamadas al backend; y comprobar que la última llevó esos argumentos. |
+| `configure(cambio)` | Cambia lo que simula el backend a mitad del escenario (`config` del mock). |
+| `reload()` | Recarga la página, como cuando iOS cierra la app y se vuelve a abrir. |
+| `mediaDown` | A `true`, los enlaces de la música y los vídeos no abren. |
 | `expect(condición, texto)` | Anota un fallo si no se cumple. |
+| `note(texto)` | Una línea más en lo que se dice del escenario: una medida. |
 
-`gestos` y `acciones` no son capturas sino pruebas: pasar fotos, cerrar el
-visor, volver desde el borde, y que renombrar, crear una carpeta, mover a la
-papelera, compartir y restaurar le mandan al backend lo que espera.
+Varios no son solo capturas, sino pruebas: `gestos` y `acciones` (pasar fotos,
+cerrar el visor, volver desde el borde, y lo que cada acción le manda al
+backend), `abrir` (el progreso, cancelar, que no quepa, que esté en partes),
+`mover`, `sin-conexion`, `musica-sin-conexion`, `sesion` (que caduque y se
+renueve sola o con el SMS), `volver` (la app cerrada por iOS), `errores`,
+`ajustes-app` y `foco` (dónde queda al abrir y cerrar hojas).
+
+`cuenta-grande` mide: 40.000 fotos, carpetas de 12.000 archivos y 8.000
+canciones con el procesador cuatro veces más lento. Dice los nodos de la
+página y la tarea más larga de cada pantalla, y falla si se disparan.
 
 Con `--axe`, pasa axe-core (WCAG 2.1 A y AA) en cada captura, sobre la hoja
 abierta o sobre la página; lo que encuentra se lista al final y queda en

@@ -95,7 +95,7 @@ function welcome(problem = "") {
         "ul",
         "welcome-points",
         point("key-round", "Entras en la página de O2", "Con tu número y el código que te manda por SMS. Cúmulo solo guarda la sesión, en este iPhone."),
-        point("cloud-check", "Sin nadie en medio", "Lo que ves va de O2 Cloud a tu iPhone, y de ahí no sale."),
+        point("cloud-check", "Sin nadie en medio", "Lo que ves va directo de O2 Cloud a tu iPhone, sin pasar por ningún otro servidor."),
         point("info", "No es una app de O2", "Es un cliente no oficial, sin relación con Telefónica ni O2, y su código está a la vista."),
       ),
       enter,
@@ -188,13 +188,17 @@ async function start() {
 
 // ---------- La app se va y vuelve ----------
 
+let kept = "";
 const keepWhere = () => {
   const where = whereNow();
   if (where) saveWhere(where);
+  kept = JSON.stringify(where);
 };
 window.addEventListener("pagehide", keepWhere);
 // También si algo cierra la página sin avisar (se queda sin memoria).
-window.setInterval(() => document.hidden || keepWhere(), 5_000);
+window.setInterval(() => {
+  if (!document.hidden && JSON.stringify(whereNow()) !== kept) keepWhere();
+}, 5_000);
 
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {

@@ -24,8 +24,8 @@ let prefs = parsePrefs(readPrefs());
 let failed = 0;
 /** Las que ya se han vuelto a pedir con un enlace nuevo. */
 const retried = new Set<number>();
-/** Se paró por falta de conexión, y por dónde iba: sigue sola al volver. */
-let held: { track: Track; time: number } | null = null;
+/** Se paró por falta de conexión, y por dónde iba: si sonaba, sigue sola al volver. */
+let held: { track: Track; time: number; playing: boolean } | null = null;
 const listeners = new Set<(change: Change) => void>();
 
 function readPrefs(): string | null {
@@ -230,6 +230,7 @@ audio.addEventListener("error", () => {
   const track = queue[index];
   if (!track || !audio.getAttribute("src")) return;
   const time = audio.currentTime;
+  const playing = !audio.paused;
   note("audio", `error ${audio.error?.code ?? "?"} de la canción`);
   // Un enlace caducado: una vez, con uno nuevo.
   if (!retried.has(track.id)) {
@@ -240,26 +241,26 @@ audio.addEventListener("error", () => {
         const again = tracks.find((one) => one.id === track.id);
         if (!again) return skipFailed();
         track.url = again.url;
-        load(true);
+        load(playing);
         if (time > 1) seek(time);
       },
       () => {
         if (queue[index] !== track) return;
         // Sin conexión fallarían todas: se espera a que vuelva.
-        if (currentConnection() !== "ok") hold(track, time);
+        if (currentConnection() !== "ok") hold(track, time, playing);
         else skipFailed();
       },
     );
     return;
   }
-  if (currentConnection() !== "ok") hold(track, time);
+  if (currentConnection() !== "ok") hold(track, time, playing);
   else skipFailed();
 });
 
-function hold(track: Track, time: number) {
-  held = { track, time };
+function hold(track: Track, time: number, playing: boolean) {
+  held = { track, time, playing };
   audio.pause();
-  toast("La música seguirá cuando vuelva la conexión.");
+  if (playing) toast("La música seguirá cuando vuelva la conexión.");
   emit("state");
 }
 
@@ -276,12 +277,12 @@ function carryOn() {
       load(true);
       if (at.time > 1) seek(at.time);
     },
-    () => queue[index] === at.track && hold(at.track, at.time),
+    () => queue[index] === at.track && hold(at.track, at.time, true),
   );
 }
 
 onConnection((now) => {
-  if (now === "ok") carryOn();
+  if (now === "ok" && held?.playing) carryOn();
 });
 
 function skipFailed() {

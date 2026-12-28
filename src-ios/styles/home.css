@@ -120,6 +120,20 @@
   white-space: nowrap;
 }
 
+/* En Ajustes, los rótulos se leen enteros. */
+.sheet .group-label {
+  overflow-wrap: anywhere;
+}
+
+/* Una versión nueva: se ve sin buscarla. */
+.group-row.is-news .group-label {
+  font-weight: 600;
+}
+
+.group-row.is-news {
+  flex-wrap: wrap;
+}
+
 .group-detail {
   font-size: 0.78rem;
   color: var(--ui-text-secondary);

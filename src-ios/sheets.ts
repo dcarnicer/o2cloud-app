@@ -156,6 +156,8 @@ export function actionSheet(options: {
       action.checked ? icon("check", "md") : "",
     );
     if (action.checked != null) row.setAttribute("aria-pressed", String(action.checked));
+    // VoiceOver la dice atenuada; pulsarla dice por qué.
+    if (action.blocked) row.setAttribute("aria-disabled", "true");
     (list ?? group()).append(row);
   }
   const head = el("div", "menu-head");
@@ -310,8 +312,8 @@ export function toast(text: string, options: { error?: boolean; action?: { label
     );
   }
   node.addEventListener("click", (event) => event.target === node.firstChild && close());
-  // Dentro de la hoja abierta, si hay una: lo de fuera queda debajo de ella.
-  const host = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1) ?? document.body;
+  // Dentro de la hoja abierta, si hay una que se queda: lo de fuera va debajo.
+  const host = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]:not(.is-closing)")].at(-1) ?? document.body;
   host.append(node);
   toastTimer = window.setTimeout(close, options.error || options.action || options.stays ? 7000 : 3500);
 }

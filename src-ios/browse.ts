@@ -3,7 +3,7 @@
 
 import { plural } from "../src/counts.ts";
 import { ROOT, change, listDir, wantThumbnail, type Listing, type Place } from "./backend.ts";
-import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say, type IconName } from "./dom.ts";
+import { button, el, icon, iconButton, loadImage, onLongPress, remembered, say, whenNear, type IconName } from "./dom.ts";
 import {
   SORTS,
   cantChange,
@@ -61,28 +61,25 @@ const sortChoice = remembered<SortKey>("cumulo.ios.sort", SORTS.map((sort) => so
 
 // ---------- Miniaturas de las filas ----------
 
-const pictures = new IntersectionObserver(
-  (entries) => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      const slot = entry.target as HTMLElement;
-      pictures.unobserve(slot);
-      wantThumbnail(Number(slot.dataset.id), (found) => {
-        const url = found?.thumbnail ?? found?.preview;
-        if (url && slot.isConnected) loadImage(url, (image) => slot.replaceChildren(image));
-      });
-    }
-  },
-  { rootMargin: "300px" },
-);
-
-/** El hueco de la miniatura de un archivo: su icono hasta que llega la imagen. */
+/** El hueco de la miniatura de un archivo: su icono hasta que llega la
+ * imagen, y otra vez cuando se ha alejado mucho. */
 export function picture(className: string, file: FileEntry): HTMLElement {
-  const slot = el("span", className, icon(KIND_ICONS[kindOf(file.name)], "lg"));
+  const kind = () => icon(KIND_ICONS[kindOf(file.name)], "lg");
+  const slot = el("span", className, kind());
   const id = pictureId(file);
   if (id != null) {
-    slot.dataset.id = String(id);
-    pictures.observe(slot);
+    whenNear(slot, () => {
+      let shown = true;
+      const forget = wantThumbnail(id, (found) => {
+        const url = found?.thumbnail ?? found?.preview;
+        if (url && shown) loadImage(url, (image) => shown && slot.replaceChildren(image));
+      });
+      return () => {
+        shown = false;
+        forget();
+        slot.replaceChildren(kind());
+      };
+    });
   }
   return slot;
 }

@@ -78,7 +78,7 @@
 }
 
 .slide-length,
-.slide-note {
+.slide-open {
   position: absolute;
   bottom: calc(var(--safe-bottom) + 84px);
   padding: 4px 10px;
@@ -88,11 +88,21 @@
   background: var(--ui-on-media-play-bg);
 }
 
-.slide-note {
-  max-width: calc(100% - 48px);
-  border-radius: 12px;
-  text-align: center;
-  text-wrap: balance;
+/* De un PDF se ve su primera página: el resto, con el lector de iOS. */
+.slide-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: min(0.9rem, 20px);
+  font-weight: 600;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.slide-open:active {
+  opacity: 0.7;
 }
 
 .viewer-bar,
@@ -166,13 +176,15 @@
 
 .viewer-tool {
   display: grid;
+  flex: 1;
   justify-items: center;
   gap: 2px;
-  min-width: 76px;
+  min-width: 0;
+  max-width: 110px;
   min-height: 48px;
-  padding: 4px 8px;
+  padding: 4px 2px;
   border-radius: 12px;
-  font-size: 0.65rem;
+  font-size: min(0.65rem, 14px);
 }
 
 .viewer-tool.is-blocked {

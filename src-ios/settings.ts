@@ -7,6 +7,7 @@ import { currentConnection, logIn, status } from "./backend.ts";
 import { button, el, icon, remembered, type IconName } from "./dom.ts";
 import { explain, wasCancelled } from "./errors.ts";
 import { formatSize, formatSpan, summarize, type Login } from "./files.ts";
+import { readNotices } from "./licences.ts";
 import { note, noted, report } from "./log.ts";
 import { confirmSheet, copyText, openSheet, sayError, toast } from "./sheets.ts";
 import { segmented } from "./shell.ts";
@@ -209,7 +210,7 @@ export function openSettings(logOut: () => void) {
   };
   drawUpdate();
   void about.then((facts) => {
-    if (facts) version.replaceChildren(fact("Versión", facts.version), fact("o2cloud-cli, dentro", facts.cli));
+    if (facts) version.replaceChildren(fact("Versión", facts.version), fact("o2cloud-cli incluido", facts.cli));
   });
 
   sheet.content.append(
@@ -252,12 +253,7 @@ export function openSettings(logOut: () => void) {
 async function openLicences() {
   const sheet = openSheet({ title: "Licencias", tall: true });
   const { default: text } = await import("../THIRD_PARTY_NOTICES.md?raw");
-  // Un párrafo por bloque: los títulos (`##`), como tales.
-  for (const block of text.split(/\n{2,}/)) {
-    const title = /^#+ (.+)$/.exec(block.trim());
-    if (title) sheet.content.append(heading(title[1]));
-    else if (block.trim()) sheet.content.append(el("p", "licence", block.trim()));
-  }
+  for (const { title, text: words } of readNotices(text)) sheet.content.append(title ? heading(words) : el("p", "licence", words));
 }
 
 async function copyReport(about: Promise<About | null>) {

@@ -71,6 +71,7 @@ test("el diagnóstico no lleva nada de la cuenta", () => {
   assert.match(said, /API error: Delete failed: \(FOL-1036\)/);
   assert.match(said, /error sending request for url/);
   assert.equal(redact("CLI 2.8.0 falló"), "CLI 2.8.0 falló");
+  assert.equal(redact("no se pudo /Viajes/Roma (norte) (SHA-1004)"), "no se pudo <ruta> (SHA-1004)");
 
   const text = report([["Versión", "0.1.0"]], [{ at: Date.UTC(2026, 11, 28, 10, 5), what: "list_dir", text: "x" }]);
   assert.match(text, /Versión: 0\.1\.0/);

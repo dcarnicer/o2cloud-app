@@ -80,12 +80,55 @@
       // las que se escriben con `playlist_write_file`.
       playlistText: null,
       quality: null,
+      // Solo en el móvil. Los archivos enteros (`ios_file`): cuánto tardan
+      // en llegar (ms; "never", hasta que se cancelan) y si se cortan una vez.
+      iosFileDelay: 0,
+      iosFileCut: false,
+      // La versión nueva que hay en GitHub: { version, url }.
+      iosUpdate: null,
+      // El inicio de sesión de iOS: "ok" (se renueva solo), "asks" (hace
+      // falta el SMS: callado falla, y enseñado entra) o "closed" (hace falta
+      // y se cierra sin entrar). `__harness.config.iosLogin` lo cambia.
+      iosLogin: "ok",
+      // La sesión, caducada: todo lo que pregunta a O2 falla hasta un login.
+      iosSessionEnded: false,
+      // Sin conexión: falla lo que pregunta a O2; lo guardado, no.
+      offline: false,
+      // Guarda cada listado que se da, como el backend, también al recargar.
+      keepListings: false,
+      // Una discoteca con estas canciones.
+      songCount: null,
     },
     window.__HARNESS_CONFIG__ || {},
   );
   if (!F) throw new Error("harness: falta __HARNESS_FIXTURE__");
+  // Lo que un escenario cambia a mitad (`__harness.configure`) sigue al
+  // recargar la página, como seguiría lo que simula.
+  const CHANGED = "harness.config";
+  Object.assign(C, JSON.parse(sessionStorage.getItem(CHANGED) ?? "{}"));
+  function configure(change) {
+    Object.assign(C, change);
+    sessionStorage.setItem(CHANGED, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(CHANGED) ?? "{}"), ...change }));
+  }
   for (const [index, place] of C.extraPlaces.entries()) {
     F.labels.places.push({ id: 780_000 + index, name: place.name, location: { lat: place.lat, lon: place.lon }, files: place.files });
+  }
+
+  // `songCount`: una discoteca grande, con esas canciones inventadas además
+  // de las de la cuenta (12 por álbum y 5 álbumes por artista).
+  for (let i = F.songs.length; i < (Number(C.songCount) || 0); i++) {
+    const album = Math.floor(i / 12);
+    const file = { ...F.songs[0].file, name: `Pista ${i}.mp3`, normal_id: 700_000 + i, parts: [] };
+    F.songs.push({
+      ...F.songs[0],
+      file,
+      path: `/Música/Grande/${album}/${file.name}`,
+      title: `Canción número ${i}`,
+      artist: `Grupo ${Math.floor(album / 5)}`,
+      album: `Álbum ${album}`,
+      track: (i % 12) + 1,
+      genre: `Género ${album % 9}`,
+    });
   }
 
   /** Comandos contestándose ahora (sin contar los que no acaban nunca). */
@@ -1196,7 +1239,10 @@
     get_quota: () => (C.emptyTrash ? { ...F.storage, softdeleted: 0 } : F.storage),
     // A pause for the session ends with a login; one for a session the
     // CLI couldn't read, with a logout too (commands.rs, `Paused`).
-    login: ({ service, method, clientId, clientSecret }) => {
+    login: ({ service, method, clientId, clientSecret, quiet }) => {
+      if (C.iosLogin !== "ok" && quiet) throw "O2 pide que inicies sesión otra vez.";
+      if (C.iosLogin === "closed") throw "Has cerrado la ventana de inicio de sesión.";
+      if (C.iosSessionEnded) configure({ iosSessionEnded: false });
       if (method === "app" && (!clientId?.trim() || !clientSecret?.trim())) {
         throw "Escribe el client id y el client secret del login de app.";
       }
@@ -1513,6 +1559,72 @@
     },
   };
 
+  // ---------- Lo que solo hay en el móvil (ios_app.rs) ----------
+
+  /** Lo que contesta sin preguntar a O2. */
+  const LOCAL = new Set([
+    "get_settings", "cache_usage", "clear_cache", "ios_logins", "ios_about", "ios_file_cancel", "ios_open_page", "logout", "queue_view",
+  ]);
+  /** Los listados que el backend guarda en el teléfono, por su carpeta o vista. */
+  const keptListings = new Map(Object.entries(JSON.parse(sessionStorage.getItem("harness.listings") ?? "{}")));
+
+  /** Sin conexión o con la sesión caducada, como el backend: `list_dir` da lo
+   * guardado (`stale`), y lo demás falla. undefined: contesta `handler`. */
+  function troubled(cmd, args) {
+    if (cmd.startsWith("plugin:") || LOCAL.has(cmd)) return undefined;
+    const why = C.offline
+      ? "HTTP request failed: error sending request for url (https://cloud.o2online.es/sapi/media)"
+      : C.iosSessionEnded && cmd !== "login" && cmd !== "ios_update"
+        ? "La sesión de O2 ha caducado. Vuelve a iniciar sesión."
+        : null;
+    if (!why) return undefined;
+    // La hay, guardada, pero ya no vale.
+    if (cmd === "get_session_status" && !C.offline) return { value: { ...signedIn(C.service), logged_in: false, stored: "keychain", storage: null } };
+    const kept = cmd === "list_dir" && !args.fresh && keptListings.get(listingKey(args));
+    if (kept) return { value: { ...kept, stale: true } };
+    return { error: why };
+  }
+  const listingKey = ({ folderId, path, virtualPath }) => virtualPath ?? (folderId != null ? `#${folderId}` : (path ?? "/"));
+  function keepListing(args, listing) {
+    if (!C.keepListings) return;
+    keptListings.set(listingKey(args), clone(listing));
+    sessionStorage.setItem("harness.listings", JSON.stringify(Object.fromEntries(keptListings)));
+  }
+
+  let stopFile = null;
+  /** `ios_file`: avisa por su Channel de cómo llega el archivo. */
+  async function iosFile({ id, size, progress }) {
+    if (!files.has(Number(id))) throw `No existe el archivo ${id}`;
+    let index = 0;
+    const tell = (bytes, again = false) => runCallback(progress.id, { index: index++, message: { bytes, again } });
+    const cancelled = new Promise((_, reject) => {
+      stopFile = () => reject("Se ha cancelado.");
+    });
+    const total = C.iosFileDelay === "never" ? 60_000 : Number(C.iosFileDelay) || 0;
+    const steps = total ? 6 : 1;
+    for (let step = 1; step <= steps; step++) {
+      await Promise.race([new Promise((resolve) => setTimeout(resolve, total / steps)), cancelled]);
+      if (C.iosFileCut && step === 3) {
+        C.iosFileCut = false;
+        tell(0, true);
+        await Promise.race([new Promise((resolve) => setTimeout(resolve, 400)), cancelled]);
+      }
+      tell(Math.round((size * step) / steps));
+    }
+    return null;
+  }
+
+  Object.assign(handlers, {
+    ios_file: iosFile,
+    ios_file_cancel: () => {
+      stopFile?.();
+      return null;
+    },
+    ios_about: () => ({ version: "0.1.0", device: "iPhone 17 · iOS 27.3", cli: F.cli.version }),
+    ios_update: () => C.iosUpdate,
+    ios_open_page: () => null,
+  });
+
   function invoke(cmd, args = {}, options) {
     calls.push({ cmd, args: summarize(args), at: performance.now() });
     const handler = handlers[cmd];
@@ -1538,6 +1650,12 @@
           reject(C.fail[cmd]);
           return;
         }
+        const trouble = troubled(cmd, args);
+        if (trouble) {
+          if (trouble.error) reject(trouble.error);
+          else resolve(clone(trouble.value));
+          return;
+        }
         const failed = (error) => reject(typeof error === "string" ? error : String(error));
         try {
           // Un manejador `async` contesta cuando acaba; unos bytes (`ArrayBuffer`) pasan tal cual.
@@ -1545,6 +1663,7 @@
           if (result instanceof Promise) {
             result.then((value) => resolve(value instanceof ArrayBuffer ? value : clone(value)), failed);
           } else {
+            if (cmd === "list_dir") keepListing(args, result);
             resolve(result instanceof ArrayBuffer ? result : clone(result));
           }
         } catch (error) {
@@ -1632,6 +1751,7 @@
       return state.pending;
     },
     config: C,
+    configure,
     calls,
     unknown,
     dialogs,
