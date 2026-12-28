@@ -11219,11 +11219,27 @@ function answerConflicts(jobs: QueueJob[]) {
   for (const job of jobs) askingConflicts.add(job.id);
   conflictQueue = conflictQueue.then(async () => {
     try {
-      const conflicts = jobs.flatMap((job) => job.conflicts ?? []);
       // A file inside an uploaded folder goes back to its own subfolder.
-      const folders = new Map(conflicts.map((conflict) => [conflict.local, conflictFolder(conflict, spec)]));
-      const paths = new Set([...folders.values()].map((folder) => folder.folder_path));
-      const { action, chosen } = await askUploadConflicts(conflicts, paths.size === 1 ? [...paths][0] : null);
+      const found = jobs.flatMap((job) =>
+        (job.conflicts ?? []).map((conflict) => ({
+          conflict,
+          folder: job.spec.kind === "upload_path" ? conflictFolder(conflict, job.spec) : null,
+        })),
+      );
+      const conflicts = found.filter((one) => one.folder).map((one) => one.conflict);
+      const folders = new Map(found.map((one) => [one.conflict.local, one.folder]));
+      const unknown = found.length - conflicts.length;
+      if (unknown) {
+        toast(
+          `No se sabe en qué subcarpeta ${unknown === 1 ? "estaba 1 archivo" : `estaban ${unknown.toLocaleString("es-ES")} archivos`} con otra versión, y no se sube. Vuelve a subir la carpeta para elegir.`,
+          "info",
+          12000,
+        );
+      }
+      const paths = new Set(found.flatMap((one) => (one.folder ? [one.folder.folder_path] : [])));
+      const { action, chosen } = conflicts.length
+        ? await askUploadConflicts(conflicts, paths.size === 1 ? [...paths][0] : null)
+        : ignoreAll;
       // The session turned out to be the other service's meanwhile (the
       // first status, after a login there from outside): they are asked
       // again with a session of theirs.

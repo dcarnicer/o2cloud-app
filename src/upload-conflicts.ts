@@ -27,14 +27,16 @@ export interface ConflictGroup extends UploadConflict {
 
 const newest = (a?: string | null, b?: string | null) => (!a || (b && Date.parse(b) > Date.parse(a)) ? b : a);
 
-/** Where uploading it again takes it: its own folder, or else the job's. */
+/** Where uploading it again takes it: its own folder, or else the job's.
+ * Null for a file inside an uploaded folder whose subfolder isn't known (a
+ * question saved by 1.7.0): in the job's folder it could replace another. */
 export function conflictFolder(
   conflict: UploadConflict,
-  job: { folder_id: number | null; folder_path: string },
-): { folder_id: number | null; folder_path: string } {
-  return conflict.folder_path
-    ? { folder_id: conflict.folder_id ?? null, folder_path: conflict.folder_path }
-    : { folder_id: job.folder_id, folder_path: job.folder_path };
+  job: { path: string; folder_id: number | null; folder_path: string },
+): { folder_id: number | null; folder_path: string } | null {
+  if (conflict.folder_path) return { folder_id: conflict.folder_id ?? null, folder_path: conflict.folder_path };
+  if (!conflict.zip && conflict.local !== job.path) return null;
+  return { folder_id: job.folder_id, folder_path: job.folder_path };
 }
 
 /** The conflicts to ask about, each with its box: a file's its own, and one

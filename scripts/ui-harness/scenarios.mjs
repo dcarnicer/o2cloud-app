@@ -71,6 +71,9 @@ const ROOT = { id: null, path: "/" };
 
 const conflict = (name, size, cloudSize, day) => ({
   local: `/Users/usuario/Pictures/Lisboa/${name}`,
+  // Dentro de la carpeta subida: la subcarpeta de O2 a la que iba.
+  folder_id: folderAt("/Viajes").id,
+  folder_path: "/Viajes",
   name,
   size,
   modified: `2024-06-${day}T18:20:00Z`,

@@ -57,10 +57,14 @@ test("many zips are named in short", () => {
 });
 
 test("a file inside an uploaded folder goes back to its own subfolder", () => {
-  const job = { folder_id: 1, folder_path: "/Copias" };
+  const job = { path: "/d/Viaje", folder_id: 1, folder_path: "/Copias" };
   const inside = { ...conflict("/d/Viaje/Dia/a.txt", "a.txt", 1), folder_id: 9, folder_path: "/Copias/Viaje/Dia" };
   assert.deepEqual(conflictFolder(inside, job), { folder_id: 9, folder_path: "/Copias/Viaje/Dia" });
-  assert.deepEqual(conflictFolder(conflict("/d/a.txt", "a.txt", 1), job), job);
+  const own = { folder_id: 1, folder_path: "/Copias" };
+  assert.deepEqual(conflictFolder(conflict("/d/Viaje", "Viaje", 1), job), own);
+  assert.deepEqual(conflictFolder(conflict("/d/Viaje", "Viaje.zip", 1, true), job), own);
+  // Saved by 1.7.0, without its subfolder: not sent to the job's.
+  assert.equal(conflictFolder(conflict("/d/Viaje/Dia/a.txt", "a.txt", 1), job), null);
 });
 
 const whole = (name: string) => conflict(`/d/${name}`, name, 1);
