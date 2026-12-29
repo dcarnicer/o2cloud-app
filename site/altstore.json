@@ -1,0 +1,39 @@
+{
+  "name": "Cúmulo",
+  "identifier": "es.dabi.o2cloud.source",
+  "subtitle": "O2 Cloud en el iPhone",
+  "website": "https://dcarnicer.github.io/o2cloud-app/",
+  "iconURL": "https://dcarnicer.github.io/o2cloud-app/img/apple-touch-icon.png",
+  "tintColor": "#0A64E0",
+  "apps": [
+    {
+      "name": "Cúmulo",
+      "bundleIdentifier": "es.dabi.o2cloud",
+      "developerName": "dcarnicer",
+      "subtitle": "Cliente no oficial para O2 Cloud",
+      "localizedDescription": "Tus archivos, fotos y música de O2 Cloud en el iPhone. No está afiliado a Telefónica, O2 ni Movistar.",
+      "iconURL": "https://dcarnicer.github.io/o2cloud-app/img/apple-touch-icon.png",
+      "tintColor": "#0A64E0",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "0.1.0",
+          "date": "2026-12-29",
+          "localizedDescription": "Primera versión de prueba para el iPhone: carpetas, fotos, vídeos, música, buscar con filtros, documentos, papelera y subir las fotos y los archivos que elijas.",
+          "downloadURL": "https://github.com/dcarnicer/o2cloud-app/releases/download/ios-v0.1.0/Cumulo_0.1.0_ios.ipa",
+          "size": 6440515,
+          "sha256": "392dfde4d16dc72d987d1d0de8a5fcaf1df24da29494bc5fd030b865f3802419",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSPhotoLibraryUsageDescription": "Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud.",
+          "NSPhotoLibraryAddUsageDescription": "Cúmulo guarda en Fotos las fotos y los vídeos que elijas."
+        }
+      }
+    }
+  ]
+}
