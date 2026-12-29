@@ -4,11 +4,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { agree, plural } from "../src/counts.ts";
 import { currentConnection, logIn, status } from "./backend.ts";
-import { button, el, icon, remembered, type IconName } from "./dom.ts";
+import { backupSection } from "./backup.ts";
+import { backupFact, type Backup } from "./backup-text.ts";
+import { button, el, icon, remembered } from "./dom.ts";
 import { explain, wasCancelled } from "./errors.ts";
 import { formatSize, formatSpan, summarize, type Login } from "./files.ts";
 import { readNotices } from "./licences.ts";
 import { note, noted, report } from "./log.ts";
+import { fact, heading, row, toggle } from "./rows.ts";
 import { confirmSheet, copyText, openSheet, sayError, toast } from "./sheets.ts";
 import { segmented } from "./shell.ts";
 import { copiesNow, mobileAllowed, onUploads, setMobileData, uploadsValue } from "./uploads.ts";
@@ -84,43 +87,17 @@ interface About {
   cli: string;
 }
 
-function fact(name: string, value: string) {
-  return el("div", "fact", el("dt", "", name), el("dd", "", value));
-}
-
-const heading = (text: string) => el("h3", "sheet-heading", text);
-
-/** Una fila que se pulsa, en un grupo. */
-function row(name: IconName, label: string, run: () => void, value = ""): HTMLButtonElement {
-  return button("group-row", label, run, el("span", "group-icon", icon(name, "md")), el("span", "group-label", label), el("span", "link-value", value));
-}
-
-/** Una fila que se enciende y se apaga. `turn` hace el cambio; si no sale, se
- * queda como estaba. */
-function toggle(label: string, on: boolean, turn: (on: boolean) => Promise<unknown>): HTMLButtonElement {
-  const node = button(
-    "group-row",
-    label,
-    () => {
-      const next = node.getAttribute("aria-checked") !== "true";
-      node.setAttribute("aria-checked", String(next));
-      void turn(next).catch((error) => {
-        node.setAttribute("aria-checked", String(!next));
-        sayError(error, "No se ha cambiado");
-      });
-    },
-    el("span", "group-label", label),
-    el("span", "switch"),
-  );
-  node.setAttribute("role", "switch");
-  node.setAttribute("aria-checked", String(on));
-  return node;
-}
-
 const openPage = (path: string) => invoke("ios_open_page", { url: PROJECT + path }).catch((error) => sayError(error));
 
 export function openSettings(logOut: () => void) {
-  const sheet = openSheet({ title: "Ajustes", tall: true, onClose: () => stopFollowing() });
+  const sheet = openSheet({
+    title: "Ajustes",
+    tall: true,
+    onClose: () => {
+      stopFollowing();
+      backup.stop();
+    },
+  });
   const about = invoke<About>("ios_about").catch(() => null);
 
   // ---------- La cuenta y la sesión ----------
@@ -185,14 +162,15 @@ export function openSettings(logOut: () => void) {
   );
   void drawSession();
 
-  // ---------- Las subidas ----------
+  // ---------- La copia automática y las subidas ----------
 
+  const backup = backupSection();
   const mobile = toggle("Subir con datos móviles", mobileAllowed(), (on) => setMobileData(on));
   const copies = el("p", "note");
   const drawUploads = () => {
     mobile.setAttribute("aria-checked", String(mobileAllowed()));
     const { count, bytes } = copiesNow();
-    copies.textContent = `Sin activarlo, lo que elijas espera a la Wi‑Fi.${
+    copies.textContent = `Sin activarlo, las subidas esperan a la Wi‑Fi.${
       count ? ` Ahora ${agree(count, "espera", "esperan")} ${plural(count, "archivo", "archivos")}: ${formatSize(bytes)} en el iPhone, hasta que ${agree(count, "suba", "suban")}.` : ""
     }`;
   };
@@ -258,6 +236,8 @@ export function openSettings(logOut: () => void) {
       themeChoice.set(key);
       applyTheme();
     }),
+    heading("Copia automática"),
+    ...backup.nodes,
     heading("Subidas"),
     el("div", "group", mobile),
     copies,
@@ -297,7 +277,11 @@ async function openLicences() {
 }
 
 async function copyReport(about: Promise<About | null>) {
-  const [facts, logins] = await Promise.all([about, invoke<Login[]>("ios_logins").catch(() => [] as Login[])]);
+  const [facts, logins, backup] = await Promise.all([
+    about,
+    invoke<Login[]>("ios_logins").catch(() => [] as Login[]),
+    invoke<Backup>("ios_backup").catch(() => null),
+  ]);
   const summary = summarize(logins);
   const text = report(
     [
@@ -305,6 +289,7 @@ async function copyReport(about: Promise<About | null>) {
       ["iPhone", facts?.device ?? "?"],
       ["o2cloud-cli", facts?.cli ?? "?"],
       ["Conexión", { ok: "bien", offline: "sin conexión", login: "sesión caducada" }[currentConnection()]],
+      ["Copia automática", backup ? backupFact(backup) : "?"],
       ["Sesiones renovadas sin SMS", String(summary.renewals)],
       ["La más larga", summary.longest == null ? "sin datos" : formatSpan(summary.longest)],
     ],

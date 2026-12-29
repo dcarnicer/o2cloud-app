@@ -77,6 +77,8 @@ pub enum Held {
 pub struct Uploads {
     /// They may use mobile data too: the user's choice, remembered.
     mobile_data: bool,
+    /// But only those the user chose, and until they are up.
+    once: bool,
     network: Network,
     held: Option<Held>,
 }
@@ -85,6 +87,7 @@ pub struct Uploads {
 #[derive(Debug, Clone, Copy)]
 struct Gate {
     mobile_data: bool,
+    once: bool,
     network: Network,
     /// iOS cut them, and the app isn't back in sight.
     cut: bool,
@@ -97,6 +100,7 @@ impl Gate {
     const fn new() -> Self {
         Self {
             mobile_data: false,
+            once: false,
             network: Network::None,
             cut: false,
             unreachable: false,
@@ -117,6 +121,7 @@ impl Gate {
         };
         Uploads {
             mobile_data: self.mobile_data,
+            once: self.once,
             network,
             held: if self.cut {
                 Some(Held::Background)
@@ -129,11 +134,30 @@ impl Gate {
     }
 }
 
+impl Uploads {
+    /// The automatic copy waits for a Wi‑Fi though others don't: «Subir
+    /// ahora» was for what was chosen, not for a whole library.
+    fn holds_auto(&self) -> bool {
+        self.once && self.network != Network::Wifi
+    }
+}
+
+/// Whether the queue still has something of what «Subir ahora» was for.
+fn chosen_to_do(view: &QueueView) -> bool {
+    view.jobs.iter().any(|job| {
+        job.lane() == Lane::Upload
+            && !job.spec.is_auto()
+            && matches!(job.state, JobState::Queued | JobState::Running)
+    })
+}
+
 /// What is remembered (`<app data>/ios-uploads.json`).
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Remembered {
     #[serde(default)]
     mobile_data: bool,
+    #[serde(default)]
+    once: bool,
 }
 
 fn remembered(file: &Path) -> Remembered {
@@ -445,7 +469,7 @@ mod device {
 
     use super::*;
     use crate::commands::AppState;
-    use crate::{ios_app, photos};
+    use crate::{ios_app, ios_backup, photos};
 
     type Picked = extern "C" fn(*mut c_void, *const c_char);
 
@@ -470,6 +494,11 @@ mod device {
         GATE.lock().unwrap().uploads()
     }
 
+    /// Whether they wait for something: a network, or the app in sight.
+    pub fn held() -> bool {
+        uploads().held.is_some()
+    }
+
     fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         app.path().app_data_dir().map_err(|e| e.to_string())
     }
@@ -489,6 +518,7 @@ mod device {
         how(&mut gate);
         let now = gate.uploads();
         let queue = &app.state::<AppState>().queue;
+        queue.hold_auto(app, now.holds_auto());
         match now.held {
             None => queue.release_uploads(app),
             Some(Held::Background) => queue.hold_uploads(app, true),
@@ -528,6 +558,9 @@ mod device {
                 gate.network = Network::of(kind);
                 gate.unreachable = false;
             });
+            if Network::of(kind) != Network::None {
+                ios_backup::look_again();
+            }
         }
     }
 
@@ -538,14 +571,30 @@ mod device {
         match event {
             1 => {
                 change(app, true, |gate| gate.cut = true);
+                ios_backup::stopping(app);
                 // iOS may end the app as soon as this returns.
                 app.state::<AppState>().queue.flush(Duration::from_secs(2));
             }
             2 => change(app, false, |gate| gate.cut = false),
-            _ => change(app, false, |gate| {
-                gate.cut = false;
-                gate.unreachable = false;
-            }),
+            // iOS woke it for the automatic copy, or wants no more of that.
+            3 => {
+                change(app, false, |gate| {
+                    gate.cut = false;
+                    gate.unreachable = false;
+                });
+                ios_backup::woken(app);
+            }
+            4 => {
+                ios_backup::asleep(app);
+                app.state::<AppState>().queue.flush(Duration::from_secs(2));
+            }
+            _ => {
+                change(app, false, |gate| {
+                    gate.cut = false;
+                    gate.unreachable = false;
+                });
+                ios_backup::in_sight(app);
+            }
         }
     }
 
@@ -570,14 +619,17 @@ mod device {
     /// need are nowhere else.
     pub fn prepare(app: &AppHandle) {
         let _ = APP.set(app.clone());
-        let mobile_data = preference(app).is_ok_and(|file| remembered(&file).mobile_data);
+        let remembered = preference(app).map(|file| remembered(&file)).unwrap_or_default();
         let queue = &app.state::<AppState>().queue;
         if let Ok(root) = picked_dir(app)
             && !queue.set_aside()
         {
             prune(&root, &queue.look(|view| needed(&root, view)));
         }
-        change(app, true, |gate| gate.mobile_data = mobile_data);
+        change(app, true, |gate| {
+            gate.mobile_data = remembered.mobile_data;
+            gate.once = remembered.once;
+        });
         // SAFETY: both functions may be called from any thread, for as long
         // as the app runs.
         unsafe {
@@ -624,6 +676,10 @@ mod device {
                 let _ = std::fs::remove_dir_all(folder);
             }
 
+            // What was let go on mobile data this once is up.
+            if uploads().once && !queue.look(chosen_to_do) {
+                let _ = allow_mobile_data(&app, false, false);
+            }
             let held = uploads().held;
             waiting = match held {
                 Some(Held::Network) => waiting.or(Some(now)),
@@ -797,15 +853,30 @@ mod device {
         uploads()
     }
 
-    /// Whether they may use mobile data too. Told not to, the one under way
-    /// on it stops at once.
-    #[tauri::command]
-    pub fn ios_uploads_mobile_data(app: AppHandle, allow: bool) -> Result<(), String> {
-        let json = serde_json::to_vec(&Remembered { mobile_data: allow })
-            .map_err(|e| e.to_string())?;
-        let saved = crate::queue::write_json(&preference(&app)?, &json);
-        change(&app, true, |gate| gate.mobile_data = allow);
+    fn allow_mobile_data(app: &AppHandle, allow: bool, once: bool) -> Result<(), String> {
+        let json = serde_json::to_vec(&Remembered {
+            mobile_data: allow,
+            once,
+        })
+        .map_err(|e| e.to_string())?;
+        let saved = crate::queue::write_json(&preference(app)?, &json);
+        change(app, true, |gate| {
+            gate.mobile_data = allow;
+            gate.once = once;
+        });
         saved.map_err(|e| format!("No se pudo guardar el ajuste: {e}"))
+    }
+
+    /// Whether they may use mobile data too: with `once`, only those chosen
+    /// by hand that are in the queue now. Told not to, the one under way on
+    /// it stops at once.
+    #[tauri::command]
+    pub fn ios_uploads_mobile_data(
+        app: AppHandle,
+        allow: bool,
+        once: Option<bool>,
+    ) -> Result<(), String> {
+        allow_mobile_data(&app, allow, allow && once.unwrap_or(false))
     }
 }
 
@@ -835,6 +906,7 @@ mod tests {
             asset_id: format!("{id}/L0/001"),
             folder_id: None,
             folder_path: String::new(),
+            auto: false,
         };
         Job::new(id.into(), spec, id.into(), size, None)
     }
@@ -894,8 +966,31 @@ mod tests {
         let told = serde_json::to_value(gate.uploads()).unwrap();
         assert_eq!(
             told,
-            serde_json::json!({"mobile_data": true, "network": "none", "held": "network"})
+            serde_json::json!({"mobile_data": true, "once": false, "network": "none", "held": "network"})
         );
+    }
+
+    #[test]
+    fn this_once_on_mobile_data_isnt_for_the_automatic_copy() {
+        let mut once = gate(Network::Mobile, true);
+        assert!(!once.uploads().holds_auto());
+        once.once = true;
+        assert!(once.uploads().holds_auto());
+        assert_eq!(once.uploads().held, None);
+        once.network = Network::Wifi;
+        assert!(!once.uploads().holds_auto());
+
+        let auto = |job: Job| Job {
+            spec: JobSpec::UploadPhoto {
+                asset_id: "x".into(),
+                folder_id: None,
+                folder_path: "/".into(),
+                auto: true,
+            },
+            ..job
+        };
+        assert!(chosen_to_do(&queue(vec![auto(photo("a", 1)), photo("b", 1)])));
+        assert!(!chosen_to_do(&queue(vec![auto(photo("a", 1))])));
     }
 
     #[test]

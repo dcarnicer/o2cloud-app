@@ -470,6 +470,14 @@ impl UploadLibrary {
         self.entries.get(sha256)
     }
 
+    /// The SHA-256 of the file `remote_id` of O2, if this app knows it.
+    pub fn hash_of(&self, remote_id: u64) -> Option<String> {
+        self.entries
+            .values()
+            .find(|entry| entry.copies.iter().any(|copy| copy.remote_id == Some(remote_id)))
+            .map(|entry| entry.sha256.clone())
+    }
+
     /// Whether a copy of `remote_name` is already recorded in this folder.
     pub fn has_copy(&self, folder_path: &str, remote_name: &str) -> bool {
         self.entries.values().any(|entry| {
@@ -861,18 +869,31 @@ pub async fn download_snapshot(
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let destination = directory.join(safe_component(&file.name));
     let _ = std::fs::remove_file(&destination);
+    download_quietly(app, cli_path, file.id, &destination).await?;
+    Ok(std::fs::read_to_string(&destination)
+        .ok()
+        .and_then(|raw| read_snapshot(&raw)))
+}
+
+/// Download the file `id` to `destination`, with no row nor progress of it.
+/// The error is the CLI's, if it failed (`SESSION_EXPIRED` for an ended
+/// session).
+pub async fn download_quietly(
+    app: &AppHandle,
+    cli_path: &Path,
+    id: u64,
+    destination: &Path,
+) -> Result<(), String> {
     let args = vec![
         "download".to_string(),
-        crate::target::file(file.id),
+        crate::target::file(id),
         "-o".to_string(),
         destination.to_string_lossy().to_string(),
         "--json".to_string(),
     ];
-    // Its error, if it failed (`SESSION_EXPIRED` for an ended session).
-    cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args).await?;
-    Ok(std::fs::read_to_string(&destination)
-        .ok()
-        .and_then(|raw| read_snapshot(&raw)))
+    cli::run_envelope_ok::<serde_json::Value, serde_json::Value>(app, cli_path, &args)
+        .await
+        .map(|_| ())
 }
 
 /// A downloaded snapshot, if it is one: not a corrupt file, nor a snapshot

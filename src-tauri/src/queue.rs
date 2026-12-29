@@ -242,6 +242,10 @@ pub enum JobSpec {
         asset_id: String,
         folder_id: Option<u64>,
         folder_path: String,
+        /// The iPhone's automatic copy put it here (`ios_backup`), not the
+        /// user: what the account already has, wherever it is, isn't sent.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto: bool,
     },
     /// A file.
     Download { args: DownloadArgs },
@@ -290,6 +294,11 @@ impl JobSpec {
             | JobSpec::DownloadLabel { .. } => Lane::Download,
             JobSpec::MoveFolder { .. } => Lane::Move,
         }
+    }
+
+    /// Put in the queue by the iPhone's automatic copy, not by the user.
+    pub fn is_auto(&self) -> bool {
+        matches!(self, JobSpec::UploadPhoto { auto: true, .. })
     }
 }
 
@@ -568,6 +577,10 @@ pub struct QueueView {
     /// start. Never on the desktop.
     #[serde(skip)]
     pub(crate) uploads_held: bool,
+    /// Only the automatic copy's uploads wait: the user let the ones they
+    /// chose go on mobile data this once (`ios_uploads`). Not saved.
+    #[serde(skip)]
+    pub(crate) auto_held: bool,
     /// The light uploads among those that run, as found when they started
     /// (`LaneApp::light`): others may run beside them. Not saved.
     #[serde(skip)]
@@ -678,10 +691,17 @@ impl QueueView {
     fn may_start(&self, lane: Lane) -> bool {
         self.paused.is_none()
             && !(lane == Lane::Upload && self.uploads_held)
-            && self
-                .jobs
-                .iter()
-                .any(|job| job.lane() == lane && job.state == JobState::Queued)
+            && self.next_queued(lane).is_some()
+    }
+
+    /// The first job of `lane` queued, less those that have to wait
+    /// (`auto_held`).
+    fn next_queued(&self, lane: Lane) -> Option<&Job> {
+        self.jobs.iter().find(|job| {
+            job.lane() == lane
+                && job.state == JobState::Queued
+                && !(self.auto_held && job.spec.is_auto())
+        })
     }
 
     fn running(&self, lane: Lane) -> impl Iterator<Item = &Job> {
@@ -701,10 +721,7 @@ impl QueueView {
         if !self.may_start(lane) {
             return None;
         }
-        let next = self
-            .jobs
-            .iter()
-            .find(|job| job.lane() == lane && job.state == JobState::Queued)?;
+        let next = self.next_queued(lane)?;
         let running = self.running(lane).count();
         let room = running == 0
             || (running < at_once
@@ -749,10 +766,8 @@ impl QueueView {
         if !self.may_start(lane) {
             return None;
         }
-        let job = self
-            .jobs
-            .iter_mut()
-            .find(|job| job.lane() == lane && job.state == JobState::Queued)?;
+        let next = self.next_queued(lane)?.id.clone();
+        let job = self.job_mut(&next)?;
         job.state = JobState::Running;
         job.message.clear();
         Some(job.clone())
@@ -898,6 +913,37 @@ impl QueueView {
         stopped
     }
 
+    /// The automatic copy's uploads wait, or no longer (`auto_held`).
+    /// Returns those of its own it stopped, as `hold_uploads`.
+    #[cfg(any(target_os = "ios", test))]
+    pub fn hold_auto(&mut self, held: bool) -> Vec<String> {
+        self.auto_held = held;
+        let mut stopped = Vec::new();
+        for job in &mut self.jobs {
+            if held && job.spec.is_auto() && job.state == JobState::Running {
+                job.state = JobState::Queued;
+                job.message.clear();
+                stopped.push(job.id.clone());
+            }
+        }
+        stopped
+    }
+
+    /// Add jobs at the end, in their order. What the user asks for goes
+    /// before what the automatic copy still has to send, though: that may be
+    /// a whole library.
+    pub fn add(&mut self, jobs: Vec<Job>) {
+        let (auto, asked): (Vec<Job>, Vec<Job>) =
+            jobs.into_iter().partition(|job| job.spec.is_auto());
+        let at = self
+            .jobs
+            .iter()
+            .position(|job| job.spec.is_auto() && job.state == JobState::Queued)
+            .unwrap_or(self.jobs.len());
+        self.jobs.splice(at..at, asked);
+        self.jobs.extend(auto);
+    }
+
     pub fn resume(&mut self) {
         self.paused = None;
         self.pause_reason = None;
@@ -950,11 +996,11 @@ impl QueueView {
             }
         });
         let count = again.len();
-        for mut job in again {
+        for job in &mut again {
             job.state = JobState::Queued;
             job.message.clear();
-            self.jobs.push(job);
         }
+        self.add(again);
         count
     }
 
@@ -1018,6 +1064,17 @@ impl QueueView {
             .map(|ended| ended.at)
             .chain(self.started)
             .map(|at| now.duration_since(at))
+            .min()
+    }
+
+    /// How long ago an upload of `spec` stopped, if it was lately: O2 may
+    /// have got the whole file and not list it yet.
+    #[cfg(any(target_os = "ios", test))]
+    pub fn stopped_ago(&self, spec: &JobSpec, now: Instant) -> Option<Duration> {
+        self.ended
+            .iter()
+            .filter(|ended| ended.spec == *spec)
+            .map(|ended| now.duration_since(ended.at))
             .min()
     }
 
@@ -1564,7 +1621,7 @@ impl Queue {
         for job in &mut jobs {
             job.stamp_approval();
         }
-        self.change(app, |view| view.jobs.extend(jobs));
+        self.change(app, |view| view.add(jobs));
     }
 
     pub fn set_partials(&self, app: &AppHandle, id: &str, partials: Vec<PartialUpload>) {
@@ -1643,6 +1700,19 @@ impl Queue {
         };
         if changes {
             let stopped = self.change(app, |view| view.hold_uploads(running));
+            self.stop(&stopped);
+            for id in &stopped {
+                crate::photos::cancel_export(id);
+            }
+        }
+    }
+
+    /// See `QueueView::hold_auto`. As `hold_uploads`, nothing is saved or
+    /// said if nothing changes.
+    #[cfg(target_os = "ios")]
+    pub fn hold_auto(&self, app: &AppHandle, held: bool) {
+        if self.view.lock().unwrap().auto_held != held {
+            let stopped = self.change(app, |view| view.hold_auto(held));
             self.stop(&stopped);
             for id in &stopped {
                 crate::photos::cancel_export(id);
@@ -1837,6 +1907,10 @@ impl LaneApp for AppHandle {
     }
 
     fn ended(&self, job: &Job, outcome: &Outcome) {
+        #[cfg(target_os = "ios")]
+        if outcome.ok {
+            crate::ios_backup::sent(job);
+        }
         let _ = self.emit(
             "queue-job-finished",
             serde_json::json!({
@@ -2213,6 +2287,61 @@ mod tests {
         assert!(!json.contains("held"), "{json}");
         let mut back: QueueView = serde_json::from_str(&json).unwrap();
         assert!(back.start_next(Lane::Upload).is_some());
+    }
+
+    #[test]
+    fn what_the_user_asks_for_goes_before_the_automatic_copy() {
+        let auto = |id: &str| Job {
+            spec: JobSpec::UploadPhoto {
+                asset_id: id.into(),
+                folder_id: None,
+                folder_path: "/".into(),
+                auto: true,
+            },
+            ..upload(id, "/x")
+        };
+        let ids = |view: &QueueView| -> Vec<String> {
+            view.jobs.iter().map(|job| job.id.clone()).collect()
+        };
+        let mut view = QueueView::default();
+        view.add(vec![upload("a", "/a"), auto("1"), auto("2"), auto("3")]);
+        view.start_next(Lane::Upload);
+        view.finish("a", &ok());
+        // The one that has begun isn't overtaken.
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "1");
+        view.add(vec![upload("b", "/b"), upload("c", "/c")]);
+        view.add(vec![upload("d", "/d"), auto("4")]);
+        assert_eq!(ids(&view), ["a", "1", "b", "c", "d", "2", "3", "4"]);
+        // Held, only the user's go on; the one under way goes back.
+        assert_eq!(view.hold_auto(true), ["1"]);
+        for id in ["b", "c", "d"] {
+            assert_eq!(view.start_next(Lane::Upload).unwrap().id, id);
+            view.finish(id, &ok());
+        }
+        assert!(view.start_next(Lane::Upload).is_none());
+        assert!(view.hold_auto(false).is_empty());
+        assert_eq!(view.start_next(Lane::Upload).unwrap().id, "1");
+        // Tried again, the user's doesn't wait for the copy either.
+        view.add(vec![upload("e", "/e")]);
+        view.finish("1", &Outcome::default());
+        view.start_next(Lane::Upload);
+        view.finish("e", &Outcome::default());
+        view.retry(&["1".into(), "e".into()]);
+        assert_eq!(ids(&view)[4..], ["e", "2", "3", "4", "1"]);
+    }
+
+    #[test]
+    fn an_upload_cut_is_known_to_have_been_for_a_while() {
+        let mut view = QueueView::default();
+        view.jobs = vec![upload("a", "/a"), upload("b", "/b")];
+        let start = Instant::now();
+        let first = view.jobs[0].spec.clone();
+        view.change(start, |view| view.start_next(Lane::Upload));
+        assert_eq!(view.stopped_ago(&first, start), None);
+        view.change(start, |view| view.hold_uploads(true));
+        let later = start + Duration::from_secs(4);
+        assert_eq!(view.stopped_ago(&first, later), Some(Duration::from_secs(4)));
+        assert_eq!(view.stopped_ago(&view.jobs[1].spec, later), None);
     }
 
     #[test]
@@ -3790,6 +3919,7 @@ mod tests {
                 asset_id: id.into(),
                 folder_id: None,
                 folder_path: "/".into(),
+                auto: false,
             },
             name: name.into(),
             size,

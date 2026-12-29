@@ -21,6 +21,9 @@ mod home;
 mod ios_app;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod ios_backup;
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod ios_login;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
@@ -37,6 +40,7 @@ mod photos;
 mod playlists;
 mod queue;
 mod rename;
+mod same_photo;
 mod service;
 mod sync_dir;
 mod target;
@@ -98,6 +102,10 @@ pub fn run() {
 
     #[cfg(target_os = "macos")]
     prevent_app_nap();
+
+    // What iOS may wake the app for has to be said before it is open.
+    #[cfg(target_os = "ios")]
+    ios_backup::register();
 
     let builder = tauri::Builder::default();
     // The menu bar, in Spanish (Tauri's default is in English); Windows and
@@ -168,8 +176,11 @@ pub fn run() {
             // Whether the uploads may start, before the queue does.
             #[cfg(target_os = "ios")]
             {
+                // First, as the uploads say at once if iOS woke the app.
+                ios_backup::prepare(app.handle());
                 ios_uploads::prepare(app.handle());
                 tauri::async_runtime::spawn(ios_uploads::run(app.handle().clone()));
+                tauri::async_runtime::spawn(ios_backup::run(app.handle().clone()));
             }
             // The transfer queue carries on where it was, by itself.
             for lane in queue::Lane::ALL {
@@ -290,6 +301,14 @@ pub fn run() {
             ios_uploads::ios_uploads,
             #[cfg(target_os = "ios")]
             ios_uploads::ios_uploads_mobile_data,
+            #[cfg(target_os = "ios")]
+            ios_backup::ios_backup,
+            #[cfg(target_os = "ios")]
+            ios_backup::ios_backup_set,
+            #[cfg(target_os = "ios")]
+            ios_backup::ios_backup_earlier,
+            #[cfg(target_os = "ios")]
+            ios_backup::ios_backup_send_earlier,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

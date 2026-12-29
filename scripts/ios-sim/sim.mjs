@@ -90,18 +90,18 @@ function makeOriginals() {
   if (!existsSync(join(files, "Presupuesto año nuevo.pdf"))) {
     for (const dir of [photos, files]) mkdirSync(dir, { recursive: true });
     const ffmpeg = (...args) => run("ffmpeg", ["-loglevel", "error", "-y", ...args]);
-    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=1", "-frames:v", "5", join(photos, "MUESTRA_%d.JPG"));
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=1", "-frames:v", "5", join(photos, "MUESTRA_000%d.JPG"));
     for (let i = 1; i <= 5; i++) {
-      const path = join(photos, `MUESTRA_${i}.JPG`);
+      const path = join(photos, `MUESTRA_000${i}.JPG`);
       writeFileSync(path, withDate(readFileSync(path), new Date(Date.UTC(2023, 5, i, 10, 20, 30))));
     }
     const video = (out, seconds) =>
       ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30", "-t", seconds, ..."-c:v libx264 -b:v 24M -minrate 24M -pix_fmt yuv420p -metadata creation_time=2023-06-06T10:20:30Z".split(" "), out);
-    video(join(photos, "MUESTRA_6.MOV"), "12");
+    video(join(photos, "MUESTRA_0006.MOV"), "12");
     const [still, moving] = [join(WORK, "originals", "viva.jpg"), join(WORK, "originals", "viva.mov")];
-    renameSync(join(photos, "MUESTRA_5.JPG"), still);
+    renameSync(join(photos, "MUESTRA_0005.JPG"), still);
     video(moving, "2");
-    run("swift", ["-suppress-warnings", join(HERE, "live.swift"), still, moving, join(photos, "MUESTRA_5.JPG"), join(photos, "MUESTRA_5.MOV")]);
+    run("swift", ["-suppress-warnings", join(HERE, "live.swift"), still, moving, join(photos, "MUESTRA_0005.JPG"), join(photos, "MUESTRA_0005.MOV")]);
     writeFileSync(join(files, "Presupuesto año nuevo.pdf"), pdf(["Presupuesto"]));
     writeFileSync(join(files, "notas.txt"), "Unas notas inventadas.\n");
     writeFileSync(join(files, "grande.bin"), Buffer.alloc(30 * 1024 * 1024, "relleno "));
@@ -314,6 +314,30 @@ const orders = {
     mkdirSync(storage, { recursive: true });
     for (const path of files) cpSync(path, join(storage, path.split("/").pop()), { preserveTimestamps: true });
     console.log(`${photos.length} en Fotos y ${files.length} en Archivos.`);
+  },
+
+  /** Pone en O2 lo que otra app ya habría subido de `originals`, para la copia
+   * automática: solo la 3 y el vídeo faltan de verdad. O2 enseña como UTC la
+   * hora de aquí, así que la de la 1 y la 5 no es la del original. */
+  async there() {
+    const photos = join(WORK, "originals", "photos");
+    makeOriginals();
+    const read = (name) => readFileSync(join(photos, name));
+    const taken = (day, hours = 0) => Date.UTC(2023, 5, day, 10 + hours, 20, 30);
+    const other = Buffer.from(read("MUESTRA_0003.JPG"));
+    other[other.length - 1000] ^= 0xff;
+    const all = [
+      // La app oficial: mismo nombre, u otro número detrás.
+      ["MUESTRA_0001.JPG", read("MUESTRA_0001.JPG"), taken(1, 2)],
+      ["MUESTRA_0005 (1).jpg", read("MUESTRA_0005.JPG"), taken(5, 2)],
+      // La misma con otro nombre y otra fecha: solo la delatan sus bytes.
+      ["vacaciones.jpg", read("MUESTRA_0002.JPG"), taken(20)],
+      // Pesa lo mismo que la 3, pero no es la 3.
+      ["otra.jpg", other, taken(21)],
+      // La 4, antes o después de editarla en el iPhone.
+      ["MUESTRA_0004.JPG", Buffer.concat([read("MUESTRA_0004.JPG"), Buffer.alloc(999)]), taken(4)],
+    ].map(([name, bytes, date]) => ({ name, contenttype: "image/jpeg", date, bytes: bytes.toString("base64") }));
+    console.log(`En O2: ${(await ask("/there", all)).join(", ")}.`);
   },
 
   /** El permiso de Fotos: `all`, `no` o `ask` (sin decidir). iOS cierra la app. */

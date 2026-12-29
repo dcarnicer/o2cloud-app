@@ -1,13 +1,14 @@
 # Cúmulo en el iPhone
 
-Rama `ios`, en pruebas y sin publicar. Solo para iPhone, con iOS 17 o posterior,
+Rama `ios`, en pruebas. Solo para iPhone, con iOS 17 o posterior,
 y solo para cuentas de O2 Cloud.
 
 Entra en O2 Cloud y enseña la cuenta con una interfaz propia del teléfono:
 cuatro pestañas (Inicio, Archivos, Fotos y Música), ver fotos y vídeos, oír la
 música, abrir documentos y PDF, guardar o compartir archivos, y ordenar: mover,
 copiar, renombrar, crear carpetas y la papelera. Y sube las fotos y los archivos
-que se elijan: ver [Subir](#subir).
+que se elijan, y solas las fotos nuevas si se activa: ver [Subir](#subir) y
+[La copia automática](#la-copia-automática).
 
 Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
 [La prueba de la sesión](#la-prueba-de-la-sesión).
@@ -93,8 +94,8 @@ guardar ni compartir como archivo, solo su enlace.
 
 ### Subir
 
-Con «+» en Inicio, en Fotos o en una carpeta. Se eligen a mano: no hay copia
-automática del carrete.
+Con «+» en Inicio, en Fotos o en una carpeta. Lo que sigue vale también para lo que
+sube [la copia automática](#la-copia-automática).
 
 - **Las fotos y los vídeos** van a la raíz, como los que sincroniza el móvil, y así
   salen con ellos en Cámara. Sube el original, con la fecha en que se hizo, y de
@@ -122,6 +123,57 @@ De los archivos, iOS da una copia, que ocupa sitio en el iPhone hasta que está
 arriba. Se guardan en `ios-picked`, en los datos de la app y fuera de las copias de
 seguridad.
 
+### La copia automática
+
+Apagada, hasta que se activa en Ajustes: «Subir las fotos nuevas». Pide el permiso de
+Fotos entero (con algunas no se sabe cuáles son nuevas). Está en `ios_backup.rs`.
+
+- **Qué sube:** las fotos y los vídeos que lleguen al iPhone desde ese momento, a la
+  raíz, como la app de O2. «Subir también las anteriores» mira cuáles faltan, dice
+  cuántas son y lo que ocupan, y pregunta. Los vídeos se pueden dejar fuera. El vídeo
+  de las Live Photos no sube si no se pide, y nunca suelto si la foto ya estaba. Lo que
+  se elige a mano pasa delante en la cola.
+- **No repite nada:** mira la cuenta entera antes de poner algo en la cola, y otra vez
+  antes de subirlo, lo haya subido quien lo haya subido. Ver
+  [Los duplicados](#los-duplicados).
+- **No borra nada**, ni en O2 ni en el iPhone. Lo que se borra en O2 después de subir no
+  vuelve a subir, ni lo que se quita de «Subidas».
+- **Cuándo:** al abrir la app, al volver a ella y al haber otra red. Con la app cerrada,
+  iOS la despierta cuando quiere: unos segundos (`BGAppRefreshTask`) o unos minutos,
+  casi siempre cargando y sin usarse (`BGProcessingTask`). No hay hora fija, y si se
+  cierra deslizándola en el selector de apps, puede no hacerlo hasta abrirla otra vez.
+- **Con qué red:** con Wi‑Fi, o con datos móviles si se permiten siempre en Ajustes.
+  «Subir ahora» con datos vale para lo elegido a mano, no para la copia.
+- **De quién es:** de la cuenta con la que se activó. Con otra sale apagada, y al volver
+  a entrar con la primera, sigue. Tras restaurar el iPhone desde una copia, las fotos
+  cambian de identificador y las reconoce.
+- **Lo que falla** se intenta tres veces más, con una hora entre medias, y después queda
+  en «Subidas».
+
+Lo que recuerda (qué fotos ya ha mirado) está en `ios-backup.json`, en los datos de la
+app. Si se pierde, solo tiene que mirar otra vez.
+
+#### Los duplicados
+
+Las reglas están en `same_photo.rs`, y sirven igual en «Subir desde Fotos» del
+escritorio. O2 no da la huella de un archivo, solo su nombre, su tamaño y su fecha, y
+la fecha es la hora local como si fuera UTC. Una foto ya está si:
+
+- la subió Cúmulo, en este aparato o en otro (la biblioteca de subidas);
+- hay un archivo del mismo tamaño exacto con su nombre, aunque lleve ` (1)`, otra
+  extensión o la fecha detrás; o con su mismo momento, salvo la zona horaria;
+- hay uno del mismo tamaño y nada más en común, y al descargarlo es idéntico (hasta 64
+  MB y cuatro archivos);
+- hay otra versión: el mismo nombre y momento con otro tamaño, que es lo que pasa al
+  editarla en el iPhone. La app de O2 la sube otra vez. Si el iPhone tiene dos fotos de
+  ese mismo momento, sí se sube: no se sabe cuál de las dos es la que está.
+
+Si O2 se queda una foto pero su respuesta se pierde, se espera antes de reintentar y se
+busca primero en la cuenta. Lo que no se puede evitar: que la app de O2 suba una foto a
+la vez que Cúmulo. Conviene desactivar su copia, y la app lo dice al activar esta.
+
+Un RAW con su JPEG son dos archivos: si solo está el JPEG, el RAW sigue sin comprobarse.
+
 ### Lo demás
 
 Todo lo que borra pregunta antes, en una hoja de la propia app: iOS no tiene
@@ -143,9 +195,10 @@ que deja elegir otra y enseña las dos caras («Desaparece» y «Se queda») ant
 sola vez y nunca se repite sola; si falla a medias, se vuelven a leer las personas y
 se dice.
 
-**Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, subir con
-datos móviles, lo que ocupa la caché y vaciarla, la versión, buscar una nueva, las
-licencias y «Copiar diagnóstico»: la versión, el iPhone y los últimos errores, sin
+**Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, la copia
+automática, subir con datos móviles, lo que ocupa la caché y vaciarla, la versión,
+buscar una nueva, las licencias y «Copiar diagnóstico»: la versión, el iPhone, cómo va
+la copia automática, cuántas veces la ha despertado iOS y los últimos errores, sin
 nombres, rutas, enlaces ni teléfono.
 
 **Cuando algo falla:**
@@ -162,8 +215,7 @@ nombres, rutas, enlaces ni teléfono.
 altura de antes, durante 24 horas; Buscar no se vuelve a abrir. Pasados diez
 minutos fuera, lo que se ve se recarga.
 
-**Lo que no hace todavía:** subir solas las fotos nuevas, subir o descargar
-carpetas enteras, actuar sobre varios archivos a la vez, abrir o cambiar los que
+**Lo que no hace todavía:** subir o descargar carpetas enteras, actuar sobre varios archivos a la vez, abrir o cambiar los que
 están en partes (se ven, pero se llevan desde el ordenador), el mapa de Lugares, el
 panel de Actividad, ListenBrainz y Movistar Cloud.
 
@@ -183,6 +235,7 @@ panel de Actividad, ListenBrainz y Movistar Cloud.
 | `pick.ts` | Elegir qué subir, el permiso de Fotos y lo que se pregunta antes. |
 | `uploads.ts`, `uploads-sheet.ts` | Seguir la cola, el indicador y el aviso del final; la hoja «Subidas». |
 | `queue.ts` | La lógica sin pantalla de las subidas: por cuál va, cuánto queda y qué se dice en cada estado. |
+| `backup.ts`, `backup-text.ts` | La copia automática en Ajustes, y cómo se dice cómo va. |
 | `settings.ts` | Ajustes, el tema y el aviso de versión nueva. |
 | `licences.ts` | Las licencias de lo que lleva la app, para Ajustes. |
 | `photos.ts`, `viewer.ts` | Fotos y el visor. |
@@ -346,6 +399,10 @@ Comprobado el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos inventado
   «Quitar todo», y cerrar la app y abrirla. Sin red, con la sesión caducada, con O2
   rechazando un archivo y con una subida cortada, que se reintenta al minuto. Al salir
   de la app siguen unos 30 segundos, y lo que quede, al volver.
+- **La copia automática:** sube solo lo que falta, reconoce lo que subió otra app, y no
+  repite nada tras reinstalar, con subidas cortadas ni si la respuesta de O2 se pierde.
+  Abierta por detrás, sin pantalla, mira, renueva la sesión y sube. Lo que se probó, en
+  `PENDING_TESTS.md` §52.
 - **Buscar con Filtros y Personas:** el calendario de iOS en los Filtros, y fusionar
   dos personas.
 - **La app compilada:** las cookies del login y `ios-logins.json` no entran en las
@@ -357,8 +414,9 @@ grande y el giro.
 
 El simulador no cifra con el bloqueo, no pinta el reproductor en la pantalla
 bloqueada, y no tiene AirDrop ni datos móviles. Tampoco da la tarea con la que siguen
-las subidas desde iOS 26: **ese código no se ha ejecutado nunca**. Eso, y la cuenta y el login de verdad, están en
-`PENDING_TESTS.md` §49.
+las subidas desde iOS 26 ni las que despiertan la app para la copia automática: **ese
+código no se ha ejecutado nunca**. Eso, y la cuenta y el login de verdad, están en
+`PENDING_TESTS.md` §49 y §52.
 
 ## La prueba de la sesión
 
@@ -436,7 +494,9 @@ Decidido. En la primera versión:
 
 Después, y no en la primera:
 
-- **Subir solas las fotos nuevas** del carrete, sin elegirlas: por decidir.
+- [x] **Subir solas las fotos nuevas**, sin repetir ninguna (0.2.0). *En el simulador,*
+      ver [arriba](#en-el-simulador). Falta en un iPhone: que iOS la despierte, el
+      teléfono bloqueado y una cuenta con miles de fotos de la app de O2.
 - El mapa de Lugares, los archivos en partes, Actividad y ListenBrainz.
 
 ### 4. Acabado
@@ -446,7 +506,7 @@ Después, y no en la primera:
 - [x] **La pantalla de arranque**, del color de la app, en claro y en oscuro.
 - [ ] **Versión y «Acerca de».** La versión, la del CLI y las licencias ya están en
       Ajustes. La numeración va aparte de la de escritorio
-      (`tauri.ios.conf.json`, hoy 0.1.0): falta decidir con cuál se publica.
+      (`tauri.ios.conf.json`).
 - [x] **Los textos de la bienvenida y del login.** La bienvenida dice qué
       es la app, que se entra en la página de O2 con un SMS y que no es de O2.
 

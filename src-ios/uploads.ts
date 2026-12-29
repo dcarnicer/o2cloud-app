@@ -14,12 +14,14 @@ import {
   Batch,
   Pace,
   mixCount,
+  nothingBeyond,
   sections,
   stateOf,
   tallyText,
   uploadJobs,
   waitingCopies,
   wordsOf,
+  type Beyond,
   type Job,
   type Progress,
   type QueueView,
@@ -37,7 +39,7 @@ import { noteUploaded, setUploadsBar, type Uploaded } from "./shell.ts";
 
 let jobs: Job[] = [];
 let paused: QueueView["paused"] = null;
-let system: Uploads = { mobile_data: false, network: "wifi", held: null };
+let system: Uploads = { mobile_data: false, once: false, network: "wifi", held: null };
 let running: Progress | null = null;
 let batch = new Batch();
 let pace = new Pace();
@@ -82,6 +84,15 @@ export function uploadsNow(): Now {
   const part = !batch.left ? null : bytes?.total ? bytes.done / bytes.total : (batch.at - 1) / batch.total;
   return { parts: sections(jobs, removing), running, state, words, part };
 }
+
+/** Lo que la copia automática aún no ha puesto en la cola (backup.ts). */
+export function setBeyond(more: Beyond) {
+  batch.beyond(more);
+  beyond = more;
+  if (active) tellAll("queue");
+}
+let beyond: Beyond = nothingBeyond();
+export const beyondNow = () => beyond;
 
 /** Los archivos que esperan ocupan sitio en el iPhone: su copia. */
 export const copiesNow = () => waitingCopies(jobs.filter((job) => !removing.has(job.id)));
@@ -137,6 +148,7 @@ export function startUploads() {
     });
   }
   onUploads(drawBar);
+  void forgetOldOnce();
   void read();
 }
 
@@ -154,6 +166,7 @@ export function stopUploads() {
   jobs = [];
   running = null;
   batch = new Batch();
+  beyond = nothingBeyond();
   pace = new Pace();
   unseen = 0;
   said = "none";
@@ -195,7 +208,6 @@ function take() {
   for (const id of removing) if (!there.has(id)) removing.delete(id);
   if (uploaded.length) noteUploaded(gather(uploaded), true);
   if (ended) finish(ended);
-  if (!batch.left && once()) void setMobileData(false).catch((error) => note("ios_uploads_mobile_data", error));
   changed();
 }
 
@@ -256,6 +268,7 @@ function gather(uploaded: Job[]): Uploaded {
 function finish(tally: Tally) {
   const stuck = tally.failed + tally.conflicts;
   const text = tallyText(tally);
+  if (!text) return;
   if (watching) say(text);
   else {
     unseen += stuck;
@@ -343,30 +356,28 @@ export async function discardFiles(paths: string[]) {
 
 // ---------- Con datos móviles ----------
 
-// «Subir ahora» con datos móviles vale para lo que hay en la cola, no para
-// siempre: eso se elige en Ajustes. Se recuerda por si la app se cierra antes.
-const ONCE = "cumulo.ios.mobile-once";
-
-function once(): boolean {
+/** Hasta la 0.1.0, «Subir ahora» se recordaba aquí. Si se quedó a medias, no
+ * vale para siempre: eso se elige en Ajustes. */
+async function forgetOldOnce() {
+  const OLD = "cumulo.ios.mobile-once";
   try {
-    return localStorage.getItem(ONCE) === "1";
-  } catch {
-    return false;
+    if (localStorage.getItem(OLD) !== "1") return;
+    await setMobileData(false);
+    localStorage.removeItem(OLD);
+  } catch (error) {
+    note("ios_uploads_mobile_data", error);
   }
 }
 
 /** Lo elegido en Ajustes. */
-export const mobileAllowed = () => system.mobile_data && !once();
+export const mobileAllowed = () => system.mobile_data && !system.once;
 
+/** `justNow`: solo para lo elegido que hay en la cola, hasta que suba. Lo de
+ * la copia automática sigue esperando a la Wi‑Fi. */
 export async function setMobileData(allow: boolean, justNow = false) {
-  await invoke("ios_uploads_mobile_data", { allow });
-  system = { ...system, mobile_data: allow };
-  try {
-    if (allow && justNow) localStorage.setItem(ONCE, "1");
-    else localStorage.removeItem(ONCE);
-  } catch {
-    // Sin poder recordarlo, se queda como si se hubiera elegido en Ajustes.
-  }
+  const once = allow && justNow;
+  await invoke("ios_uploads_mobile_data", { allow, once });
+  system = { ...system, mobile_data: allow, once };
   changed();
 }
 

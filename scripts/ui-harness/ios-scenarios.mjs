@@ -3,6 +3,7 @@
 // oscuro; `config` es el de mock-tauri.js.
 
 import { entry, listings, notice, sheetButton, tab, toast, top } from "./ios-helpers.mjs";
+import { backup } from "./ios-backup.mjs";
 import { uploads } from "./ios-uploads.mjs";
 
 /** Fotos › Personas. */
@@ -1350,4 +1351,5 @@ export const scenarios = [
     },
   },
   ...uploads,
+  ...backup,
 ];

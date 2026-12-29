@@ -114,6 +114,15 @@
       iosNetwork: "wifi",
       iosCut: false,
       iosMobileData: false,
+      iosOnce: false,
+      /** La copia automática, como la cuenta `ios_backup`. Aparte: lo que
+       * concede al pedir permiso (`grants`), lo que encuentra de antes
+       * (`found`) y lo que tarda en mirarlo (`slow`, ms por paso). */
+      iosBackup: {
+        enabled: false, videos: true, live_videos: false, access: "not_determined", looking: null, left: 0,
+        waiting: { photos: 0, videos: 0, bytes: 0 }, failed: 0, earlier: 0, up_to_date: null,
+        wakes: 0, woken: null, problem: null,
+      },
       // La cola sube de verdad, de una en una. null: no se mueve, como en el
       // escritorio. `ms`: lo que tarda cada una; `pace`: en
       // cuántos avisos (4); `hold`: el nombre de una que
@@ -1636,7 +1645,7 @@
     "get_settings", "cache_usage", "clear_cache", "ios_logins", "ios_about", "ios_file_cancel", "ios_open_page", "logout", "queue_view",
     "queue_add", "queue_remove", "queue_remove_many", "queue_retry", "queue_pause", "queue_resume", "queue_clear_finished", "queue_conflicts_answered",
     "photos_access_status", "photos_request_access", "ios_pick_photos", "ios_pick_files", "ios_discard_files", "ios_open_settings",
-    "ios_uploads", "ios_uploads_mobile_data",
+    "ios_uploads", "ios_uploads_mobile_data", "ios_backup", "ios_backup_send_earlier",
   ]);
   /** Los listados que el backend guarda en el teléfono, por su carpeta o vista. */
   const keptListings = new Map(Object.entries(JSON.parse(sessionStorage.getItem("harness.listings") ?? "{}")));
@@ -1691,8 +1700,18 @@
 
   const uploadsNow = () => {
     const may = C.iosNetwork === "wifi" || (C.iosNetwork === "mobile" && C.iosMobileData);
-    return { mobile_data: C.iosMobileData, network: C.iosNetwork, held: C.iosCut ? "background" : may ? null : "network" };
+    return { mobile_data: C.iosMobileData, once: C.iosOnce, network: C.iosNetwork, held: C.iosCut ? "background" : may ? null : "network" };
   };
+  /** La copia automática (ios_backup.rs), como la cuenta el backend. */
+  function backupNow() {
+    const { found, slow, grants, ...backup } = C.iosBackup;
+    return clone(backup.enabled ? backup : { ...backup, looking: null, left: 0, waiting: { photos: 0, videos: 0, bytes: 0 }, failed: 0, earlier: 0, up_to_date: null, problem: null });
+  }
+  function changeBackup(change) {
+    Object.assign(C.iosBackup, change);
+    emit("ios-backup-changed", backupNow());
+  }
+
   /** Cambia la red, el permiso o si iOS la ha parado, y lo avisa. */
   function changeUploads(change) {
     configure(change);
@@ -1718,7 +1737,11 @@
     if (running && running.id === moveUploads.now) return;
     const next = running ?? queue.jobs.find((job) => isUpload(job) && job.state === "queued");
     moveUploads.now = next?.id;
-    if (!next) return;
+    if (!next) {
+      // «Solo por esta vez» era para estas (ios_uploads.rs).
+      if (C.iosOnce) changeUploads({ iosMobileData: false, iosOnce: false });
+      return;
+    }
     if (next.state !== "running") setJob(next.id, { state: "running", message: "" });
     void uploadOne(next, ++turn);
   }
@@ -1803,9 +1826,32 @@
     ios_discard_files: () => null,
     ios_open_settings: () => null,
     ios_uploads: uploadsNow,
-    ios_uploads_mobile_data: ({ allow }) => {
-      changeUploads({ iosMobileData: allow });
+    ios_uploads_mobile_data: ({ allow, once }) => {
+      changeUploads({ iosMobileData: allow, iosOnce: allow && !!once });
       return null;
+    },
+    ios_backup: backupNow,
+    ios_backup_set: ({ enabled, videos, liveVideos }) => {
+      const was = C.iosBackup.enabled;
+      if (enabled && !was && C.iosBackup.access === "not_determined") C.iosBackup.access = C.iosBackup.grants ?? "authorized";
+      const on = enabled && (was || C.iosBackup.access === "authorized");
+      changeBackup({ enabled: on, videos, live_videos: liveVideos, up_to_date: on && !was ? null : C.iosBackup.up_to_date });
+      if (was && !on) changeQueue({ jobs: queue.jobs.filter((job) => !job.spec.auto) });
+      return backupNow();
+    },
+    ios_backup_earlier: async () => {
+      const total = C.iosBackup.earlier;
+      for (let seen = 0; seen < total && C.iosBackup.slow; seen += Math.ceil(total / 4)) {
+        changeBackup({ looking: { seen, total } });
+        await new Promise((resolve) => setTimeout(resolve, C.iosBackup.slow));
+      }
+      changeBackup({ looking: null });
+      return clone(C.iosBackup.found);
+    },
+    ios_backup_send_earlier: () => {
+      const { photos, videos, bytes } = C.iosBackup.found;
+      changeBackup({ earlier: 0, left: photos + videos, waiting: { photos, videos, bytes } });
+      return backupNow();
     },
     ios_file: iosFile,
     ios_file_cancel: () => {
@@ -1959,6 +2005,7 @@
     },
     /** Subir desde el iPhone: cambia la red, si iOS la ha parado… y lo avisa. */
     uploads: changeUploads,
+    backup: changeBackup,
     /**
      * Progreso de una transferencia en pasos de `every` ms (para su velocidad).
      * Con stable.js, cada evento sale con `performance.now()` en su paso exacto:

@@ -16,6 +16,7 @@ use crate::cli_schema::{Action, CliError, Envelope, Item, Kind};
 use crate::home;
 use crate::library::{self, NewUpload, UploadLibrary};
 use crate::photos;
+use crate::same_photo;
 use crate::service::{self, Service};
 use crate::transfer::{self, ExistingFiles, UploadOutcome};
 use crate::types::{
@@ -617,6 +618,20 @@ async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStat
     }
 }
 
+/// The account of the session: its service and its phone, if O2 says it.
+#[cfg(target_os = "ios")]
+pub(crate) async fn session_account(
+    app: &AppHandle,
+) -> Result<(Service, Option<String>), String> {
+    let state = app.state::<AppState>();
+    let cli_path = state.cli.path_or_err()?;
+    ensure_session(app, &cli_path).await?;
+    if state.phone().is_none() {
+        checked_session(app, &cli_path).await?;
+    }
+    Ok((state.service().unwrap_or_default(), state.phone()))
+}
+
 /// The iPhone's, when there is no connection to do something with. Told by
 /// these words apart from other errors: an upload then waits for one instead
 /// of failing (`Outcome::unreachable`).
@@ -798,6 +813,8 @@ pub async fn login(
     {
         state.queue.resume(&app);
     }
+    #[cfg(target_os = "ios")]
+    crate::ios_backup::look_again();
     Ok(status)
 }
 
@@ -1795,51 +1812,18 @@ impl RemoteIndex {
         index
     }
 
-    /// A file stored in parts (the app's `name.o2part.NNN` + manifest, or
-    /// the CLI's `name.001`…) is in the account's listing only as its
-    /// parts. Index it whole too, by its own name and size, as a folder view
-    /// shows it: otherwise a 6.5 GB video in two parts looks not uploaded.
+    /// A file stored in parts is in the account's listing only as its
+    /// parts. Index it whole too (`transfer::whole_files`): otherwise a
+    /// 6.5 GB video in two parts looks not uploaded.
     fn add_whole_files(&mut self, files: &[RemoteFile]) {
-        let mut by_folder: HashMap<&str, Vec<RemoteFile>> = HashMap::new();
-        for file in files {
-            let name = file.name.as_str();
-            let in_parts = name.ends_with(".o2manifest.json")
-                || name.ends_with(".o2split.json")
-                || transfer::split_part_name(name).is_some()
-                || transfer::cli_part_name(name).is_some();
-            if in_parts {
-                let folder = folder_of(file.path.as_deref().unwrap_or("/"));
-                by_folder.entry(folder).or_default().push(file.clone());
-            }
-        }
-        for (folder, group) in by_folder {
-            let (logical, _) = transfer::group_logical_files(group);
-            for file in logical {
-                if !file.chunked || file.incomplete || file.size == 0 {
-                    continue;
-                }
-                let Some(id) = file
-                    .manifest_id
-                    .or(file.normal_id)
-                    .or_else(|| file.parts.first().map(|p| p.id))
-                else {
-                    continue;
-                };
-                let path = join_path(folder, &file.name);
-                self.paths.insert(path.clone());
-                self.sizes.insert(file.size);
-                self.by_name_size
-                    .entry((file.name.clone(), file.size))
-                    .or_default()
-                    .push(RemoteFile {
-                        id,
-                        name: file.name,
-                        size: Some(file.size),
-                        date: file.date,
-                        added: file.added,
-                        path: Some(path),
-                    });
-            }
+        for file in transfer::whole_files(files) {
+            let size = file.size.unwrap_or(0);
+            self.paths.extend(file.path.clone());
+            self.sizes.insert(size);
+            self.by_name_size
+                .entry((file.name.clone(), size))
+                .or_default()
+                .push(file);
         }
     }
 
@@ -2169,6 +2153,7 @@ async fn match_photos(
     let files = fetch_all_files(app, state, &cli_path, false).await?;
     let index = RemoteIndex::new(&files);
     prune_library(state, &index)?;
+    let account = same_photo::Account::new(&files);
 
     let target = normalize_path(&folder_path);
     let mut matches = Vec::new();
@@ -2187,6 +2172,13 @@ async fn match_photos(
         for copy in copies_from_index(&index, &asset.name, asset.size) {
             push_copy(&mut copies, copy);
         }
+        // What O2's own phone app sent, or this one with the date in its
+        // name, or a renamed one.
+        for file in account.same(&shot_of(&asset)) {
+            if let Some(copy) = library::LibraryCopyView::from_remote_file(file) {
+                push_copy(&mut copies, copy);
+            }
+        }
         if copies.is_empty() {
             continue;
         }
@@ -2201,6 +2193,55 @@ async fn match_photos(
         });
     }
     Ok(matches)
+}
+
+/// `asset` as it is looked for in the account.
+fn shot_of(asset: &photos::PhotoAsset) -> same_photo::Shot<'_> {
+    same_photo::Shot {
+        name: &asset.name,
+        size: asset.size,
+        date: asset.date,
+    }
+}
+
+/// Which of `assets` the account already has, in any folder: what the
+/// iPhone's automatic copy doesn't send (`ios_backup`). An edited one whose
+/// other version is there counts (`Account::version`), unless it is in
+/// `twins`: the phone has another item of the same moment, and either may be
+/// the one that is there.
+///
+/// The account is listed now: what O2's app sent a minute ago counts.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) async fn photos_there(
+    app: &AppHandle,
+    state: &AppState,
+    assets: &[photos::PhotoAsset],
+    twins: &HashSet<String>,
+) -> Result<HashSet<String>, String> {
+    for_library_service(state, async {
+        let cli_path = state.cli.path_or_err()?;
+        ensure_session(app, &cli_path).await?;
+        // Without it, what this app sent is still known by its name.
+        let _ = ensure_library_synced(app, state, &cli_path, false).await;
+        let files = fetch_all_files(app, state, &cli_path, true).await?;
+        prune_library(state, &RemoteIndex::new(&files))?;
+        let account = same_photo::Account::new(&files);
+        let library = state.library.read().unwrap();
+        Ok(assets
+            .iter()
+            .filter(|asset| {
+                let shot = shot_of(asset);
+                library
+                    .lookup_fingerprint(&asset.name, asset.size, asset.date)
+                    .iter()
+                    .any(|entry| asset.size > 0 && !entry.copies.is_empty())
+                    || !account.same(&shot).is_empty()
+                    || !twins.contains(&asset.id) && account.version(&shot).is_some()
+            })
+            .map(|asset| asset.id.clone())
+            .collect())
+    })
+    .await
 }
 
 /// Progress for the duplicate check, shown in the transfers popover while a
@@ -5141,14 +5182,135 @@ struct PhotosRun<'a, 'p> {
     cli_path: PathBuf,
     folder_id: Option<u64>,
     skip_known: bool,
+    /// The iPhone's automatic copy: what the account has in any folder
+    /// isn't sent.
+    auto: bool,
     cache_root: PathBuf,
     target: UploadTarget,
+    /// What an item is compared with (`account`).
+    account: Option<same_photo::Account>,
+    /// The last file skipped was found as something else sent it: O2's own
+    /// app, not this one.
+    foreign: bool,
     summary: UploadSummary,
     sent: SentFiles,
     partial: &'a mut PartialTracker<'p>,
 }
 
+/// How many files of the same size are downloaded to compare one photo with.
+const ALIKE_AT_MOST: usize = 4;
+
 impl PhotosRun<'_, '_> {
+    /// The photos and videos a file may be already among: those of the folder
+    /// it goes to or, for the automatic copy, of the whole account.
+    async fn account(&mut self) -> &same_photo::Account {
+        if self.account.is_none() {
+            let (app, state) = (self.app, self.state);
+            self.target.existing(app, &self.cli_path).await;
+            let everywhere = if self.auto {
+                fetch_all_files(app, state, &self.cli_path, false).await.ok()
+            } else {
+                None
+            };
+            let files = everywhere.as_deref().unwrap_or(&self.target.files);
+            self.account = Some(same_photo::Account::new(files));
+        }
+        self.account.as_ref().unwrap()
+    }
+
+    /// The copies of `file` there surely are (`Account::same`), if any.
+    async fn same(&mut self, file: &photos::PhotoAsset) -> Vec<RemoteFile> {
+        self.account()
+            .await
+            .same(&shot_of(file))
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// `name` isn't sent: it is in O2, in the folder `elsewhere` if not in
+    /// the one it was going to.
+    fn skip(&mut self, transfer_id: &str, name: &str, size: u64, elsewhere: Option<&str>) {
+        let message = match elsewhere.filter(|folder| *folder != self.target.path) {
+            Some(folder) => format!("Ya estaba en O2 en {folder}; no se vuelve a subir"),
+            None => "Ya estaba en O2; no se vuelve a subir".to_string(),
+        };
+        let _ = self.app.emit(
+            "transfer-progress",
+            TransferProgress {
+                id: transfer_id.into(),
+                kind: "upload".into(),
+                name: name.into(),
+                phase: "done".into(),
+                current: 1,
+                total: 1,
+                bytes_done: size,
+                bytes_total: size,
+                message,
+            },
+        );
+        self.summary.skipped += 1;
+    }
+
+    /// `skip`, for the copies of it found in O2. Those in the root came from
+    /// Photos for Cámara, whatever put them there.
+    fn skip_for(&mut self, transfer_id: &str, name: &str, size: u64, copies: &[RemoteFile]) {
+        let folder = |file: &RemoteFile| folder_of(file.path.as_deref().unwrap_or("/")).to_string();
+        self.foreign = true;
+        self.sent
+            .photos_ids
+            .extend(copies.iter().filter(|file| folder(file) == "/").map(|file| file.id));
+        self.skip(transfer_id, name, size, copies.first().map(folder).as_deref());
+    }
+
+    /// The file in O2 with the content of the one at `path` (`sha256`), among
+    /// those of its size that have nothing else in common with it
+    /// (`Account::alike`). O2 doesn't say a file's hash: what this app didn't
+    /// send is downloaded to know it. One that can't be isn't the same.
+    async fn same_inside(
+        &mut self,
+        file: &photos::PhotoAsset,
+        sha256: &str,
+        temp_root: &Path,
+    ) -> Option<RemoteFile> {
+        let alike: Vec<RemoteFile> = self
+            .account()
+            .await
+            .alike(&shot_of(file))
+            .into_iter()
+            .take(ALIKE_AT_MOST)
+            .cloned()
+            .collect();
+        for other in alike {
+            let known = library_is_for(self.state, self.state.work_service())
+                .then(|| self.state.library.read().unwrap().hash_of(other.id))
+                .flatten();
+            let hash = match known {
+                Some(hash) => Some(hash),
+                None => {
+                    let copy = temp_root.join(format!("o2-{}", other.id));
+                    let hash = match library::download_quietly(
+                        self.app,
+                        &self.cli_path,
+                        other.id,
+                        &copy,
+                    )
+                    .await
+                    {
+                        Ok(()) => transfer::sha256_file(&copy).await.ok(),
+                        Err(_) => None,
+                    };
+                    let _ = tokio::fs::remove_file(&copy).await;
+                    hash
+                }
+            };
+            if hash.is_some_and(|hash| hash == sha256) {
+                return Some(other);
+            }
+        }
+        None
+    }
+
     /// Upload one file of a Photos item: `file` is its primary file or one
     /// of the secondary ones (`kind`, see `photos::PhotoExtra`), with the
     /// name PhotoKit gives it. It goes up as `photos::dated_name` of that.
@@ -5186,21 +5348,13 @@ impl PhotosRun<'_, '_> {
                         .photos_ids
                         .extend(self.target.ids_of(&name, file.size));
                 }
-                let _ = app.emit(
-                    "transfer-progress",
-                    TransferProgress {
-                        id: transfer_id.clone(),
-                        kind: "upload".into(),
-                        name: name.clone(),
-                        phase: "done".into(),
-                        current: 1,
-                        total: 1,
-                        bytes_done: file.size,
-                        bytes_total: file.size,
-                        message: "Ya estaba en O2; no se vuelve a subir".into(),
-                    },
-                );
-                self.summary.skipped += 1;
+                self.skip(&transfer_id, &name, file.size, None);
+                return Ok(());
+            }
+            // Sent by O2's own app, or with another name.
+            let copies = self.same(file).await;
+            if !copies.is_empty() {
+                self.skip_for(&transfer_id, &name, file.size, &copies);
                 return Ok(());
             }
         }
@@ -5284,25 +5438,42 @@ impl PhotosRun<'_, '_> {
             None
         };
         if in_folder || elsewhere.is_some() {
-            let message = match elsewhere {
-                Some(folder) => format!("Ya estaba en O2 en {folder}; no se vuelve a subir"),
-                None => "Ya estaba en O2; no se vuelve a subir".to_string(),
-            };
-            let _ = app.emit(
-                "transfer-progress",
-                TransferProgress {
-                    id: transfer_id.clone(),
-                    kind: "upload".into(),
-                    name: name.clone(),
-                    phase: "done".into(),
-                    current: 1,
-                    total: 1,
-                    bytes_done: file.size,
-                    bytes_total: file.size,
-                    message,
-                },
-            );
-            self.summary.skipped += 1;
+            self.skip(&transfer_id, &name, file.size, elsewhere.as_deref());
+            let _ = tokio::fs::remove_dir_all(&temp_root).await;
+            return Ok(());
+        }
+        // What it weighs is known for sure now, which Photos may not have
+        // said, or not right.
+        let exported = photos::PhotoAsset {
+            size: exported_size,
+            ..file.clone()
+        };
+        if exported_size != file.size {
+            let copies = self.same(&exported).await;
+            if !copies.is_empty() {
+                self.skip_for(&transfer_id, &name, exported_size, &copies);
+                let _ = tokio::fs::remove_dir_all(&temp_root).await;
+                return Ok(());
+            }
+        }
+        if let Some(hash) = &sha256
+            && let Some(copy) = self.same_inside(&exported, hash, &temp_root).await
+        {
+            // Noted as this photo, so that it isn't downloaded to compare
+            // it again.
+            let path = copy.path.as_deref().unwrap_or("/");
+            self.sent.uploads.push(NewUpload {
+                sha256: hash.clone(),
+                size: exported_size,
+                name: file.name.clone(),
+                captured_at: file.date,
+                source: "photos".into(),
+                folder_id: None,
+                folder_path: folder_of(path).to_string(),
+                remote_id: Some(copy.id),
+                remote_name: copy.name.clone(),
+            });
+            self.skip_for(&transfer_id, &name, exported_size, std::slice::from_ref(&copy));
             let _ = tokio::fs::remove_dir_all(&temp_root).await;
             return Ok(());
         }
@@ -5358,14 +5529,38 @@ impl PhotosRun<'_, '_> {
     }
 }
 
+/// How the iPhone's automatic copy uploads (`ios_backup`).
+#[derive(Clone, Copy)]
+struct Auto {
+    /// The videos of the Live Photos too.
+    live_videos: bool,
+}
+
+impl Auto {
+    fn chosen(app: &AppHandle) -> Self {
+        #[cfg(target_os = "ios")]
+        let live_videos = crate::ios_backup::live_videos(app);
+        #[cfg(not(target_os = "ios"))]
+        let live_videos = {
+            let _ = app;
+            false
+        };
+        Self { live_videos }
+    }
+}
+
 /// Export selected Photos originals (including iCloud-only ones) to the
 /// app cache and upload them through the same queue and chunking as local
 /// files. Each goes up as `photos::dated_name` (the original name plus the
 /// capture date), so two different photos with one name both go up; one
-/// that is already in the folder (same size, SHA-256 and capture date) is
-/// skipped, before downloading it from iCloud when the library knows it.
+/// that is already in the folder, whoever sent it (`same_photo`), is
+/// skipped, before downloading it from iCloud when that can be told.
 /// An item can have more than one file: a Live Photo's video and the RAW of
 /// a RAW+JPEG pair go up too, next to the photo, with the same date.
+///
+/// `auto` is the iPhone's automatic copy: nothing the account has in any
+/// folder goes up, and a Live Photo's video only as the user chose.
+#[allow(clippy::too_many_arguments)]
 async fn upload_photos(
     app: &AppHandle,
     state: &AppState,
@@ -5373,7 +5568,7 @@ async fn upload_photos(
     folder_id: Option<u64>,
     folder_path: String,
     transfer_ids: Vec<String>,
-    skip_known: Option<bool>,
+    auto: Option<Auto>,
     partial: &mut PartialTracker<'_>,
 ) -> Result<UploadSummary, String> {
     if !photos::available() {
@@ -5391,9 +5586,12 @@ async fn upload_photos(
         state,
         cli_path: cli_path.clone(),
         folder_id,
-        skip_known: skip_known.unwrap_or(false),
+        skip_known: auto.is_some(),
+        auto: auto.is_some(),
         cache_root: transfer::app_cache_dir(app)?.join("photos"),
         target: UploadTarget::existing_folder(folder_id, normalize_path(&folder_path)),
+        account: None,
+        foreign: false,
         summary: UploadSummary {
             uploaded: 0,
             skipped: 0,
@@ -5431,7 +5629,15 @@ async fn upload_photos(
                 .push(format!("{}: no se han podido leer sus archivos asociados: {err}", asset.name)),
         }
         let mut used = HashSet::new();
+        run.foreign = false;
         for (kind, file) in files {
+            // A Live Photo O2's app sent went without its video: it isn't
+            // sent now, on its own.
+            if kind == photos::PAIRED_VIDEO
+                && auto.is_some_and(|auto| !auto.live_videos || run.foreign)
+            {
+                continue;
+            }
             let mut name = photos::safe_file_name(&photos::dated_name(&file.name, file.date));
             // Two files of one item with one name (a RAW named like its
             // JPEG): the later one is told apart by what it is.
@@ -6652,10 +6858,25 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
     outcome
 }
 
+/// How long an upload iOS cut waits before it looks for its file in O2.
+#[cfg(target_os = "ios")]
+const AFTER_A_CUT: Duration = Duration::from_secs(15);
+
 /// What `run_job` runs, for the job's service.
 async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue::Outcome {
     use crate::queue::{JobSpec, Outcome};
     let state = app.state::<AppState>();
+    // iOS cuts an upload wherever it is, its last instant included: O2 may
+    // have the file and not list it yet, and it would go up again.
+    #[cfg(target_os = "ios")]
+    if job.lane() == crate::queue::Lane::Upload
+        && let Some(left) = state
+            .queue
+            .look(|view| view.stopped_ago(&job.spec, Instant::now()))
+            .and_then(|ago| AFTER_A_CUT.checked_sub(ago))
+    {
+        tokio::time::sleep(left).await;
+    }
     let result: Result<Outcome, String> = async {
         let cli_path = state.cli.path_or_err()?;
         match &job.spec {
@@ -6748,6 +6969,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                 asset_id,
                 folder_id,
                 folder_path,
+                auto,
             } => {
                 let mut partial =
                     PartialTracker::new(app, &cli_path, &job.id, job.partials.clone());
@@ -6758,7 +6980,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
                     *folder_id,
                     folder_path.clone(),
                     vec![job.id.clone()],
-                    Some(false),
+                    auto.then(|| Auto::chosen(app)),
                     &mut partial,
                 )
                 .await?;
@@ -7008,6 +7230,8 @@ pub fn queue_conflicts_answered(app: AppHandle, state: State<'_, AppState>, id: 
 /// as they can (`Cleanup`).
 #[tauri::command]
 pub async fn queue_remove(app: AppHandle, id: String) -> Result<Cleanup, String> {
+    #[cfg(target_os = "ios")]
+    not_wanted(&app, std::slice::from_ref(&id));
     Ok(remove_jobs(&app, &[id]).await)
 }
 
@@ -7015,10 +7239,23 @@ pub async fn queue_remove(app: AppHandle, id: String) -> Result<Cleanup, String>
 /// stopped, and what they need waiting for is waited for once.
 #[tauri::command]
 pub async fn queue_remove_many(app: AppHandle, ids: Vec<String>) -> Result<Cleanup, String> {
+    #[cfg(target_os = "ios")]
+    not_wanted(&app, &ids);
     Ok(remove_jobs(&app, &ids).await)
 }
 
-async fn remove_jobs(app: &AppHandle, ids: &[String]) -> Cleanup {
+/// The user takes the jobs `ids` out: the automatic copy doesn't put its own
+/// back.
+#[cfg(target_os = "ios")]
+fn not_wanted(app: &AppHandle, ids: &[String]) {
+    let jobs: Vec<crate::queue::Job> = app.state::<AppState>().queue.look(|view| {
+        let gone = view.jobs.iter().filter(|job| ids.contains(&job.id));
+        gone.cloned().collect()
+    });
+    crate::ios_backup::removed(&jobs);
+}
+
+pub(crate) async fn remove_jobs(app: &AppHandle, ids: &[String]) -> Cleanup {
     let queue = &app.state::<AppState>().queue;
     let mut cleanup = Cleanup::default();
     // A Photos item being exported stops before its row goes, so it says

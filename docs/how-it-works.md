@@ -732,6 +732,17 @@ hardened runtime, in `Entitlements.plist`.
   app's view always asks with `min_size` 0.
 - An iCloud download can be cancelled, and the app checks that there is room for
   the original's size plus 128 MB before downloading it.
+- **What is already in O2** is told by the upload library and, for what this app
+  didn't send, by the rules in `same_photo.rs`. O2 lists a name, a size and a date
+  (the local time, as if it were UTC), and no hash. The same size to the byte is
+  the same file if its name is the same too, whatever its case, its extension or
+  the ` (1)` O2 adds; or if it was taken at the same moment, give or take a time
+  zone. A file of up to 64 MiB with only its size in common with up to four others
+  is compared with them by content, downloading them. The picker marks the first
+  two kinds; the third is found as the photo is about to go up.
+- The iPhone's automatic copy uses the same rules over the whole account, and one
+  more: an item with the name and moment of one in O2 and another size is an
+  edited version of it, and isn't sent. See [IOS.md](../IOS.md) (in Spanish).
 
 What a manual run showed on 25 Oct 2026, with three videos of 4.4–7.2 GB on an
 «Optimize Mac Storage» library:

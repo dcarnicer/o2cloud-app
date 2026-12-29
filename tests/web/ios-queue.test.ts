@@ -66,7 +66,7 @@ const progress = (id: string, part: number, more: Partial<Progress> = {}): Progr
   ...more,
 });
 
-const wifi: Uploads = { mobile_data: false, network: "wifi", held: null };
+const wifi: Uploads = { mobile_data: false, once: false, network: "wifi", held: null };
 
 test("de la cola solo cuentan las subidas, no los movimientos por partes", () => {
   const jobs = uploadJobs({ jobs: [photo("1"), { id: "m", spec: { kind: "move_folder" } }, file("2")], paused: null });
@@ -197,7 +197,7 @@ test("el rato que han estado paradas no cuenta para la velocidad", () => {
 
 test("por qué no sube: primero lo que ha pedido quien la usa", () => {
   const queue = { paused: null, running: false, left: 3, uploads: wifi, offline: false };
-  const mobile: Uploads = { mobile_data: false, network: "mobile", held: "network" };
+  const mobile: Uploads = { mobile_data: false, once: false, network: "mobile", held: "network" };
   assert.equal(stateOf({ ...queue, left: 0 }), "none");
   assert.equal(stateOf(queue), "starting");
   assert.equal(stateOf({ ...queue, running: true }), "running");
@@ -207,8 +207,8 @@ test("por qué no sube: primero lo que ha pedido quien la usa", () => {
   assert.equal(stateOf({ ...queue, uploads: mobile }), "wifi");
   // Con datos móviles se ha visto que O2 no contesta: aun así, lo que falta es la Wi‑Fi.
   assert.equal(stateOf({ ...queue, uploads: mobile, offline: true }), "wifi");
-  assert.equal(stateOf({ ...queue, uploads: { mobile_data: false, network: "none", held: "network" } }), "offline");
-  assert.equal(stateOf({ ...queue, uploads: { mobile_data: false, network: "wifi", held: "background" } }), "background");
+  assert.equal(stateOf({ ...queue, uploads: { mobile_data: false, once: false, network: "none", held: "network" } }), "offline");
+  assert.equal(stateOf({ ...queue, uploads: { mobile_data: false, once: false, network: "wifi", held: "background" } }), "background");
   assert.equal(stateOf({ ...queue, offline: true }), "offline");
 });
 
@@ -300,4 +300,33 @@ test("lo elegido se reparte según lo que ya hay en O2, y dónde", () => {
   assert.deepEqual(split.where, ["Roma", "Cámara", "Casa", "la carpeta principal"]);
   assert.equal(placesText(split.where), "Roma, Cámara y 2 carpetas más");
   assert.equal(placesText(["Roma", "Casa"]), "Roma y Casa");
+});
+
+test("lo de la copia automática que no está en la cola también cuenta", () => {
+  const auto = (id: string, state: Job["state"] = "queued", more: Partial<Job> = {}) =>
+    photo(id, state, { spec: { kind: "upload_photo", asset_id: `${id}/L0/001`, folder_id: null, folder_path: "/", auto: true }, ...more });
+  const batch = new Batch();
+  batch.follow([auto("1", "running"), auto("2")]);
+  batch.beyond({ photos: 97, videos: 1, bytes: 98 * MB });
+  assert.deepEqual([batch.at, batch.total, batch.left], [1, 100, 100]);
+  assert.equal(mixText(batch.leftMix()), "100 fotos y vídeos");
+  assert.deepEqual(batch.bytes(null), { done: 0, total: 102 * MB });
+  assert.equal(wordsOf("running", batch, null, null, null).short, "Subiendo 1 de 100");
+  batch.follow([auto("1", "done"), auto("2", "running")]);
+  assert.deepEqual([batch.at, batch.total], [2, 100]);
+  // Con la cola vacía no hay nada subiendo, falte lo que falte.
+  batch.follow([auto("1", "done"), auto("2", "failed")]);
+  assert.equal(batch.left, 0);
+});
+
+test("que la copia automática no repita una no es noticia", () => {
+  const spec: Job["spec"] = { kind: "upload_photo", asset_id: "1/L0/001", folder_id: null, folder_path: "/", auto: true };
+  const batch = new Batch();
+  batch.follow([photo("1", "running", { spec }), photo("2")]);
+  const was = { message: "Ya estaba en O2; no se vuelve a subir" };
+  const { ended } = batch.follow([photo("1", "done", { spec, ...was }), photo("2", "done", was)]);
+  assert.equal(ended!.already, 1);
+  const alone = new Batch();
+  alone.follow([photo("1", "running", { spec })]);
+  assert.equal(tallyText(alone.follow([photo("1", "done", { spec, ...was })]).ended!), "");
 });

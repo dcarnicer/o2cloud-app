@@ -203,6 +203,10 @@ Qué hace:
   El archivo se descarga para enseñarlo.
 - **Guardar y compartir.** Un archivo, con la hoja de compartir del iPhone: en
   otra app o con «Guardar en Archivos». O su enlace público.
+- **Copiar solas las fotos nuevas**, si lo activas en Ajustes. No sube ninguna que
+  ya esté en tu cuenta, aunque la subiera la app de O2, y nunca borra nada, ni en
+  O2 ni en el iPhone. Lo hace al abrir la app y, de vez en cuando, cuando iOS
+  decide despertarla.
 - **Subir** las fotos, los vídeos y los archivos que elijas. De las fotos sube el
   original, y salen en Cámara. Lo que ya está en O2 no se repite, y espera a la
   Wi‑Fi si no permites los datos móviles. Si sales de la app siguen mientras iOS las
@@ -210,9 +214,9 @@ Qué hace:
 - **Ordenar.** Crear carpetas; renombrar, mover y copiar; y la papelera, para
   restaurar, borrar para siempre o vaciarla.
 
-Qué no hace todavía: subir sola las fotos nuevas, subir o descargar carpetas
-enteras, abrir o cambiar archivos en partes, enseñar Lugares en un mapa, el panel
-Actividad, ListenBrainz ni Movistar Cloud.
+Qué no hace todavía: subir o descargar carpetas enteras, abrir o cambiar archivos
+en partes, enseñar Lugares en un mapa, el panel Actividad, ListenBrainz ni
+Movistar Cloud.
 
 Se entra en la página de O2, con tu número de teléfono y el código del SMS. La
 sesión se queda en el iPhone, con sus secretos en el llavero. Aparte de O2, la

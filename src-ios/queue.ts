@@ -27,7 +27,8 @@ export type UploadSpec =
       on_conflict?: "overwrite" | null;
       known_sha256?: string | null;
     }
-  | { kind: "upload_photo"; asset_id: string; folder_id: null; folder_path: string };
+  /** `auto`: la ha puesto la copia automática (backup.ts). */
+  | { kind: "upload_photo"; asset_id: string; folder_id: null; folder_path: string; auto?: boolean };
 
 export interface Job {
   id: string;
@@ -62,6 +63,8 @@ export interface Progress {
 /** Lo que decide iOS de las subidas (`ios_uploads`). */
 export interface Uploads {
   mobile_data: boolean;
+  /** Solo lo elegido a mano, y hasta que acabe de subir. */
+  once: boolean;
   network: "wifi" | "mobile" | "none";
   /** Por qué no empieza la siguiente, si no es cosa de quien usa la app. */
   held: "network" | "background" | null;
@@ -73,6 +76,9 @@ export function uploadJobs(view: QueueView): Job[] {
 }
 
 const pending = (job: Job) => job.state === "queued" || job.state === "running";
+
+/** La ha puesto la copia automática, no quien usa la app. */
+export const isAuto = (job: Pick<Job, "spec">) => job.spec.kind === "upload_photo" && !!job.spec.auto;
 
 /** Se preguntó por su otra versión y ya se ha contestado: si se sobrescribe,
  * lo cuenta la subida nueva. */
@@ -171,6 +177,15 @@ export interface Tally {
 
 type End = "uploaded" | "already" | "conflicts" | "failed";
 
+/** Lo que la copia automática aún no ha puesto en la cola: entran de pocas en
+ * pocas, y lo que falta son todas (ios_backup.rs: Waiting). */
+export interface Beyond {
+  photos: number;
+  videos: number;
+  bytes: number;
+}
+export const nothingBeyond = (): Beyond => ({ photos: 0, videos: 0, bytes: 0 });
+
 /** Lo que se sube desde que la cola se puso en marcha hasta que se queda sin
  * nada: el «3 de 12» y el aviso del final son suyos. El backend olvida los
  * que acaban bien cuando son muchos, así que se cuentan aquí. */
@@ -178,6 +193,16 @@ export class Batch {
   private open = new Map<string, Job>();
   private closed = new Map<string, { job: Job; end: End }>();
   private added = new Set<string>();
+  private more = nothingBeyond();
+
+  /** Lo que queda por entrar en la cola. */
+  beyond(more: Beyond) {
+    this.more = more;
+  }
+
+  private get moreCount() {
+    return this.open.size ? this.more.photos + this.more.videos : 0;
+  }
 
   /** Se van a poner en la cola: son de la tanda aunque acaben antes de que se
    * las vea esperando. `not`: al final no se han puesto. */
@@ -215,18 +240,19 @@ export class Batch {
     const ended: Tally = { uploaded: noMix(), already: 0, conflicts: 0, failed: 0 };
     for (const { job, end } of this.closed.values()) {
       if (end === "uploaded") addTo(ended.uploaded, job);
-      else ended[end]++;
+      // Que la copia automática no repita una no es noticia.
+      else if (end !== "already" || !isAuto(job)) ended[end]++;
     }
     this.closed.clear();
     return { uploaded, ended };
   }
 
   get left() {
-    return this.open.size;
+    return this.open.size + this.moreCount;
   }
 
   get total() {
-    return this.open.size + this.closed.size;
+    return this.left + this.closed.size;
   }
 
   /** Por cuál va: la tercera de doce. */
@@ -235,11 +261,16 @@ export class Batch {
   }
 
   leftMix() {
-    return mixOf(this.open.values());
+    const mix = mixOf(this.open.values());
+    if (this.moreCount) {
+      mix.photos += this.more.photos;
+      mix.videos += this.more.videos;
+    }
+    return mix;
   }
 
   leftSizes() {
-    return [...this.open.values()].map((job) => job.size);
+    return [...[...this.open.values()].map((job) => job.size), ...(this.moreCount ? [this.more.bytes] : [])];
   }
 
   /** Lo que ya no queda por subir, y todo; null si no se sabe lo que ocupa alguna. */
@@ -256,6 +287,7 @@ export class Batch {
       total += job.size;
       if (running?.id === job.id && running.phase === "upload") done += Math.min(running.bytes_done, job.size);
     }
+    if (this.moreCount) total += this.more.bytes;
     return { done, total };
   }
 }

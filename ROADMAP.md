@@ -348,7 +348,7 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de los `.o2part` antiguos; borrar un archivo en partes con un solo `rm` cuando
   el CLI sepa borrar un grupo por su nombre base (hoy, uno por parte).
 - **Fotos:** probar a cancelar una descarga real de iCloud sin nada en caché.
-- **App para iPhone** (pedida el 12 dic 2026): en pruebas, sin publicar. Tiene
+- **App para iPhone** (pedida el 12 dic 2026): en pruebas; la 0.1.0 salió el 29 dic 2026. Tiene
   interfaz propia y lleva el CLI dentro, con un parche. Lo que le falta para la
   primera versión está en [`IOS.md`](IOS.md) y lo que hay que probar a mano, en
   [`PENDING_TESTS.md`](PENDING_TESTS.md) §49. Decidido:
@@ -359,8 +359,9 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   - **En la primera versión:** subir las fotos y los archivos que se elijan, guardar
     y compartir archivos, mover y copiar, documentos y PDF enteros con Quick Look, y
     el aviso de versión nueva.
-  - **Después:** subir solas las fotos nuevas (por decidir), el mapa de Lugares,
-    los archivos en partes, Actividad y ListenBrainz.
+  - **En la 0.2.0:** la copia automática de las fotos nuevas, sin duplicados.
+  - **Después:** actuar sobre varios archivos a la vez, descargar carpetas, el mapa
+    de Lugares, los archivos en partes, Actividad y ListenBrainz.
 - **App para Android** (pedida el 12 dic 2026), sin empezar. Tauri 2 también
   compila para Android, y la interfaz del iPhone serviría de base. Quedan por ver
   cómo llevar dentro el CLI, las subidas en segundo plano y la distribución

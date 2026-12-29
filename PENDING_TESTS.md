@@ -2690,6 +2690,54 @@ Pendiente con una cuenta real, o en Windows y Linux:
 - [ ] El selector de carpetas del sistema después de la ventana nueva, en macOS,
       Windows y Linux.
 
+### 52. La copia automática de las fotos en el iPhone — 0.2.0 (29 dic 2026)
+
+**Sin iPhone ni cuenta de verdad: pruebas, arnés y simulador**
+- [x] Rust (587), web (239), arnés del iPhone y el de escritorio, con axe sin problemas.
+      Escenarios nuevos: `copia-activar`, `copia-sin-permiso`, `copia-sesion`,
+      `copia-subidas`.
+- [x] En el simulador, con el O2 de mentira (`sim there` pone lo que dejaría la app de
+      O2): de seis elementos nuevos suben solo los dos que faltaban. Se reconocen la que
+      tiene la hora corrida, la que lleva ` (1)`, la renombrada y la editada, y sube la que
+      pesa lo mismo que otra sin serlo.
+- [x] Desinstalar e instalar otra vez: no repite nada. Con dos subidas cortadas y tres
+      cuya respuesta se pierde, cada foto queda una vez. La misma foto dos veces en el
+      iPhone sube una vez.
+- [x] Cerrar la app a mitad de una subida, quitar una de la cola, quedarse sin red y la
+      sesión caducada: sigue donde iba, y lo quitado no vuelve.
+- [x] iOS abre la app por detrás, sin pantalla (un aviso silencioso, con una copia de la
+      app que los admite): encuentra la foto nueva y la sube, también renovando la sesión.
+      Las tareas de iOS que la despiertan de verdad no existen en el simulador.
+- [x] De paso, un fallo de la lista rápida de Fotos: `truncated` llegaba como un número y
+      Rust la rechazaba. En el escritorio, desde la 1.6.0, «Desde Fotos» usaba siempre la
+      lista lenta, sin decirlo.
+
+Pendiente en un iPhone, con la cuenta de verdad (antes, desactivar la copia automática
+de la app de O2):
+- [ ] Instalar la 0.2.0 con Feather encima de la 0.1.0: sigue la sesión, y Ajustes trae
+      «Copia automática», apagada.
+- [ ] Activarla: explica qué hace, iOS pide el permiso de Fotos y, con «Acceso total», se
+      queda activada. Con «Seleccionar fotos…» o «No permitir» lo dice y sigue apagada.
+- [ ] Hacer una foto y volver a Cúmulo: sube sola, y sale en Cámara con su hora buena.
+- [ ] «Subir también las anteriores» con el carrete entero, sin confirmar: anotar cuánto
+      tarda en mirarlas, cuántas faltan y si el número es creíble. Lo que ya subió la app
+      de O2 no puede estar entre ellas. Después, subirlas y buscar repetidas en Cámara.
+- [ ] Editar una foto que ya está en O2: no vuelve a subir. Una captura, una foto
+      guardada de una conversación y una ráfaga: suben una vez cada una.
+- [ ] Con la app cerrada (sin deslizarla en el selector) y el iPhone cargando por la
+      noche: por la mañana, sin abrirla, anotar si lo del día anterior está en O2 y a qué
+      hora subió. «Copiar diagnóstico» dice cuántas veces la ha despertado iOS y cuándo
+      fue la última. Igual sin cargar.
+- [ ] Deslizar la app en el selector, hacer una foto y esperar unas horas: anotar si sube
+      antes de abrirla.
+- [ ] Sin Wi‑Fi: no sube nada solo. Elegir una foto a mano y «Subir ahora»: sube esa, y lo
+      automático espera.
+- [ ] Una foto que solo está en iCloud: baja, sube y no deja ocupado su sitio.
+- [ ] Borrar de O2 una foto ya copiada, y quitar otra de «Subidas»: ninguna vuelve.
+- [ ] Cerrar sesión y entrar otra vez: sigue activada y no repite nada.
+- [ ] Una semana: anotar la batería que dice iOS para Cúmulo, y si alguna vez ha pedido el
+      SMS y ha dejado de copiar.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

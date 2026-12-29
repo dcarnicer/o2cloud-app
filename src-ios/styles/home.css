@@ -90,6 +90,11 @@
   background: var(--ui-border-default);
 }
 
+/* Sin icono, la raya empieza donde el rótulo. */
+.group-row + .group-row.is-plain::before {
+  left: 14px;
+}
+
 .group-row:active {
   background: var(--ui-pressed-bg);
 }

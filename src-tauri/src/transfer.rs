@@ -1658,6 +1658,50 @@ pub fn group_logical_files(files: Vec<RemoteFile>) -> (Vec<LogicalFile>, Vec<Str
 
 /// The folder part of a full `ls -a` path, or "" when the listing came from a
 /// single folder and has no paths.
+/// The files stored in parts among `files` (the app's `name.o2part.NNN` +
+/// manifest, or the CLI's `name.001`…), each whole: by its own name and size,
+/// as a folder view shows it. The account's listing has only their parts.
+pub fn whole_files(files: &[RemoteFile]) -> Vec<RemoteFile> {
+    let mut by_folder: HashMap<String, Vec<RemoteFile>> = HashMap::new();
+    for file in files {
+        let name = file.name.as_str();
+        let in_parts = name.ends_with(".o2manifest.json")
+            || name.ends_with(".o2split.json")
+            || split_part_name(name).is_some()
+            || cli_part_name(name).is_some();
+        if in_parts {
+            let folder = remote_parent(Some(file.path.as_deref().unwrap_or("/")));
+            by_folder.entry(folder).or_default().push(file.clone());
+        }
+    }
+    let mut whole = Vec::new();
+    for (folder, group) in by_folder {
+        let (logical, _) = group_logical_files(group);
+        for file in logical {
+            if !file.chunked || file.incomplete || file.size == 0 {
+                continue;
+            }
+            let Some(id) = file
+                .manifest_id
+                .or(file.normal_id)
+                .or_else(|| file.parts.first().map(|p| p.id))
+            else {
+                continue;
+            };
+            let path = crate::commands::join_path(&folder, &file.name);
+            whole.push(RemoteFile {
+                id,
+                name: file.name,
+                size: Some(file.size),
+                date: file.date,
+                added: file.added,
+                path: Some(path),
+            });
+        }
+    }
+    whole
+}
+
 fn remote_parent(path: Option<&str>) -> String {
     match path.and_then(|path| path.rsplit_once('/')) {
         Some(("", _)) => "/".into(),

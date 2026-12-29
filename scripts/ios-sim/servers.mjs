@@ -37,6 +37,8 @@ const state = {
   rate: 0,
   /** Cuántas descargas o subidas se cortan a la mitad antes de dejar pasar una. */
   cuts: 0,
+  /** De cuántas subidas O2 se queda el archivo, pero su respuesta se pierde. */
+  lost: 0,
   /** El siguiente cambio en la cuenta falla con este código de O2 (FOL-1010…). */
   refuse: "",
 };
@@ -118,6 +120,7 @@ createServer(async (request, response) => {
     await setListening(!state.offline);
     return send(response, state);
   }
+  if (url.pathname === "/there") return send(response, JSON.parse(body).map(put));
   if (url.pathname === "/next") return send(response, waiting.shift() ?? "", { type: "text/plain; charset=utf-8" });
   if (url.pathname === "/result") {
     answer?.(body);
@@ -270,8 +273,8 @@ async function receive(request) {
 }
 
 const KINDS = { image: "picture", video: "video", audio: "audio" };
-/** «20240102T030405Z», en milisegundos. */
-const dateOf = (text) => Date.parse(text.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z"));
+/** «20240102T030405», con «Z» o sin ella, en milisegundos. */
+const dateOf = (text) => Date.parse(text.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z?$/, "$1-$2-$3T$4:$5:$6Z"));
 let nextId = 5000;
 
 /** Lo que ha cambiado en la cuenta, como lo cuenta O2: el CLI no vuelve a
@@ -288,28 +291,42 @@ function changesSince(from) {
   return data;
 }
 
-/** Un archivo subido: queda en la cuenta, y lo que ha llegado, en `uploads/`. */
-function store({ data, size, sha256, content }) {
-  if (size !== data.size) return { error: { code: "MED-1000", message: "Incomplete file" } };
-  const id = nextId++;
-  const mediatype = KINDS[data.contenttype.split("/")[0]] ?? "file";
-  if (size === content.length) writeFileSync(join(UPLOADS, String(id)), content);
-  appendFileSync(join(UPLOADS, "uploads.jsonl"), `${JSON.stringify({ id, ...data, sha256 })}\n`);
+/** Un archivo nuevo en la cuenta, con fechas en milisegundos. */
+function keep(id, { name, contenttype, folderid, size, creationdate, modificationdate }) {
+  const mediatype = KINDS[contenttype.split("/")[0]] ?? "file";
   media.push({
     id: String(id),
-    name: data.name,
+    name,
     mediatype,
-    folder: Number(data.folderid),
-    size: data.size,
+    folder: Number(folderid),
+    size,
     date: Date.now(),
     uploaded: Date.now(),
-    creationdate: dateOf(data.creationdate),
-    modificationdate: dateOf(data.modificationdate),
+    creationdate,
+    modificationdate,
     url: `${O2}/up/${id}`,
     ...(mediatype === "picture" || mediatype === "video" ? { thumbnails: thumbnails(id) } : {}),
   });
   changed(media.at(-1), "N");
+  return String(id);
+}
+
+/** Un archivo subido: queda en la cuenta, y lo que ha llegado, en `uploads/`. */
+function store({ data, size, sha256, content }) {
+  if (size !== data.size) return { error: { code: "MED-1000", message: "Incomplete file" } };
+  const id = nextId++;
+  if (size === content.length) writeFileSync(join(UPLOADS, String(id)), content);
+  appendFileSync(join(UPLOADS, "uploads.jsonl"), `${JSON.stringify({ id, ...data, sha256 })}\n`);
+  keep(id, { ...data, creationdate: dateOf(data.creationdate), modificationdate: dateOf(data.modificationdate) });
   return { success: "Media uploaded successfully", id: String(id) };
+}
+
+/** Un archivo que ya estaba, subido por otra app (`sim.mjs there`). */
+function put({ name, contenttype, date, bytes }) {
+  const id = nextId++;
+  const content = Buffer.from(bytes, "base64");
+  writeFileSync(join(UPLOADS, String(id)), content);
+  return keep(id, { name, contenttype, folderid: ROOT, size: content.length, creationdate: date, modificationdate: date });
 }
 
 function api(path, action, query, data) {
@@ -402,7 +419,9 @@ const o2 = createServer(async (request, response) => {
   }
   if (uploading && !state.refuse) {
     const stored = store(body);
-    log(stored.error ? `${stored.error.code} ` : "", JSON.stringify(body.data));
+    const lost = !stored.error && state.lost > 0 && state.lost--;
+    log(stored.error ? `${stored.error.code} ` : lost ? "SIN RESPUESTA " : "", JSON.stringify(body.data));
+    if (lost) return request.socket.destroy();
     return send(response, stored);
   }
   let data = {};

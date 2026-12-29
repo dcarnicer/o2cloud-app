@@ -56,6 +56,9 @@ impl PhotoAsset {
     }
 }
 
+/// `PhotoExtra::kind` of a Live Photo's video.
+pub const PAIRED_VIDEO: i32 = 1;
+
 /// A secondary file of an asset, uploaded next to its primary one: the
 /// video of a Live Photo, or the RAW of a RAW+JPEG pair (PhotoKit's
 /// `PairedVideo`/`FullSizePairedVideo` and `AlternatePhoto` resources).
@@ -370,6 +373,37 @@ async fn cached_page(
         total: page.total,
         truncated: page.truncated,
     })
+}
+
+/// Every photo and video of the library, the newest first, without what is
+/// slow to read of them (`named`).
+#[cfg(target_os = "ios")]
+pub async fn library() -> Result<Vec<crate::photo_cache::CheapAsset>, String> {
+    let raw = tokio::task::spawn_blocking(|| unsafe {
+        take_string(ffi::o2_photos_page_json(0, u32::MAX, 0, std::ptr::null(), 0, 0, 0))
+    })
+    .await
+    .map_err(|err| err.to_string())??;
+    let page: CheapPage = parse_payload(&raw)?;
+    if page.fallback {
+        return Err("Fotos no ha dado la lista de fotos.".into());
+    }
+    Ok(page.assets)
+}
+
+/// `assets` with their names and sizes, less those no longer there.
+#[cfg(target_os = "ios")]
+pub async fn named(
+    details: std::sync::Arc<crate::photo_cache::PhotoDetails>,
+    assets: Vec<crate::photo_cache::CheapAsset>,
+) -> Result<Vec<PhotoAsset>, String> {
+    let page = CheapPage {
+        fallback: false,
+        total: assets.len() as u64,
+        assets,
+        truncated: true,
+    };
+    cached_page(details, page, false, 0).await.map(|list| list.assets)
 }
 
 pub async fn albums() -> Result<PhotoAlbums, String> {

@@ -298,6 +298,7 @@ mod tests {
                 asset_id: "asset-1".into(),
                 folder_id: None,
                 folder_path: "/".into(),
+                auto: false,
             },
             "IMG_0001.HEIC".into(),
             0,

@@ -181,8 +181,9 @@ void cumulo_network_watch(void (*changed)(int kind)) {
 
 /// What is told to the app (ios_uploads.rs): it is in sight; iOS cuts the
 /// uploads now (it must be done with them when it returns); they may go on,
-/// still behind.
-enum { CumuloInSight = 0, CumuloCut = 1, CumuloGoOn = 2 };
+/// still behind; iOS woke it for the automatic copy; and wants no more of it
+/// (saved when it returns).
+enum { CumuloInSight = 0, CumuloCut = 1, CumuloGoOn = 2, CumuloWoken = 3, CumuloAsleep = 4 };
 static void (*tell)(int event);
 
 static BOOL uploading;
@@ -199,10 +200,16 @@ static NSString *asked;
 /// under another identifier): it isn't asked again.
 static BOOL never;
 
+/// What iOS woke the app with, for the automatic copy, until it is over.
+static BGTask *waking;
+
 static BOOL continued(void) {
   if (@available(iOS 26.0, *)) return task != nil;
   return NO;
 }
+
+/// iOS lets the app go on behind for longer than its seconds.
+static BOOL granted(void) { return continued() || waking; }
 
 static void end_spare(void) {
   if (spare != UIBackgroundTaskInvalid) [UIApplication.sharedApplication endBackgroundTask:spare];
@@ -221,7 +228,7 @@ static void take_spare(void) {
   if (spare != UIBackgroundTaskInvalid) return;
   spare = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"Subidas"
                                                      expirationHandler:^{
-                                                       if (!continued()) cut_now();
+                                                       if (!granted()) cut_now();
                                                        end_spare();
                                                      }];
 }
@@ -244,7 +251,7 @@ static void continued_over(BGContinuedProcessingTask *over) API_AVAILABLE(ios(26
   if (task == over) {
     task = nil;
     // In sight they need no permission to go on.
-    if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+    if (!granted() && UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
       cut_now();
       end_spare();
     }
@@ -286,6 +293,30 @@ static NSString *task_prefix(void) {
                                                                           : nil;
 }
 
+/// Ask iOS for `request`, and hear why not if it won't. iOS asks for it not
+/// to be sent from the main thread.
+static void submit(BGTaskRequest *request, void (^answered)(NSError *)) {
+  BGTaskScheduler *scheduler = BGTaskScheduler.sharedScheduler;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    void (^heard)(NSError *) = ^(NSError *error) {
+      if (error) {
+        on_main(^{
+          answered(error);
+        });
+      }
+    };
+    if (@available(iOS 27.0, *)) {
+      [scheduler submitTaskRequest:request completionHandler:heard];
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      NSError *error = nil;
+      if (![scheduler submitTaskRequest:request error:&error]) heard(error);
+#pragma clang diagnostic pop
+    }
+  });
+}
+
 static void not_granted(NSString *identifier, NSError *error) {
   if (![asked isEqualToString:identifier]) return;
   asked = nil;
@@ -312,26 +343,106 @@ static void ask_to_go_on(void) {
     asked = identifier;
     BGContinuedProcessingTaskRequest *request =
         [[BGContinuedProcessingTaskRequest alloc] initWithIdentifier:identifier title:title subtitle:subtitle];
-    // iOS asks for it not to be sent from the main thread.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-      void (^answered)(NSError *) = ^(NSError *error) {
-        if (error) {
-          on_main(^{
-            not_granted(identifier, error);
-          });
-        }
-      };
-      if (@available(iOS 27.0, *)) {
-        [scheduler submitTaskRequest:request completionHandler:answered];
-      } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        NSError *error = nil;
-        if (![scheduler submitTaskRequest:request error:&error]) answered(error);
-#pragma clang diagnostic pop
-      }
+    submit(request, ^(NSError *error) {
+      not_granted(identifier, error);
     });
   }
+}
+
+// ---------- Woken now and then ----------
+//
+// The automatic copy of the photos (ios_backup.rs) asks iOS to open the app
+// behind now and then: for some seconds, whenever it sees fit, and for some
+// minutes, usually with the iPhone charging and not in use. When, and whether
+// it does, is up to iOS: never if the user closed the app from the switcher.
+
+static NSString *const Brief = @"es.dabi.o2cloud.copia.breve";
+static NSString *const Long = @"es.dabi.o2cloud.copia.larga";
+
+/// The copy is on.
+static BOOL wanted;
+
+/// Ask for the next time, or for none. One asked for takes the place of the
+/// one there was.
+static void plan(void) {
+  if (!wanted) {
+    [BGTaskScheduler.sharedScheduler cancelTaskRequestWithIdentifier:Brief];
+    [BGTaskScheduler.sharedScheduler cancelTaskRequestWithIdentifier:Long];
+    return;
+  }
+  NSDate *soon = [NSDate dateWithTimeIntervalSinceNow:15 * 60];
+  BGAppRefreshTaskRequest *brief = [[BGAppRefreshTaskRequest alloc] initWithIdentifier:Brief];
+  brief.earliestBeginDate = soon;
+  BGProcessingTaskRequest *longer = [[BGProcessingTaskRequest alloc] initWithIdentifier:Long];
+  longer.earliestBeginDate = soon;
+  longer.requiresNetworkConnectivity = YES;
+  for (BGTaskRequest *request in @[ brief, longer ]) {
+    submit(request, ^(NSError *error) {
+      NSLog(@"Cúmulo: iOS won't wake it (%@): %@", request.identifier, error);
+    });
+  }
+}
+
+/// What iOS woke the app with is over: it is done, or iOS wants it back.
+static void waking_over(BGTask *over, BOOL whole) {
+  if (!over || waking != over) return;
+  waking = nil;
+  if (!granted() && UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+    cut_now();
+    end_spare();
+  }
+  [over setTaskCompletedWithSuccess:whole];
+}
+
+static void woken(BGTask *started) {
+  plan();
+  __weak BGTask *itself = started;
+  started.expirationHandler = ^{
+    BGTask *over = itself;
+    on_main(^{
+      if (tell && over && waking == over) tell(CumuloAsleep);
+      waking_over(over, NO);
+    });
+  };
+  // The one with minutes goes before the one with seconds.
+  if (waking && ![started isKindOfClass:BGProcessingTask.class]) {
+    [started setTaskCompletedWithSuccess:YES];
+    return;
+  }
+  BGTask *before = waking;
+  waking = started;
+  [before setTaskCompletedWithSuccess:YES];
+  cut = NO;
+  // Else the app is still opening: `cumulo_uploads_prepare` says it.
+  if (tell) tell(CumuloWoken);
+}
+
+/// Say what iOS may wake the app for: before it is done opening.
+void cumulo_backup_register(void) {
+  for (NSString *identifier in @[ Brief, Long ]) {
+    if (![BGTaskScheduler.sharedScheduler registerForTaskWithIdentifier:identifier
+                                                             usingQueue:dispatch_get_main_queue()
+                                                          launchHandler:^(BGTask *started) {
+                                                            woken(started);
+                                                          }]) {
+      NSLog(@"Cúmulo: iOS won't wake it for %@", identifier);
+    }
+  }
+}
+
+/// Whether the copy is on, from now on.
+void cumulo_backup_wanted(bool on) {
+  on_main(^{
+    wanted = on;
+    plan();
+  });
+}
+
+/// The app is done with what iOS woke it for.
+void cumulo_backup_over(bool whole) {
+  on_main(^{
+    waking_over(waking, whole);
+  });
 }
 
 /// Hear, from now on, of what iOS does with the app.
@@ -349,6 +460,14 @@ void cumulo_uploads_prepare(void (*event)(int)) {
                                                 tell(CumuloInSight);
                                                 ask_to_go_on();
                                               }];
+  [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidEnterBackgroundNotification
+                                                  object:nil
+                                                   queue:NSOperationQueue.mainQueue
+                                              usingBlock:^(__unused NSNotification *note) {
+                                                if (wanted) plan();
+                                              }];
+  // It was opened for this.
+  if (waking) tell(CumuloWoken);
 }
 
 /// There are uploads under way.

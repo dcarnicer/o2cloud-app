@@ -5,15 +5,17 @@
 import { cleanupNotices } from "../src/cleanup.ts";
 import { plural } from "../src/counts.ts";
 import { allowLogin, logIn } from "./backend.ts";
+import { backupIsOn } from "./backup.ts";
 import { KIND_ICONS } from "./browse.ts";
 import { button, el, icon, iconButton } from "./dom.ts";
 import { kindOf } from "./files.ts";
 import { uploadFiles, uploadPhotos } from "./pick.ts";
-import { jobLine, mixOf, mixText, refused, removalWarning, runningLine, type Job, type State } from "./queue.ts";
+import { isAuto, jobLine, mixCount, mixOf, mixText, refused, removalWarning, runningLine, type Job, type State } from "./queue.ts";
 import { actionSheet, confirmSheet, openSheet, sayError, toast } from "./sheets.ts";
 import { message } from "./shell.ts";
 import {
   answerConflicts,
+  beyondNow,
   clearUploaded,
   onUploads,
   pauseUploads,
@@ -101,6 +103,7 @@ async function remove(job: Job) {
   }
   try {
     const cleanup = await removeUploads([job]);
+    if (isAuto(job) && !job.partials?.length) return void toast("No se subirá sola. Si la quieres en O2 Cloud, elígela en «Subir fotos»");
     // Solo si había partes a medias hay algo que contar de ellas.
     if (!job.partials?.length) return;
     const [notice] = cleanupNotices(cleanup, { here: "O2 Cloud" }, job.name);
@@ -231,9 +234,12 @@ export function openUploads() {
       run: (jobs) => doing(retryUploads(jobs.filter((job) => !refused(job)).map((job) => job.id)), "No se han reintentado"),
     }),
     running: part("running", "Ahora", dialog),
+    // Las de la copia automática no se quitan de golpe: entrarían las
+    // siguientes. Se para en Ajustes.
     waiting: part("waiting", "En espera", dialog, {
-      label: (jobs) => (jobs.length > 1 ? "Quitar todo" : ""),
-      run: async (jobs) => {
+      label: (jobs) => (jobs.filter((job) => !isAuto(job)).length > 1 ? "Quitar todo" : ""),
+      run: async (all) => {
+        const jobs = all.filter((job) => !isAuto(job));
         const sure = await confirmSheet({
           title: `¿Quitar ${mixText(mixOf(jobs))} de la cola?`,
           message: "Se quedan sin subir. En tu iPhone no se borra nada.",
@@ -254,8 +260,9 @@ export function openUploads() {
     "Elige fotos o archivos de tu iPhone. Las fotos van a Cámara, con las que ya sincroniza el móvil.",
     el("div", "up-start", button("primary", "Subir fotos", () => void uploadPhotos()), button("secondary", "Subir archivos", () => void uploadFiles())),
   );
+  const rest = el("p", "note");
   const behind = el("p", "note", "Puedes salir de Cúmulo: siguen mientras iOS las deje y, si las para, siguen solas cuando vuelvas.");
-  sheet.content.append(card, parts.running.root, parts.conflicts.root, parts.failed.root, parts.waiting.root, parts.done.root, behind, empty);
+  sheet.content.append(card, parts.running.root, parts.conflicts.root, parts.failed.root, parts.waiting.root, rest, parts.done.root, behind, empty);
 
   function draw(news: News) {
     const now = uploadsNow();
@@ -278,6 +285,9 @@ export function openUploads() {
     parts.failed.draw(now.parts.failed);
     parts.waiting.draw(now.parts.waiting);
     parts.done.draw(now.parts.done);
+    const more = { ...beyondNow(), files: 0 };
+    rest.hidden = !(backupIsOn() && now.parts.waiting.some(isAuto));
+    put(rest, `${mixCount(more) ? `Detrás van ${mixText(more)} más de la copia automática. ` : ""}La copia automática se para en Ajustes.`);
     empty.hidden = Object.values(now.parts).some((list) => list.length > 0);
   }
   const stop = onUploads(draw);

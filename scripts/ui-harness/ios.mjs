@@ -268,7 +268,7 @@ async function runScenario({ scenario, dark }) {
     const unknown = await page.evaluate(() => window.__harness?.unknown ?? []);
     if (unknown.length) problems.push(`comandos sin simular: ${[...new Set(unknown)].join(", ")}`);
   } catch (error) {
-    const line = /ios-(?:scenarios|uploads)\.mjs:\d+/.exec(error.stack ?? "")?.[0] ?? "";
+    const line = /ios-(?:scenarios|uploads|backup)\.mjs:\d+/.exec(error.stack ?? "")?.[0] ?? "";
     problems.push(`fallo: ${error.message.split("\n")[0]} ${line}`);
     await page.screenshot({ path: join(args.out, `${scenario.name}${suffix}-FALLO.png`) }).catch(() => {});
   }

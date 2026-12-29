@@ -10,10 +10,14 @@
     <key>UIApplicationSupportsMultipleScenes</key>
     <false/>
   </dict>
-  <!-- La música sigue con el iPhone bloqueado o con otra app delante. -->
+  <!-- La música sigue con el iPhone bloqueado o con otra app delante. Y iOS
+       abre la app de vez en cuando, sin enseñarla, para la copia automática
+       de las fotos: unos segundos (`fetch`) o unos minutos (`processing`). -->
   <key>UIBackgroundModes</key>
   <array>
     <string>audio</string>
+    <string>fetch</string>
+    <string>processing</string>
   </array>
   <!-- «Guardar imagen» y «Guardar vídeo» de la hoja de compartir: sin este
        texto, iOS cierra la app al tocarlos. -->
@@ -24,14 +28,17 @@
        subido. Con acceso limitado, qué fotos se ven se cambia en Ajustes: iOS
        no lo pregunta por su cuenta en cada arranque. -->
   <key>NSPhotoLibraryUsageDescription</key>
-  <string>Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud.</string>
+  <string>Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud y, si activas la copia automática, los de las fotos nuevas.</string>
   <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
   <true/>
-  <!-- Las subidas que siguen al salir de la app, en iOS 26 y posteriores
-       (uploads_ios.m). -->
+  <!-- Las subidas que siguen al salir de la app, en iOS 26 y posteriores, y
+       lo que abre la app para la copia automática (uploads_ios.m, que toma
+       la primera por la de las subidas). -->
   <key>BGTaskSchedulerPermittedIdentifiers</key>
   <array>
     <string>es.dabi.o2cloud.subidas.*</string>
+    <string>es.dabi.o2cloud.copia.breve</string>
+    <string>es.dabi.o2cloud.copia.larga</string>
   </array>
 </dict>
 </plist>

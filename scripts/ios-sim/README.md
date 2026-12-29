@@ -34,6 +34,7 @@ sim controls                                   # los mandos de música que ve iO
 sim control '{"offline":true}'                 # cómo se porta el O2 de mentira
 sim originals                                  # llena Fotos y «En mi iPhone»
 sim access ask                                 # el permiso de Fotos: all, no o ask
+sim there                                      # lo que ya subió la app de O2
 sim uploads                                    # lo que ha llegado subido
 ```
 
@@ -43,12 +44,15 @@ interfaz, y `hear(evento)` va apuntando en `heard` lo que cuente.
 `control` cambia: `offline` (no se llega a O2), `expired` (la sesión no
 vale), `asks` (Telefónica pide el SMS), `rate` (bytes por segundo de los
 archivos, al bajar y al subir), `cuts` (cuántas descargas o subidas se cortan
-a la mitad) y `refuse` (O2 rechaza el siguiente cambio o la siguiente subida
+a la mitad), `lost` (de cuántas subidas se queda O2 el archivo sin que llegue su
+respuesta) y `refuse` (O2 rechaza el siguiente cambio o la siguiente subida
 con ese código). Lo que se le pide queda en `o2.log`.
 
 `originals` hace cuatro fotos, una Live Photo, un vídeo y tres archivos, con
 sus fechas. `uploads` compara con ellos, byte a byte, lo que ha llegado, y
-dice con qué fecha. La cuenta de mentira empieza de nuevo con cada `sim up`.
+dice con qué fecha. `there` pone en la cuenta cinco fotos como las dejaría otra
+app: con la hora corrida, con ` (1)`, con otro nombre, editada, y una distinta que
+pesa lo mismo. La cuenta de mentira empieza de nuevo al arrancar los servidores.
 
 ## Qué mirar
 
@@ -81,6 +85,15 @@ dice con qué fecha. La cuenta de mentira empieza de nuevo con cada `sim up`.
      subía vuelve a la cola, sin pausa ni fallo, y sigue solo al volver.
    - **Los archivos elegidos** se copian en `ios-picked`, en los datos de la
      app: ahí no queda nada de lo que ya ha subido o se ha quitado.
+8. **La copia automática** (`access all`): con un simulador sin nada de pasadas
+   anteriores, activarla en Ajustes (o `ask("ios_backup_set", { enabled: true,
+   videos: true, liveVideos: false })`), y después `there` y `originals`. Al volver a
+   la app suben solo la foto 3 y el vídeo: `sim uploads`.
+   - Abrir otra vez, y desinstalar, instalar y activar: no sube nada más.
+   - «Subir también las anteriores», con `cuts` y con `lost`: cada una, una vez.
+     Tras una respuesta perdida espera diez minutos.
+   - Quitar una de «Subidas», cerrar sesión y volver a entrar, `offline`,
+     `expired`: sigue donde iba, sin repetir.
 
 ## Lo que hay que saber
 
@@ -97,8 +110,8 @@ dice con qué fecha. La cuenta de mentira empieza de nuevo con cada `sim up`.
 - El simulador no cifra con el bloqueo ni pinta el reproductor en la pantalla
   bloqueada: eso, en un iPhone.
 - Tampoco tiene la tarea con la que iOS 26 deja seguir las subidas en segundo
-  plano (`BGContinuedProcessingTask`): ahí se prueban solo los segundos que da
-  a cualquier app. Ni datos móviles: `network_changed(2)`, de
+  plano (`BGContinuedProcessingTask`), ni las que despiertan la app para la
+  copia automática: ahí se prueban solo los segundos que da a cualquier app. Ni datos móviles: `network_changed(2)`, de
   `ios_uploads.rs`, llamada con `lldb`, hace como si los hubiera.
 - Instalar la app puede cambiar de sitio sus datos: `simctl get_app_container`
   otra vez antes de mirarlos.

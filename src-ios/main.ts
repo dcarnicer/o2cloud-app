@@ -4,6 +4,7 @@
 // está aquí.
 
 import { ROOT, allowLogin, currentConnection, forgetAccount, logIn, onConnection, probe, status, type Connection } from "./backend.ts";
+import { startBackup, stopBackup } from "./backup.ts";
 import { openDocuments, openFolder, openRecents } from "./browse.ts";
 import { button, el, icon, type IconName } from "./dom.ts";
 import { explain, isOffline, needsLogin } from "./errors.ts";
@@ -62,6 +63,7 @@ function clear() {
 
 /** Fuera lo de la cuenta: al cerrar sesión. */
 function forget() {
+  stopBackup();
   stopUploads();
   setEntered(false);
   forgetWhere();
@@ -141,6 +143,7 @@ function home() {
     reopen,
   );
   startUploads();
+  startBackup();
   showTab(before?.tab ?? "home");
   tell(currentConnection());
   checkForUpdate();

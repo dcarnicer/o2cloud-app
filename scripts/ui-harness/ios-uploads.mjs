@@ -292,10 +292,11 @@ export const uploads = [
       await h.shot("hoja");
       await sheetButton(h, "Subir ahora con datos móviles").click();
       await h.wait(300);
-      await h.called("ios_uploads_mobile_data", { allow: true });
+      await h.called("ios_uploads_mobile_data", { allow: true, once: true });
       await drained(h);
       await h.settle(400);
-      await h.called("ios_uploads_mobile_data", { allow: false });
+      const after = await h.page.evaluate(() => window.__TAURI_INTERNALS__.invoke("ios_uploads"));
+      h.expect(!after.mobile_data && !after.once, "era solo por esta vez");
       await sheetButton(h, "Hecho").click();
       await h.wait(300);
 
@@ -680,7 +681,7 @@ export const uploads = [
       h.expect(said.includes("Ahora esperan 3 archivos: 5,3 MB en el iPhone"), "lo que ocupan las copias");
       await mobile.click();
       await h.settle(300);
-      await h.called("ios_uploads_mobile_data", { allow: true });
+      await h.called("ios_uploads_mobile_data", { allow: true, once: false });
       h.expect((await mobile.getAttribute("aria-checked")) === "true", "y se enciende");
       await h.shot("encendido");
       await h.configure({ fail: { ios_uploads_mobile_data: "No se pudo guardar el ajuste: disco lleno" } });
