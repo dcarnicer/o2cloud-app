@@ -459,12 +459,12 @@ Después, y no en la primera:
       en todas las plataformas: `release.yml`, `app.sh` y `app.ps1` lo traen antes
       con `fetch-cli.sh`, que no hace nada si ya está bien. En Windows y Linux solo
       se verá en la primera compilación de GitHub.
-- [ ] **El IPA, compilado en GitHub Actions** y sin firmar, para Feather, AltStore
+- [x] **El IPA, compilado en GitHub Actions** y sin firmar, para Feather, AltStore
       o SideStore. *En el código:* `.github/workflows/ios.yml`, con etiqueta
       `ios-v…` y siempre preliminar (el actualizador de escritorio lee
       `latest.json` de la release «latest»). Comprueba que el IPA no lleve firma,
-      extensiones ni rutas de quien lo compiló. Sus pasos se han probado en un Mac;
-      en GitHub no, hasta que se suba la rama.
+      extensiones ni rutas de quien lo compiló. La 0.1.0 se compiló
+      así y se publicó el 29 dic 2026.
 - [ ] **Probar ese IPA instalado con Feather**, con el certificado propio (decidido
       el 29 dic 2026: de momento se instala así), y con AltStore Classic o SideStore:
       lo firma otro certificado, y de eso dependen el llavero y la sesión guardada.
