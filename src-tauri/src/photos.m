@@ -859,10 +859,13 @@ char *o2_photos_page_json(
                 }
             }
         }
+        // In C, `x ? YES : NO` is an int, and @() of it goes as 0 or 1: Rust
+        // refuses that as a boolean.
+        BOOL truncated = page_truncated != 0;
         return O2PhotosCopyString(O2PhotosJSONString(@{
             @"assets": assets,
             @"total": @(total),
-            @"truncated": @(page_truncated ? YES : NO),
+            @"truncated": @(truncated),
         }));
     }
 }
