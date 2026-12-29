@@ -2580,6 +2580,18 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
 - [ ] Mover una carpeta de prueba de más de 1.000 elementos con la app abierta: dice que va
       por partes y avisa al acabar. Está entera en su sitio nuevo.
 
+**El IPA con Feather** (cuando haya una release `ios-v…`)
+
+- [ ] Añadir la fuente `https://dcarnicer.github.io/o2cloud-app/altstore.json`: sale
+      Cúmulo, con su icono y la versión de la release.
+- [ ] Descargarla, firmarla con el certificado propio sin cambiar el identificador e
+      instalarla. Si iOS no deja instalarla encima de la que puso Xcode, borrar antes esa.
+- [ ] Entrar con el SMS, cerrar la app del todo y abrirla: sigue dentro.
+- [ ] Subir varias fotos y salir de la app: siguen, con el aviso de iOS 26. Si no, mirar
+      si Feather ha cambiado el identificador.
+- [ ] Con la versión siguiente: Feather la ofrece, se instala encima y la sesión sigue.
+- [ ] En «Version History» de Feather está también la anterior, y se descarga.
+
 **El IPA con AltStore Classic o SideStore** (cuando haya una release `ios-v…`)
 
 - [ ] Instalar el IPA de la release, sin pasar por Xcode: se abre, con su icono y su

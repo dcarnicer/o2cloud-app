@@ -353,12 +353,14 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   primera versión está en [`IOS.md`](IOS.md) y lo que hay que probar a mano, en
   [`PENDING_TESTS.md`](PENDING_TESTS.md) §49. Decidido:
   - **Solo iPhone**, con iOS 17 o posterior, y fuera de la App Store: un IPA sin
-    firmar en las releases `ios-v…`, para AltStore o SideStore.
+    firmar en las releases `ios-v…`, para Feather, AltStore o SideStore. De momento
+    se instala con Feather y el certificado propio, desde una fuente de apps en la
+    página web.
   - **En la primera versión:** subir las fotos y los archivos que se elijan, guardar
     y compartir archivos, mover y copiar, documentos y PDF enteros con Quick Look, y
     el aviso de versión nueva.
   - **Después:** subir solas las fotos nuevas (por decidir), el mapa de Lugares,
-    editar personas, los archivos en partes, Actividad y ListenBrainz.
+    los archivos en partes, Actividad y ListenBrainz.
 - **App para Android** (pedida el 12 dic 2026), sin empezar. Tauri 2 también
   compila para Android, y la interfaz del iPhone serviría de base. Quedan por ver
   cómo llevar dentro el CLI, las subidas en segundo plano y la distribución

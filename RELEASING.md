@@ -530,9 +530,13 @@ certificate, the updater key and endpoint, the `o2cloud.*` `localStorage` keys
 
 The iPhone app is released apart from the desktop one, from this same
 repository, with `.github/workflows/ios.yml`. CI builds an **unsigned** IPA, which
-AltStore or SideStore sign with each user's Apple account, so there are no
-certificates and no secrets.
+Feather signs with each user's certificate, and AltStore or SideStore with their
+Apple account, so there are no certificates and no secrets here.
 
+- **Until the iPhone app is merged into `main`, release it from the `ios` branch.**
+  The run uses the workflow of the tagged commit, so nothing else has to be in
+  `main`; only `site/altstore.json` goes there (step 5), because Pages deploys
+  from it.
 - Its version lives only in `src-tauri/tauri.ios.conf.json`, and
   `npm run release:version` doesn't touch it. It is `X.Y.Z` and nothing else: iOS
   takes no `-beta.1`.
@@ -546,9 +550,10 @@ certificates and no secrets.
 
 ### 1. Bump the version
 
-On a clean `main` with `gitleaks` green, as in
+On a clean `ios` with `gitleaks` green, as in
 [step 1](#1-start-from-a-clean-main), change `version` in
-`src-tauri/tauri.ios.conf.json`, then:
+`src-tauri/tauri.ios.conf.json`. Every build that people install needs a new
+one: Feather and AltStore tell versions apart by it. Then:
 
 ```bash
 npm ci
@@ -556,14 +561,15 @@ npm run build:ios
 npm run test:web
 git add src-tauri/tauri.ios.conf.json
 git commit -m "Release iPhone 0.1.0"
-git push origin main
+git push origin ios
 ```
 
-To check that CI can build it before there is a tag, run the workflow on `main`:
-it builds and checks the IPA, and publishes nothing.
+To check that CI can build it before there is a tag, run the workflow by hand: it
+builds and checks the IPA, and publishes nothing. GitHub only offers it once
+`ios.yml` is in `main`.
 
 ```bash
-gh workflow run ios.yml --ref main
+gh workflow run ios.yml --ref ios
 ```
 
 ### 2. Create and push the tag
@@ -600,9 +606,9 @@ shasum -a 256 -c SHA256SUMS.txt
 unzip -l Cumulo_0.1.0_ios.ipa     # one app, no PlugIns, no embedded.mobileprovision
 ```
 
-Install that IPA on an iPhone with AltStore Classic or SideStore, over the
-previous version if there is one, and go through its section in
-`PENDING_TESTS.md`: another account signs it, and the keychain and the saved
+Install that IPA on an iPhone with Feather, AltStore Classic or SideStore, over
+the previous version if there is one, and go through its section in
+`PENDING_TESTS.md`: another certificate signs it, and the keychain and the saved
 session depend on that. Add a `## Changes` section at the top of the notes.
 
 ### 4. Publish
@@ -620,24 +626,35 @@ curl -fsSL https://github.com/dcarnicer/o2cloud-app/releases/latest/download/lat
 
 The installed iPhone apps look at the `ios-v…` releases and say so in Ajustes.
 
-### 5. Update the AltStore source
+### 5. Update the app source
 
-`site/altstore.json` is what tells AltStore and SideStore about a new version. Do
-it after publishing, never before: its link to the IPA has to work. On a Mac,
-with the IPA downloaded from the release:
+`site/altstore.json` is what tells Feather, AltStore and SideStore about a new
+version. Do it after publishing, never before: its link to the IPA has to work.
+On a Mac, on `ios`, with the IPA downloaded from the release:
 
 ```bash
 node scripts/altstore-source.mjs /tmp/cumulo-ios-v0.1.0/Cumulo_0.1.0_ios.ipa \
   ios-v0.1.0 "Qué cambia, en una o dos frases."
 git diff site/altstore.json
 git add site/altstore.json
-git commit -m "AltStore source: iPhone 0.1.0"
+git commit -m "App source: iPhone 0.1.0"
+git push origin ios
+```
+
+Then take that same file to `main`, and nothing else:
+
+```bash
+git switch main
+git pull --ff-only
+git checkout ios -- site/altstore.json
+git commit -m "App source: iPhone 0.1.0"
 git push origin main
 ```
 
 The script reads the version, size, hash, minimum iOS and permissions from the
 IPA (AltStore refuses an app that doesn't match its source) and keeps the
-previous versions below. The push deploys the site (`pages.yml`). Check it:
+previous versions below. The push to `main` deploys the site (`pages.yml`).
+Check it:
 
 ```bash
 gh run list --workflow pages --limit 1
@@ -646,10 +663,10 @@ curl -fsSIL "$(jq -r '.apps[0].versions[0].downloadURL' site/altstore.json)" | g
 ```
 
 People add that address, `https://dcarnicer.github.io/o2cloud-app/altstore.json`,
-in AltStore or SideStore, under Sources.
-
-**First iPhone release:** the site and both READMEs still say there is nothing to
-download; `site/PUBLICAR.md` says where.
+in Feather, AltStore or SideStore, under Sources. In Feather, opening
+`feather://source/https://dcarnicer.github.io/o2cloud-app/altstore.json` on the
+iPhone adds it. Neither the address nor the source's `identifier` can change:
+whoever has it added would stop getting versions.
 
 ## Checklist
 
@@ -681,13 +698,14 @@ Copy this into the release pull request or issue:
 For an iPhone release:
 
 ```
-- [ ] main is clean and the latest gitleaks run is green
-- [ ] version changed in src-tauri/tauri.ios.conf.json, commit pushed to main
+- [ ] ios is clean and the latest gitleaks run is green
+- [ ] version changed in src-tauri/tauri.ios.conf.json, commit pushed to ios
 - [ ] annotated tag ios-vX.Y.Z pushed; the ios run is green
 - [ ] draft: Cumulo_X.Y.Z_ios.ipa and SHA256SUMS.txt, verified
-- [ ] IPA installed with AltStore or SideStore, over the previous version
+- [ ] IPA installed with Feather, AltStore or SideStore, over the previous version
 - [ ] draft notes have a Changes section
 - [ ] published as a prerelease; releases/latest is still the desktop's
-- [ ] site/altstore.json regenerated from the published IPA and deployed
+- [ ] site/altstore.json regenerated from the published IPA, taken to main and
+      deployed
 - [ ] PENDING_TESTS.md updated
 ```

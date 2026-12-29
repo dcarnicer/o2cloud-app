@@ -55,6 +55,8 @@ test("the source says what the IPA is", options, () => {
   const source = altstoreSource(ipa, "ios-v0.1.0", { date, notes: "La primera." });
   const file = readFileSync(ipa);
   const [app] = source.apps;
+  assert.equal(source.identifier, "es.dabi.o2cloud.source");
+  assert.equal(source.iconURL, app.iconURL);
   assert.equal(app.name, "Cúmulo");
   assert.equal(app.bundleIdentifier, "es.dabi.o2cloud");
   assert.deepEqual(app.versions, [

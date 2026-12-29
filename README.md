@@ -37,8 +37,8 @@ If you use it, tell us how it goes in
 [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or
 in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
 
-**iPhone, in testing.** An iPhone app is on its way. There is nothing to
-download yet: see [iPhone (in testing)](#iphone-in-testing).
+**iPhone, in testing.** There is an iPhone app too, which you sign and install
+yourself: see [iPhone (in testing)](#iphone-in-testing).
 
 ## What it does
 
@@ -178,14 +178,16 @@ the first time.
 ## iPhone (in testing)
 
 Cúmulo for iPhone is a separate app, with an interface of its own, for O2 Cloud
-accounts. **It is still in testing: there is no release to download yet.** It
-needs iOS 17 or later and is made only for the iPhone, not for the iPad.
+accounts. **It is in testing**, and you install it yourself
+([how](#install-it-on-the-iphone)). It needs iOS 17 or later and is made only for
+the iPhone, not for the iPad.
 
 What it does:
 
 - **Look around.** Your folders as a list or a grid; your photos (Cámara,
-  Momentos, Lugares and Personas); videos and music, streamed from O2; and
-  search, in a folder or the whole account.
+  Momentos, Lugares and Personas, where you can name people and merge them);
+  videos and music, streamed from O2; and search, in a folder or the whole
+  account, with filters.
 - **Open documents and whole PDFs** in the iPhone's own viewer (Quick Look). The
   file is downloaded to show it.
 - **Save and share.** A file, with the iPhone's share sheet: another app, or
@@ -198,30 +200,41 @@ What it does:
   delete for good or empty.
 
 What it doesn't do yet: upload new photos by itself, upload or download whole
-folders, open or change files in parts, show Lugares on a map, edit people, the
-Actividad panel, ListenBrainz or Movistar Cloud.
+folders, open or change files in parts, show Lugares on a map, the Actividad
+panel, ListenBrainz or Movistar Cloud.
 
 You sign in on O2's own page, with your phone number and the SMS code. The
 session stays on the iPhone, its secrets in the keychain. Besides O2, the app
 only asks GitHub whether there is a new version.
 
-### How it will be installed
+### Install it on the iPhone
 
-It isn't on the App Store. The iPhone releases will have their own `ios-v…` tags,
-apart from the desktop ones, each with an unsigned IPA. You will install it with
-[AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) or
-[SideStore](https://docs.sidestore.io/docs/installation/prerequisites), which sign
-it with your own Apple account:
+It isn't on the App Store. Its versions are in the
+[releases](https://github.com/dcarnicer/o2cloud-app/releases) tagged `ios-v…`,
+apart from the desktop ones, each with an unsigned IPA. An app on your iPhone
+signs it and installs it. Add this source to it to see every version there:
 
-- **Both need a computer** to set them up the first time.
-- **With a free Apple account it lasts 7 days.** After that the app won't open
-  until it is renewed. AltStore and SideStore try to renew it in the background,
-  and you can do it by hand. A free account also allows only three apps installed
-  this way at a time.
-- **AltStore PAL won't do**, the one for the European Union: it only installs
-  apps notarised by Apple.
-- **It can't update itself:** iOS doesn't allow it. Ajustes will say when there is
-  a new version, and you install it the same way.
+```
+https://dcarnicer.github.io/o2cloud-app/altstore.json
+```
+
+- **[Feather](https://github.com/claration/Feather)**, if you have a signing
+  certificate of your own: Sources › Add Source, download the version you want
+  and sign it. Keep the identifier, `es.dabi.o2cloud`: with another, iOS takes it
+  for a different app, which starts without your session. The app lasts as long as
+  the certificate.
+- **[AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) or
+  [SideStore](https://docs.sidestore.io/docs/installation/prerequisites)**, which
+  sign it with your Apple account and need a computer the first time. With a free
+  account it lasts 7 days: after that the app won't open until it is renewed. They
+  try to do it in the background, and you can do it by hand. A free account also
+  allows only three apps installed this way at a time. AltStore PAL, the one for
+  the European Union, won't do: it only installs apps notarised by Apple.
+
+**It can't update itself:** iOS doesn't allow it. Ajustes says when there is a new
+version, and you install it the same way, over the old one. If iOS refuses because
+the old one was signed with another certificate or account, delete the old one
+first; you will have to sign in again.
 
 ## Coming from O2 Cloud 0.5.x
 

@@ -291,7 +291,8 @@ Los 7 días cuentan desde que se creó el permiso, no desde que se instala: Xcod
 reutiliza el que tiene mientras dure. Para que dé uno nuevo, antes de compilar se
 aparta el suyo de `~/Library/Developer/Xcode/UserData/Provisioning Profiles`.
 
-Sin firmar, para AltStore o SideStore, que lo firman con la cuenta de cada uno:
+Sin firmar, para Feather, que lo firma con el certificado de cada uno, o para
+AltStore y SideStore, que usan su cuenta de Apple:
 
 ```sh
 npx tauri ios build --target aarch64 --no-sign
@@ -458,20 +459,21 @@ Después, y no en la primera:
       en todas las plataformas: `release.yml`, `app.sh` y `app.ps1` lo traen antes
       con `fetch-cli.sh`, que no hace nada si ya está bien. En Windows y Linux solo
       se verá en la primera compilación de GitHub.
-- [ ] **El IPA, compilado en GitHub Actions** y sin firmar, para AltStore o
-      SideStore. *En el código:* `.github/workflows/ios.yml`, con etiqueta
+- [ ] **El IPA, compilado en GitHub Actions** y sin firmar, para Feather, AltStore
+      o SideStore. *En el código:* `.github/workflows/ios.yml`, con etiqueta
       `ios-v…` y siempre preliminar (el actualizador de escritorio lee
       `latest.json` de la release «latest»). Comprueba que el IPA no lleve firma,
       extensiones ni rutas de quien lo compiló. Sus pasos se han probado en un Mac;
       en GitHub no, hasta que se suba la rama.
-- [ ] **Probar ese IPA instalado con AltStore Classic o SideStore**: lo firma
-      otra cuenta, y de eso dependen el llavero y la sesión guardada. AltStore
-      PAL, la de la Unión Europea, no sirve: solo instala apps notarizadas.
+- [ ] **Probar ese IPA instalado con Feather**, con el certificado propio (decidido
+      el 29 dic 2026: de momento se instala así), y con AltStore Classic o SideStore:
+      lo firma otro certificado, y de eso dependen el llavero y la sesión guardada.
+      AltStore PAL, la de la Unión Europea, no sirve: solo instala apps notarizadas.
 - [x] **Documentación:** la sección del iPhone en `README.md`, `README.es.md` y
-      la página web, y `PENDING_TESTS.md` §49. Las tres primeras dicen que aún no
-      hay nada que descargar: hay que cambiarlas con la primera release
-      (`site/PUBLICAR.md`).
+      la página web, y `PENDING_TESTS.md` §49. Las tres primeras dicen cómo se
+      instala; la página la publicará `main` cuando se una esta rama.
 - [x] **Los pasos de iOS en `RELEASING.md`.**
-- [x] **La fuente de AltStore**, para que avise de las versiones nuevas:
-      `scripts/altstore-source.mjs` la escribe a partir de un IPA publicado. Su
-      dirección se anuncia con la primera release.
+- [x] **La fuente de apps** para Feather, AltStore y SideStore, con todas las
+      versiones: `scripts/altstore-source.mjs` la escribe a partir de un IPA
+      publicado, y se añade con
+      `https://dcarnicer.github.io/o2cloud-app/altstore.json`.

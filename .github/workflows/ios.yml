@@ -1,9 +1,9 @@
 name: ios
 
-# The iPhone app, as an unsigned IPA for AltStore or SideStore, which sign it
-# with each user's own account. It has its own version (tauri.ios.conf.json)
-# and its own tags, ios-vX.Y.Z: release.yml only runs for tags that start with
-# "v". Steps: RELEASING.md.
+# The iPhone app, as an unsigned IPA for Feather, AltStore or SideStore, which
+# sign it with each user's own certificate or account. It has its own version
+# (tauri.ios.conf.json) and its own tags, ios-vX.Y.Z: release.yml only runs for
+# tags that start with "v". Steps: RELEASING.md.
 #
 # Started by hand (Run workflow) on a branch, it builds and checks the IPA and
 # publishes nothing.
@@ -168,11 +168,16 @@ jobs:
 
           ## Install
 
-          The IPA is **not signed** and the app isn't on the App Store. Install it with
-          [AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) or
-          [SideStore](https://docs.sidestore.io/docs/installation/prerequisites), which
-          sign it with your own Apple account. With a free account it lasts 7 days, until
-          they renew it.
+          The IPA is **not signed** and the app isn't on the App Store. Add this source
+          to one of the apps below, which sign it and install it:
+
+          `https://dcarnicer.github.io/o2cloud-app/altstore.json`
+
+          - [Feather](https://github.com/claration/Feather), with a signing certificate
+            of your own. Keep the identifier, `es.dabi.o2cloud`.
+          - [AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) or
+            [SideStore](https://docs.sidestore.io/docs/installation/prerequisites), with
+            your Apple account. With a free one it lasts 7 days, until they renew it.
 
           The desktop app is in
           [the latest release](https://github.com/dcarnicer/o2cloud-app/releases/latest).

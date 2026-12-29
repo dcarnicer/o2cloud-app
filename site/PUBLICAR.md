@@ -26,11 +26,12 @@ node scripts/ui-harness/site-images.mjs
 La página no dice ningún número de versión, así que una versión nueva no obliga
 a tocarla (salvo que cambien las funciones o los requisitos).
 
-**El iPhone.** La página dice en tres sitios que aún no hay nada que descargar:
-el recuadro «Cúmulo en el iPhone» (`#iphone`), la nota de debajo de las descargas
-y la pregunta «¿Hay app para el iPhone?». Con la primera release `ios-v…` hay que
-cambiar los tres, y la sección del iPhone de los dos README. El enlace va a esa
-release y no a `releases/latest`, que es la del escritorio.
+**El iPhone.** `site/altstore.json` es la fuente que se añade a Feather, AltStore
+o SideStore: la escribe `scripts/altstore-source.mjs` con cada versión
+(`RELEASING.md`), y su dirección no puede cambiar. La página habla de la app en
+tres sitios: el recuadro «Cúmulo en el iPhone» (`#iphone`), la nota de debajo de
+las descargas y la pregunta «¿Hay app para el iPhone?». Sus versiones no salen en
+`releases/latest`, que es la del escritorio.
 
 ## 1. Activar GitHub Pages
 

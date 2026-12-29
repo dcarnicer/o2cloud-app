@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Write the AltStore source (site/altstore.json) for a published iPhone
-// release, from its IPA. On a Mac (it uses plutil and codesign):
+// Write the app source (site/altstore.json) for a published iPhone release,
+// from its IPA: the file that Feather, AltStore and SideStore read to offer
+// each version. On a Mac (it uses plutil and codesign):
 //   node scripts/altstore-source.mjs Cumulo_0.1.0_ios.ipa ios-v0.1.0 ["What's new"]
 // AltStore refuses an app whose version, hash or permissions aren't the ones
 // its source says, so they are read from the IPA. The versions already in the
-// file stay after the new one: AltStore takes the first for the latest.
+// file stay after the new one: the first is the latest for all three, and
+// Feather lets you download any of them.
 // Format: https://faq.altstore.io/developers/make-a-source
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -22,6 +24,11 @@ import { basename, join, resolve } from "node:path";
 
 const REPO = "https://github.com/dcarnicer/o2cloud-app";
 const SITE = "https://dcarnicer.github.io/o2cloud-app/";
+// Feather knows a source by this: with another, whoever has it added would
+// have it twice. Never change it.
+const IDENTIFIER = "es.dabi.o2cloud.source";
+const ICON = `${SITE}img/apple-touch-icon.png`;
+const TINT = "#0A64E0";
 const OUTPUT = resolve(import.meta.dirname, "../site/altstore.json");
 
 // Every app has these, and AltStore doesn't ask for them.
@@ -87,8 +94,11 @@ export function altstoreSource(ipa, tag, { previous, notes, date = new Date() } 
   const older = (previous?.apps[0].versions ?? []).filter((v) => v.version !== app.version);
   return {
     name: app.name,
+    identifier: IDENTIFIER,
     subtitle: "O2 Cloud en el iPhone",
     website: SITE,
+    iconURL: ICON,
+    tintColor: TINT,
     apps: [
       {
         name: app.name,
@@ -98,8 +108,8 @@ export function altstoreSource(ipa, tag, { previous, notes, date = new Date() } 
         localizedDescription:
           "Tus archivos, fotos y música de O2 Cloud en el iPhone. " +
           "No está afiliado a Telefónica, O2 ni Movistar.",
-        iconURL: `${SITE}img/apple-touch-icon.png`,
-        tintColor: "#0A64E0",
+        iconURL: ICON,
+        tintColor: TINT,
         category: "utilities",
         versions: [version, ...older],
         appPermissions: { entitlements: app.entitlements, privacy: app.privacy },
