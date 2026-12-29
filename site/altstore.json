@@ -17,6 +17,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "0.2.0",
+          "buildVersion": "0.2.0",
+          "date": "2026-12-29",
+          "localizedDescription": "Copia automática de las fotos nuevas, sin repetir ninguna que ya esté en tu cuenta, aunque la subiera la app de O2. Se activa en Ajustes. No borra nada, ni en O2 ni en el iPhone.",
+          "downloadURL": "https://github.com/dcarnicer/o2cloud-app/releases/download/ios-v0.2.0/Cumulo_0.2.0_ios.ipa",
+          "size": 6509477,
+          "sha256": "050f66ed6f57278a50ed11da40f6eb04474ff3b7a918f28193edfe90a1c36811",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.1.0",
           "buildVersion": "0.1.0",
           "date": "2026-12-29",
@@ -30,7 +40,7 @@
       "appPermissions": {
         "entitlements": [],
         "privacy": {
-          "NSPhotoLibraryUsageDescription": "Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud.",
+          "NSPhotoLibraryUsageDescription": "Cúmulo lee de Fotos los originales de las fotos y los vídeos que elijas para subirlos a tu O2 Cloud y, si activas la copia automática, los de las fotos nuevas.",
           "NSPhotoLibraryAddUsageDescription": "Cúmulo guarda en Fotos las fotos y los vídeos que elijas."
         }
       }
