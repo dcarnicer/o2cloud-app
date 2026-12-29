@@ -4,9 +4,17 @@
 
 ## 1.7.0
 
-Large folders sent as `.zip` go up in several, each under 4 GiB, with the new
-CLI 2.9.1.
+Large folders sent as `.zip` go up in several, each under 4 GiB, and a fix for
+overwriting files inside an uploaded folder. With the new CLI 2.9.1.
 
+- **Fixed: overwriting a file inside an uploaded folder.** When you uploaded a
+  folder, O2 already had another version of a file in one of its subfolders and
+  you chose «Sobrescribir», the file went to the folder above instead of its
+  own. If that folder had a file of the same name, it was replaced and went to
+  O2's trash. Now each file goes to its own subfolder. If this happened to you
+  with 1.6.2, look for the replaced file in «Papelera». A question about such
+  files left unanswered by 1.6.2 uploads nothing when it doesn't know the
+  subfolder, and says so: upload the folder again to choose.
 - **«Carpeta como .zip…» with a large folder.** Up to 1.6.2 it was one zip,
   which above 4 GiB went up in parts (`.001`, `.002`…) that only open once
   joined. Now it goes as `Fotos.001.zip`, `Fotos.002.zip`…, and each opens by

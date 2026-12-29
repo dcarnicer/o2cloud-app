@@ -13,6 +13,11 @@
   sigue haciendo sus propios zips en vez de llamar a `upload-zip`
   (`docs/how-it-works.md`, «Folders as .zip»): así no se pierden las carpetas
   vacías, hay progreso mientras comprime y una subida cortada sigue donde iba.
+- **Arreglado: sobrescribir un archivo de una subcarpeta.** Al subir una carpeta,
+  si O2 tenía otra versión de un archivo de una de sus subcarpetas y se elegía
+  «Sobrescribir», iba a la carpeta de arriba, y podía mandar a la papelera otro
+  del mismo nombre que hubiera allí. Ahora va a la suya. Una pregunta guardada
+  por la 1.6.2, si no se sabe su subcarpeta, no sube nada y lo dice.
 - **Actividad dice «Comprimiendo»** mientras hace el `.zip`; antes decía
   «Subiendo».
 - **El aviso del límite de carpetas** dice que es de toda la cuenta; ya no
