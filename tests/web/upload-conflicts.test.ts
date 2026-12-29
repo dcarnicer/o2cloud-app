@@ -63,7 +63,7 @@ test("a file inside an uploaded folder goes back to its own subfolder", () => {
   const own = { folder_id: 1, folder_path: "/Copias" };
   assert.deepEqual(conflictFolder(conflict("/d/Viaje", "Viaje", 1), job), own);
   assert.deepEqual(conflictFolder(conflict("/d/Viaje", "Viaje.zip", 1, true), job), own);
-  // Saved by 1.7.0, without its subfolder: not sent to the job's.
+  // Saved by 1.6.2, without its subfolder: not sent to the job's.
   assert.equal(conflictFolder(conflict("/d/Viaje/Dia/a.txt", "a.txt", 1), job), null);
 });
 

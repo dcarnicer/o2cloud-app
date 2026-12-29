@@ -29,7 +29,7 @@ const newest = (a?: string | null, b?: string | null) => (!a || (b && Date.parse
 
 /** Where uploading it again takes it: its own folder, or else the job's.
  * Null for a file inside an uploaded folder whose subfolder isn't known (a
- * question saved by 1.7.0): in the job's folder it could replace another. */
+ * question saved by 1.6.2): in the job's folder it could replace another. */
 export function conflictFolder(
   conflict: UploadConflict,
   job: { path: string; folder_id: number | null; folder_path: string },
