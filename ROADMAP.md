@@ -1,6 +1,6 @@
 # Roadmap
 
-## Ahora: Cúmulo 1.7.0 (28 dic 2026)
+## Ahora: Cúmulo 1.7.0, publicada (29 dic 2026)
 
 - **CLI 2.9.1**, exigido e incluido. La 2.9.0 parte en varios `.zip` las
   carpetas grandes de `upload-zip`; la 2.9.1 actualiza `zbus`

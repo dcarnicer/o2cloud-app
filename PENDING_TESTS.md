@@ -2477,6 +2477,11 @@ grandes, no hacerlo solo por probar):
 - [ ] Una subida de un `.zip` de más de 4 GiB empezada con la 1.6.2: con la 1.7.0 sigue
       desde sus partes.
 
+- [x] Publicada el 29 dic como 1.7.0: el `latest.json` público da la 1.7.0; borrador
+      verificado (13 archivos con sus sumas, las firmas del `latest.json` son las de cada
+      archivo, app y CLI universales firmados con los mismos requisitos que la 1.6.2, CLI
+      2.9.1, `.deb` `cumulo` que reemplaza a `o2-cloud`).
+
 Pendiente con la release:
 - [ ] `live_cli` con el CLI firmado (pendiente desde la 1.6.1: la sesión web de la cuenta
       estaba caducada).
