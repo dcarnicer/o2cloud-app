@@ -2619,6 +2619,16 @@ aún. Para mover, renombrar y borrar, usar una carpeta de prueba. Si algo falla:
 - [x] Arnés `transferencias-zip`: «Comprimiendo · x de y» en un `.zip` solo y en el segundo
       de varios, el fallo a medias y la pregunta de conflictos.
 
+**Sobrescribir un archivo de una subcarpeta** (`UploadConflict::folder_id`,
+`conflictFolder`)
+- [x] Cada pregunta guarda la carpeta de su archivo, y sobrescribir va a ella
+      (`a_conflict_inside_an_uploaded_folder_keeps_the_folder_it_was_going_to`, y la prueba
+      web «a file inside an uploaded folder goes back to its own subfolder»). Una guardada
+      por la 1.6.2, sin su subcarpeta, no se sube, y se dice.
+- [ ] Con una cuenta real: subir otra vez una carpeta con un archivo cambiado en una
+      subcarpeta, y otro del mismo nombre en la de arriba. «Sobrescribir» cambia el de la
+      subcarpeta y deja el otro como estaba.
+
 Pendiente con una cuenta real (sube más de 4 GB; ojo con los límites de O2 a las subidas
 grandes, no hacerlo solo por probar):
 - [ ] Una carpeta de más de 4 GiB como `.zip`: suben `Nombre.001.zip`, `Nombre.002.zip`…,
@@ -2628,6 +2638,11 @@ grandes, no hacerlo solo por probar):
 - [ ] Una pequeña: sigue siendo un solo `Nombre.zip`.
 - [ ] Una subida de un `.zip` de más de 4 GiB empezada con la 1.6.2: con la 1.7.0 sigue
       desde sus partes.
+
+- [x] Publicada el 29 dic como 1.7.0: el `latest.json` público da la 1.7.0; borrador
+      verificado (13 archivos con sus sumas, las firmas del `latest.json` son las de cada
+      archivo, app y CLI universales firmados con los mismos requisitos que la 1.6.2, CLI
+      2.9.1, `.deb` `cumulo` que reemplaza a `o2-cloud`).
 
 Pendiente con la release:
 - [ ] `live_cli` con el CLI firmado (pendiente desde la 1.6.1: la sesión web de la cuenta
@@ -2653,8 +2668,6 @@ Pendiente con la release:
 Pendiente con una cuenta real, o en Windows y Linux:
 - [ ] «Conservar las dos» con un archivo suelto y con uno de una subcarpeta: en O2
       quedan los dos; pausar y seguir a mitad.
-- [ ] Sobrescribir un archivo de una subcarpeta: cambia el de la subcarpeta y no el de
-      arriba.
 - [ ] Veinte fotos seguidas: van de dos en dos, ninguna se repite, Actividad y el pie
       dicen lo mismo. Con un límite de velocidad, de una en una. Cerrar la app con dos a
       medias y abrirla.

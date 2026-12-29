@@ -584,7 +584,7 @@ pub struct UploadConflict {
     pub local: String,
     /// The folder it was going to, for a file inside an uploaded folder:
     /// not the job's, which is where the folder went. Both absent for a
-    /// file uploaded on its own (and in a queue saved by 1.7.0).
+    /// file uploaded on its own (and in a queue saved by 1.6.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
