@@ -17,6 +17,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.0.0",
+          "buildVersion": "1.0.0",
+          "date": "2026-12-30",
+          "localizedDescription": "Primera versión pública. La música, con las portadas y la calidad de cada canción, y también por carpetas. Y la copia automática de las fotos nuevas, sin repetir ninguna.",
+          "downloadURL": "https://github.com/dcarnicer/o2cloud-app/releases/download/ios-v1.0.0/Cumulo_1.0.0_ios.ipa",
+          "size": 6548442,
+          "sha256": "9d51a5f0deb1befcfb7368fa157c23ffcf296dc4d09d09ba1d2386d2f80783fd",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.0",
           "buildVersion": "0.2.0",
           "date": "2026-12-29",

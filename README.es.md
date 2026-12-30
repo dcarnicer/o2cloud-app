@@ -3,8 +3,8 @@
 <h1 align="center">Cúmulo</h1>
 
 <p align="center">
-  <b>Cliente de escritorio para O2 Cloud y Movistar Cloud (experimental).</b><br>
-  macOS · Windows · Linux<br>
+  <b>Cliente para O2 Cloud y, en pruebas, Movistar Cloud.</b><br>
+  macOS · Windows · Linux · <a href="#en-el-iphone">iPhone</a><br>
   <a href="https://dcarnicer.github.io/o2cloud-app/">Web</a> · <a href="README.md">Read in English</a>
 </p>
 
@@ -19,11 +19,11 @@
 
 <p align="center"><img src="docs/screenshots/main-window.png" alt="Ventana principal de Cúmulo en macOS: la barra lateral con Archivos, Fotos y Biblioteca; la carpeta «Viajes» con miniaturas de las fotos, tamaños y fechas; y a la derecha el panel Actividad, con una subida y una descarga en curso y cinco subidas en cola" width="900"></p>
 
-Cúmulo es una aplicación de escritorio nativa para tu almacenamiento de
-**O2 Cloud** (Telefónica España): recórrelo como una carpeta
-de tu ordenador, sube y descarga con una cola que sobrevive a los reinicios, y
-mira tus fotos, tu música y tus documentos. O2 Cloud da 10 TB, pero rechaza
-cualquier archivo de más de 4 GB; Cúmulo los sube en partes que se pueden
+Cúmulo es una app nativa para tu almacenamiento de **O2 Cloud** (Telefónica
+España), en el ordenador y [en el iPhone](#en-el-iphone): recórrelo como una
+carpeta de tu ordenador, sube y descarga con una cola que sobrevive a los
+reinicios, y mira tus fotos, tu música y tus documentos. O2 Cloud da 10 TB, pero
+rechaza cualquier archivo de más de 4 GB; Cúmulo los sube en partes que se pueden
 verificar.
 
 Está hecha con Tauri 2 y Rust sobre
@@ -37,6 +37,10 @@ experimental: el autor del CLI lo ha probado con una cuenta real, pero con
 Cúmulo aún no se ha probado. Si lo usas, cuéntanos cómo va en
 [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) o en
 los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositorio.
+
+**También en el iPhone.** Cúmulo para iPhone copia solas tus fotos nuevas a O2, sin
+repetir ninguna, y lleva tus carpetas, tus fotos y tu música. No está en la App
+Store: la firmas y la instalas tú. Mira [En el iPhone](#en-el-iphone).
 
 ## Qué hace
 
@@ -181,6 +185,82 @@ clave propia de la app. Notas de cada sistema: [`WINDOWS.md`](WINDOWS.md) y
 En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la
 fototeca.
 
+## En el iPhone
+
+<p align="center"><img src="docs/screenshots/iphone.png" alt="Cúmulo en tres iPhone: Fotos, con una cuadrícula de fotos y vídeos por meses; Ajustes, con la copia automática de las fotos nuevas activada y al día; y un álbum en Música, con su portada, su calidad (MP3, 44,1 kHz, 320 kbps) y sus canciones" width="800"></p>
+
+Cúmulo para iPhone es una app aparte, con una interfaz propia, para cuentas de
+O2 Cloud. La instalas tú ([cómo](#instalarla-en-el-iphone)). Pide iOS 17 o
+posterior y es solo para iPhone, no para iPad.
+
+Qué hace:
+
+- **Copiar solas las fotos nuevas**, si lo activas en Ajustes. No sube ninguna que
+  ya esté en tu cuenta, aunque la subiera la app de O2, y nunca borra nada, ni en
+  O2 ni en el iPhone. Lo hace al abrir la app y, de vez en cuando, cuando iOS
+  decide despertarla.
+- **Ver lo que tienes.** Tus carpetas, en lista o en cuadrícula; tus fotos
+  (Cámara, Momentos, Lugares y Personas, donde puedes poner nombres y juntar
+  personas); los vídeos, en streaming desde O2; y buscar, en una carpeta o en toda
+  la cuenta, con filtros.
+- **La música**, en streaming desde O2, por canciones, carpetas, álbumes, artistas o
+  géneros, con las portadas que llevan dentro las canciones (o las que haya en su
+  carpeta) y la calidad de cada una: «MP3 320», «ALAC 24/96». Sigue sonando con el
+  iPhone bloqueado.
+- **Abrir documentos y PDF enteros** con el visor del propio iPhone (Quick Look).
+  El archivo se descarga para enseñarlo.
+- **Guardar y compartir.** Un archivo, con la hoja de compartir del iPhone: en
+  otra app o con «Guardar en Archivos». O su enlace público.
+- **Subir** las fotos, los vídeos y los archivos que elijas. De las fotos sube el
+  original, y salen en Cámara. Lo que ya está en O2 no se repite, y espera a la
+  Wi‑Fi si no permites los datos móviles. Si sales de la app siguen mientras iOS las
+  deje, y el resto al volver a abrirla.
+- **Ordenar.** Crear carpetas; renombrar, mover y copiar; y la papelera, para
+  restaurar, borrar para siempre o vaciarla.
+
+Qué no hace todavía: subir o descargar carpetas enteras, abrir o cambiar archivos
+en partes, enseñar Lugares en un mapa, el panel Actividad, ListenBrainz ni
+Movistar Cloud.
+
+Se entra en la página de O2, con tu número de teléfono y el código del SMS. La
+sesión se queda en el iPhone, con sus secretos en el llavero. La app solo pide
+acceso a tus fotos cuando vas a subirlas. Aparte de O2, solo pregunta a GitHub si
+hay una versión nueva.
+
+Las primeras versiones se han probado más en el simulador que en iPhones de verdad:
+si algo falla, cuéntalo en los
+[issues](https://github.com/dcarnicer/o2cloud-app/issues), con lo que da «Copiar
+diagnóstico» en Ajustes (no lleva nombres, rutas ni teléfono).
+
+### Instalarla en el iPhone
+
+No está en la App Store. Sus versiones están en las
+[releases](https://github.com/dcarnicer/o2cloud-app/releases) con etiqueta
+`ios-v…`, aparte de las de escritorio, cada una con un IPA sin firmar. Lo firma y
+lo instala otra app del iPhone. Añádele esta fuente y verás ahí todas las
+versiones:
+
+```
+https://dcarnicer.github.io/o2cloud-app/altstore.json
+```
+
+- **[Feather](https://github.com/claration/Feather)**, si tienes tu propio
+  certificado de firma: en Fuentes, «Add Source»; descarga la versión que quieras
+  y fírmala. No cambies el identificador, `es.dabi.o2cloud`: con otro, para iOS es
+  otra app, que empieza sin tu sesión. La app dura lo que dure el certificado.
+- **[AltStore Classic](https://faq.altstore.io/altstore-classic/your-altstore) o
+  [SideStore](https://docs.sidestore.io/docs/installation/prerequisites)**, que la
+  firman con tu cuenta de Apple y necesitan un ordenador la primera vez. Con una
+  cuenta gratuita dura 7 días: después no se abre hasta que se renueva. Lo
+  intentan en segundo plano, y también se puede hacer a mano. Con una cuenta
+  gratuita, además, solo caben tres apps instaladas así a la vez. AltStore PAL, la
+  de la Unión Europea, no sirve: solo instala apps notarizadas por Apple.
+
+**No se actualiza sola:** iOS no lo permite. Ajustes dice cuándo hay una versión
+nueva, que se instala igual, encima de la anterior. Si iOS no deja porque la
+anterior se firmó con otro certificado u otra cuenta, bórrala antes; habrá que
+volver a entrar.
+
 ## Si vienes de O2 Cloud 0.5.x
 
 Cúmulo 1.0 es la misma app con otro nombre: actualiza desde la app («Actualizar
@@ -225,6 +305,7 @@ La documentación técnica está en inglés:
 - [Desarrollo](docs/development.md): compilar, ejecutar, probar, el arnés de la
   interfaz, la estructura del proyecto
 - [Lo probado](docs/tested.md): lo comprobado con una cuenta real
+- [La app del iPhone](IOS.md): cómo está hecha y qué le falta (en castellano)
 - [Hoja de ruta](ROADMAP.md) y [pruebas pendientes](PENDING_TESTS.md)
 - [Publicar una versión](RELEASING.md)
 

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>O2 Cloud para Mac, Windows y Linux | Cúmulo (no oficial)</title>
-  <meta name="description" content="Programa de escritorio gratis y no oficial para O2 Cloud en Mac, Windows y Linux: sube archivos de más de 4 GB, con una cola que sigue tras reiniciar.">
+  <title>O2 Cloud para Mac, Windows, Linux y iPhone | Cúmulo (no oficial)</title>
+  <meta name="description" content="App gratis y no oficial para O2 Cloud en Mac, Windows, Linux y iPhone: sube archivos de más de 4 GB y copia las fotos del iPhone sin repetirlas.">
   <!--
     La dirección pública de la página es https://dcarnicer.github.io/o2cloud-app/
     y aparece completa aquí (canonical, Open Graph, Twitter, JSON-LD), en
@@ -29,18 +29,18 @@
   <meta property="og:site_name" content="Cúmulo">
   <meta property="og:locale" content="es_ES">
   <meta property="og:url" content="https://dcarnicer.github.io/o2cloud-app/">
-  <meta property="og:title" content="Cúmulo: programa de escritorio para O2 Cloud en Mac, Windows y Linux">
-  <meta property="og:description" content="Gratis, de código abierto y no oficial. Recorre O2 Cloud como una carpeta y sube archivos de más de 4 GB, con una cola que sigue tras reiniciar. Movistar Cloud, en pruebas.">
+  <meta property="og:title" content="Cúmulo: O2 Cloud en Mac, Windows, Linux y iPhone">
+  <meta property="og:description" content="Gratis, de código abierto y no oficial. Recorre O2 Cloud como una carpeta sube archivos de más de 4 GB y copia las fotos del iPhone sin repetirlas. Movistar Cloud, en pruebas.">
   <meta property="og:image" content="https://dcarnicer.github.io/o2cloud-app/img/social.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="El icono de Cúmulo, una nube con una puesta de sol, junto al texto «Cúmulo: programa de escritorio para O2 Cloud. macOS, Windows y Linux. Gratis, código abierto, no oficial» y la ventana de la app con una carpeta de ejemplo">
+  <meta property="og:image:alt" content="El icono de Cúmulo, una nube con una puesta de sol, junto al texto «Cúmulo: O2 Cloud en el ordenador y en el iPhone. macOS, Windows, Linux y iPhone. Gratis, código abierto, no oficial» y la ventana de la app con una carpeta de ejemplo">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Cúmulo: programa de escritorio para O2 Cloud en Mac, Windows y Linux">
-  <meta name="twitter:description" content="Gratis, de código abierto y no oficial. Sube archivos de más de 4 GB a O2 Cloud, con una cola que sigue tras reiniciar.">
+  <meta name="twitter:title" content="Cúmulo: O2 Cloud en Mac, Windows, Linux y iPhone">
+  <meta name="twitter:description" content="Gratis, de código abierto y no oficial. Sube archivos de más de 4 GB a O2 Cloud y copia las fotos del iPhone sin repetirlas.">
   <meta name="twitter:image" content="https://dcarnicer.github.io/o2cloud-app/img/social.png">
-  <meta name="twitter:image:alt" content="El icono de Cúmulo junto al texto «Programa de escritorio para O2 Cloud» y la ventana de la app con una carpeta de ejemplo">
+  <meta name="twitter:image:alt" content="El icono de Cúmulo junto al texto «O2 Cloud en el ordenador y en el iPhone» y la ventana de la app con una carpeta de ejemplo">
 
   <script type="application/ld+json">
   {
@@ -49,11 +49,11 @@
     "@id": "https://dcarnicer.github.io/o2cloud-app/#app",
     "name": "Cúmulo",
     "alternateName": "Cúmulo para O2 Cloud",
-    "description": "Programa de escritorio no oficial para O2 Cloud (y, en pruebas, Movistar Cloud) en macOS, Windows y Linux: recorre la cuenta como una carpeta, sube y descarga con una cola que sobrevive a los reinicios y sube en partes verificables los archivos de más de 4 GB.",
+    "description": "App no oficial para O2 Cloud (y, en pruebas, Movistar Cloud) en macOS, Windows, Linux y iPhone: recorre la cuenta como una carpeta, sube y descarga con una cola que sobrevive a los reinicios y sube en partes verificables los archivos de más de 4 GB. En el iPhone copia solas las fotos nuevas, sin repetir ninguna.",
     "url": "https://dcarnicer.github.io/o2cloud-app/",
     "downloadUrl": "https://github.com/dcarnicer/o2cloud-app/releases/latest",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "macOS 11 o posterior, Windows 10, Windows 11, Linux",
+    "operatingSystem": "macOS 11 o posterior, Windows 10, Windows 11, Linux, iOS 17 o posterior",
     "inLanguage": "es",
     "isAccessibleForFree": true,
     "license": "https://opensource.org/license/mit",
@@ -74,9 +74,9 @@
   <!--
     Iconos: los de la app (src/icons.ts), de Lucide (https://lucide.dev,
     licencia ISC; mira THIRD_PARTY_NOTICES.md), sin cambiar su dibujo.
-    laptop, monitor, terminal y keyboard son dibujos propios, genéricos (sin
-    logotipos de marcas). Todos son decorativos: lo que significan lo dice
-    siempre el texto.
+    smartphone también es de Lucide, aunque la app no lo usa. laptop, monitor,
+    terminal y keyboard son dibujos propios, genéricos (sin logotipos de
+    marcas). Todos son decorativos: lo que significan lo dice siempre el texto.
   -->
   <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
@@ -100,6 +100,7 @@
     <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
     <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
     <symbol id="i-laptop" viewBox="0 0 24 24"><rect width="16" height="11" x="4" y="4" rx="2"/><path d="M2 19h20"/><path d="M4 15 2.5 19"/><path d="M20 15l1.5 4"/></symbol>
     <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m6 9 3 3-3 3"/><path d="M12 15h6"/></symbol>
@@ -118,6 +119,7 @@
       <nav aria-label="Secciones">
         <ul>
           <li><a href="#funciones">Funciones</a></li>
+          <li><a href="#iphone">iPhone</a></li>
           <li><a href="#descargar">Descargar</a></li>
           <li><a href="#preguntas">Preguntas</a></li>
           <li class="nav-github"><a href="https://github.com/dcarnicer/o2cloud-app">GitHub</a></li>
@@ -136,13 +138,14 @@
       <div class="wrap hero-grid">
         <div class="hero-text">
           <p class="eyebrow">Gratis y de código abierto</p>
-          <h1 id="titulo">Cúmulo, el programa de escritorio para O2&nbsp;Cloud</h1>
+          <h1 id="titulo">Cúmulo, O2&nbsp;Cloud en tu ordenador y en tu iPhone</h1>
           <p class="lead">
             Recorre tu almacenamiento de O2 Cloud (Telefónica España) como una
             carpeta de tu ordenador, sube y descarga con una cola que sobrevive
             a los reinicios, y mira tus fotos, tu música y tus documentos. O2
             Cloud rechaza cualquier archivo de más de 4&nbsp;GB: Cúmulo los sube
-            en partes que se pueden verificar.
+            en partes que se pueden verificar. Y en el iPhone, copia solas tus
+            fotos nuevas, sin repetir ninguna.
           </p>
           <div class="actions">
             <a class="button" href="#descargar">
@@ -155,6 +158,7 @@
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-laptop"/></svg>macOS</li>
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg>Windows</li>
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg>Linux</li>
+            <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg>iPhone</li>
           </ul>
           <p class="notice" id="no-oficial">
             <strong>Proyecto no oficial.</strong> Cúmulo no está afiliado a
@@ -188,7 +192,7 @@
           </li>
           <li>
             <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-images"/></svg></span>
-            <p>Sincronizas las <strong>fotos del móvil</strong> con O2 y quieres verlas por años, meses o días, o subir la fototeca del Mac sin repetir lo que ya está.</p>
+            <p>Guardas en O2 las <strong>fotos del móvil</strong> y quieres verlas por años, meses o días, y subir las del iPhone o la fototeca del Mac sin repetir lo que ya está.</p>
           </li>
           <li>
             <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cloud"/></svg></span>
@@ -341,6 +345,29 @@
                    alt="Inicio: tres tarjetas con el espacio usado (201 GB de 500 GB), las carpetas (31 de 10.000, tres de ellas en la papelera) y la papelera (3,4 GB, 15 elementos); debajo, los últimos archivos añadidos y qué ocupa espacio: vídeos, documentos, fotos y música">
             </figure>
           </article>
+
+          <article class="row" id="iphone" aria-labelledby="iphone-titulo">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg></span>
+              <h3 id="iphone-titulo">Cúmulo en el iPhone</h3>
+              <p>Una app aparte, para O2 Cloud y hecha para el iPhone: tus carpetas, tus fotos y tu música, y una copia de tus fotos nuevas que se hace sola.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Copia solas las fotos nuevas, sin repetir ninguna.</strong> Al abrir la app, y de vez en cuando cuando iOS la despierta. Antes de subir una mira si ya está en tu cuenta, aunque la subiera la app oficial, y nunca borra nada.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Tu música, con sus portadas</strong> y la calidad de cada canción, por carpetas o por álbumes, también con el iPhone bloqueado.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Tus archivos, a tu manera:</strong> busca con filtros, mueve, copia, renombra y comparte, y sube los que quieras.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Tú decides qué ve:</strong> solo pide acceso a tus fotos si vas a subirlas.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Ligera:</strong> ocupa 13&nbsp;MB. La app oficial, 379&nbsp;MB, según <a href="https://apps.apple.com/es/app/o2-cloud/id6449032183">su ficha de la App Store</a> (30 de diciembre de 2026).</span></li>
+              </ul>
+              <p>Pide iOS&nbsp;17 o posterior. No está en la App Store: <a href="#iphone-instalar">cómo se instala</a>.</p>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/iphone-1392.webp"
+                   srcset="img/iphone-720.webp 720w, img/iphone-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="950" loading="lazy" decoding="async"
+                   alt="Cúmulo en tres iPhone: Fotos, con una cuadrícula de fotos y vídeos por meses; Ajustes, con la copia automática de las fotos nuevas activada y al día; y un álbum en Música, con su portada, su calidad (MP3, 44,1 kHz, 320 kbps) y sus canciones">
+            </figure>
+          </article>
         </div>
       </div>
     </section>
@@ -458,6 +485,18 @@
           descarga con el <code>SHA256SUMS.txt</code> de la misma versión. A
           partir de ahí, Cúmulo se actualiza sola.
         </p>
+        <div class="callout" id="descargar-iphone">
+          <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg></span>
+          <div>
+            <h3>iPhone</h3>
+            <p>
+              iOS&nbsp;17 o posterior. No está en la App Store: la instala otra
+              app, que la firma y a la que se le añade la dirección de Cúmulo.
+              <a href="#iphone-instalar">Cómo se instala</a>, y
+              <a href="https://github.com/dcarnicer/o2cloud-app/releases?q=ios-v&amp;expanded=true">todas sus versiones</a>.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -466,7 +505,7 @@
         <h2 id="requisitos-titulo">Requisitos</h2>
         <ul class="ticks ticks-wide">
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Una cuenta de <strong>O2 Cloud</strong> (o de Movistar Cloud, en pruebas) y el móvil de la cuenta, para el código que llega por SMS al iniciar sesión.</span></li>
-          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida).</span></li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida). La del iPhone, <strong>iOS 17</strong> o posterior.</span></li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Nada más: el CLI <code>o2cloud</code> va incluido.</span></li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la fototeca.</span></li>
         </ul>
@@ -502,12 +541,12 @@
           <div class="qa">
             <h3>¿Dónde se guarda mi sesión?</h3>
             <p>
-              En tu ordenador. Inicias sesión en una ventana de O2 con tu número de
+              En tu ordenador o en tu iPhone. Inicias sesión en una ventana de O2 con tu número de
               teléfono y el código que te llega por SMS, y la app no guarda ninguna
               contraseña. Los secretos de la sesión van al llavero del sistema (el
               Llavero de macOS, el Administrador de credenciales de Windows, o
-              GNOME Keyring o KWallet en Linux) y el resto, al <code>auth.json</code>
-              del CLI. En macOS, la primera vez, el sistema puede pedirte la
+              GNOME Keyring o KWallet en Linux; en el iPhone, el suyo) y el resto, al
+              <code>auth.json</code> del CLI. En macOS, la primera vez, el sistema puede pedirte la
               contraseña de inicio de sesión para que <code>o2cloud</code> use su
               elemento del llavero: elige «Permitir siempre».
             </p>
@@ -533,6 +572,25 @@
               sesión. El autor del CLI lo ha probado con una cuenta real, pero con
               Cúmulo aún no se ha probado: <a href="#movistar">más arriba</a> está
               dónde contarnos cómo va.
+            </p>
+          </div>
+          <div class="qa" id="iphone-instalar">
+            <h3>¿Hay app para el iPhone?</h3>
+            <p>
+              Sí: <a href="#iphone">qué hace</a>. No está en la App Store: se
+              instala con otra app, que la firma. Con
+              <a href="https://github.com/claration/Feather">Feather</a>, si tienes
+              tu propio certificado; o con
+              <a href="https://faq.altstore.io/altstore-classic/your-altstore">AltStore Classic</a>
+              o
+              <a href="https://docs.sidestore.io/docs/installation/prerequisites">SideStore</a>,
+              que usan tu cuenta de Apple y necesitan un ordenador la primera vez
+              (con una cuenta gratuita dura 7 días: después no se abre hasta que se
+              renueva). En las tres se añade esta fuente, con todas las versiones:
+              <code>https://dcarnicer.github.io/o2cloud-app/altstore.json</code>
+              (<a href="feather://source/https://dcarnicer.github.io/o2cloud-app/altstore.json">añadirla
+              a Feather</a>, desde el iPhone). Lo que no hace todavía, en el
+              <a href="https://github.com/dcarnicer/o2cloud-app/blob/main/README.es.md#en-el-iphone">README</a>.
             </p>
           </div>
           <div class="qa">
