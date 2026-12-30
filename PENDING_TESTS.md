@@ -2749,8 +2749,12 @@ de la app de O2):
       las etiquetas del reproductor. La portada le llega a iOS para la pantalla de bloqueo.
 - [x] La calidad la lee el mismo código que la del reproductor del escritorio, que ahora
       pide menos de cada archivo: sus pruebas pasan igual.
+- [x] Publicada el 30 dic: el IPA que compiló GitHub, con sus sumas, sin firma ni rutas;
+      `releases/latest` sigue siendo la 1.7.0 del escritorio, y su `latest.json` responde.
 
 Pendiente en un iPhone, con la cuenta de verdad:
+- [ ] Instalar la 1.0.0 con Feather encima de la 0.2.0: sigue la sesión, y Ajustes dice
+      1.0.0. En una 0.2.0 sin actualizar, Ajustes avisa de la nueva.
 - [ ] Música › Canciones y Álbumes: salen las portadas. Anotar un álbum que la lleve en
       los archivos y no salga, y con qué programa se hizo.
 - [ ] Bajar deprisa por una lista larga: no se atasca, y lo que queda a la vista se rellena
