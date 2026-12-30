@@ -2738,6 +2738,36 @@ de la app de O2):
 - [ ] Una semana: anotar la batería que dice iOS para Cúmulo, y si alguna vez ha pedido el
       SMS y ha dejado de copiar.
 
+### 53. La música del iPhone: portadas, calidad y carpetas — 1.0.0 (30 dic 2026)
+
+**Sin iPhone ni cuenta de verdad: pruebas, arnés y simulador**
+- [x] Rust (601), web (247), el arnés del iPhone y el de escritorio (139), con axe sin
+      problemas. Escenarios nuevos: `musica-carpetas`, `musica-calidad`.
+- [x] En el simulador, con el O2 de mentira: la portada de dentro de un M4A y el
+      `cover.jpg` de la carpeta de un MP3; las calidades de un ALAC, un MP3 y un AAC, con
+      uno o dos trozos de 32 a 64 KB de cada archivo; las carpetas, la que es un álbum y
+      las etiquetas del reproductor. La portada le llega a iOS para la pantalla de bloqueo.
+- [x] La calidad la lee el mismo código que la del reproductor del escritorio, que ahora
+      pide menos de cada archivo: sus pruebas pasan igual.
+
+Pendiente en un iPhone, con la cuenta de verdad:
+- [ ] Música › Canciones y Álbumes: salen las portadas. Anotar un álbum que la lleve en
+      los archivos y no salga, y con qué programa se hizo.
+- [ ] Bajar deprisa por una lista larga: no se atasca, y lo que queda a la vista se rellena
+      antes que lo de arriba. Al volver a abrir la app, ya están.
+- [ ] La etiqueta de una canción de cada tipo (MP3, AAC, ALAC) coincide con lo que dice el
+      reproductor del escritorio.
+- [ ] Carpetas: están todas las que tienen música, con sus canciones en orden, y
+      Reproducir sigue ese orden.
+- [ ] La pantalla de bloqueo y el Centro de control enseñan la portada.
+- [ ] Con datos móviles, recorrer la biblioteca entera y anotar lo que gasta, en Ajustes de
+      iOS › Datos móviles, y lo que ocupa la caché en Ajustes de Cúmulo.
+- [ ] La bienvenida (tras cerrar sesión), en el iPhone más pequeño que haya y con la letra
+      grande: se lee entera y «Entrar en O2 Cloud» no se tapa.
+
+En el escritorio, en la próxima versión:
+- [ ] Reproducir un MP3 y un M4A con portada: la calidad del reproductor es la de antes.
+
 ## Cómo limpiar después de una prueba
 
 - Borrar el archivo o la carpeta de prueba de O2.

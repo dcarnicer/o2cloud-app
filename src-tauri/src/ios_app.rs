@@ -123,7 +123,8 @@ pub struct IosUpdate {
 }
 
 /// The newest of `releases` for the iPhone, if it is newer than `current`.
-/// They are published as prereleases: «latest» is the desktop updater's.
+/// None of them is «latest», which is the desktop updater's, and the first
+/// ones are prereleases.
 fn newer_release(releases: &[serde_json::Value], current: &str) -> Option<IosUpdate> {
     let current = semver::Version::parse(current).ok()?;
     releases

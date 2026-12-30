@@ -292,6 +292,8 @@ src-tauri/src/          Rust backend
   cache.rs              listing cache
   camera.rs             Cámara classification
   audio_meta.rs         reading audio quality from song headers (ranged HTTP)
+  song_pictures.rs, picture.m  the cover inside a song (ranged HTTP), made small (iPhone)
+  song_notes.rs         the covers and qualities kept in the cache (iPhone)
   playlists.rs          reading/writing M3U files chosen in native dialogs
   library.rs            shared SHA-256 upload library and its O2 snapshots
   photos.rs, photos.m   Photos library and export (PhotoKit, Objective-C bridge)

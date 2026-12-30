@@ -28,10 +28,12 @@ a tocarla (salvo que cambien las funciones o los requisitos).
 
 **El iPhone.** `site/altstore.json` es la fuente que se añade a Feather, AltStore
 o SideStore: la escribe `scripts/altstore-source.mjs` con cada versión
-(`RELEASING.md`), y su dirección no puede cambiar. La página habla de la app en
-tres sitios: el recuadro «Cúmulo en el iPhone» (`#iphone`), la nota de debajo de
-las descargas y la pregunta «¿Hay app para el iPhone?». Sus versiones no salen en
-`releases/latest`, que es la del escritorio.
+(`RELEASING.md`), y su dirección no puede cambiar. La página habla de la app sobre
+todo en tres sitios: la fila «Cúmulo en el iPhone» (`#iphone`), el recuadro de debajo
+de las descargas y la pregunta «¿Hay app para el iPhone?». Sus versiones no salen en
+`releases/latest`, que es la del escritorio. Lo que ocupa la app oficial es de su
+ficha de la App Store, con la fecha al lado: se mira otra vez al tocar esa fila. La
+imagen la hace `scripts/ui-harness/ios-docs-shots.mjs`, antes que `site-images.mjs`.
 
 ## 1. Activar GitHub Pages
 

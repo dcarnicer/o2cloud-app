@@ -148,12 +148,12 @@ jobs:
 
           shasum -a 256 "$IPA" | tee SHA256SUMS.txt
 
-      # Always a prerelease, never «latest». The desktop app updates itself
+      # Never «latest»: the draft is a prerelease. The desktop app updates itself
       # from releases/latest/download/latest.json in this same repository
       # (tauri.conf.json, plugins.updater): were an iPhone release the latest,
       # that file wouldn't be there and no desktop app would find an update.
       # GitHub doesn't take a prerelease for the latest, whatever its date.
-      # Publish it as one too (RELEASING.md).
+      # Whoever publishes it takes that off, with --latest=false (RELEASING.md).
       - name: Create draft release
         if: github.ref_type == 'tag'
         env:
@@ -164,7 +164,7 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<'EOF'
           **Cúmulo** for iPhone: an unofficial client for **O2 Cloud** (Telefónica
-          España), in testing. It needs iOS 17 or later.
+          España). It needs iOS 17 or later.
 
           ## Install
 

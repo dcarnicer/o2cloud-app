@@ -348,18 +348,19 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   de los `.o2part` antiguos; borrar un archivo en partes con un solo `rm` cuando
   el CLI sepa borrar un grupo por su nombre base (hoy, uno por parte).
 - **Fotos:** probar a cancelar una descarga real de iCloud sin nada en caché.
-- **App para iPhone** (pedida el 12 dic 2026): en pruebas; la 0.1.0 salió el 29 dic 2026. Tiene
-  interfaz propia y lleva el CLI dentro, con un parche. Lo que le falta para la
-  primera versión está en [`IOS.md`](IOS.md) y lo que hay que probar a mano, en
-  [`PENDING_TESTS.md`](PENDING_TESTS.md) §49. Decidido:
+- **App para iPhone** (pedida el 12 dic 2026): la primera versión pública es la 1.0.0
+  (30 dic 2026). Tiene interfaz propia y lleva el CLI dentro, con un parche. Cómo está
+  hecha y qué le falta, en [`IOS.md`](IOS.md); lo que hay que probar a mano, en
+  [`PENDING_TESTS.md`](PENDING_TESTS.md) §49, §52 y §53. Decidido:
   - **Solo iPhone**, con iOS 17 o posterior, y fuera de la App Store: un IPA sin
     firmar en las releases `ios-v…`, para Feather, AltStore o SideStore. De momento
     se instala con Feather y el certificado propio, desde una fuente de apps en la
     página web.
-  - **En la primera versión:** subir las fotos y los archivos que se elijan, guardar
+  - **En la 0.1.0:** subir las fotos y los archivos que se elijan, guardar
     y compartir archivos, mover y copiar, documentos y PDF enteros con Quick Look, y
     el aviso de versión nueva.
   - **En la 0.2.0:** la copia automática de las fotos nuevas, sin duplicados.
+  - **En la 1.0.0:** la música con sus portadas, su calidad y por carpetas.
   - **Después:** actuar sobre varios archivos a la vez, descargar carpetas, el mapa
     de Lugares, los archivos en partes, Actividad y ListenBrainz.
 - **App para Android** (pedida el 12 dic 2026), sin empezar. Tauri 2 también

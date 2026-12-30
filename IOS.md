@@ -1,12 +1,12 @@
 # Cúmulo en el iPhone
 
-Rama `ios`, en pruebas. Solo para iPhone, con iOS 17 o posterior,
-y solo para cuentas de O2 Cloud.
+Solo para iPhone, con iOS 17 o posterior, y solo para cuentas de O2 Cloud. La
+primera versión pública es la 1.0.0. El código está en la rama `ios`.
 
 Entra en O2 Cloud y enseña la cuenta con una interfaz propia del teléfono:
 cuatro pestañas (Inicio, Archivos, Fotos y Música), ver fotos y vídeos, oír la
-música, abrir documentos y PDF, guardar o compartir archivos, y ordenar: mover,
-copiar, renombrar, crear carpetas y la papelera. Y sube las fotos y los archivos
+música, con sus portadas y su calidad, abrir documentos y PDF, guardar o compartir
+archivos, y ordenar: mover, copiar, renombrar, crear carpetas y la papelera. Y sube las fotos y los archivos
 que se elijan, y solas las fotos nuevas si se activa: ver [Subir](#subir) y
 [La copia automática](#la-copia-automática).
 
@@ -40,8 +40,8 @@ Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
     sale de la app. `ios_file_cancel` la para. Se guarda un solo archivo, el
     último, en la caché, y se borra al volver a abrir la app.
   - `ios_update` busca en GitHub una release `ios-v…` más nueva, también entre
-    las marcadas como preliminares. `ios_open_page` abre las páginas del
-    proyecto, y ninguna otra.
+    las marcadas como preliminares, como la 0.1.0 y la 0.2.0. `ios_open_page` abre
+    las páginas del proyecto, y ninguna otra.
   - `ios_about` da la versión, el modelo de iPhone y el CLI de dentro.
   - Subir está aparte, en `ios_uploads.rs` y `uploads_ios.m`: ver
     [Subir](#subir).
@@ -68,7 +68,7 @@ que se está lleva a su principio).
 | **Inicio** | Buscar (con Filtros), el espacio y las carpetas usadas, Recientes, Documentos, Enlaces compartidos, Papelera, qué ocupa sitio y Ajustes (el engranaje, con un punto si hay versión nueva). |
 | **Archivos** | Las carpetas de la cuenta: lista o cuadrícula, orden, buscar dentro, nueva carpeta. |
 | **Fotos** | Cámara por años, meses o días, Momentos, Lugares (lista, sin mapa) y Personas, donde se pone o se cambia su nombre y se junta con otra. |
-| **Música** | Canciones, Álbumes, Artistas y Géneros, con el reproductor pequeño sobre las pestañas y el grande al tocarlo. |
+| **Música** | Canciones, Carpetas, Álbumes, Artistas y Géneros, con el reproductor pequeño sobre las pestañas y el grande al tocarlo. Ver [La música](#la-música). |
 
 Al tocar un archivo:
 
@@ -91,6 +91,33 @@ guardar ni compartir como archivo, solo su enlace.
   usada y deja crear otra. Si O2 no deja, lo dice ahí mismo. Una carpeta de más
   de 1.000 elementos se mueve por partes, con la app abierta.
 - **La papelera** restaura, borra para siempre y se vacía.
+
+### La música
+
+O2 dice de cada canción su título, su artista, su álbum y lo que dura, por sus
+etiquetas. Solo cuenta como música los MP3, M4A y WAV: un FLAC sale en Archivos, no
+aquí.
+
+**Carpetas** es la música por las carpetas de la cuenta, sin las que no tienen
+ninguna canción (`music-folders.ts`). Empieza en la primera donde hay algo que elegir:
+si todo está en «Música», en lo que hay dentro. Una carpeta con las canciones de un
+solo álbum se enseña como un álbum.
+
+**La portada y la calidad** no las da O2: la app las lee del archivo de cada canción,
+sin descargarlo (`song_pictures.rs` y `audio_meta.rs`).
+
+- La portada es la que lleva dentro la canción (las etiquetas ID3 de un MP3, o las de
+  un M4A), hasta 8 MB. Si no lleva, la imagen de su carpeta que se llame `cover`,
+  `folder`, `front`, `portada`… Si tampoco, el nombre del álbum sobre un color. También
+  sale en la pantalla de bloqueo.
+- La calidad es una etiqueta en cada fila («MP3 320», «ALAC», y con más que un CD «ALAC
+  24/96»), entera en el reproductor. En un álbum va en su cabecera, y si es la misma en
+  todas, no se repite en cada canción.
+- Se lee solo de lo que está a la vista: unos 32 KB por canción, más la portada, una vez
+  por álbum. Una canción se lee una vez, y también con datos móviles.
+- Queda en la caché, en `music/`: las portadas a 640 px, 120 MB como mucho, y al pasar de
+  ahí se van las más antiguas. «Vaciar la caché» y cerrar sesión las borran. Si una
+  canción no tiene portada, se vuelve a mirar a los siete días.
 
 ### Subir
 
@@ -195,6 +222,12 @@ que deja elegir otra y enseña las dos caras («Desaparece» y «Se queda») ant
 sola vez y nunca se repite sola; si falla a medias, se vuelven a leer las personas y
 se dice.
 
+**La bienvenida** dice por qué esta app y no la oficial. Solo lleva lo que se puede
+comprobar: lo que hace Cúmulo y, de la otra, lo que ocupa. De su
+[ficha de la App Store](https://apps.apple.com/es/app/o2-cloud/id6449032183), el 30 de
+diciembre de 2026: 378,8 MB, la versión 4.0.5. Cúmulo ocupa 12,8 MB instalada. Los dos
+números están escritos en `main.ts`: se miran otra vez en cada versión.
+
 **Ajustes:** la cuenta, el tema (automático, claro u oscuro), la sesión, la copia
 automática, subir con datos móviles, lo que ocupa la caché y vaciarla, la versión,
 buscar una nueva, las licencias y «Copiar diagnóstico»: la versión, el iPhone, cómo va
@@ -241,11 +274,13 @@ panel de Actividad, ListenBrainz y Movistar Cloud.
 | `photos.ts`, `viewer.ts` | Fotos y el visor. |
 | `people.ts`, `people-sheets.ts` | Personas: poner o cambiar un nombre, y juntarla con otra. |
 | `music.ts`, `player.ts` | Música y el reproductor, con los mandos de la pantalla de bloqueo. |
+| `music-folders.ts` | La música por carpetas: el árbol que hacen las rutas de las canciones. |
+| `song-info.ts` | La portada y la calidad de cada canción: qué se pide y cuándo. |
 | `files.ts` | La lógica sin pantalla (tipos, orden, fechas, grupos de fotos). |
 | `ios.css`, `styles/` | Los estilos: medidas del iPhone, zonas seguras, claro y oscuro. |
 
-`files.ts`, `queue.ts`, `errors.ts`, `log.ts`, `where.ts`, `people.ts` y
-`search-filters.ts` no tocan la pantalla: sus pruebas son `tests/web/ios-*.test.ts`
+`files.ts`, `queue.ts`, `errors.ts`, `log.ts`, `where.ts`, `people.ts`,
+`music-folders.ts` y `search-filters.ts` no tocan la pantalla: sus pruebas son `tests/web/ios-*.test.ts`
 (`npm run test:web`).
 
 Para verla sin teléfono ni simulador, con datos inventados:
@@ -368,9 +403,9 @@ una descarga. La pasada que hay que repetir antes de cada versión está en
 
 El O2 de mentira es el interruptor de pruebas del CLI (`O2CLOUD_TEST_SERVER`,
 solo a 127.0.0.1, y `O2CLOUD_TEST_DIR`), que una compilación de depuración
-obedece; el login también. Sus enlaces no son de O2 y la app los rechaza a
-propósito: fotos, vídeo y música solo se ven con `open mock` o con una cuenta de
-verdad.
+obedece; el login también. Sus enlaces no son de O2, y la app solo los acepta en esa
+compilación (`is_test_url` en `service.rs`): así se ven sus miniaturas y suena su
+música. Con `open mock` hay más de todo.
 
 La ventana del simulador la abre Xcode (en Xcode 27, la app DeviceHub: ya no hay
 Simulator.app). Para verla ahí, con recarga: `npx tauri ios dev "iPhone 17"`.
@@ -389,6 +424,9 @@ Comprobado el 28 de diciembre de 2026 (iPhone 17, iOS 27.3), con datos inventado
 - **Volver** al mismo sitio, tras cerrar la app y tras morir solo la página.
 - **La música** sigue con la app fuera y la pantalla bloqueada, pasa a la
   siguiente, y a iOS le llegan todos sus mandos.
+- **Las portadas y la calidad** (30 de diciembre): la portada de dentro de un M4A y la
+  que hay en la carpeta de un MP3, y la calidad de un ALAC, un MP3 y un AAC, leyendo
+  uno o dos trozos de 32 a 64 KB de cada uno. Las carpetas, y la que es un álbum.
 - **El arranque**, en claro y en oscuro, sin destello ni salto.
 - **La auditoría de accesibilidad de iOS**, limpia en Inicio, Archivos, Música y
   Buscar; en Fotos, Ajustes, el reproductor y el visor avisa de textos pequeños
@@ -426,12 +464,13 @@ al cabo de cuánto. Basta con abrir la app a
 ratos durante una semana. Se apunta en el iPhone (`ios-logins.json`: la hora y
 si hubo que enseñar el login), y no sale de él.
 
-## Lo que falta para la primera versión
+## Lo que falta por ver
 
-A 28 de diciembre de 2026. Marcado: hecho y visto funcionar con datos inventados,
-en el simulador o en el arnés. Sin marcar: falta algo que solo se puede ver con un
-iPhone, con la cuenta de verdad o con la app publicada. **Nada se ha visto aún con
-la cuenta de verdad.**
+La primera versión pública, la 1.0.0, salió con esta lista (30 de diciembre de 2026).
+Marcado: hecho y visto funcionar con datos inventados, en el simulador o en el arnés.
+Sin marcar: falta algo que solo se puede ver con un iPhone, con la cuenta de verdad o
+con la app publicada. La app ya se usa en un iPhone, pero **los pasos de
+`PENDING_TESTS.md` §49, §52 y §53 están sin repasar**.
 
 ### 1. Antes de nada
 
@@ -479,7 +518,7 @@ la cuenta de verdad.**
 
 ### 3. Qué entra
 
-Decidido. En la primera versión:
+En la primera versión:
 
 - [x] **Guardar o compartir el archivo**, y no solo su enlace.
 - [x] **Mover y copiar a otra carpeta.**
@@ -489,15 +528,17 @@ Decidido. En la primera versión:
       la app fuera y el teléfono bloqueado, los datos móviles, las fotos que solo están
       en iCloud y quedarse sin sitio.
 - [ ] **Aviso de versión nueva.** *En el código:* lo mira una vez al día, pone un
-      punto en Ajustes y abre la página de la release. No se puede ver entero
-      hasta que haya una release `ios-v…`.
-
-Después, y no en la primera:
-
+      punto en Ajustes y abre la página de la release. Con la 1.0.0 publicada, una 0.2.0
+      instalada tiene que decirlo.
+- [x] **La música con sus portadas, su calidad y por carpetas** (1.0.0). *En el
+      simulador,* ver [La música](#la-música). Falta en un iPhone, con una biblioteca de
+      verdad: `PENDING_TESTS.md` §53.
 - [x] **Subir solas las fotos nuevas**, sin repetir ninguna (0.2.0). *En el simulador,*
       ver [arriba](#en-el-simulador). Falta en un iPhone: que iOS la despierte, el
       teléfono bloqueado y una cuenta con miles de fotos de la app de O2.
-- El mapa de Lugares, los archivos en partes, Actividad y ListenBrainz.
+
+Más adelante: actuar sobre varios archivos a la vez, descargar carpetas, el mapa de
+Lugares, los archivos en partes, Actividad y ListenBrainz.
 
 ### 4. Acabado
 
@@ -508,7 +549,7 @@ Después, y no en la primera:
       Ajustes. La numeración va aparte de la de escritorio
       (`tauri.ios.conf.json`).
 - [x] **Los textos de la bienvenida y del login.** La bienvenida dice qué
-      es la app, que se entra en la página de O2 con un SMS y que no es de O2.
+      hace la app mejor, que se entra en la página de O2 con un SMS y que no es de O2.
 
 ### 5. Publicarla
 
@@ -521,8 +562,8 @@ Después, y no en la primera:
       se verá en la primera compilación de GitHub.
 - [x] **El IPA, compilado en GitHub Actions** y sin firmar, para Feather, AltStore
       o SideStore. *En el código:* `.github/workflows/ios.yml`, con etiqueta
-      `ios-v…` y siempre preliminar (el actualizador de escritorio lee
-      `latest.json` de la release «latest»). Comprueba que el IPA no lleve firma,
+      `ios-v…` y nunca «latest» (de esa release lee `latest.json` el actualizador de
+      escritorio). Comprueba que el IPA no lleve firma,
       extensiones ni rutas de quien lo compiló. La 0.1.0 se compiló
       así y se publicó el 29 dic 2026.
 - [ ] **Probar ese IPA instalado con Feather**, con el certificado propio (decidido
@@ -531,7 +572,7 @@ Después, y no en la primera:
       AltStore PAL, la de la Unión Europea, no sirve: solo instala apps notarizadas.
 - [x] **Documentación:** la sección del iPhone en `README.md`, `README.es.md` y
       la página web, y `PENDING_TESTS.md` §49. Las tres primeras dicen cómo se
-      instala; la página la publicará `main` cuando se una esta rama.
+      instala, y están también en `main`, que publica la página.
 - [x] **Los pasos de iOS en `RELEASING.md`.**
 - [x] **La fuente de apps** para Feather, AltStore y SideStore, con todas las
       versiones: `scripts/altstore-source.mjs` la escribe a partir de un IPA

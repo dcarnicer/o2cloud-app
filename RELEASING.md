@@ -542,9 +542,11 @@ Apple account, so there are no certificates and no secrets here.
   takes no `-beta.1`.
 - The tag is `ios-v` + that version (`0.1.0` -> `ios-v0.1.0`). CI rejects any
   other. `release.yml` only runs for tags that start with `v`.
-- It is **always a prerelease and never «latest»**. The desktop updater reads
-  `latest.json` from this repository's latest release: were it an iPhone one, no
-  desktop app would find an update until the next desktop release.
+- It is **never «latest»**. The desktop updater reads `latest.json` from this
+  repository's latest release: were it an iPhone one, no desktop app would find an
+  update until the next desktop release. So CI makes the draft a prerelease, which
+  GitHub never takes for the latest, and only [publishing it](#4-publish), with
+  `--latest=false`, takes that mark off. (0.1.0 and 0.2.0 stayed prereleases.)
 - Publish only the IPA CI built. One built on a Mac has the paths of its user's
   folder inside and, if signed, the team and the provisioning profile.
 
@@ -553,13 +555,16 @@ Apple account, so there are no certificates and no secrets here.
 On a clean `ios` with `gitleaks` green, as in
 [step 1](#1-start-from-a-clean-main), change `version` in
 `src-tauri/tauri.ios.conf.json`. Every build that people install needs a new
-one: Feather and AltStore tell versions apart by it. Then:
+one: Feather and AltStore tell versions apart by it. The next iPhone build on a
+Mac writes it in `src-tauri/gen/apple/o2cloud-app_iOS/Info.plist` too: commit
+both. The welcome says how much the app takes and how much O2's own does
+(`src-ios/main.ts`; where from, in `IOS.md`): look at both again. Then:
 
 ```bash
 npm ci
 npm run build:ios
 npm run test:web
-git add src-tauri/tauri.ios.conf.json
+git add src-tauri/tauri.ios.conf.json src-tauri/gen/apple/o2cloud-app_iOS/Info.plist
 git commit -m "Release iPhone 0.1.0"
 git push origin ios
 ```
@@ -590,7 +595,7 @@ The workflow:
 3. checks it: the identifier, the version and the minimum iOS; no extensions, no
    provisioning profile, no development team, and no paths of the runner's user
    folder;
-4. creates the draft, already marked as a prerelease, with the IPA and
+4. creates the draft, marked as a prerelease to be safe, with the IPA and
    `SHA256SUMS.txt`.
 
 If it fails, delete the tag (and the draft, if there is one), fix and tag again,
@@ -614,15 +619,18 @@ session depend on that. Add a `## Changes` section at the top of the notes.
 ### 4. Publish
 
 ```bash
-gh release edit ios-v0.1.0 --draft=false --prerelease --latest=false
+gh release edit ios-v0.1.0 --draft=false --prerelease=false --latest=false
 ```
 
-Then check that the desktop updater still finds its own:
+Then, at once, check that the desktop updater still finds its own:
 
 ```bash
 gh api repos/dcarnicer/o2cloud-app/releases/latest --jq .tag_name     # a v… tag
 curl -fsSL https://github.com/dcarnicer/o2cloud-app/releases/latest/download/latest.json | jq .version
 ```
+
+If it isn't a `v…` tag, mark the iPhone's as a prerelease again
+(`gh release edit ios-v0.1.0 --prerelease`) before anything else.
 
 The installed iPhone apps look at the `ios-v…` releases and say so in Ajustes.
 
@@ -704,7 +712,7 @@ For an iPhone release:
 - [ ] draft: Cumulo_X.Y.Z_ios.ipa and SHA256SUMS.txt, verified
 - [ ] IPA installed with Feather, AltStore or SideStore, over the previous version
 - [ ] draft notes have a Changes section
-- [ ] published as a prerelease; releases/latest is still the desktop's
+- [ ] published with --latest=false; releases/latest is still the desktop's
 - [ ] site/altstore.json regenerated from the published IPA, taken to main and
       deployed
 - [ ] PENDING_TESTS.md updated

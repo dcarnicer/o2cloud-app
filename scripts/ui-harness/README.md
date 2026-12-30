@@ -94,6 +94,7 @@ Si un escenario falla, deja `NN-nombre-ERROR.png` y el proceso acaba con código
 | `fixture.mjs` | La cuenta sintética: carpetas, archivos, música, recuerdos, papelera, enlaces, Fotos. |
 | `media.mjs` | Imágenes PNG (miniaturas de Fotos, tesela de relleno del mapa) y el WAV de silencio, generados sin dependencias. |
 | `docs-shots.mjs` | Las capturas del README: hace las de `docs-scenarios.mjs` con `capture.mjs`, les pone el marco de ventana y las deja en `docs/screenshots/`. |
+| `ios-docs-shots.mjs` | La imagen del iPhone (`docs/screenshots/iphone.png`): tres capturas de `ios.mjs`, cada una en su teléfono. |
 | `docs-scenarios.mjs` | Qué captura `docs-shots.mjs`: una ventana por captura, casi todas reutilizando un escenario de `scenarios.mjs`. |
 | `a11y.mjs`, `a11y-page.js` | Las comprobaciones de accesibilidad y sus utilidades en la página. |
 | `ios.mjs`, `ios-scenarios.mjs`, `ios-uploads.mjs`, `ios-helpers.mjs` | Lo mismo para la interfaz del móvil (`src-ios`), con los escenarios de subir desde el iPhone aparte: ver [La interfaz del móvil](#la-interfaz-del-móvil-iosmjs). |
@@ -297,7 +298,8 @@ node scripts/ui-harness/site-images.mjs
 Hace con Chrome headless las imágenes de `site/img/` a partir de esas capturas y de
 `app-icon.png`: cada captura que usa `site/index.html` en WebP a 1392 y 720 px, los
 iconos (`icon-32.png`, `icon-96.png`, `apple-touch-icon.png`) y `social.png`, la imagen
-de 1200×630 al compartir un enlace. Se rehace después de `docs-shots.mjs`; la lista de
+de 1200×630 al compartir un enlace. Se rehace después de `docs-shots.mjs` y de
+`ios-docs-shots.mjs`; la lista de
 capturas está al principio del script. Cómo se publica la página: `site/PUBLICAR.md`.
 
 ## La interfaz del móvil (`ios.mjs`)

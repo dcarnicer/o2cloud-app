@@ -558,6 +558,10 @@ main > section {
   font-size: 1.08rem;
 }
 
+.row-text > .ticks + p {
+  margin: 1rem 0 0;
+}
+
 .ticks {
   display: grid;
   gap: 0.55rem;

@@ -68,7 +68,9 @@ pesa lo mismo. La cuenta de mentira empieza de nuevo al arrancar los servidores.
    proceso `com.apple.WebKit.WebContent` del simulador: se recarga.
 5. **Música** (`open mock`): `home`, `lock`, y que pase a la siguiente;
    `sim controls` lleva «PreviousTrack» y «NextTrack». Girar y volver con el
-   reproductor grande abierto: nada queda más ancho que la pantalla.
+   reproductor grande abierto: nada queda más ancho que la pantalla. Y con
+   `open real`: las portadas y las calidades salen, `o2.log` dice que de cada
+   canción solo se piden trozos, y Carpetas abre la que es un álbum como tal.
 6. **Arranque**: `simctl ui … appearance dark|light` y grabar con
    `simctl io … recordVideo`: ni destello ni salto.
 
@@ -99,8 +101,9 @@ pesa lo mismo. La cuenta de mentira empieza de nuevo al arrancar los servidores.
 
 - Los sonidos salen por los altavoces del Mac: los de muestra son mudos.
 - El portapapeles es el del Mac: no toques «Copiar».
-- Con el O2 de mentira no hay miniaturas ni música: la app solo da a la página
-  enlaces de O2. Para eso está `open mock`.
+- El O2 de mentira tiene unas pocas fotos y canciones (un M4A con su portada
+  dentro, un MP3 con ella en su carpeta): la compilación de pruebas acepta sus
+  enlaces. Para una cuenta con de todo está `open mock`.
 - Al abrirse, la app vuelve a donde estaba: los pasos no empiezan siempre en
   Inicio.
 - Con `open real` la sesión va a un archivo, no al llavero: es el modo de

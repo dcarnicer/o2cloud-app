@@ -27,7 +27,7 @@ const SHOTS = join(REPO, "docs", "screenshots");
 const DEST = join(REPO, "site", "img");
 
 /** Las capturas que usa site/index.html, y sus anchos. */
-const SCREENSHOTS = ["main-window", "windows", "activity", "camera", "music-dark", "home"];
+const SCREENSHOTS = ["main-window", "windows", "activity", "camera", "music-dark", "home", "iphone"];
 const WIDTHS = [1392, 720];
 const WEBP_QUALITY = 0.86;
 
@@ -109,8 +109,8 @@ function socialPage(icon, shot) {
   <div class="text">
     <img class="icon" src="${icon}" alt="">
     <h1>Cúmulo</h1>
-    <p class="lead">Programa de escritorio para O2&nbsp;Cloud</p>
-    <p class="os">macOS · Windows · Linux</p>
+    <p class="lead">O2&nbsp;Cloud en el ordenador y en el iPhone</p>
+    <p class="os">macOS · Windows · Linux · iPhone</p>
     <span class="tag">Gratis · Código abierto · No oficial</span>
   </div>
   <img class="shot" src="${shot}" alt="">

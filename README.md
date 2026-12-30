@@ -3,8 +3,8 @@
 <h1 align="center">Cúmulo</h1>
 
 <p align="center">
-  <b>A desktop client for O2 Cloud and Movistar Cloud (experimental).</b><br>
-  macOS · Windows · Linux<br>
+  <b>A client for O2 Cloud and, experimentally, Movistar Cloud.</b><br>
+  macOS · Windows · Linux · <a href="#iphone">iPhone</a><br>
   <a href="https://dcarnicer.github.io/o2cloud-app/">Website (Spanish)</a> · <a href="README.es.md">Leer en español</a>
 </p>
 
@@ -19,10 +19,10 @@
 
 <p align="center"><img src="docs/screenshots/main-window.png" alt="Cúmulo's main window on macOS: the sidebar with Archivos, Fotos and Biblioteca; the folder «Viajes» listed with photo thumbnails, sizes and dates; and the Actividad panel on the right with an upload and a download in progress and five uploads queued" width="900"></p>
 
-Cúmulo is a native desktop app for your **O2 Cloud**
-(Telefónica España) storage: browse it like a folder on your computer, upload
-and download in a queue that survives restarts, and see your photos, music and
-documents. O2 Cloud gives 10 TB but refuses any file over 4 GB; Cúmulo uploads
+Cúmulo is a native app for your **O2 Cloud** (Telefónica España) storage, on the
+computer and [on the iPhone](#iphone): browse it like a folder on your computer,
+upload and download in a queue that survives restarts, and see your photos, music
+and documents. O2 Cloud gives 10 TB but refuses any file over 4 GB; Cúmulo uploads
 those in verifiable parts.
 
 It is built with Tauri 2 and Rust on top of
@@ -37,8 +37,9 @@ If you use it, tell us how it goes in
 [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) or
 in this repository's [issues](https://github.com/dcarnicer/o2cloud-app/issues).
 
-**iPhone, in testing.** There is an iPhone app too, which you sign and install
-yourself: see [iPhone (in testing)](#iphone-in-testing).
+**On the iPhone too.** Cúmulo for iPhone copies your new photos to O2 by itself,
+none twice, and has your folders, photos and music. It isn't on the App Store: you
+sign and install it yourself. See [iPhone](#iphone).
 
 ## What it does
 
@@ -175,27 +176,31 @@ app's own key. Notes for each system: [`WINDOWS.md`](WINDOWS.md) and
 On macOS, «Subir › Desde Fotos…» asks for permission to read the Photos library
 the first time.
 
-## iPhone (in testing)
+## iPhone
+
+<p align="center"><img src="docs/screenshots/iphone.png" alt="Cúmulo on three iPhones: Fotos, with a grid of photos and videos by month; Ajustes, with the automatic copy of new photos turned on and up to date; and an album in Música, with its cover, its quality (MP3, 44.1 kHz, 320 kbps) and its songs" width="800"></p>
 
 Cúmulo for iPhone is a separate app, with an interface of its own, for O2 Cloud
-accounts. **It is in testing**, and you install it yourself
-([how](#install-it-on-the-iphone)). It needs iOS 17 or later and is made only for
-the iPhone, not for the iPad.
+accounts. You install it yourself ([how](#install-it-on-the-iphone)). It needs
+iOS 17 or later and is made only for the iPhone, not for the iPad.
 
 What it does:
 
-- **Look around.** Your folders as a list or a grid; your photos (Cámara,
-  Momentos, Lugares and Personas, where you can name people and merge them);
-  videos and music, streamed from O2; and search, in a folder or the whole
-  account, with filters.
-- **Open documents and whole PDFs** in the iPhone's own viewer (Quick Look). The
-  file is downloaded to show it.
-- **Save and share.** A file, with the iPhone's share sheet: another app, or
-  «Guardar en Archivos» (Save to Files). Or its public link.
 - **Back up new photos by itself**, if you turn it on in Ajustes. It never sends
   one your account already has, even if O2's own app sent it, and never deletes
   anything, in O2 or on the iPhone. It works when you open the app, and now and
   then when iOS decides to wake it.
+- **Look around.** Your folders as a list or a grid; your photos (Cámara,
+  Momentos, Lugares and Personas, where you can name people and merge them);
+  videos, streamed from O2; and search, in a folder or the whole account, with
+  filters.
+- **Music**, streamed from O2, by song, folder, album, artist or genre, with the
+  covers inside the songs (or beside them, in their folder) and each song's
+  quality: «MP3 320», «ALAC 24/96». It goes on with the iPhone locked.
+- **Open documents and whole PDFs** in the iPhone's own viewer (Quick Look). The
+  file is downloaded to show it.
+- **Save and share.** A file, with the iPhone's share sheet: another app, or
+  «Guardar en Archivos» (Save to Files). Or its public link.
 - **Upload** the photos, videos and files you choose. Photos go up as the
   originals and show in Cámara. What is already in O2 isn't sent again, and uploads
   wait for Wi‑Fi unless you allow mobile data. If you leave the app they go on for
@@ -208,8 +213,14 @@ parts, show Lugares on a map, the Actividad panel, ListenBrainz or Movistar
 Cloud.
 
 You sign in on O2's own page, with your phone number and the SMS code. The
-session stays on the iPhone, its secrets in the keychain. Besides O2, the app
-only asks GitHub whether there is a new version.
+session stays on the iPhone, its secrets in the keychain. The app asks for your
+photos only when you are going to upload them. Besides O2, it only asks GitHub
+whether there is a new version.
+
+The first versions have been tried in the simulator more than on real iPhones: if
+something goes wrong, tell us in the
+[issues](https://github.com/dcarnicer/o2cloud-app/issues), with what «Copiar
+diagnóstico» gives you in Ajustes (it has no names, paths or phone number).
 
 ### Install it on the iPhone
 
