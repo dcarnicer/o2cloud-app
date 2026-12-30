@@ -22,8 +22,8 @@
 Cúmulo es una app nativa para tu almacenamiento de **O2 Cloud** (Telefónica
 España), en el ordenador y [en el iPhone](#en-el-iphone): recórrelo como una
 carpeta de tu ordenador, sube y descarga con una cola que sobrevive a los
-reinicios, y mira tus fotos, tu música y tus documentos. O2 Cloud da 10 TB, pero rechaza
-cualquier archivo de más de 4 GB; Cúmulo los sube en partes que se pueden
+reinicios, y mira tus fotos, tu música y tus documentos. O2 Cloud da 10 TB, pero
+rechaza cualquier archivo de más de 4 GB; Cúmulo los sube en partes que se pueden
 verificar.
 
 Está hecha con Tauri 2 y Rust sobre
