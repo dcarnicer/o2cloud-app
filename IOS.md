@@ -1,7 +1,8 @@
 # Cúmulo en el iPhone
 
 Solo para iPhone, con iOS 17 o posterior, y solo para cuentas de O2 Cloud. La
-primera versión pública es la 1.0.0. El código está en la rama `ios`.
+primera versión pública es la 1.0.0. El código está en la rama `ios`, con los otros
+archivos que aquí se citan.
 
 Entra en O2 Cloud y enseña la cuenta con una interfaz propia del teléfono:
 cuatro pestañas (Inicio, Archivos, Fotos y Música), ver fotos y vídeos, oír la
@@ -399,7 +400,7 @@ node scripts/ios-sim/sim.mjs down
 Con la app abierta se le dan toques de verdad (arrastrar, pellizcar, girar, el
 teclado, la hoja de compartir), se hacen capturas y se corta la red, la sesión o
 una descarga. La pasada que hay que repetir antes de cada versión está en
-[`scripts/ios-sim/README.md`](scripts/ios-sim/README.md).
+`scripts/ios-sim/README.md`.
 
 El O2 de mentira es el interruptor de pruebas del CLI (`O2CLOUD_TEST_SERVER`,
 solo a 127.0.0.1, y `O2CLOUD_TEST_DIR`), que una compilación de depuración
