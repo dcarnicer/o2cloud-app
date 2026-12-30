@@ -2,6 +2,8 @@
 // hay consola que mirar. Se guardan sin nada de la cuenta: ni nombres de
 // archivos, ni rutas, ni enlaces, ni el teléfono (sin DOM: `npm run test:web`).
 
+import { FOR } from "./phone.ts";
+
 export interface Entry {
   at: number;
   /** Qué se estaba haciendo: el comando del backend, o de dónde sale. */
@@ -74,7 +76,7 @@ export function forgetNoted() {
 export function report(facts: [string, string][], list: Entry[]): string {
   const moment = (at: number) => new Date(at).toISOString().replace("T", " ").slice(0, 19);
   return [
-    "Cúmulo para iPhone — diagnóstico",
+    `Cúmulo para ${FOR} — diagnóstico`,
     ...facts.map(([name, value]) => `${name}: ${value}`),
     "",
     list.length ? "Últimos errores (UTC):" : "Sin errores apuntados.",

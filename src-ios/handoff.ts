@@ -6,6 +6,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { call } from "./backend.ts";
 import { el } from "./dom.ts";
 import { cantFetch, formatSize, type FileEntry } from "./files.ts";
+import { PHONE } from "./phone.ts";
 import { confirmSheet, openSheet, sayError, toast, type Sheet } from "./sheets.ts";
 
 /** A partir de aquí se pregunta antes: puede ir por datos móviles. */
@@ -15,15 +16,16 @@ const SHOW_MS = 350;
 
 let fetching = false;
 
-/** Trae `file` y lo enseña (`open`) o abre la hoja de compartir (`share`). */
-export async function fetchFile(file: FileEntry, how: "open" | "share"): Promise<void> {
+/** Trae `file` y lo enseña (`open`), abre la hoja de compartir (`share`) o,
+ * en Android, lo deja en Descargas (`save`): su hoja de compartir no guarda. */
+export async function fetchFile(file: FileEntry, how: "open" | "share" | "save"): Promise<void> {
   const blocked = cantFetch(file);
   if (blocked) return toast(blocked, { error: true });
   if (fetching) return;
   if (file.size >= BIG) {
     const sure = await confirmSheet({
       title: `¿Descargar ${formatSize(file.size)}?`,
-      message: `Hace falta «${file.name}» entero en el iPhone. Con datos móviles, cuenta para tu tarifa.`,
+      message: `Hace falta «${file.name}» entero en el ${PHONE}. Con datos móviles, cuenta para tu tarifa.`,
       confirm: "Descargar",
       icon: "download",
     });
@@ -60,6 +62,7 @@ export async function fetchFile(file: FileEntry, how: "open" | "share"): Promise
   try {
     await call("ios_file", { id: file.normal_id, name: file.name, size: file.size, how, progress });
     over = true;
+    if (how === "save") toast("Guardado en Descargas");
   } catch (error) {
     over = true;
     sayError(error, how === "open" ? "No se ha podido abrir" : "No se ha podido descargar");

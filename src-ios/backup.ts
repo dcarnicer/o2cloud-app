@@ -9,6 +9,7 @@ import { call, renewQuietly, status } from "./backend.ts";
 import { el, icon, type IconName } from "./dom.ts";
 import { needsLogin } from "./errors.ts";
 import { note } from "./log.ts";
+import { ANDROID, PHONE } from "./phone.ts";
 import { nothingBeyond } from "./queue.ts";
 import { row, toggle } from "./rows.ts";
 import { actionSheet, confirmSheet, sayError, toast } from "./sheets.ts";
@@ -71,14 +72,18 @@ export const backupIsOn = () => !!now?.enabled;
 // ---------- Activarla ----------
 
 const POINTS: [IconName, string, string][] = [
-  ["images", "Lo nuevo, a Cámara", "Las fotos y los vídeos que hagas o guardes desde ahora, con Wi‑Fi. Las que ya tienes, si lo pides después."],
+  ["images", "Lo nuevo, a Cámara", ANDROID
+      ? "Las fotos y los vídeos que hagas desde ahora, con Wi‑Fi. Lo de otras apps, como los chats, no. Las que ya tienes, si lo pides después."
+      : "Las fotos y los vídeos que hagas o guardes desde ahora, con Wi‑Fi. Las que ya tienes, si lo pides después."],
   [
     "circle-check",
     "Ninguna repetida",
     "Las que ya estén en O2 Cloud no se suben otra vez, aunque las subiera la app de O2. Si esa app también hace copia, desactívala: con las dos a la vez, una puede repetir lo de la otra.",
   ],
-  ["clock", "Cuando iOS deja", "Al abrir Cúmulo y, con ella cerrada, de vez en cuando: la hora la elige iOS. Si la quitas del selector de apps, espera a que la abras."],
-  ["trash-2", "No borra nada", "Si borras una foto del iPhone, en O2 Cloud se queda. Y al revés."],
+  ANDROID
+    ? ["clock", "También sin abrirla", "Suben al poco de hacerlas, aunque Cúmulo esté cerrada. Algunos teléfonos no dejan, por ahorrar batería: entonces, al abrirla."]
+    : ["clock", "Cuando iOS deja", "Al abrir Cúmulo y, con ella cerrada, de vez en cuando: la hora la elige iOS. Si la quitas del selector de apps, espera a que la abras."],
+  ["trash-2", "No borra nada", `Si borras una foto del ${PHONE}, en O2 Cloud se queda. Y al revés.`],
 ];
 
 const openIosSettings = () => void invoke("ios_open_settings").catch((error) => sayError(error, "No se han abierto los ajustes"));
@@ -98,7 +103,9 @@ async function turnOn(backup: Backup) {
   if (after.enabled) return toast("Copia automática activada");
   actionSheet({
     title: "Cúmulo necesita ver todas tus fotos",
-    message: "Para saber cuáles son nuevas. En Ajustes del iPhone, en Fotos, elige «Acceso total» y vuelve a activar la copia.",
+    message: ANDROID
+      ? "Para saber cuáles son nuevas. En Ajustes, en Permisos, en Fotos y vídeos, elige «Permitir todo siempre» y vuelve a activar la copia."
+      : "Para saber cuáles son nuevas. En Ajustes del iPhone, en Fotos, elige «Acceso total» y vuelve a activar la copia.",
     actions: [{ label: "Abrir Ajustes", icon: "settings", run: openIosSettings }],
   });
 }
@@ -165,7 +172,9 @@ export function backupSection(): { nodes: HTMLElement[]; stop: () => void } {
     main.setAttribute("aria-checked", String(enabled));
     videos.setAttribute("aria-checked", String(now.videos));
     live.setAttribute("aria-checked", String(now.live_videos));
-    videos.hidden = live.hidden = !enabled;
+    videos.hidden = !enabled;
+    // Las Live Photos son del iPhone.
+    live.hidden = !enabled || ANDROID;
     earlier.hidden = !enabled || (!now.earlier && !looking);
     earlier.disabled = looking || !!now.looking;
     label.textContent = looking ? (now.looking ? lookingText(now.looking) : "Mirando cuáles faltan…") : "Subir también las anteriores";

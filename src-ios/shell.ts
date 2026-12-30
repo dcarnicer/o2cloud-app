@@ -6,6 +6,7 @@ import { allowLogin } from "./backend.ts";
 import { button, el, icon, iconButton, lastPressed, reducedMotion, type IconName } from "./dom.ts";
 import { explain, needsLogin } from "./errors.ts";
 import type { FileKind } from "./files.ts";
+import { ANDROID } from "./phone.ts";
 import { keepable, type Route, type TabKey, type Visited, type Where } from "./where.ts";
 
 export type { TabKey };
@@ -345,9 +346,14 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
     below.root.inert = true;
     owner.stack.at(-2)?.root.classList.add("is-buried");
     if (!restoring) root.classList.add("arrives");
-    backSwipe(screen);
+    // En Android el borde es de su propio gesto, y acaba en `popScreen` igual.
+    if (!ANDROID) backSwipe(screen);
   }
 
+  const showPull = (pulled: number) => {
+    pull.style.opacity = String(Math.max(0, Math.min(1, pulled / 64)));
+    pull.style.transform = `rotate(${pulled * 3}deg)`;
+  };
   // El título pequeño de la barra aparece cuando el grande ya no se ve, y la
   // línea de la barra, cuando hay algo debajo de ella.
   body.addEventListener(
@@ -356,19 +362,17 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
       own.scroll = Math.max(0, body.scrollTop);
       own.movedAt = Date.now();
       root.classList.toggle("is-scrolled", body.scrollTop > (largeTitle ? largeTitle.offsetHeight - 8 : 2));
-      pull.style.opacity = String(Math.max(0, Math.min(1, -body.scrollTop / 64)));
-      pull.style.transform = `rotate(${-body.scrollTop * 3}deg)`;
+      if (!ANDROID) showPull(-body.scrollTop);
     },
     { passive: true },
   );
-  // Tirar y soltar: en el iPhone la lista cede por arriba (scrollTop negativo).
-  body.addEventListener(
-    "touchend",
-    () => {
-      if (body.scrollTop < -64 && screen.onRefresh && !root.hasAttribute("aria-busy")) refresh(screen);
-    },
-    { passive: true },
-  );
+  // Tirar y soltar: en el iPhone la lista cede por arriba (scrollTop negativo);
+  // en Android la mueve la app.
+  const released = (pulled: number) => {
+    if (pulled > 64 && screen.onRefresh && !root.hasAttribute("aria-busy")) refresh(screen);
+  };
+  if (ANDROID) pullDown(body, () => !!screen.onRefresh, showPull, released);
+  else body.addEventListener("touchend", () => released(-body.scrollTop), { passive: true });
 
   owner.stack.push(screen);
   owner.pane.append(root);
@@ -407,6 +411,54 @@ export function popScreen(tab: TabKey | null = current, animate = true, last = t
 /** Quita `screen` si sigue en su pila y encima no hay otra (lo que enseñaba ya no existe). */
 export function closeScreen(screen: Screen) {
   if (tabs.get(screen.tab)?.stack.at(-1) === screen) popScreen(screen.tab);
+}
+
+/** Hay una pantalla debajo de la que se ve. */
+export const canPop = () => !!current && tabs.get(current)!.stack.length > 1;
+
+/** Tirar de una lista desde arriba del todo donde el sistema no la deja ceder:
+ * baja con el dedo, cada vez menos, y vuelve a su sitio al soltarla. */
+function pullDown(body: HTMLElement, wanted: () => boolean, moving: (pulled: number) => void, released: (pulled: number) => void) {
+  let from: Touch | null = null;
+  let pulled = 0;
+  const move = (to: number) => {
+    pulled = to;
+    body.style.transform = to ? `translateY(${to}px)` : "";
+    moving(to);
+  };
+  body.addEventListener(
+    "touchstart",
+    (event) => {
+      from = event.touches.length === 1 && body.scrollTop <= 0 && wanted() ? event.touches[0] : null;
+      body.style.transition = "";
+    },
+    { passive: true },
+  );
+  body.addEventListener(
+    "touchmove",
+    (event) => {
+      if (!from) return;
+      const down = event.touches[0].clientY - from.clientY;
+      const across = Math.abs(event.touches[0].clientX - from.clientX);
+      // De lado (una tira de fotos) o hacia arriba: no es tirar, y ya no lo será.
+      if (!pulled && (down < 0 || across > down) && Math.max(across, -down) > 6) from = null;
+      if (!from || (!pulled && down < 10)) return;
+      if (event.cancelable) event.preventDefault();
+      const beyond = Math.max(0, down - 10);
+      move((beyond * 160) / (beyond + 200));
+    },
+    { passive: false },
+  );
+  const end = (done: boolean) => {
+    from = null;
+    if (!pulled) return;
+    const was = pulled;
+    body.style.transition = reducedMotion() ? "" : "transform 0.2s var(--ease-out)";
+    move(0);
+    if (done) released(was);
+  };
+  body.addEventListener("touchend", () => end(true));
+  body.addEventListener("touchcancel", () => end(false));
 }
 
 /** Volver arrastrando desde el borde izquierdo. */
@@ -494,6 +546,7 @@ export function segmented<T extends string>(
     const part = button("segment", item.label, () => {
       if (part.getAttribute("aria-selected") === "true") return;
       for (const other of group.children) other.setAttribute("aria-selected", String(other === part));
+      part.scrollIntoView({ block: "nearest", inline: "nearest" });
       onChange(item.key);
     });
     part.setAttribute("role", "tab");

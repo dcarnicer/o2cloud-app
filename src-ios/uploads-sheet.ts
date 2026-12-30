@@ -9,6 +9,7 @@ import { backupIsOn } from "./backup.ts";
 import { KIND_ICONS } from "./browse.ts";
 import { button, el, icon, iconButton } from "./dom.ts";
 import { kindOf } from "./files.ts";
+import { ANDROID, PHONE } from "./phone.ts";
 import { uploadFiles, uploadPhotos } from "./pick.ts";
 import { isAuto, jobLine, mixCount, mixOf, mixText, refused, removalWarning, runningLine, type Job, type State } from "./queue.ts";
 import { actionSheet, confirmSheet, openSheet, sayError, toast } from "./sheets.ts";
@@ -242,7 +243,7 @@ export function openUploads() {
         const jobs = all.filter((job) => !isAuto(job));
         const sure = await confirmSheet({
           title: `¿Quitar ${mixText(mixOf(jobs))} de la cola?`,
-          message: "Se quedan sin subir. En tu iPhone no se borra nada.",
+          message: `Se quedan sin subir. En tu ${PHONE} no se borra nada.`,
           confirm: "Quitar todo",
           danger: true,
         });
@@ -257,11 +258,17 @@ export function openUploads() {
   const empty = message(
     "cloud-upload",
     "Nada por subir",
-    "Elige fotos o archivos de tu iPhone. Las fotos van a Cámara, con las que ya sincroniza el móvil.",
+    `Elige fotos o archivos de tu ${PHONE}. Las fotos van a Cámara, con las que ya sincroniza el móvil.`,
     el("div", "up-start", button("primary", "Subir fotos", () => void uploadPhotos()), button("secondary", "Subir archivos", () => void uploadFiles())),
   );
   const rest = el("p", "note");
-  const behind = el("p", "note", "Puedes salir de Cúmulo: siguen mientras iOS las deje y, si las para, siguen solas cuando vuelvas.");
+  const behind = el(
+    "p",
+    "note",
+    ANDROID
+      ? "Puedes salir de Cúmulo: siguen solas, y un aviso dice cómo van."
+      : "Puedes salir de Cúmulo: siguen mientras iOS las deje y, si las para, siguen solas cuando vuelvas.",
+  );
   sheet.content.append(card, parts.running.root, parts.conflicts.root, parts.failed.root, parts.waiting.root, rest, parts.done.root, behind, empty);
 
   function draw(news: News) {

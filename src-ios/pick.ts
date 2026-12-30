@@ -9,6 +9,7 @@ import { el, icon, say } from "./dom.ts";
 import { lastSegment } from "./files.ts";
 import { note } from "./log.ts";
 import { chooseUploadFolder } from "./move.ts";
+import { ANDROID, PHONE } from "./phone.ts";
 import { mixCount, mixOf, mixText, placesText, sizeText, splitChosen, type Match } from "./queue.ts";
 import { actionSheet, askSheet, openSheet, sayError, toast, type Action } from "./sheets.ts";
 import {
@@ -67,8 +68,8 @@ async function canSeePhotos(): Promise<boolean> {
   if (status === "not_determined") ({ status } = await invoke<Access>("photos_request_access"));
   if (status === "authorized" || status === "limited") return true;
   if (status === "restricted") {
-    const sheet = openSheet({ title: "Este iPhone no deja usar tus fotos", done: "Entendido" });
-    sheet.content.append(el("p", "sheet-text", "Lo impide «Tiempo de uso» o quien gestiona el iPhone. Los archivos sí se pueden subir."));
+    const sheet = openSheet({ title: `Este ${PHONE} no deja usar tus fotos`, done: "Entendido" });
+    sheet.content.append(el("p", "sheet-text", `Lo impide ${ANDROID ? "" : "«Tiempo de uso» o "}quien gestiona el ${PHONE}. Los archivos sí se pueden subir.`));
   } else {
     actionSheet({
       title: "Cúmulo no puede leer tus fotos",

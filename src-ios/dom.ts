@@ -171,10 +171,17 @@ export function onLongPress(node: HTMLElement, run: () => void) {
     if (fired) event.preventDefault();
   });
   node.addEventListener("touchcancel", cancel);
-  // Con ratón o teclado (el simulador, un teclado en el iPad): el menú de contexto.
+  // Con ratón o teclado (el simulador, un teclado en el iPad): el menú de
+  // contexto. Android lo manda también con el dedo, a la vez que `timer`.
   node.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    if (!fired) run();
+    if (fired) return;
+    if (timer) {
+      cancel();
+      fired = true;
+      pressed = node;
+    }
+    run();
   });
 }
 

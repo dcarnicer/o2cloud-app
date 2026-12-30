@@ -5,13 +5,13 @@ import process from "node:process";
 
 const host = process.env.TAURI_DEV_HOST;
 
-// La interfaz del iPhone (src-ios), aparte de la del escritorio. `tauri ios
-// dev` la sirve al teléfono por la red (TAURI_DEV_HOST).
+// La interfaz de los teléfonos (src-ios), aparte de la del escritorio. `tauri
+// ios dev` y `tauri android dev` la sirven por la red (TAURI_DEV_HOST).
 export default defineConfig({
   root: fileURLToPath(new URL("./src-ios", import.meta.url)),
   publicDir: false,
   clearScreen: false,
-  build: { outDir: "../dist-ios", emptyOutDir: true, target: "safari17" },
+  build: { outDir: "../dist-ios", emptyOutDir: true, target: ["safari17", "chrome111"] },
   server: {
     port: 1420,
     strictPort: true,

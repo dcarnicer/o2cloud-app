@@ -4,12 +4,15 @@
 // abajo.
 
 import { formatClipTime } from "../src/clip-time.ts";
+import { dressBars } from "./android.ts";
 import { forgetThumbnail, thumbnailOf, videoLength, videoUrl } from "./backend.ts";
 import { KIND_ICONS, fileInfo, fileMenu, share, trash, type Context } from "./browse.ts";
 import { button, el, icon, iconButton, loadImage, reducedMotion, say } from "./dom.ts";
 import { explain } from "./errors.ts";
 import { cantChange, formatDay, formatSize, isPdf, kindOf, pictureId, type FileEntry } from "./files.ts";
 import { fetchFile } from "./handoff.ts";
+import { ANDROID } from "./phone.ts";
+import { applyTheme } from "./settings.ts";
 import { toast } from "./sheets.ts";
 import { message } from "./shell.ts";
 
@@ -27,6 +30,7 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
     document.removeEventListener("keydown", onKey);
     stopVideo();
     viewer.remove();
+    applyTheme();
     app.inert = false;
     if (options.opener?.isConnected) options.opener.focus({ preventScroll: true });
   };
@@ -43,6 +47,7 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
   const bottom = el(
     "div",
     "viewer-tools",
+    ANDROID && tool("download", "Guardar", () => void fetchFile(files[at], "save")),
     tool("upload", "Compartir", () => void fetchFile(files[at], "share")),
     linkTool,
     tool("info", "Información", () => fileInfo(files[at])),
@@ -338,6 +343,8 @@ export function openViewer(options: { files: FileEntry[]; index: number; opener:
   });
 
   app.inert = true;
+  // Es oscuro en los dos temas: las barras de Android, con él.
+  dressBars("dark");
   // Un aviso de lo anterior taparía lo de abajo.
   document.querySelector(".toast")?.remove();
   document.body.append(viewer);

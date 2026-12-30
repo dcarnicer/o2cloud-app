@@ -2,12 +2,14 @@
 // firmado de cada una), con lo que decide qué viene después del escritorio
 // (src/player.ts: aleatorio, repetir, qué hacer si una no suena).
 
+import { codecName } from "../src/audio-quality.ts";
 import { afterFailure, nextRepeat, parsePrefs, shuffled, stepBack, stepForward, type Repeat } from "../src/player.ts";
 import { call, currentConnection, onConnection } from "./backend.ts";
 import { trackTitle, type Track } from "./files.ts";
 import { note } from "./log.ts";
+import { ANDROID } from "./phone.ts";
 import { toast } from "./sheets.ts";
-import { noteSongs, songCover, wantCover } from "./song-info.ts";
+import { noteSongs, songCover, wantCover, wantQuality } from "./song-info.ts";
 
 const PREFS = "cumulo.ios.player";
 
@@ -295,9 +297,19 @@ onConnection((now) => {
   if (now === "ok" && held?.playing) carryOn();
 });
 
+/** Los que Android no trae (y iOS sí). */
+const UNKNOWN_TO_ANDROID = new Set(["ALAC", "AIFF"]);
+
 function skipFailed() {
   failed++;
   const then = afterFailure(failed, queue.length);
+  if (ANDROID) {
+    const track = queue[index];
+    wantQuality(track, (quality) => {
+      const codec = quality && codecName(quality);
+      if (codec && UNKNOWN_TO_ANDROID.has(codec)) toast(`«${trackTitle(track)}» no suena: Android no reproduce ${codec}.`, { error: true });
+    });
+  }
   if (then === "next") return nextTrack();
   toast(then === "none" ? "No se ha podido reproducir ninguna canción." : "No se ha podido reproducir esta canción.", { error: true });
   emit("state");

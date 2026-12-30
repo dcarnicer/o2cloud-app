@@ -6,6 +6,7 @@ import { agree, plural } from "../src/counts.ts";
 import { aboutDuration, amountText } from "../src/transfer-rate.ts";
 import { explain } from "./errors.ts";
 import { formatDay, formatSize, kindOf, lastSegment } from "./files.ts";
+import { PHONE, SYSTEM } from "./phone.ts";
 
 // ---------- Lo que da el backend ----------
 
@@ -415,13 +416,13 @@ export function wordsOf(state: State, batch: Batch, running: Progress | null, sp
     case "session":
       return { short: wait("a que entres"), title: "Esperando a que entres", detail: `${what}. Tu sesión de O2 ha caducado: al entrar, ${goOn.toLowerCase()}.` };
     case "unreadable":
-      return { short: wait("a que las sigas"), title: "En pausa", detail: `${what}. El iPhone no ha dejado leer tu sesión de O2. Prueba a seguir.` };
+      return { short: wait("a que las sigas"), title: "En pausa", detail: `${what}. El ${PHONE} no ha dejado leer tu sesión de O2. Prueba a seguir.` };
     case "offline":
       return { short: wait("la conexión"), title: "Sin conexión", detail: `${what}. ${goOn} cuando vuelva.` };
     case "wifi":
       return { short: wait("a la Wi‑Fi"), title: "Esperando a la Wi‑Fi", detail: `${what}. ${goOn} al volver la Wi‑Fi.` };
     case "background":
-      return { short: wait("a seguir"), title: "iOS ha parado las subidas", detail: `${what}. Fuera de Cúmulo, iOS solo deja subir un rato. ${goOn} ahora.` };
+      return { short: wait("a seguir"), title: `${SYSTEM} ha parado las subidas`, detail: `${what}. Fuera de Cúmulo, ${SYSTEM} solo deja subir un rato. ${goOn} ahora.` };
   }
 }
 
@@ -464,11 +465,11 @@ export function jobLine(job: Job): string {
   if (job.conflicts?.length) {
     const { size: here, modified, cloud } = job.conflicts[0];
     const version = (bytes: number, date?: string | null) => [formatSize(bytes), formatDay(date)].filter(Boolean).join(", ");
-    return `La del iPhone: ${version(here, modified)}\nLa de O2 Cloud: ${version(cloud.size, cloud.modified)}`;
+    return `La del ${PHONE}: ${version(here, modified)}\nLa de O2 Cloud: ${version(cloud.size, cloud.modified)}`;
   }
   if (job.state === "failed") return uploadProblem(job);
   if (job.state === "waiting") {
-    return job.waits_for ? "Es de otra cuenta: sigue sola al entrar con ella." : "Ya no está en el iPhone. Quítalo y vuelve a elegirlo.";
+    return job.waits_for ? "Es de otra cuenta: sigue sola al entrar con ella." : `Ya no está en el ${PHONE}. Quítalo y vuelve a elegirlo.`;
   }
   if (job.state === "done" && wasThere(job)) return "Ya estaba en O2 Cloud";
   return [whereOf(job), size].filter(Boolean).join(" · ");
@@ -484,7 +485,7 @@ export function uploadProblem(job: Pick<Job, "spec" | "message">): string {
 }
 
 /** O2 no lo quiere, y no lo va a querer: reintentarlo no sirve. */
-export const refused = (job: Pick<Job, "message">) => /MED-10(?:00|50)|Reintentarlo no servirá|no acepta|Ya no está en el iPhone/.test(job.message);
+export const refused = (job: Pick<Job, "message">) => /MED-10(?:00|50)|Reintentarlo no servirá|no acepta|Ya no está en el (?:iPhone|teléfono)/.test(job.message);
 
 /** El aviso antes de quitar una, si hay de qué avisar. */
 export function removalWarning(job: Job): string | null {

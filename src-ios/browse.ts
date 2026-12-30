@@ -36,6 +36,7 @@ import { fetchFile } from "./handoff.ts";
 import { anchorOf, backTo, paged, source, type Source } from "./load.ts";
 import { copyTo, moveTo, type Moving } from "./move.ts";
 import { playFile } from "./music.ts";
+import { ANDROID } from "./phone.ts";
 import { uploadFiles, uploadPhotos } from "./pick.ts";
 import { openSearch } from "./search.ts";
 import { actionSheet, confirmSheet, copyText, openSheet, promptName, sayError, shareLink, toast, type Action } from "./sheets.ts";
@@ -254,7 +255,8 @@ export function fileMenu(file: FileEntry, context: Context, first: Action[] = []
         blocked: unfetchable,
         run: () => fetchFile(file, "open"),
       },
-      { label: "Guardar o compartir…", icon: "upload", blocked: unfetchable, run: () => fetchFile(file, "share") },
+      ANDROID && { label: "Guardar en Descargas", icon: "download", blocked: unfetchable, run: () => fetchFile(file, "save") },
+      { label: ANDROID ? "Compartir…" : "Guardar o compartir…", icon: "upload", blocked: unfetchable, run: () => fetchFile(file, "share") },
       { label: "Compartir enlace…", icon: "link", blocked, run: () => share(id, false, file.name) },
       "",
       { label: "Renombrar…", icon: "pencil", blocked, run: () => rename(id, false, file.name, context) },

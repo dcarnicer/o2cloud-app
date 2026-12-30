@@ -3,6 +3,7 @@
 // escritorio; lo que aún no hace (subir carpetas, los archivos en partes) no
 // está aquí.
 
+import { takeBack } from "./android.ts";
 import { ROOT, allowLogin, currentConnection, forgetAccount, logIn, onConnection, probe, status, type Connection } from "./backend.ts";
 import { startBackup, stopBackup } from "./backup.ts";
 import { openDocuments, openFolder, openRecents } from "./browse.ts";
@@ -15,10 +16,11 @@ import { forgetLastFolder } from "./move.ts";
 import { openGroup, openMusicFolder, startMusic } from "./music.ts";
 import { onPeople } from "./people-sheets.ts";
 import { openLabel, startPhotos } from "./photos.ts";
+import { ANDROID, PHONE } from "./phone.ts";
 import { closePlayer, forgetTracks } from "./player.ts";
 import { applyTheme, checkForUpdate } from "./settings.ts";
 import { toast } from "./sheets.ts";
-import { buildShell, clearShell, message, setNotice, showTab, topScreen, update, whereNow, type TabKey } from "./shell.ts";
+import { buildShell, canPop, clearShell, currentTab, message, popScreen, setNotice, showTab, topScreen, update, whereNow, type TabKey } from "./shell.ts";
 import { openUploads } from "./uploads-sheet.ts";
 import { setUploadsSheet, startUploads, stopUploads } from "./uploads.ts";
 import { forgetWhere, saveWhere, takeWhere, type Route } from "./where.ts";
@@ -101,7 +103,7 @@ function welcome(problem = "") {
   content.append(
     el("span", "welcome-mark", icon("cloud", "lg")),
     el("h1", "", "Cúmulo"),
-    el("p", "", "Tu O2 Cloud en el iPhone, como debería ser."),
+    el("p", "", `Tu O2 Cloud en el ${PHONE}, como debería ser.`),
     el(
       "ul",
       "welcome-points",
@@ -109,7 +111,10 @@ function welcome(problem = "") {
       point("folder", "Tus carpetas, a tu manera", "Mueve, copia, renombra, busca y comparte, y sube archivos a la que quieras."),
       point("music", "Tu música, con sus portadas", "Por carpetas o por álbumes, con la calidad de cada canción y sin descargarla."),
       point("key-round", "Tú decides qué ve", "Solo pide tus fotos si vas a subirlas. Sin anuncios ni analíticas, y con el código a la vista."),
-      point("hard-drive", "Ligera", "Ocupa 13 MB. La app oficial, 379 MB."),
+      // Lo que ocupa la oficial de Android, Google Play no lo dice.
+      ANDROID
+        ? point("clock", "También sin abrirla", "Haces una foto y al poco está en O2, aunque Cúmulo esté cerrada.")
+        : point("hard-drive", "Ligera", "Ocupa 13 MB. La app oficial, 379 MB."),
     ),
   );
   app.append(
@@ -249,4 +254,5 @@ window.addEventListener("error", (event) => note("página", event.message));
 window.addEventListener("unhandledrejection", (event) => note("página", event.reason));
 
 setUploadsSheet(openUploads);
+takeBack({ canPop, popScreen, currentTab, showTab });
 void start();

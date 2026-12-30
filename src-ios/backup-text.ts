@@ -4,6 +4,7 @@
 import { agree, plural } from "../src/counts.ts";
 import { explain, isOffline } from "./errors.ts";
 import { formatSize, formatSpan } from "./files.ts";
+import { ANDROID, PHONE, SYSTEM } from "./phone.ts";
 import { mixCount, mixText, type Beyond, type State } from "./queue.ts";
 
 export interface Backup {
@@ -56,8 +57,11 @@ const HELD: Partial<Record<State, string>> = {
 
 /** Cómo va, en una o dos frases. `state`: cómo está la cola. */
 export function backupLine(backup: Backup, state: State, now: number): string {
-  if (!backup.enabled) return "Lo nuevo de Fotos sube solo a Cámara, sin repetir lo que ya esté en O2 Cloud. No borra nada, ni aquí ni allí.";
-  if (backup.access !== "authorized") return "Cúmulo ya no ve todas tus fotos: la copia está parada. Dale acceso completo en Ajustes del iPhone.";
+  if (!backup.enabled) {
+    const what = ANDROID ? "Lo nuevo de la cámara" : "Lo nuevo de Fotos";
+    return `${what} sube solo a Cámara, sin repetir lo que ya esté en O2 Cloud. No borra nada, ni aquí ni allí.`;
+  }
+  if (backup.access !== "authorized") return `Cúmulo ya no ve todas tus fotos: la copia está parada. Dale acceso completo en Ajustes del ${PHONE}.`;
   const parts: string[] = [];
   if (backup.looking) parts.push(lookingText(backup.looking));
   else if (backup.problem) {
@@ -80,7 +84,7 @@ export function backupFact(backup: Backup): string {
   if (!backup.enabled) return "apagada";
   const { left, failed, earlier, wakes, woken } = backup;
   const last = woken == null ? "" : `, la última ${new Date(woken).toISOString().replace("T", " ").slice(0, 16)} UTC`;
-  return `activada; por subir ${left}, sin poder ${failed}, anteriores ${earlier}; iOS la ha despertado ${plural(wakes, "vez", "veces")}${last}`;
+  return `activada; por subir ${left}, sin poder ${failed}, anteriores ${earlier}; ${SYSTEM} la ha despertado ${plural(wakes, "vez", "veces")}${last}`;
 }
 
 /** Lo que se pregunta antes de subir las de antes. `free`: lo que queda en
@@ -90,7 +94,7 @@ export function earlierText({ photos, videos, bytes, there }: Earlier, free: num
   if (!mixCount(mix)) return null;
   const parts = [bytes ? `Ocupan ${formatSize(bytes)}` : "", there ? `Las otras ${many(there)} ya están en O2 Cloud y no se repiten` : ""];
   if (free != null && bytes > free) parts.unshift(`No caben: en O2 Cloud quedan ${formatSize(free)}. Subirán hasta llenarlo`);
-  else parts.push("Van subiendo con Wi‑Fi, cada vez que abras Cúmulo o iOS la deje seguir");
+  else parts.push(ANDROID ? "Van subiendo con Wi‑Fi, también si sales de Cúmulo" : "Van subiendo con Wi‑Fi, cada vez que abras Cúmulo o iOS la deje seguir");
   return { title: `¿Subir también ${mixText(mix)} de antes?`, message: `${parts.filter(Boolean).join(". ")}.` };
 }
 

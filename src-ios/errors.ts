@@ -4,6 +4,7 @@
 // nada de la cuenta, en «Copiar diagnóstico» (log.ts).
 
 import { isSessionError } from "../src/session.ts";
+import { PHONE } from "./phone.ts";
 
 /** Lo que dice un inicio de sesión callado cuando hace falta enseñarlo
  * (ios_login.rs: ASKS). */
@@ -44,7 +45,7 @@ const KNOWN: [RegExp, string][] = [
   [/MED-1004/, "No queda espacio en O2 Cloud. Borra algo, vacía la Papelera (está en Inicio) y reinténtalo."],
   [
     /Espacio libre insuficiente|No space left on device|os error 28/,
-    "No queda sitio en el iPhone para preparar la subida. Libera espacio y reinténtalo.",
+    `No queda sitio en el ${PHONE} para preparar la subida. Libera espacio y reinténtalo.`,
   ],
   [/MED-1017/, "O2 aún está preparando este archivo. Prueba otra vez dentro de un momento."],
 ];
@@ -56,7 +57,7 @@ const CLI_LINE = /(?:^|: )(?:API error|HTTP request failed|Configuration error|U
 export function explain(reason: unknown): string {
   const text = String(reason).trim();
   if (needsLogin(text)) return "Tu sesión de O2 ha caducado: entra otra vez.";
-  if (isOffline(text)) return "No se llega a O2 Cloud. Comprueba la conexión del iPhone.";
+  if (isOffline(text)) return `No se llega a O2 Cloud. Comprueba la conexión del ${PHONE}.`;
   for (const [pattern, words] of KNOWN) if (pattern.test(text)) return words;
   const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
   const said = lines.filter((line) => !CLI_LINE.test(line));

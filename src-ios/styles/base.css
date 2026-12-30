@@ -1,8 +1,8 @@
 /* Lo de toda la página: la letra, las medidas, los botones y los mensajes. */
 
 :root {
-  /* La isla de arriba y la barra de inicio de abajo: en el teléfono las da
-     iOS; el arnés las simula poniéndolas en <html>. */
+  /* La isla de arriba y la barra de inicio de abajo: las da iOS. En Android
+     (android.ts) y en el arnés se ponen en <html>. */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -87,6 +87,11 @@ body {
   /* Es una app, no una página: pellizcar no la amplía (tampoco con el
      `user-scalable=no` de index.html, que WebKit obedece en una app). */
   touch-action: pan-x pan-y;
+}
+
+/* En Android, una imagen que se mantiene pulsada se arrastraría. */
+img {
+  -webkit-user-drag: none;
 }
 
 button {

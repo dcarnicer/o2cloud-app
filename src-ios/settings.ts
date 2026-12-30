@@ -3,6 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { agree, plural } from "../src/counts.ts";
+import { dressBars } from "./android.ts";
 import { currentConnection, logIn, status } from "./backend.ts";
 import { backupSection } from "./backup.ts";
 import { backupFact, type Backup } from "./backup-text.ts";
@@ -11,6 +12,7 @@ import { explain, wasCancelled } from "./errors.ts";
 import { formatSize, formatSpan, summarize, type Login } from "./files.ts";
 import { readNotices } from "./licences.ts";
 import { note, noted, report } from "./log.ts";
+import { ANDROID, FOR, PHONE } from "./phone.ts";
 import { fact, heading, row, toggle } from "./rows.ts";
 import { confirmSheet, copyText, openSheet, sayError, toast } from "./sheets.ts";
 import { segmented } from "./shell.ts";
@@ -30,11 +32,12 @@ const THEMES: { key: Theme; label: string }[] = [
 
 const themeChoice = remembered<Theme>("cumulo.ios.theme", THEMES.map((theme) => theme.key), "auto");
 
-/** El tema elegido, en la página: «Automático» sigue al del iPhone. */
+/** El tema elegido, en la página: «Automático» sigue al del teléfono. */
 export function applyTheme() {
   const theme = themeChoice.get();
   if (theme === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = theme;
+  dressBars(theme);
 }
 
 // ---------- Una versión nueva ----------
@@ -171,7 +174,7 @@ export function openSettings(logOut: () => void) {
     mobile.setAttribute("aria-checked", String(mobileAllowed()));
     const { count, bytes } = copiesNow();
     copies.textContent = `Sin activarlo, las subidas esperan a la Wi‑Fi.${
-      count ? ` Ahora ${agree(count, "espera", "esperan")} ${plural(count, "archivo", "archivos")}: ${formatSize(bytes)} en el iPhone, hasta que ${agree(count, "suba", "suban")}.` : ""
+      count ? ` Ahora ${agree(count, "espera", "esperan")} ${plural(count, "archivo", "archivos")}: ${formatSize(bytes)} en el ${PHONE}, hasta que ${agree(count, "suba", "suban")}.` : ""
     }`;
   };
   drawUploads();
@@ -247,7 +250,7 @@ export function openSettings(logOut: () => void) {
     renew,
     problem,
     out,
-    heading("Espacio en el iPhone"),
+    heading(`Espacio en el ${PHONE}`),
     space,
     el("p", "note", "Los listados de tus carpetas y lo que se descarga para verlo. Vaciarla no borra nada de O2 Cloud."),
     empty,
@@ -264,7 +267,7 @@ export function openSettings(logOut: () => void) {
     el(
       "p",
       "note",
-      "Cúmulo para iPhone, en pruebas. Es un cliente no oficial de O2 Cloud, sin relación con Telefónica ni O2. «Copiar diagnóstico» copia la versión y los últimos errores, sin nombres de archivos, enlaces ni tu teléfono.",
+      `Cúmulo para ${FOR}, en pruebas. Es un cliente no oficial de O2 Cloud, sin relación con Telefónica ni O2. «Copiar diagnóstico» copia la versión y los últimos errores, sin nombres de archivos, enlaces ni tu teléfono.`,
     ),
   );
 }
@@ -286,7 +289,7 @@ async function copyReport(about: Promise<About | null>) {
   const text = report(
     [
       ["Versión", facts?.version ?? "?"],
-      ["iPhone", facts?.device ?? "?"],
+      [ANDROID ? "Teléfono" : "iPhone", facts?.device ?? "?"],
       ["o2cloud-cli", facts?.cli ?? "?"],
       ["Conexión", { ok: "bien", offline: "sin conexión", login: "sesión caducada" }[currentConnection()]],
       ["Copia automática", backup ? backupFact(backup) : "?"],
