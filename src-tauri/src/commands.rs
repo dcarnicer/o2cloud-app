@@ -113,7 +113,7 @@ impl AppState {
             root_folder_files: RwLock::new(None),
             // The iPhone app is only O2 Cloud's: knowing it from the start,
             // the listings kept are shown with no network too.
-            service: RwLock::new(cfg!(target_os = "ios").then_some(Service::O2)),
+            service: RwLock::new(cfg!(mobile).then_some(Service::O2)),
             phone: RwLock::new(None),
             session_watch: crate::keep_alive::SessionWatch::default(),
             listenbrainz: crate::listenbrainz::ListenBrainz::new(app),
@@ -620,13 +620,13 @@ async fn checked_session(app: &AppHandle, cli_path: &Path) -> Result<SessionStat
     } else {
         Err(refused_session(
             status.session.as_deref(),
-            cfg!(target_os = "ios"),
+            cfg!(mobile),
         ))
     }
 }
 
 /// The account of the session: its service and its phone, if O2 says it.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub(crate) async fn session_account(
     app: &AppHandle,
 ) -> Result<(Service, Option<String>), String> {
@@ -820,7 +820,7 @@ pub async fn login(
     {
         state.queue.resume(&app);
     }
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     crate::ios_backup::look_again();
     Ok(status)
 }
@@ -982,7 +982,7 @@ fn login_device_id() -> String {
 /// cookies. The redirect at the end of OAuth sets `JSESSIONID` and
 /// `validationKey` on the service's host; the CLI validates and saves them,
 /// so its private API handling stays in one place.
-#[cfg(not(target_os = "ios"))]
+#[cfg(desktop)]
 async fn login_cookies(
     app: &AppHandle,
     service: Service,
@@ -1029,7 +1029,7 @@ async fn login_cookies(
 }
 
 /// iOS: in a web view that remembers Telefónica's sign-in (`ios_login`).
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 async fn login_cookies(
     app: &AppHandle,
     service: Service,
@@ -1114,7 +1114,7 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     cli::forget_session_trust();
     logged_out?;
     // Else the next login would come by itself, for the same account.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     crate::ios_login::forget();
     state.session_watch.forget();
     state.forget_listings();
@@ -2219,7 +2219,7 @@ fn shot_of(asset: &photos::PhotoAsset) -> same_photo::Shot<'_> {
 /// the one that is there.
 ///
 /// The account is listed now: what O2's app sent a minute ago counts.
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg_attr(desktop, allow(dead_code))]
 pub(crate) async fn photos_there(
     app: &AppHandle,
     state: &AppState,
@@ -5556,9 +5556,9 @@ struct Auto {
 
 impl Auto {
     fn chosen(app: &AppHandle) -> Self {
-        #[cfg(target_os = "ios")]
+        #[cfg(mobile)]
         let live_videos = crate::ios_backup::live_videos(app);
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(desktop)]
         let live_videos = {
             let _ = app;
             false
@@ -6884,7 +6884,7 @@ pub(crate) async fn run_job(app: &AppHandle, job: &crate::queue::Job) -> crate::
 }
 
 /// How long an upload iOS cut waits before it looks for its file in O2.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 const AFTER_A_CUT: Duration = Duration::from_secs(15);
 
 /// What `run_job` runs, for the job's service.
@@ -6893,7 +6893,7 @@ async fn run_job_steps(app: &AppHandle, job: &crate::queue::Job) -> crate::queue
     let state = app.state::<AppState>();
     // iOS cuts an upload wherever it is, its last instant included: O2 may
     // have the file and not list it yet, and it would go up again.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     if job.lane() == crate::queue::Lane::Upload
         && let Some(left) = state
             .queue
@@ -7255,7 +7255,7 @@ pub fn queue_conflicts_answered(app: AppHandle, state: State<'_, AppState>, id: 
 /// as they can (`Cleanup`).
 #[tauri::command]
 pub async fn queue_remove(app: AppHandle, id: String) -> Result<Cleanup, String> {
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     not_wanted(&app, std::slice::from_ref(&id));
     Ok(remove_jobs(&app, &[id]).await)
 }
@@ -7264,14 +7264,14 @@ pub async fn queue_remove(app: AppHandle, id: String) -> Result<Cleanup, String>
 /// stopped, and what they need waiting for is waited for once.
 #[tauri::command]
 pub async fn queue_remove_many(app: AppHandle, ids: Vec<String>) -> Result<Cleanup, String> {
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     not_wanted(&app, &ids);
     Ok(remove_jobs(&app, &ids).await)
 }
 
 /// The user takes the jobs `ids` out: the automatic copy doesn't put its own
 /// back.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 fn not_wanted(app: &AppHandle, ids: &[String]) {
     let jobs: Vec<crate::queue::Job> = app.state::<AppState>().queue.look(|view| {
         let gone = view.jobs.iter().filter(|job| ids.contains(&job.id));

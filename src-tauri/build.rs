@@ -1,5 +1,10 @@
 fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    // Where there is a photo library to read (photos.rs).
+    println!("cargo:rustc-check-cfg=cfg(photos)");
+    if matches!(target_os.as_str(), "macos" | "ios" | "android") {
+        println!("cargo:rustc-cfg=photos");
+    }
     if target_os == "macos" {
         // PhotoKit bridge. Compiled into the app so macOS attributes the
         // Photos permission to Cúmulo itself (not to a helper process).

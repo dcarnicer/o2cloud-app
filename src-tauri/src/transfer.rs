@@ -1201,7 +1201,7 @@ async fn download_attempt(
 /// One run of `download` for someone waiting for the file (`ios_app`), who
 /// is told soon rather than after `cli_download`'s minutes: its error, and
 /// whether trying again may work. Nothing is left of one that failed.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub(crate) async fn download_once(
     app: &AppHandle,
     cli_path: &Path,

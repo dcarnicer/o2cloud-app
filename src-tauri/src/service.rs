@@ -223,14 +223,15 @@ pub fn is_cloud_url(url: &str) -> bool {
 }
 
 /// A link of the made-up O2 of `scripts/ios-sim`, whose address the CLI
-/// takes from the same variable. Only in a debug build for the simulator.
-#[cfg(all(debug_assertions, target_os = "ios", target_abi = "sim"))]
+/// takes from the same variable. Only in a debug build for the simulator
+/// or for Android.
+#[cfg(all(debug_assertions, any(target_os = "android", all(target_os = "ios", target_abi = "sim"))))]
 fn is_test_url(url: &str) -> bool {
     std::env::var("O2CLOUD_TEST_SERVER")
         .is_ok_and(|server| !server.is_empty() && url.starts_with(&format!("{server}/")))
 }
 
-#[cfg(not(all(debug_assertions, target_os = "ios", target_abi = "sim")))]
+#[cfg(not(all(debug_assertions, any(target_os = "android", all(target_os = "ios", target_abi = "sim")))))]
 fn is_test_url(_url: &str) -> bool {
     false
 }

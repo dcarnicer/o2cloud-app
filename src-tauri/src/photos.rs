@@ -1,15 +1,17 @@
-//! macOS Photos library access (PhotoKit) for uploading originals straight
-//! from Fotos. The actual PhotoKit calls live in `photos.m`; this module
-//! turns them into async Tauri commands and progress events.
+//! Photos library access (PhotoKit on macOS and the iPhone, MediaStore on
+//! Android) for uploading originals straight from Fotos. The actual calls
+//! live in `photos.m` and `phone_android.rs`; this module turns them into
+//! async Tauri commands and progress events. `cfg(photos)` (build.rs): where
+//! there is such a library.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 use tauri::Emitter;
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 use crate::types::TransferProgress;
 
 /// An item in the Photos library, as listed by PhotoKit.
@@ -39,7 +41,7 @@ pub struct PhotoAsset {
     /// edited version (see `name_after_original`). Not sent to the front.
     /// Only macOS's Photos has edited items.
     #[serde(default, skip_serializing)]
-    #[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+    #[cfg_attr(not(photos), allow(dead_code))]
     pub original_name: Option<String>,
 }
 
@@ -50,7 +52,7 @@ impl PhotoAsset {
     /// first one. Use the original's name with the render's extension
     /// (`IMG_1234.HEIC` edited → `IMG_1234.jpeg`), as Photos does when it
     /// exports an edited item.
-    #[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+    #[cfg_attr(not(photos), allow(dead_code))]
     fn name_after_original(&mut self) {
         self.name = upload_name(&self.name, self.original_name.as_deref());
     }
@@ -96,7 +98,13 @@ impl PhotoExtra {
 /// a second, different photo found the first one's name taken. The name is
 /// still only a hint: a file is the same one when its size and SHA-256 (and
 /// capture date) are. Without a date the name stays as it is.
+///
+/// Android's cameras already name theirs by the moment
+/// (`PXL_20261201_101530123.jpg`): there, those stay as they are too.
 pub fn dated_name(name: &str, date_ms: Option<i64>) -> String {
+    if cfg!(target_os = "android") && says_its_moment(name) {
+        return name.to_string();
+    }
     let Some(ms) = date_ms.filter(|ms| *ms > 0) else {
         return name.to_string();
     };
@@ -118,6 +126,32 @@ pub fn dated_name(name: &str, date_ms: Option<i64>) -> String {
         Some(ext) => format!("{stem}_{stamp}.{ext}"),
         None => format!("{stem}_{stamp}"),
     }
+}
+
+/// Whether `name` carries a date and a time to the second, as Android's
+/// cameras write them: `20261201_101530`, with any separator or none.
+fn says_its_moment(name: &str) -> bool {
+    let digits = |text: &str, most: usize| {
+        text.bytes()
+            .take(most)
+            .take_while(u8::is_ascii_digit)
+            .count()
+    };
+    name.match_indices("20").any(|(at, _)| {
+        let from = &name[at..];
+        let first = !name[..at].ends_with(|c: char| c.is_ascii_digit());
+        if !first || digits(from, 8) < 8 {
+            return false;
+        }
+        let day = &from[..8];
+        let time = from[8..].trim_start_matches(['_', '-', ' ']);
+        (1..=12).contains(&day[4..6].parse().unwrap_or(0))
+            && (1..=31).contains(&day[6..8].parse().unwrap_or(0))
+            && digits(time, 6) == 6
+            && time[..2] < *"24"
+            && time[2..4] < *"60"
+            && time[4..6] < *"60"
+    })
 }
 
 /// `name_after_original`, as a pure function.
@@ -174,10 +208,10 @@ pub struct PhotoThumbnail {
 }
 
 pub fn available() -> bool {
-    cfg!(target_vendor = "apple")
+    cfg!(photos)
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 fn status_name(status: i32) -> &'static str {
     match status {
         0 => "not_determined",
@@ -190,33 +224,33 @@ fn status_name(status: i32) -> &'static str {
 }
 
 pub fn authorization_status() -> String {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let status = unsafe { ffi::o2_photos_authorization_status() };
         status_name(status).to_string()
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         "unavailable".to_string()
     }
 }
 
 pub async fn request_access() -> Result<String, String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let status = tokio::task::spawn_blocking(|| unsafe { ffi::o2_photos_request_access() })
             .await
             .map_err(|err| err.to_string())?;
         Ok(status_name(status).to_string())
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
 /// PHAssetMediaType: 1 = image, 2 = video, anything else = all.
-#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+#[cfg_attr(not(photos), allow(dead_code))]
 fn media_type_code(media_type: &str) -> i32 {
     match media_type {
         "photo" => 1,
@@ -240,7 +274,7 @@ pub async fn list(
     offset: u32,
     limit: u32,
 ) -> Result<PhotoList, String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let media_type = media_type_code(media_type);
         let album = album_id
@@ -302,7 +336,7 @@ pub async fn list(
         list.assets.iter_mut().for_each(PhotoAsset::name_after_original);
         Ok(list)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         let _ = (
             details,
@@ -321,7 +355,7 @@ pub async fn list(
 
 /// A page as `o2_photos_page_json` lists it: without names nor sizes, or
 /// `fallback` when this macOS can't filter in the fetch.
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 #[derive(Deserialize)]
 struct CheapPage {
     #[serde(default)]
@@ -334,7 +368,7 @@ struct CheapPage {
     truncated: bool,
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 #[derive(Deserialize)]
 struct DetailsRead {
     details: Vec<crate::photo_cache::AssetDetails>,
@@ -342,7 +376,7 @@ struct DetailsRead {
 
 /// `page` with the names and sizes kept in `details`, reading those of the
 /// items it doesn't have (or has from before they changed).
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 async fn cached_page(
     details: std::sync::Arc<crate::photo_cache::PhotoDetails>,
     page: CheapPage,
@@ -377,7 +411,7 @@ async fn cached_page(
 
 /// Every photo and video of the library, the newest first, without what is
 /// slow to read of them (`named`).
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub async fn library() -> Result<Vec<crate::photo_cache::CheapAsset>, String> {
     let raw = tokio::task::spawn_blocking(|| unsafe {
         take_string(ffi::o2_photos_page_json(0, u32::MAX, 0, std::ptr::null(), 0, 0, 0))
@@ -392,7 +426,7 @@ pub async fn library() -> Result<Vec<crate::photo_cache::CheapAsset>, String> {
 }
 
 /// `assets` with their names and sizes, less those no longer there.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub async fn named(
     details: std::sync::Arc<crate::photo_cache::PhotoDetails>,
     assets: Vec<crate::photo_cache::CheapAsset>,
@@ -407,7 +441,7 @@ pub async fn named(
 }
 
 pub async fn albums() -> Result<PhotoAlbums, String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let raw =
             tokio::task::spawn_blocking(|| unsafe { take_string(ffi::o2_photos_albums_json()) })
@@ -415,14 +449,14 @@ pub async fn albums() -> Result<PhotoAlbums, String> {
                 .map_err(|err| err.to_string())??;
         parse_payload(&raw)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
 pub async fn thumbnail(identifier: &str, size: u32) -> Result<PhotoThumbnail, String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let identifier = std::ffi::CString::new(identifier)
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -434,7 +468,7 @@ pub async fn thumbnail(identifier: &str, size: u32) -> Result<PhotoThumbnail, St
         .map_err(|err| err.to_string())??;
         parse_payload(&raw)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         let _ = (identifier, size);
         Err("Subir desde Fotos solo está disponible en macOS.".into())
@@ -442,14 +476,14 @@ pub async fn thumbnail(identifier: &str, size: u32) -> Result<PhotoThumbnail, St
 }
 
 pub fn cancel_export(transfer_id: &str) -> bool {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let Ok(key) = std::ffi::CString::new(transfer_id) else {
             return false;
         };
         unsafe { ffi::o2_photos_cancel_export(key.as_ptr()) != 0 }
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         let _ = transfer_id;
         false
@@ -457,7 +491,7 @@ pub fn cancel_export(transfer_id: &str) -> bool {
 }
 
 pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let identifier = std::ffi::CString::new(identifier)
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -470,7 +504,7 @@ pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
         asset.name_after_original();
         Ok(asset)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         let _ = identifier;
         Err("Subir desde Fotos solo está disponible en macOS.".into())
@@ -478,7 +512,7 @@ pub async fn asset(identifier: &str) -> Result<PhotoAsset, String> {
 }
 
 /// A photo or video chosen on the iPhone, as the window shows it.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(mobile, test))]
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Chosen {
     pub asset_id: String,
@@ -493,7 +527,7 @@ pub struct Chosen {
 }
 
 /// An item as `o2_photos_details_json` reads it.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(mobile, test))]
 #[derive(Deserialize)]
 struct ChosenRead {
     id: String,
@@ -511,7 +545,7 @@ struct ChosenRead {
 /// The items `ids` as `read` found them, in the order they were chosen, and
 /// how many of them it didn't: with limited access, the picker shows the
 /// whole library and PhotoKit only gives what the user let the app see.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(mobile, test))]
 fn chosen_of(ids: &[String], read: Vec<ChosenRead>) -> (Vec<Chosen>, usize) {
     let mut read: std::collections::HashMap<String, ChosenRead> =
         read.into_iter().map(|one| (one.id.clone(), one)).collect();
@@ -531,7 +565,7 @@ fn chosen_of(ids: &[String], read: Vec<ChosenRead>) -> (Vec<Chosen>, usize) {
 }
 
 /// The items `ids`, which the user has just chosen: see `chosen_of`.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub async fn chosen(ids: Vec<String>) -> Result<(Vec<Chosen>, usize), String> {
     #[derive(Deserialize)]
     struct Read {
@@ -550,7 +584,7 @@ pub async fn chosen(ids: Vec<String>) -> Result<(Vec<Chosen>, usize), String> {
 /// The secondary files of an asset (none for most): a Live Photo's video and
 /// the RAW of a RAW+JPEG pair.
 pub async fn extras(identifier: &str) -> Result<Vec<PhotoExtra>, String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let identifier = std::ffi::CString::new(identifier)
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -566,7 +600,7 @@ pub async fn extras(identifier: &str) -> Result<Vec<PhotoExtra>, String> {
         }
         Ok(parse_payload::<Extras>(&raw)?.extras)
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         let _ = identifier;
         Ok(Vec::new())
@@ -608,7 +642,7 @@ pub async fn export(
     kind: i32,
     destination: PathBuf,
 ) -> Result<(), String> {
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     {
         let identifier = std::ffi::CString::new(asset.id.clone())
             .map_err(|_| "Identificador de Fotos inválido.".to_string())?;
@@ -656,14 +690,14 @@ pub async fn export(
         .await
         .map_err(|err| err.to_string())?
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(photos))]
     {
         let _ = (app, transfer_id, asset, kind, destination);
         Err("Subir desde Fotos solo está disponible en macOS.".into())
     }
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 struct ExportContext {
     app: AppHandle,
     transfer_id: String,
@@ -674,7 +708,7 @@ struct ExportContext {
     last_emit: std::sync::Mutex<std::time::Instant>,
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 extern "C" fn export_progress(context: *mut std::os::raw::c_void, written: u64, total: u64) {
     if context.is_null() {
         return;
@@ -713,6 +747,10 @@ extern "C" fn export_progress(context: *mut std::os::raw::c_void, written: u64, 
         },
     );
 }
+
+/// Android's, with the same shapes.
+#[cfg(target_os = "android")]
+use crate::phone_android::photos as ffi;
 
 #[cfg(target_vendor = "apple")]
 mod ffi {
@@ -760,7 +798,7 @@ mod ffi {
     }
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 fn take_string(pointer: *mut std::os::raw::c_char) -> Result<String, String> {
     if pointer.is_null() {
         return Err("Fotos no ha devuelto datos.".into());
@@ -775,7 +813,7 @@ fn take_string(pointer: *mut std::os::raw::c_char) -> Result<String, String> {
     Ok(text)
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(photos)]
 fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
     let value: serde_json::Value =
         serde_json::from_str(raw).map_err(|err| format!("Respuesta inválida de Fotos: {err}"))?;
@@ -788,10 +826,10 @@ fn parse_payload<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T, String> {
 #[cfg(test)]
 mod tests {
     use super::{dated_name, safe_file_name, upload_name, PhotoAsset, PhotoExtra};
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     use super::{PhotoList, parse_payload};
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     unsafe extern "C" {
         fn o2_photos_page_bounds(
             total: u64,
@@ -817,7 +855,7 @@ mod tests {
         assert_eq!(super::media_type_code("otro"), 0);
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     #[test]
     fn photo_date_bounds_keep_the_rounded_millisecond_filter() {
         let bounds = |start_ms: i64, end_ms: i64| {
@@ -850,7 +888,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     #[test]
     fn photo_pages_are_sliced_from_the_fetch_count() {
         fn page(total: u64, offset: u32, limit: u32) -> (u64, u64, bool) {
@@ -882,7 +920,7 @@ mod tests {
         assert_eq!(page(0, 0, 300), (0, 0, false));
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     #[test]
     fn photo_payloads_are_parsed_and_errors_are_surfaced() {
         let list: PhotoList = parse_payload(
@@ -925,7 +963,7 @@ mod tests {
         assert_eq!(upload_name("FullSizeRender.jpeg", Some("viaje.2024.HEIC")), "viaje.2024.jpeg");
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     #[test]
     fn listed_edited_items_are_named_after_the_original() {
         let mut list: PhotoList = parse_payload(
@@ -975,7 +1013,7 @@ mod tests {
         assert_eq!(render.as_asset(&asset).name, "IMG_0001.mov");
     }
 
-    #[cfg(target_vendor = "apple")]
+    #[cfg(photos)]
     #[test]
     fn extras_payloads_are_parsed() {
         #[derive(serde::Deserialize)]
@@ -1035,6 +1073,33 @@ mod tests {
         );
         assert_eq!(missing, 1);
         assert_eq!(super::chosen_of(&[], Vec::new()), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn a_cameras_own_moment_is_told_from_a_number() {
+        for name in [
+            "PXL_20261201_101530123.jpg",
+            "IMG_20261201_101530.jpg",
+            "20261201_101530.jpg",
+            "VID_20261201_101530123~2.mp4",
+            "Screenshot_20261201-101530.png",
+        ] {
+            assert!(super::says_its_moment(name), "{name}");
+        }
+        // Without the time (two of one day share it), a camera's number, and
+        // digits that aren't a date.
+        for name in [
+            "IMG-20261201-WA0003.jpg",
+            "IMG_0001.JPG",
+            "IMG_2026.JPG",
+            "20261201.jpg",
+            "20269901_101530.jpg",
+            "20261201_991530.jpg",
+            "120261201_101530.jpg",
+            "",
+        ] {
+            assert!(!super::says_its_moment(name), "{name}");
+        }
     }
 
     #[test]

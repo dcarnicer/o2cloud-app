@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- design/icono/marca-c.svg, at the size of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:pivotX="12"
+        android:pivotY="12"
+        android:scaleX="0.6"
+        android:scaleY="0.6"
+        android:translateX="-0.1"
+        android:translateY="-0.2">
+        <path
+            android:pathData="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z"
+            android:strokeColor="#000000"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.6" />
+        <group>
+            <clip-path android:pathData="M 6.52 17.93 A 3.52 3.52 0 1 1 6.52 10.9 A 5.07 5.07 0 0 1 16.48 9.85 A 4.05 4.05 0 1 1 16.95 17.93 Z" />
+            <path
+                android:fillColor="#000000"
+                android:pathData="M 7.8 12.1 A 1.6 1.6 0 1 1 11 12.1 A 1.6 1.6 0 1 1 7.8 12.1 Z" />
+            <path
+                android:fillColor="#000000"
+                android:pathData="M 2 17.4 C 8 17.4 12.4 15.9 22 12.8 L 22 20 L 2 20 Z" />
+        </group>
+    </group>
+</vector>

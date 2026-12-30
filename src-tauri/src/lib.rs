@@ -1,5 +1,5 @@
-// What only the desktop uses stays compiled in for iOS, unused.
-#![cfg_attr(target_os = "ios", allow(dead_code, unused_imports))]
+// What only the desktop uses stays compiled in for the phones, unused.
+#![cfg_attr(mobile, allow(dead_code, unused_imports))]
 
 #[cfg(desktop)]
 mod app_menu;
@@ -10,23 +10,24 @@ mod cli;
 mod cli_schema;
 mod commands;
 mod download_dir;
-// The iPhone's: what doesn't need one is tested on any system.
-#[cfg(any(target_os = "ios", test))]
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+// The phones' (`ios_*`: the iPhone's came first, and Android's uses them
+// too): what doesn't need one is tested on any system.
+#[cfg(any(mobile, test))]
+#[cfg_attr(desktop, allow(dead_code))]
 mod embedded;
 mod file_types;
 mod home;
-#[cfg(any(target_os = "ios", test))]
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg(any(mobile, test))]
+#[cfg_attr(desktop, allow(dead_code))]
 mod ios_app;
-#[cfg(any(target_os = "ios", test))]
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg(any(mobile, test))]
+#[cfg_attr(desktop, allow(dead_code))]
 mod ios_backup;
-#[cfg(any(target_os = "ios", test))]
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg(any(mobile, test))]
+#[cfg_attr(desktop, allow(dead_code))]
 mod ios_login;
-#[cfg(any(target_os = "ios", test))]
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg(any(mobile, test))]
+#[cfg_attr(desktop, allow(dead_code))]
 mod ios_uploads;
 mod keep_alive;
 mod library;
@@ -36,6 +37,8 @@ mod media_proxy;
 mod photo_cache;
 mod move_parts;
 mod people;
+#[cfg(target_os = "android")]
+mod phone_android;
 mod photos;
 mod playlists;
 mod queue;
@@ -71,7 +74,7 @@ fn prevent_app_nap() {
 }
 
 /// Show and raise the main window (a second launch asked for it).
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(desktop)]
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -86,6 +89,25 @@ fn focus_main_window(app: &tauri::AppHandle) {
 #[cfg(windows)]
 pub fn ctrl_c_signaler() -> Option<i32> {
     cli::signaler::run()
+}
+
+/// What the messages call the phone the app is in.
+pub(crate) const PHONE: &str = if cfg!(target_os = "android") {
+    "teléfono"
+} else {
+    "iPhone"
+};
+
+/// The phone's window, without the bar iOS puts above the keyboard in a web
+/// view (arrows and a tick): an app's keyboard has none.
+#[cfg(mobile)]
+fn open_phone_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let config = app.config().app.windows[0].clone();
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    #[cfg(target_os = "ios")]
+    let window = window.with_input_accessory_view_builder(|_webview| None);
+    ios_app::prepare(app, &window.build()?);
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -106,7 +128,7 @@ pub fn run() {
     prevent_app_nap();
 
     // What iOS may wake the app for has to be said before it is open.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     ios_backup::register();
 
     let builder = tauri::Builder::default();
@@ -122,7 +144,7 @@ pub fn run() {
     // Registered first, as the plugin asks. The updater's restart releases
     // the lock (`cleanup_before_exit`) before it spawns the new copy, so
     // that one isn't taken for a second launch.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
         focus_main_window(app);
     }));
@@ -143,8 +165,12 @@ pub fn run() {
         let _ = webview.reload();
     });
 
+    // On the phones the page draws its own dialogs. Android's would need the
+    // app's window from the start.
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+
     builder
-        .plugin(tauri_plugin_dialog::init())
         // The player's songs through the app for the Winamp view (its
         // equalizer and spectrum need them with CORS headers).
         .register_asynchronous_uri_scheme_protocol(media_proxy::SCHEME, |_ctx, request, responder| {
@@ -153,18 +179,13 @@ pub fn run() {
             });
         })
         .setup(|app| {
-            // The iPhone's window is made here and not from the config
-            // (`create: false` there), to leave out the bar iOS puts above
-            // the keyboard in a web view (arrows and a tick): an app's
-            // keyboard has none. First of all, as the config's would be.
+            // The phone's window is made here and not from the config
+            // (`create: false` there). First of all, as the config's would be.
+            // Android may open the app with none (`phone_android::prepare`).
             #[cfg(target_os = "ios")]
-            {
-                let config = app.config().app.windows[0].clone();
-                let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
-                    .with_input_accessory_view_builder(|_webview| None)
-                    .build()?;
-                ios_app::prepare(app.handle(), &window);
-            }
+            open_phone_window(app.handle())?;
+            #[cfg(target_os = "android")]
+            phone_android::prepare(app.handle())?;
             let state = commands::AppState::new(app.handle());
             // The theme chosen in Ajustes, as the window first shows: a
             // light one doesn't start dark (nor a dark one light).
@@ -176,7 +197,7 @@ pub fn run() {
             // and photos left by a transfer (the app closed halfway).
             local_cache::prune_on_start(app.handle());
             // Whether the uploads may start, before the queue does.
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             {
                 // First, as the uploads say at once if iOS woke the app.
                 ios_backup::prepare(app.handle());
@@ -281,37 +302,37 @@ pub fn run() {
             rename::app_copy_status,
             #[cfg(desktop)]
             app_menu::sync_view_menu,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_login::ios_logins,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_app::ios_about,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_app::ios_file,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_app::ios_file_cancel,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_app::ios_update,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_app::ios_open_page,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_uploads::ios_pick_photos,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_uploads::ios_pick_files,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_uploads::ios_discard_files,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_uploads::ios_open_settings,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_uploads::ios_uploads,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_uploads::ios_uploads_mobile_data,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_backup::ios_backup,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_backup::ios_backup_set,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_backup::ios_backup_earlier,
-            #[cfg(target_os = "ios")]
+            #[cfg(mobile)]
             ios_backup::ios_backup_send_earlier,
         ])
         .build(tauri::generate_context!())

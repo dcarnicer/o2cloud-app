@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "ios",
-  "description": "Capability for the iPhone window",
-  "platforms": ["iOS"],
+  "description": "Capability for the phone window",
+  "platforms": ["iOS", "android"],
   "windows": ["main"],
   "permissions": ["core:default"]
 }

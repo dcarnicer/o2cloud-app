@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page's own (ui-surface-app), until it paints itself. -->
+    <color name="background_light">#FFFFFF</color>
+    <color name="background_dark">#1E1E1E</color>
+    <color name="background">@color/background_light</color>
+</resources>

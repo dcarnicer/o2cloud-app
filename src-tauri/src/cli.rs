@@ -675,7 +675,7 @@ fn version_of(path: &Path) -> Option<String> {
 
 /// What the CLI at `path` says it can do, checked to write schema 2 (see
 /// `CliManager::capabilities`, which keeps it).
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub async fn read_capabilities(_path: &Path) -> Result<Capabilities, String> {
     use tokio::io::AsyncReadExt;
     let args = ["capabilities", "--json"].map(String::from).to_vec();
@@ -696,7 +696,7 @@ pub async fn read_capabilities(_path: &Path) -> Result<Capabilities, String> {
 
 /// What the CLI at `path` says it can do, checked to write schema 2 (see
 /// `CliManager::capabilities`, which keeps it).
-#[cfg(not(target_os = "ios"))]
+#[cfg(desktop)]
 pub async fn read_capabilities(path: &Path) -> Result<Capabilities, String> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || capabilities_of(&path))
@@ -768,7 +768,7 @@ fn system_candidates() -> Vec<(PathBuf, String)> {
 }
 
 /// iOS: the one inside the app. Its path is only a name.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 fn discover_cli(_app: &AppHandle) -> Result<FoundCli, String> {
     Ok((
         PathBuf::from("o2cloud"),
@@ -777,7 +777,7 @@ fn discover_cli(_app: &AppHandle) -> Result<FoundCli, String> {
     ))
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(desktop)]
 fn discover_cli(app: &AppHandle) -> Result<FoundCli, String> {
     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
 
@@ -1726,7 +1726,7 @@ fn with_speed_limit(args: &[String], limits: (u64, u64)) -> Vec<String> {
     args
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(desktop)]
 async fn run_inner(
     app: &AppHandle,
     path: &Path,
@@ -1858,7 +1858,7 @@ async fn run_inner(
 /// `run_inner` on iOS: the CLI runs inside the app (`embedded`). Dropping it
 /// stops the run. What the CLI says on stderr goes to the app's own, and
 /// the process `watch` is told of is the app's.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 #[allow(clippy::too_many_arguments)]
 async fn run_inner(
     app: &AppHandle,

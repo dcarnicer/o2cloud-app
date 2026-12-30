@@ -66,7 +66,7 @@ impl AsyncRead for Output {
 }
 
 /// Start the CLI with `args`. Dropping the run stops it.
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub fn start(args: Vec<String>) -> Result<(o2cloud_cli::Embedded, Output), String> {
     let (sink, output) = output();
     let run = o2cloud_cli::Embedded::start(args, Box::new(sink))

@@ -52,6 +52,13 @@ security-framework = "3.7"
 # The CLI inside the app: vendor/fetch-cli.sh makes the folder.
 o2cloud-cli = { path = "vendor/o2cloud-cli", default-features = false, features = ["keychain"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# As for iOS, with the session in a file of the app's own folder, which
+# Android keeps from the other apps and encrypts: no `keychain`.
+o2cloud-cli = { path = "vendor/o2cloud-cli", default-features = false }
+# What the app asks of Android (phone_android.rs): the versions tao uses.
+jni = "0.21"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

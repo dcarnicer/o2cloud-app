@@ -35,7 +35,7 @@ const DISK_ANSWER: Duration = Duration::from_secs(2);
 /// one once it has it, however small. As many as a folder's
 /// (`transfer::DIR_JOBS`): O2 answers 408 to many started at once. On iOS
 /// the CLI runs inside the app, one upload at a time.
-const UPLOADS_AT_ONCE: usize = if cfg!(target_os = "ios") { 1 } else { 2 };
+const UPLOADS_AT_ONCE: usize = if cfg!(mobile) { 1 } else { 2 };
 
 /// Jobs that went well kept at most: the oldest go first, except those with
 /// something still to deal with (a conflict to answer). One that failed is
@@ -899,7 +899,7 @@ impl QueueView {
     /// under way goes back to wait at its place, as a pause leaves it, with
     /// what it sent in parts kept; without it, that one goes on. Returns
     /// those it stopped.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(mobile, test))]
     pub fn hold_uploads(&mut self, running: bool) -> Vec<String> {
         self.uploads_held = true;
         let mut stopped = Vec::new();
@@ -915,7 +915,7 @@ impl QueueView {
 
     /// The automatic copy's uploads wait, or no longer (`auto_held`).
     /// Returns those of its own it stopped, as `hold_uploads`.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(mobile, test))]
     pub fn hold_auto(&mut self, held: bool) -> Vec<String> {
         self.auto_held = held;
         let mut stopped = Vec::new();
@@ -1069,7 +1069,7 @@ impl QueueView {
 
     /// How long ago an upload of `spec` stopped, if it was lately: O2 may
     /// have got the whole file and not list it yet.
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(mobile, test))]
     pub fn stopped_ago(&self, spec: &JobSpec, now: Instant) -> Option<Duration> {
         self.ended
             .iter()
@@ -1196,12 +1196,12 @@ fn upload_goes_into(spec: &JobSpec, id: u64, path: &str) -> bool {
 }
 
 /// How an upload whose local file isn't there ends: it waits for its disk.
-/// The iPhone has none to wait for: its files are copies the app keeps
+/// A phone has none to wait for: its files are copies the app keeps
 /// (`ios_uploads`), which a backup restored on another iPhone doesn't bring.
 pub fn not_there() -> Outcome {
-    if cfg!(target_os = "ios") {
+    if cfg!(mobile) {
         Outcome {
-            message: "Ya no está en el iPhone: vuelve a elegirlo.".into(),
+            message: format!("Ya no está en el {}: vuelve a elegirlo.", crate::PHONE),
             ..Outcome::default()
         }
     } else {
@@ -1443,7 +1443,7 @@ impl Queue {
             .ok()
             .map(|dir| dir.join("queue.json"));
         let (view, set_aside) = read_saved(file.as_deref());
-        #[cfg(target_os = "ios")]
+        #[cfg(mobile)]
         let view = crate::ios_uploads::restored(app, view);
         let in_the_way = in_the_way(file.as_deref(), set_aside);
         let unsaved = Arc::new(Mutex::new(None));
@@ -1687,7 +1687,7 @@ impl Queue {
 
     /// See `QueueView::hold_uploads`. A Photos item being exported stops
     /// exporting too. Nothing is saved or said if nothing changes.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     pub fn hold_uploads(&self, app: &AppHandle, running: bool) {
         let changes = {
             let view = self.view.lock().unwrap();
@@ -1709,7 +1709,7 @@ impl Queue {
 
     /// See `QueueView::hold_auto`. As `hold_uploads`, nothing is saved or
     /// said if nothing changes.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     pub fn hold_auto(&self, app: &AppHandle, held: bool) {
         if self.view.lock().unwrap().auto_held != held {
             let stopped = self.change(app, |view| view.hold_auto(held));
@@ -1721,7 +1721,7 @@ impl Queue {
     }
 
     /// The uploads held go on.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     pub fn release_uploads(&self, app: &AppHandle) {
         if self.view.lock().unwrap().uploads_held {
             self.change(app, |view| view.uploads_held = false);
@@ -1730,20 +1730,20 @@ impl Queue {
 
     /// Until the queue changes: to be asked for before looking at it
     /// (`Notified::enable`), so that a change meanwhile isn't missed.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     pub fn changed(&self) -> tokio::sync::futures::Notified<'_> {
         self.wake.notified()
     }
 
     /// What `look` makes of the queue, without a copy of it.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     pub fn look<T>(&self, look: impl FnOnce(&QueueView) -> T) -> T {
         look(&self.view.lock().unwrap())
     }
 
     /// Wait (up to `patience`) until the queue as it is now is on disk: iOS
     /// may end the app right after.
-    #[cfg(target_os = "ios")]
+    #[cfg(mobile)]
     pub fn flush(&self, patience: Duration) {
         if let Some(writer) = &self.writer {
             writer.flush(patience);
@@ -1902,12 +1902,12 @@ impl LaneApp for AppHandle {
     }
 
     fn unreachable(&self) {
-        #[cfg(target_os = "ios")]
+        #[cfg(mobile)]
         crate::ios_uploads::unreachable(self);
     }
 
     fn ended(&self, job: &Job, outcome: &Outcome) {
-        #[cfg(target_os = "ios")]
+        #[cfg(mobile)]
         if outcome.ok {
             crate::ios_backup::sent(job);
         }

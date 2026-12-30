@@ -1,8 +1,8 @@
-//! The login on iOS: the service's web login, in a web view that remembers
-//! Telefónica's sign-in (`login_ios.m`). A web session ends soon without
-//! use, and iOS stops the app when it isn't on screen, so most openings
-//! need a new one: while the sign-in lasts it comes by itself; if not, the
-//! login is shown.
+//! The login on the phone: the service's web login, in a web view that
+//! remembers Telefónica's sign-in (`login_ios.m`; on Android, `Login.kt`). A
+//! web session ends soon without use, and the system stops the app when it
+//! isn't on screen, so most openings need a new one: while the sign-in lasts
+//! it comes by itself; if not, the login is shown.
 //!
 //! Each login is noted with whether it had to be shown, to learn how long
 //! the sign-in lasts.
@@ -10,7 +10,7 @@
 //! What to do at each moment is decided apart from the web view (`Progress`),
 //! so that it is tested on any system.
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -29,8 +29,13 @@ unsafe extern "C" {
     fn cumulo_login_end();
     fn cumulo_login_forget();
 }
+#[cfg(target_os = "android")]
+use crate::phone_android::{
+    cumulo_login_end, cumulo_login_forget, cumulo_login_free, cumulo_login_keep, cumulo_login_poll,
+    cumulo_login_show, cumulo_login_start,
+};
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 const POLL: Duration = Duration::from_millis(300);
 /// A page of Telefónica's still for this long is waiting for the user.
 const STILL: Duration = Duration::from_millis(1500);
@@ -200,7 +205,7 @@ impl Progress {
 
 /// A debug build's login against the fake O2 of `scripts/ios-sim`: where it
 /// is, as the CLI's switch says (`O2CLOUD_TEST_SERVER`; only this machine's).
-#[cfg(all(target_os = "ios", debug_assertions))]
+#[cfg(all(mobile, debug_assertions))]
 fn test_server() -> Option<String> {
     std::env::var("O2CLOUD_TEST_SERVER")
         .ok()
@@ -238,7 +243,7 @@ fn waits_for_user(url: &str, loading: bool, host: &str) -> bool {
             .is_some_and(|at| !at.is_empty() && at != host)
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 mod device {
     use std::path::PathBuf;
 
@@ -354,7 +359,7 @@ mod device {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub use device::*;
 
 #[cfg(test)]

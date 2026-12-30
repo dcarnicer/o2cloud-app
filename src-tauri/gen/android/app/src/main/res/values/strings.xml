@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cúmulo</string>
+    <string name="main_activity_title">Cúmulo</string>
+    <string name="cancel">Cancelar</string>
+    <string name="reload">Volver a cargar</string>
+    <string name="uploads">Subidas</string>
+    <string name="music">Música</string>
+    <string name="previous">Anterior</string>
+    <string name="play">Reproducir</string>
+    <string name="pause">Pausar</string>
+    <string name="next">Siguiente</string>
+    <string name="copy">Copia de fotos</string>
+    <string name="copy_stopped">La copia de fotos está parada</string>
+    <string name="copy_enter">O2 pide que entres otra vez. Toca para abrir Cúmulo.</string>
+</resources>

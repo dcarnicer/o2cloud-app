@@ -339,7 +339,7 @@ async fn mp4_picture(mut song: Pieces<'_>) -> Result<Option<Vec<u8>>, String> {
 // ---------- Made small ----------
 
 /// `picture` as a JPEG of at most `side` pixels each way; `None` if it
-/// isn't a picture. Off Apple's systems, as it is: nothing there asks.
+/// isn't a picture. On the desktop off macOS, as it is: nothing there asks.
 pub fn small(picture: &[u8], side: u32) -> Option<Vec<u8>> {
     #[cfg(target_vendor = "apple")]
     {
@@ -365,7 +365,11 @@ pub fn small(picture: &[u8], side: u32) -> Option<Vec<u8>> {
             Some(copy)
         }
     }
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_android::small_picture(picture, side)
+    }
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     {
         let _ = side;
         picture_start(picture).filter(|at| *at == 0).map(|_| picture.to_vec())

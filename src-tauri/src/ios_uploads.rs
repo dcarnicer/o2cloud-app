@@ -1,7 +1,8 @@
-//! Uploading from the iPhone. The queue is the desktop's (`queue.rs`); this
+//! Uploading from the phone. The queue is the desktop's (`queue.rs`); this
 //! is what it needs around it there:
 //!
-//! - The system's pickers of photos and files (`uploads_ios.m`), and a place
+//! - The system's pickers of photos and files (`uploads_ios.m`; on
+//!   Android, `Uploads.kt`), and a place
 //!   to keep the copies iOS gives of the files until they are up.
 //! - A gate for the uploads (`Gate`): none starts on mobile data unless the
 //!   user said so, nor with no network, nor once iOS wants the app to stop.
@@ -459,7 +460,7 @@ impl Batch {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 mod device {
     use std::ffi::{CStr, CString, c_char, c_int, c_void};
     use std::sync::{Mutex, OnceLock};
@@ -472,7 +473,18 @@ mod device {
     use crate::{ios_app, ios_backup, photos};
 
     type Picked = extern "C" fn(*mut c_void, *const c_char);
+    #[cfg(target_os = "ios")]
+    type Picker = unsafe extern "C" fn(*mut c_void, Picked);
+    #[cfg(target_os = "android")]
+    type Picker = unsafe fn(*mut c_void, Picked);
 
+    #[cfg(target_os = "android")]
+    use crate::phone_android::{
+        cumulo_network_watch, cumulo_open_settings, cumulo_pick_files, cumulo_pick_photos,
+        cumulo_readable_behind, cumulo_uploads_begin, cumulo_uploads_end, cumulo_uploads_prepare,
+        cumulo_uploads_progress,
+    };
+    #[cfg(target_os = "ios")]
     unsafe extern "C" {
         fn cumulo_pick_photos(context: *mut c_void, picked: Picked);
         fn cumulo_pick_files(context: *mut c_void, picked: Picked);
@@ -492,6 +504,11 @@ mod device {
 
     fn uploads() -> Uploads {
         GATE.lock().unwrap().uploads()
+    }
+
+    /// Whether they may go with mobile data.
+    pub fn mobile_data() -> bool {
+        uploads().mobile_data
     }
 
     /// Whether they wait for something: a network, or the app in sight.
@@ -737,7 +754,7 @@ mod device {
     }
 
     /// Show one of the pickers and wait for what is chosen.
-    async fn pick(with: unsafe extern "C" fn(*mut c_void, Picked)) -> Result<Vec<String>, String> {
+    async fn pick(with: Picker) -> Result<Vec<String>, String> {
         let (tell, chosen) = oneshot::channel::<Option<Vec<String>>>();
         // SAFETY: `picked` is called once, with this context.
         unsafe { with(Box::into_raw(Box::new(tell)).cast(), picked) };
@@ -761,9 +778,10 @@ mod device {
             access = photos::request_access().await?;
         }
         if !matches!(access.as_str(), "authorized" | "limited") {
-            return Err(
-                "Cúmulo no tiene permiso para ver tus fotos: dáselo en Ajustes del iPhone.".into(),
-            );
+            return Err(format!(
+                "Cúmulo no tiene permiso para ver tus fotos: dáselo en Ajustes del {}.",
+                crate::PHONE
+            ));
         }
         let mut ids = pick(cumulo_pick_photos).await?;
         let chosen = ids.len();
@@ -880,7 +898,7 @@ mod device {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub use device::*;
 
 #[cfg(test)]

@@ -2734,6 +2734,7 @@ dependencies = [
  "dirs 6.0.0",
  "flate2",
  "hex",
+ "jni 0.21.1",
  "libc",
  "muda",
  "o2cloud-cli",

@@ -1,8 +1,9 @@
-//! What only the iPhone app does: show a file or hand it to another app
-//! (`ios_app.m`), say when there is a newer version (iOS doesn't let an app
-//! update itself), and the facts Ajustes tells.
+//! What only the phone app does: show a file or hand it to another app
+//! (`ios_app.m`; on Android, `phone_android.rs`), say when there is a newer
+//! version (iOS doesn't let an app update itself, and on Android it doesn't
+//! come from a store), and the facts Ajustes tells.
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
 
@@ -22,14 +23,24 @@ unsafe extern "C" {
     fn cumulo_open_url(url: *const c_char);
     fn cumulo_device() -> *mut c_char;
 }
+#[cfg(target_os = "android")]
+use crate::phone_android::{
+    cumulo_audio_session, cumulo_can_preview, cumulo_device, cumulo_free_space, cumulo_no_backup,
+    cumulo_open_url, cumulo_present_file, cumulo_readable_locked, cumulo_work_begin,
+    cumulo_work_end,
+};
 
-/// The app's own releases. Those of the iPhone are tagged `ios-v…`, apart
-/// from the desktop's.
+/// The app's own releases. Those of the iPhone are tagged `ios-v…`, and
+/// Android's `android-v…`, apart from the desktop's.
 const RELEASES_API: &str =
     "https://api.github.com/repos/dcarnicer/o2cloud-app/releases?per_page=100";
 /// The only pages the app opens outside: its own.
 const PAGES: &str = "https://github.com/dcarnicer/o2cloud-app";
-const TAG: &str = "ios-v";
+const TAG: &str = if cfg!(target_os = "android") {
+    "android-v"
+} else {
+    "ios-v"
+};
 
 /// What to do with a file once it is here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -39,6 +50,8 @@ pub enum How {
     Open,
     /// Offer it to other apps, «Guardar en Archivos» among them.
     Share,
+    /// Leave it in Descargas: on Android, where sharing doesn't offer it.
+    Save,
 }
 
 /// How a file is coming.
@@ -108,7 +121,8 @@ fn no_room(size: u64, free: i64) -> Option<String> {
     let free = u64::try_from(free).ok()?;
     (size.saturating_add(SPARE) > free).then(|| {
         format!(
-            "No cabe en el iPhone: ocupa {} MB y quedan {} MB libres.",
+            "No cabe en el {}: ocupa {} MB y quedan {} MB libres.",
+            crate::PHONE,
             size.div_ceil(1024 * 1024),
             free / (1024 * 1024)
         )
@@ -152,7 +166,7 @@ fn own_page(url: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 mod device {
     use std::sync::LazyLock;
     use std::time::Duration;
@@ -206,7 +220,11 @@ mod device {
     /// was opened the last time goes.
     pub fn prepare(app: &AppHandle, window: &tauri::WebviewWindow) {
         // SAFETY: the web view, on the main thread, where `with_webview` runs.
+        #[cfg(target_os = "ios")]
         let _ = window.with_webview(|view| unsafe { cumulo_dress(view.inner()) });
+        // `MainActivity` dresses its own.
+        #[cfg(target_os = "android")]
+        let _ = window;
         // SAFETY: both may be called at any time.
         unsafe {
             cumulo_audio_session();
@@ -294,6 +312,16 @@ mod device {
             }
             std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
         }
+        if how == How::Save {
+            #[cfg(target_os = "android")]
+            return tokio::task::spawn_blocking(move || {
+                crate::phone_android::save_to_downloads(&path)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            #[cfg(not(target_os = "android"))]
+            return Err("Aquí se guarda al compartir.".into());
+        }
         let file = c(&path.to_string_lossy())?;
         // SAFETY: the string is copied before each returns.
         let shown = unsafe {
@@ -345,7 +373,11 @@ mod device {
         let failed =
             |e: reqwest::Error| format!("No se pudo consultar GitHub: {}", e.without_url());
         let releases: Vec<serde_json::Value> = reqwest::Client::builder()
-            .user_agent("cumulo-ios")
+            .user_agent(if cfg!(target_os = "android") {
+                "cumulo-android"
+            } else {
+                "cumulo-ios"
+            })
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .map_err(failed)?
@@ -373,7 +405,7 @@ mod device {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub use device::*;
 
 #[cfg(test)]

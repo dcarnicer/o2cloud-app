@@ -368,7 +368,7 @@ pub struct Earlier {
     there: usize,
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 mod device {
     use std::path::PathBuf;
     use std::sync::Mutex;
@@ -381,6 +381,9 @@ mod device {
     use crate::commands::{self, AppState};
     use crate::photos::{self, PhotoAsset};
 
+    #[cfg(target_os = "android")]
+    use crate::phone_android::{cumulo_backup_over, cumulo_backup_register, cumulo_backup_wanted};
+    #[cfg(target_os = "ios")]
     unsafe extern "C" {
         fn cumulo_backup_register();
         fn cumulo_backup_wanted(wanted: bool);
@@ -729,11 +732,16 @@ mod device {
             }
             let _ = save(&app, false);
             tell(&app);
+            #[cfg(target_os = "android")]
+            if WOKEN.load(Ordering::SeqCst) {
+                renew_behind(&app);
+            }
             if WOKEN.load(Ordering::SeqCst) && nothing_to_do(&app) {
                 WOKEN.store(false, Ordering::SeqCst);
                 let _ = save(&app, true);
                 queue.flush(Duration::from_secs(2));
-                let whole = engine(|engine| engine.pending.is_empty() && engine.problem.is_none());
+                let whole = queue.look(own_jobs).0 == 0
+                    && engine(|engine| engine.pending.is_empty() && engine.problem.is_none());
                 // SAFETY: may be called from any thread.
                 unsafe { cumulo_backup_over(whole) };
             }
@@ -751,22 +759,58 @@ mod device {
         }
     }
 
+    /// The session has ended, and there is something for it.
+    fn wants_login(app: &AppHandle) -> bool {
+        let stopped = app
+            .state::<AppState>()
+            .queue
+            .look(|view| view.paused.is_some_and(crate::queue::Paused::ends_on_login));
+        stopped
+            || engine(|engine| engine.problem.as_deref() == Some(crate::cli::SESSION_EXPIRED))
+    }
+
+    /// The window renews a session that ended (`backup.ts`). Android opens
+    /// the app with none: once each time it does, it is renewed here.
+    #[cfg(target_os = "android")]
+    fn renew_behind(app: &AppHandle) {
+        if !wants_login(app)
+            || crate::phone_android::has_window()
+            || RENEWED.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let (state, web) = (app.state::<AppState>(), Some("web".into()));
+            match commands::login(app.clone(), state, None, web, None, None, None, Some(true)).await
+            {
+                Ok(_) => look_again(),
+                Err(error) => {
+                    eprintln!("Copia de fotos: {error}");
+                    // Without a network, for one, the next time will do.
+                    if error == crate::ios_login::ASKS {
+                        crate::phone_android::ask_to_enter();
+                    }
+                }
+            }
+        });
+    }
+
+    #[cfg(target_os = "android")]
+    static RENEWED: AtomicBool = AtomicBool::new(false);
+
     /// Nothing goes up, nor will until something changes that iOS keeping
     /// the app awake doesn't bring.
     fn nothing_to_do(app: &AppHandle) -> bool {
         if TO_LOOK.load(Ordering::SeqCst) {
             return false;
         }
-        let stopped = app
-            .state::<AppState>()
-            .queue
-            .look(|view| view.paused.is_some_and(crate::queue::Paused::ends_on_login));
-        let to_login = engine(|engine| {
-            let ended = engine.problem.as_deref() == Some(crate::cli::SESSION_EXPIRED);
-            let just_woken = engine.awake_since.is_some_and(|at| at.elapsed() < LOGIN_PATIENCE);
-            (ended || stopped) && just_woken
+        let just_woken = engine(|engine| {
+            engine
+                .awake_since
+                .is_some_and(|at| at.elapsed() < LOGIN_PATIENCE)
         });
-        if to_login {
+        if just_woken && wants_login(app) {
             return false;
         }
         let uploads = app.state::<AppState>().queue.look(|view| {
@@ -801,6 +845,8 @@ mod device {
     /// iOS woke the app to look for photos.
     pub fn woken(app: &AppHandle) {
         WOKEN.store(true, Ordering::SeqCst);
+        #[cfg(target_os = "android")]
+        RENEWED.store(false, Ordering::SeqCst);
         engine(|engine| {
             engine.awake_since = Some(Instant::now());
             engine.kept.wakes += 1;
@@ -926,7 +972,7 @@ mod device {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(mobile)]
 pub use device::*;
 
 #[cfg(test)]
