@@ -340,7 +340,7 @@ export function openScreen(tab: TabKey, options: { title: string; large?: boolea
   if (below) {
     const short = below.title.length <= 12 ? below.title : "Atrás";
     const back = button("bar-back", `Volver a ${below.title}`, () => popScreen(tab), icon("chevron-left", "lg"), el("span", "bar-back-label", short));
-    back.setAttribute("aria-label", `Volver a ${below.title}`);
+    back.setAttribute("aria-label", short === "Atrás" ? `Atrás: volver a ${below.title}` : `Volver a ${below.title}`);
     lead.append(back);
     below.root.inert = true;
     owner.stack.at(-2)?.root.classList.add("is-buried");

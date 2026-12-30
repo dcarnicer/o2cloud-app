@@ -7,6 +7,7 @@ import { call, currentConnection, onConnection } from "./backend.ts";
 import { trackTitle, type Track } from "./files.ts";
 import { note } from "./log.ts";
 import { toast } from "./sheets.ts";
+import { noteSongs, songCover, wantCover } from "./song-info.ts";
 
 const PREFS = "cumulo.ios.player";
 
@@ -78,15 +79,23 @@ function load(play: boolean) {
   emit("track");
 }
 
-/** Lo que enseñan la pantalla de bloqueo y el Centro de control. */
+let stopCover = () => {};
+
+/** Lo que enseñan la pantalla de bloqueo y el Centro de control: la portada,
+ * cuando se tiene. */
 function describe(track: Track) {
   if (!("mediaSession" in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({
-    title: trackTitle(track),
-    artist: track.artist ?? "",
-    album: track.album ?? "",
-    artwork: track.thumbnail ? [{ src: track.thumbnail }] : [],
-  });
+  const tell = (cover?: string | null) => {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: trackTitle(track),
+      artist: track.artist ?? "",
+      album: track.album ?? "",
+      artwork: cover ? [{ src: cover }] : [],
+    });
+  };
+  tell(track.thumbnail);
+  stopCover();
+  if (!track.thumbnail) stopCover = wantCover(songCover(track), (cover) => cover && queue[index] === track && tell(cover));
 }
 
 /** Reproduce `tracks` desde la que está en `start`. `shuffle`: barajadas (con
@@ -194,6 +203,7 @@ let all: { at: number; tracks: Track[] } | null = null;
 export async function allTracks(fresh = false): Promise<Track[]> {
   if (!fresh && all && Date.now() - all.at < 10 * 60_000) return all.tracks;
   all = { at: Date.now(), tracks: await call<Track[]>("music_tracks") };
+  noteSongs(all.tracks);
   return all.tracks;
 }
 

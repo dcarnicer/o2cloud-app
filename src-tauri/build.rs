@@ -4,14 +4,18 @@ fn main() {
         // PhotoKit bridge. Compiled into the app so macOS attributes the
         // Photos permission to Cúmulo itself (not to a helper process).
         println!("cargo:rerun-if-changed=src/photos.m");
+        println!("cargo:rerun-if-changed=src/picture.m");
         let mut build = cc::Build::new();
         build
             .file("src/photos.m")
+            .file("src/picture.m")
             .flag("-fobjc-arc")
             .flag("-Wno-deprecated-declarations");
         let compiler = build.get_compiler().path().to_path_buf();
         build.compile("o2_photos");
         println!("cargo:rustc-link-lib=framework=Photos");
+        println!("cargo:rustc-link-lib=framework=ImageIO");
+        println!("cargo:rustc-link-lib=framework=CoreGraphics");
         println!("cargo:rustc-link-lib=framework=Foundation");
 
         // `@available` in photos.m expands to calls to
@@ -23,13 +27,15 @@ fn main() {
 
     if target_os == "ios" {
         // The login's web view (ios_login.rs), what the app asks of iOS
-        // (ios_app.rs), uploading (ios_uploads.rs) and Fotos (photos.rs).
+        // (ios_app.rs), uploading (ios_uploads.rs), Fotos (photos.rs) and
+        // the songs' covers (song_pictures.rs).
         // UIKit and WebKit are linked by the Xcode project; the other
         // frameworks, by their modules.
         println!("cargo:rerun-if-changed=src/login_ios.m");
         println!("cargo:rerun-if-changed=src/ios_app.m");
         println!("cargo:rerun-if-changed=src/uploads_ios.m");
         println!("cargo:rerun-if-changed=src/photos.m");
+        println!("cargo:rerun-if-changed=src/picture.m");
         cc::Build::new()
             .file("src/login_ios.m")
             .file("src/ios_app.m")
@@ -40,6 +46,7 @@ fn main() {
         // As for macOS: the names it uses go for every version since 17.
         cc::Build::new()
             .file("src/photos.m")
+            .file("src/picture.m")
             .flag("-fobjc-arc")
             .flag("-fmodules")
             .flag("-Wno-deprecated-declarations")

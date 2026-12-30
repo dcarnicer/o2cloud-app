@@ -579,7 +579,7 @@ export const scenarios = [
   },
   {
     name: "musica",
-    title: "Música: canciones, álbumes y artistas",
+    title: "Música: canciones, carpetas, álbumes y artistas",
     dark: true,
     async run(h) {
       await tab(h, "Música");
@@ -596,6 +596,82 @@ export const scenarios = [
       await h.page.getByRole("tab", { name: "Artistas" }).click();
       await h.settle();
       await h.shot("artistas");
+    },
+  },
+  {
+    name: "musica-carpetas",
+    title: "Música por carpetas, con las portadas que llevan las canciones",
+    dark: true,
+    async run(h) {
+      await tab(h, "Música");
+      await h.page.getByRole("tab", { name: "Carpetas" }).click();
+      await h.settle();
+      const names = () => top(h).locator(".row-name").allTextContents();
+      // Solo las carpetas donde hay música.
+      h.expect((await names()).join() === "Música,Viajes", "las de arriba del todo");
+      await entry(h, "Música").click();
+      await h.settle();
+      const inside = await names();
+      h.expect(inside[0] === "Banda Sintética" && inside.at(-1) === "Nota de voz canción", `carpetas y, detrás, canciones sueltas (${inside.join(", ")})`);
+      await h.shot();
+      await entry(h, "Banda Sintética").click();
+      await h.settle();
+      h.expect((await names()).join() === "Luces de ciudad", "la carpeta del álbum");
+      await h.page.waitForFunction(() => document.querySelector(".pane:not([hidden]) .screen:not([inert]) .row-icon.folder.has-image"));
+      await h.shot("artista");
+      if (h.dark) return;
+      await entry(h, "Luces de ciudad").click();
+      await h.settle();
+      h.expect((await names()).join() === "Neón,Autopista,Azotea,Medianoche,Semáforo,Tráfico", "por el nombre del archivo, no por el título");
+      const head = await top(h).locator(".album-head").textContent();
+      h.expect(/Banda Sintética.*ALAC.*Sin pérdida.*16\/44,1 kHz/.test(head), `la carpeta de un álbum se ve como él (${head})`);
+      await h.shot("album");
+      // «Reproducir» en una carpeta con subcarpetas: todo lo que hay debajo.
+      await h.page.getByRole("button", { name: /volver a Banda/ }).click();
+      await h.wait(350);
+      await top(h).getByRole("button", { name: "Reproducir", exact: true }).click();
+      await h.settle(300);
+      h.expect((await h.page.locator(".mini-title").textContent()) === "Neón", "suena la primera de la subcarpeta");
+    },
+  },
+  {
+    name: "musica-calidad",
+    title: "Música: la calidad y la portada de cada canción, leídas una sola vez",
+    async run(h) {
+      await tab(h, "Música");
+      const tagOf = (title) => top(h).locator(".track-row", { hasText: title }).locator(".track-tag");
+      await h.page.waitForFunction(() => [...document.querySelectorAll(".track-tag")].filter((tag) => tag.textContent).length > 8);
+      h.expect((await tagOf("Autopista").textContent()) === "ALAC", "sin pérdida: el formato");
+      h.expect((await tagOf("Bajamar").textContent()) === "MP3 320", "con pérdida: también cuánto");
+      h.expect((await tagOf("Camino").textContent()) === "AAC 256", "AAC");
+      // Las de un álbum se leen una vez; las de un recopilatorio, cada una.
+      const covers = () => h.page.evaluate(() => window.__musicReads.filter((read) => read.kind === "cover").map((read) => read.id));
+      const all = await covers();
+      h.expect(new Set(all).size === all.length, "ninguna portada dos veces");
+      await h.page.getByRole("tab", { name: "Álbumes" }).click();
+      await h.settle();
+      await h.page.waitForFunction(() => document.querySelectorAll(".cards--albums .has-image").length === 4);
+      h.expect((await h.page.locator(".cards--albums .album-cover:not(.has-image)").count()) === 2, "sin portada: el nombre");
+      await h.page.locator(".card", { hasText: "Sinfonía en gris" }).click();
+      await h.settle();
+      await h.page.waitForFunction(() => document.querySelector(".album-quality .pill"));
+      const pills = await top(h).locator(".album-quality .pill").allTextContents();
+      h.expect(pills.join("|") === "ALAC|Sin pérdida|24/96 kHz", `la del álbum (${pills.join("|")})`);
+      h.expect(!(await top(h).locator(".track-tag").first().isVisible()), "y no se repite en cada canción");
+      await h.shot();
+      const before = await h.page.evaluate(() => window.__musicReads.length);
+      await h.page.getByRole("button", { name: /^Volver a/ }).click();
+      await h.wait(350);
+      await h.page.locator(".card", { hasText: "Sinfonía en gris" }).click();
+      await h.settle();
+      h.expect((await h.page.evaluate(() => window.__musicReads.length)) === before, "al volver no se lee nada otra vez");
+      await top(h).locator(".track-row button").first().click();
+      await h.settle(300);
+      await h.page.getByRole("button", { name: /^Abrir el reproductor/ }).click();
+      await h.wait(450);
+      const playing = await h.page.locator(".now-quality .pill").allTextContents();
+      h.expect(playing.join("|") === "ALAC|Sin pérdida|24/96 kHz|2710 kbps", `la que suena (${playing.join("|")})`);
+      await h.shot("suena");
     },
   },
   {
@@ -683,10 +759,12 @@ export const scenarios = [
       await h.page.addStyleTag({ content: ":root { font-size: 26px !important }" });
       await h.shot();
       const enter = h.page.getByRole("button", { name: "Entrar en O2 Cloud" });
-      await enter.scrollIntoViewIfNeeded();
-      h.expect(await enter.isVisible(), "el botón se alcanza");
       const box = await enter.boundingBox();
-      h.expect(box.y + box.height <= 667, "entero");
+      h.expect(box.y > 0 && box.y + box.height <= 667, "el botón, entero y a la vista");
+      const last = h.page.locator(".welcome-points li").last();
+      await last.scrollIntoViewIfNeeded();
+      const point = await last.boundingBox();
+      h.expect(point.y + point.height <= box.y, "y lo de encima se alcanza entero");
       await h.shot("abajo");
     },
   },

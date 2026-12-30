@@ -222,9 +222,38 @@ button:disabled {
 .welcome {
   position: absolute;
   inset: 0;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+}
+
+/* Lo que se desplaza; el botón, siempre a la vista debajo. */
+.welcome-content,
+.welcome-enter {
+  display: grid;
+  justify-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding-inline: max(28px, var(--safe-left)) max(28px, var(--safe-right));
+}
+
+.welcome-content {
   align-content: safe center;
-  padding: calc(var(--safe-top) + 20px) max(32px, var(--safe-right)) calc(var(--safe-bottom) + 20px) max(32px, var(--safe-left));
+  gap: 8px;
+  height: 100%;
+  padding-block: calc(var(--safe-top) + 16px) 16px;
   overflow: hidden auto;
+}
+
+.welcome-enter {
+  gap: 10px;
+  padding-block: 12px calc(var(--safe-bottom) + 12px);
+  border-top: var(--hairline);
+}
+
+.welcome-enter > p {
+  max-width: 340px;
+  font-size: 0.75rem;
 }
 
 .message h2 {
@@ -264,23 +293,19 @@ button:disabled {
   letter-spacing: -0.02em;
 }
 
-.welcome .primary {
-  margin-top: 12px;
-}
-
 .welcome-mark {
   display: grid;
   place-items: center;
-  width: 88px;
-  height: 88px;
-  border-radius: 22px;
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
   color: var(--ui-accent-on-solid);
   background: var(--ui-accent-solid);
 }
 
 .welcome-mark .icon {
-  width: 52px;
-  height: 52px;
+  width: 42px;
+  height: 42px;
 }
 
 .welcome-points {

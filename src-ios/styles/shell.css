@@ -335,8 +335,9 @@
   background: var(--well);
 }
 
+/* Cada una con el ancho de su texto: con cinco, las largas no se cortan. */
 .segment {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 32px;
   padding: 0 4px;

@@ -13,7 +13,8 @@ export type Route =
   | { screen: "folder"; place: Place }
   | { screen: "recents" | "documents" | "shares" | "trash" }
   | { screen: "label"; entry: VirtualEntry; name: string }
-  | { screen: "group"; entry: VirtualEntry };
+  | { screen: "group"; entry: VirtualEntry }
+  | { screen: "music-folder"; path: string };
 
 export interface Visited {
   /** null: la primera de la pestaña, o una que no se vuelve a abrir (Buscar). */

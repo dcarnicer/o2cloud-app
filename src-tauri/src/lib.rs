@@ -42,6 +42,8 @@ mod queue;
 mod rename;
 mod same_photo;
 mod service;
+mod song_notes;
+mod song_pictures;
 mod sync_dir;
 mod target;
 mod transfer;
@@ -221,6 +223,8 @@ pub fn run() {
             people::set_person_cover,
             commands::music_tracks,
             commands::track_quality,
+            song_notes::song_cover,
+            song_notes::song_quality,
             playlists::playlist_read_file,
             playlists::playlist_write_file,
             commands::video_durations,

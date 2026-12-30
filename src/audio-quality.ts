@@ -87,3 +87,62 @@ export function qualityLabel(quality: TrackQuality | null): string {
     `tasa de bits: ${quality.bitrate_kbps != null ? `${quality.bitrate_kbps} kbps` : "desconocida"}`,
   ].join("; ");
 }
+
+// ---------- In few words: a tag beside a song ----------
+
+/** What a listener calls the sound's format: «MP3», «AAC», «ALAC»… */
+export function codecName(quality: TrackQuality): string | null {
+  const codec = quality.codec ?? "";
+  if (codec.includes("AAC")) return "AAC";
+  if (codec === "MP3" || codec.includes("Layer III")) return "MP3";
+  if (quality.format === "WAV") return "WAV";
+  return codec || (quality.format === "MP4/M4A" ? "M4A" : quality.format);
+}
+
+/** «16/44,1 kHz», as records are sold; what is known of it. */
+function resolution(quality: TrackQuality): string {
+  const rate = formatSampleRate(quality.sample_rate);
+  if (quality.bits == null) return rate ?? "";
+  return rate ? `${quality.bits}/${rate}` : `${quality.bits} bits`;
+}
+
+/** The tag of a song in a list: «MP3 320», «ALAC», «ALAC 24/96» over a CD's
+ * quality. Null when nothing is known. */
+export function qualityShort(quality: TrackQuality | null): string | null {
+  const name = quality && codecName(quality);
+  if (!name) return null;
+  if (!quality.lossless) return quality.bitrate_kbps != null ? `${name} ${quality.bitrate_kbps}` : name;
+  const { bits, sample_rate: rate } = quality;
+  if (bits == null || rate == null || (bits <= 16 && rate <= 48_000)) return name;
+  return `${name} ${bits}/${formatSampleRate(rate)!.replace(" kHz", "")}`;
+}
+
+/** The tags of the song playing, one for each thing known. */
+export function qualityTags(quality: TrackQuality | null): string[] {
+  if (!quality) return [];
+  return [
+    codecName(quality),
+    quality.lossless ? "Sin pérdida" : null,
+    resolution(quality),
+    quality.bitrate_kbps != null ? `${quality.bitrate_kbps} kbps` : null,
+  ].filter((tag): tag is string => !!tag);
+}
+
+/** An album's tags: what all its songs have in common, and from how much to
+ * how much their bitrate goes where it isn't the same. */
+export function albumTags(songs: (TrackQuality | null)[]): string[] {
+  const known = songs.filter((quality): quality is TrackQuality => quality != null && codecName(quality) != null);
+  if (!known.length) return [];
+  const same = <T>(values: T[]) => (new Set(values).size === 1 ? values[0] : null);
+  const names = [...new Set(known.map((quality) => codecName(quality)!))];
+  const lossless = known.every((quality) => quality.lossless);
+  const rates = known.map((quality) => quality.bitrate_kbps).filter((rate): rate is number => rate != null);
+  const [low, high] = [Math.min(...rates), Math.max(...rates)];
+  return [
+    names.join(" y "),
+    lossless ? "Sin pérdida" : null,
+    same(known.map(resolution)),
+    // A lossless song's goes by its music, not by its quality.
+    lossless || rates.length < known.length ? null : low === high ? `${low} kbps` : `${low}–${high} kbps`,
+  ].filter((tag): tag is string => !!tag);
+}

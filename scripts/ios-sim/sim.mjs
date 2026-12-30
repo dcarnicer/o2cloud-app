@@ -36,11 +36,15 @@ const ask = async (path, body) => {
 /** Los archivos de muestra: nada con sonido, que sale por los altavoces del Mac. */
 function makeMedia() {
   const dir = join(WORK, "media");
-  if (existsSync(join(dir, "carta.docx"))) return;
+  if (existsSync(join(dir, "directo.mp3"))) return;
   mkdirSync(dir, { recursive: true });
   const ffmpeg = (...args) => run("ffmpeg", ["-loglevel", "error", "-y", ...args]);
   ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=1", "-frames:v", "1", join(dir, "foto.jpg"));
   ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "45", "-c:a", "aac", "-b:a", "96k", join(dir, "audio.m4a"));
+  // Un disco sin pérdida con su portada dentro, y otro que la tiene en su carpeta.
+  ffmpeg("-i", join(dir, "audio.m4a"), "-i", join(dir, "foto.jpg"), ..."-map 0 -map 1 -c:a alac -c:v copy -disposition:v attached_pic".split(" "), join(dir, "disco.m4a"));
+  ffmpeg("-f", "lavfi", "-i", "testsrc=size=900x900:rate=1", "-frames:v", "1", join(dir, "cover.jpg"));
+  ffmpeg("-i", join(dir, "audio.m4a"), "-c:a", "libmp3lame", "-b:a", "192k", join(dir, "directo.mp3"));
   ffmpeg(
     ..."-f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i anullsrc=r=44100:cl=stereo -t 8 -c:v libx264 -pix_fmt yuv420p".split(" "),
     ..."-c:a aac -movflags +faststart".split(" "),

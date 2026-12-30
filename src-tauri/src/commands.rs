@@ -84,6 +84,8 @@ pub struct AppState {
     /// The name and size of each item of the Photos library, kept between
     /// launches (`photo_cache`). Not the account's: a login keeps it.
     pub photo_details: Arc<crate::photo_cache::PhotoDetails>,
+    /// The cover and the quality read of each song (`song_notes`).
+    pub song_notes: crate::song_notes::SongNotes,
 }
 
 impl AppState {
@@ -120,6 +122,11 @@ impl AppState {
                     .ok()
                     .map(|dir| dir.join(crate::photo_cache::FILE)),
             )),
+            song_notes: crate::song_notes::SongNotes::new(
+                transfer::app_cache_dir(app)
+                    .ok()
+                    .map(|dir| dir.join(crate::song_notes::FOLDER)),
+            ),
         }
     }
 
@@ -1111,6 +1118,7 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
     crate::ios_login::forget();
     state.session_watch.forget();
     state.forget_listings();
+    state.song_notes.clear();
     // A queue paused because the CLI couldn't read the session goes on:
     // with none now, its next job waits for a login instead.
     if state
@@ -2972,6 +2980,16 @@ fn genre_listing(songs: Vec<CliSong>, key: &str) -> LogicalListing {
     listing
 }
 
+/// The files in the folder at `path`, as last listed if they are kept.
+pub(crate) async fn folder_files(
+    app: &AppHandle,
+    cli_path: &Path,
+    path: &str,
+) -> Result<Vec<RemoteFile>, String> {
+    let kept = fetch_listing(app, cli_path, None, Some(path), false).await?;
+    Ok(kept.listing.files)
+}
+
 /// The songs in one of Música's folders (`folder`, as `/a/b`; `/` for the
 /// root), not in its subfolders.
 async fn music_folder_files(
@@ -3002,7 +3020,7 @@ fn music_folder_listing(songs: Vec<CliSong>, folder: &str) -> LogicalListing {
 
 /// The folder a file is in, from its path: `/a/b/x.mp3` → `/a/b`,
 /// `/x.mp3` → `/`.
-fn folder_of(path: &str) -> &str {
+pub(crate) fn folder_of(path: &str) -> &str {
     match path.rfind('/') {
         None | Some(0) => "/",
         Some(at) => &path[..at],
@@ -5820,12 +5838,19 @@ pub async fn file_thumbnails(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let cli_path = state.cli.path_or_err()?;
+    thumbnails_of(&app, &state.cli.path_or_err()?, &ids).await
+}
+
+pub(crate) async fn thumbnails_of(
+    app: &AppHandle,
+    cli_path: &Path,
+    ids: &[u64],
+) -> Result<Vec<FileThumbnail>, String> {
     let mut args = vec!["thumbnails".to_string()];
     args.extend(ids.iter().take(THUMBNAILS_PER_CALL).map(u64::to_string));
     args.push("--json".into());
     let thumbnails: Envelope<ThumbnailItem, serde_json::Value> =
-        cli::run_envelope_ok(&app, &cli_path, &args).await?;
+        cli::run_envelope_ok(app, cli_path, &args).await?;
     Ok(only_o2_links(file_thumbnails_of(thumbnails.items)))
 }
 

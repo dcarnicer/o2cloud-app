@@ -45,11 +45,75 @@
   left: calc(max(var(--side), var(--safe-left)) + 40px);
 }
 
-.track-length {
+/* Lo que dura y, debajo, su calidad. */
+.track-side {
+  display: grid;
   flex: none;
+  justify-items: end;
+  gap: 3px;
+}
+
+.track-length {
   font-size: 0.8rem;
   color: var(--ui-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* La calidad de una canción, en etiquetas: «MP3 320», «Sin pérdida». */
+.pill {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--ui-text-secondary);
+  font-size: max(0.65rem, 11px);
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pill:empty,
+.is-even .track-tag {
+  display: none;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pills .pill {
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: max(0.72rem, 12px);
+}
+
+.album-quality {
+  margin-top: 8px;
+}
+
+.album-quality:empty {
+  display: none;
+}
+
+.album-quality .pills {
+  justify-content: center;
+}
+
+/* La carpeta de un álbum: su portada en vez del icono. */
+.row-icon.folder {
+  position: relative;
+}
+
+.row-icon.folder img {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.row-icon.folder.has-image img {
+  opacity: 1;
 }
 
 .track-row.is-current .row-name {
@@ -243,6 +307,12 @@
 
 .now-artist {
   color: var(--ui-text-secondary);
+}
+
+/* Su sitio, desde antes de saberla: la barra no se mueve al llegar. */
+.now-quality {
+  min-height: 1.6rem;
+  margin-top: 8px;
 }
 
 .now-scrub {

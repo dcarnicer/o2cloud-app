@@ -5,6 +5,8 @@
 //!   `video-durations.json`, the length of each video (`viewer.rs`);
 //!   `photos-details.json`, the name and size of each item of the Photos
 //!   library (`photo_cache.rs`).
+//! - `music/`: the songs' covers and qualities, within `song_notes.rs`'s
+//!   limits.
 //! - `viewer/`: a PDF on its way to the viewer, gone as soon as it is read.
 //! - `transfers/<job>`: the parts of an upload or a download, gone when it
 //!   ends; left behind when the app closed halfway, for the job to go on
@@ -41,6 +43,8 @@ pub struct CacheUsage {
     /// length of each video (`video-durations.json`) and the name and size
     /// of each item of the Photos library (`photos-details.json`).
     pub listings: u64,
+    /// The songs' covers and qualities (`music/`).
+    pub music: u64,
     /// Parts of uploads and downloads (`transfers/`).
     pub transfers: u64,
     /// Items of Photos exported to be uploaded (`photos/`).
@@ -188,6 +192,7 @@ fn usage_of(root: &Path, jobs: &[Job], webview: u64) -> CacheUsage {
         listings: dir_size(&root.join("listings.json"))
             + dir_size(&root.join("video-durations.json"))
             + dir_size(&root.join(crate::photo_cache::FILE)),
+        music: dir_size(&root.join(crate::song_notes::FOLDER)),
         transfers: dir_size(&root.join("transfers")),
         photos: dir_size(&root.join("photos")),
         zips: dir_size(&root.join("zips")),
@@ -225,6 +230,7 @@ pub fn prune_on_start(app: &AppHandle) {
             return;
         };
         let state = app.state::<AppState>();
+        state.song_notes.prune();
         let parts = !state.queue.set_aside();
         prune_cache(&root, || queue_jobs(&app), parts, || state.library_idle());
     });
@@ -244,6 +250,7 @@ pub async fn cache_usage(app: AppHandle) -> Result<CacheUsage, String> {
 pub async fn clear_cache(app: AppHandle, state: State<'_, AppState>) -> Result<CacheUsage, String> {
     state.forget_listings();
     state.photo_details.clear();
+    state.song_notes.clear();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let root = transfer::app_cache_dir(&app)?;

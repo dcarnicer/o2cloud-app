@@ -50,6 +50,7 @@ let boot = { mode: "real", config: {} };
 const TYPES = {
   ".mp4": "video/mp4",
   ".m4a": "audio/mp4",
+  ".mp3": "audio/mpeg",
   ".jpg": "image/jpeg",
   ".pdf": "application/pdf",
   ".txt": "text/plain; charset=utf-8",
@@ -154,6 +155,9 @@ const folders = [
   [4, "Playa", 2],
   [5, "Música", ROOT],
   [6, "Vídeos", ROOT],
+  [7, "Los Inventados", 5],
+  [8, "Primer disco", 7],
+  [9, "En directo", 5],
 ];
 const sizeOf = (name) => statSync(join(WORK, "media", name)).size;
 const thumbnails = (id) => [
@@ -175,19 +179,20 @@ for (let i = 0; i < 2; i++) {
   });
 }
 const songs = [
-  ["Amanecer", "Los Inventados", "Primer disco", 1],
-  ["Mediodía", "Los Inventados", "Primer disco", 2],
-  ["Atardecer", "Los Inventados", "Primer disco", 3],
-  ["Marea", "Trío Ficticio", "En directo", 1],
-  ["Bruma", "Trío Ficticio", "En directo", 2],
-  ["Sin etiquetas", null, null, null],
+  ["Amanecer", "Los Inventados", "Primer disco", 1, 8, "disco.m4a"],
+  ["Mediodía", "Los Inventados", "Primer disco", 2, 8, "disco.m4a"],
+  ["Atardecer", "Los Inventados", "Primer disco", 3, 8, "disco.m4a"],
+  ["Marea", "Trío Ficticio", "En directo", 1, 9, "directo.mp3"],
+  ["Bruma", "Trío Ficticio", "En directo", 2, 9, "directo.mp3"],
+  ["Sin etiquetas", null, null, null, 5, "audio.m4a"],
 ];
-songs.forEach(([title, artist, album, track], i) => {
+songs.forEach(([title, artist, album, track, folder, file], i) => {
   const tags = artist ? { title, artist, album, track_number: `${track}/3`, genre: "Pop" } : {};
-  add(400 + i, `0${i + 1} ${title}.m4a`, "audio", 5, i + 2, "audio.m4a", {
+  add(400 + i, `0${i + 1} ${title}${extname(file)}`, "audio", folder, i + 2, file, {
     metadata: JSON.stringify({ duration: "45000", codecname: "aac", formatname: "m4a", bitrate: "96000", ...tags }),
   });
 });
+add(410, "cover.jpg", "picture", 9, 400, "cover.jpg", { thumbnails: ["s", "l"].map((size) => ({ w: size === "s" ? 320 : 900, h: size === "s" ? 320 : 900, url: `/file/cover.jpg?t=${size}` })) });
 add(200, "apuntes.pdf", "file", 3, 5, "apuntes.pdf");
 add(201, "raíz.txt", "file", ROOT, 0.1, "raiz.txt");
 add(202, "carta.docx", "file", 3, 6, "carta.docx");

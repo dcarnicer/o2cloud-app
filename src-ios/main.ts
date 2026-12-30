@@ -12,7 +12,7 @@ import { forgetHome, startHome } from "./home.ts";
 import { forgetNoted, note } from "./log.ts";
 import { openShares, openTrash } from "./more.ts";
 import { forgetLastFolder } from "./move.ts";
-import { openGroup, startMusic } from "./music.ts";
+import { openGroup, openMusicFolder, startMusic } from "./music.ts";
 import { onPeople } from "./people-sheets.ts";
 import { openLabel, startPhotos } from "./photos.ts";
 import { closePlayer, forgetTracks } from "./player.ts";
@@ -91,22 +91,39 @@ function welcome(problem = "") {
   });
   const point = (name: IconName, title: string, text: string) =>
     el("li", "", icon(name, "lg"), el("div", "", el("strong", "", title), el("p", "", text)));
+  const content = el("div", "welcome-content");
+  // Con teclado se desplaza desde aquí: dentro no hay nada que enfocar.
+  content.tabIndex = 0;
+  content.setAttribute("role", "region");
+  content.setAttribute("aria-label", "Qué hace Cúmulo");
+  // Por qué esta y no la oficial. Solo lo que se puede comprobar: lo que hace
+  // Cúmulo, y de la otra, lo que dice su ficha de la App Store (IOS.md).
+  content.append(
+    el("span", "welcome-mark", icon("cloud", "lg")),
+    el("h1", "", "Cúmulo"),
+    el("p", "", "Tu O2 Cloud en el iPhone, como debería ser."),
+    el(
+      "ul",
+      "welcome-points",
+      point("images", "Copia tus fotos sin repetirlas", "Sube solas las nuevas, y antes mira si ya están en O2, aunque las subiera la app oficial."),
+      point("folder", "Tus carpetas, a tu manera", "Mueve, copia, renombra, busca y comparte, y sube archivos a la que quieras."),
+      point("music", "Tu música, con sus portadas", "Por carpetas o por álbumes, con la calidad de cada canción y sin descargarla."),
+      point("key-round", "Tú decides qué ve", "Solo pide tus fotos si vas a subirlas. Sin anuncios ni analíticas, y con el código a la vista."),
+      point("hard-drive", "Ligera", "Ocupa 13 MB. La app oficial, 379 MB."),
+    ),
+  );
   app.append(
     el(
       "main",
       "welcome",
-      el("span", "welcome-mark", icon("cloud", "lg")),
-      el("h1", "", "Cúmulo"),
-      el("p", "", "Tus archivos, tus fotos y tu música de O2 Cloud, en el iPhone."),
+      content,
       el(
-        "ul",
-        "welcome-points",
-        point("key-round", "Entras en la página de O2", "Con tu número y el código que te manda por SMS. Cúmulo solo guarda la sesión, en este iPhone."),
-        point("cloud-check", "Sin nadie en medio", "Lo que ves va directo de O2 Cloud a tu iPhone, sin pasar por ningún otro servidor."),
-        point("info", "No es una app de O2", "Es un cliente no oficial, sin relación con Telefónica ni O2, y su código está a la vista."),
+        "div",
+        "welcome-enter",
+        error,
+        enter,
+        el("p", "", "Entras en la página de O2, con tu número y el código del SMS. Cúmulo no es de O2 ni de Telefónica: es un cliente no oficial."),
       ),
-      enter,
-      error,
     ),
   );
 }
@@ -119,6 +136,7 @@ function reopen(tab: TabKey, route: Route) {
   else if (route.screen === "shares") openShares(tab);
   else if (route.screen === "label") openLabel(tab, route.entry, route.name);
   else if (route.screen === "group") openGroup(tab, route.entry);
+  else if (route.screen === "music-folder") openMusicFolder(tab, route.path);
   else openTrash(tab);
 }
 

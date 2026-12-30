@@ -84,6 +84,14 @@
       // las que se escriben con `playlist_write_file`.
       playlistText: null,
       quality: null,
+      // Los álbumes con portada dentro de sus canciones, y la calidad de los
+      // que no son MP3 a 320 (song_notes.rs).
+      insideCovers: ["Luces de ciudad", "Verano 2025"],
+      songQuality: {
+        "Luces de ciudad": { format: "MP4/M4A", codec: "ALAC", bits: 16, sample_rate: 44100, bitrate_kbps: 942, channels: 2, lossless: true },
+        "Sinfonía en gris": { format: "MP4/M4A", codec: "ALAC", bits: 24, sample_rate: 96000, bitrate_kbps: 2710, channels: 2, lossless: true },
+        Norte: { format: "MP4/M4A", codec: "AAC LC", bits: null, sample_rate: 44100, bitrate_kbps: 256, channels: 2, lossless: false },
+      },
       // Solo en el móvil. Los archivos enteros (`ios_file`): cuánto tardan
       // en llegar (ms; "never", hasta que se cancelan) y si se cortan una vez.
       iosFileDelay: 0,
@@ -605,6 +613,27 @@
       }
     }
     return out;
+  }
+
+  /** Lo leído de las canciones, en orden (para el arnés). */
+  const musicReads = [];
+  window.__musicReads = musicReads;
+  /** Una portada como la que lleva dentro una canción: un JPEG. */
+  function coverJpeg(seed) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 480;
+    const paint = canvas.getContext("2d");
+    const shade = paint.createLinearGradient(0, 0, 480, 480);
+    shade.addColorStop(0, `hsl(${seed % 360} 62% 58%)`);
+    shade.addColorStop(1, `hsl(${(seed + 70) % 360} 55% 28%)`);
+    paint.fillStyle = shade;
+    paint.fillRect(0, 0, 480, 480);
+    paint.fillStyle = `hsl(${(seed + 180) % 360} 70% 78%)`;
+    paint.beginPath();
+    paint.arc(160 + (seed % 160), 200, 110, 0, 7);
+    paint.fill();
+    const text = atob(canvas.toDataURL("image/jpeg", 0.8).split(",")[1]);
+    return Uint8Array.from(text, (letter) => letter.charCodeAt(0)).buffer;
   }
 
   const streamUrl = (id) => `https://media.harness.invalid/stream/${id}.wav`;
@@ -1435,6 +1464,21 @@
         return { format: "MP4/M4A", codec: "AAC LC", bits: null, sample_rate: 44100, bitrate_kbps: 256, channels: 2, lossless: false };
       }
       return { format: "MP3", codec: "MPEG-1 Layer III", bits: null, sample_rate: 44100, bitrate_kbps: 320, channels: 2, lossless: false };
+    },
+    // Lo que el iPhone lee de cada canción (song_notes.rs). La calidad, como
+    // arriba, o la de `C.songQuality` por álbum; la portada, en los álbumes de
+    // `C.insideCovers` (en un recopilatorio, una por canción).
+    song_quality({ song }) {
+      musicReads.push({ kind: "quality", id: song.id });
+      const album = tracks().find((track) => track.id === song.id)?.album;
+      return C.songQuality?.[album] ?? handlers.track_quality({ url: song.url });
+    },
+    song_cover({ songs }) {
+      musicReads.push({ kind: "cover", id: songs[0].id });
+      const at = F.songs.findIndex((song) => songs.some((one) => one.id === song.file.normal_id && C.insideCovers.includes(song.album)));
+      if (at < 0) return new ArrayBuffer(0);
+      const [artist, album] = songKeys[at].split("\u001f");
+      return coverJpeg((artist === "varios artistas" ? songs[0].id : album.length) * 53 + 7);
     },
     // La skin de la vista Winamp (winamp_skin.rs): la de `C.winampSkin`
     // (un .wsz en base64) o ninguna (la de Webamp); elegir otra falla.
