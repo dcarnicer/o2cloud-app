@@ -8,13 +8,16 @@
 //! inferred from the file extension: when a header can't be read or a
 //! container isn't one of those, the fields stay `None`.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 
-const HEAD_BYTES: usize = 256 * 1024;
+/// The first piece asked for: enough for every header here, and little: the
+/// iPhone's lists read one for each song that comes into view.
+const HEAD_BYTES: usize = 32 * 1024;
 const MP3_AFTER_TAG_BYTES: usize = 8 * 1024;
 const OGG_TAIL_BYTES: usize = 64 * 1024;
+/// The start of a `moov` atom, where the sound's own headers are nearly
+/// always; the rest is its tables, and an embedded cover.
+const MOOV_HEAD_BYTES: usize = 64 * 1024;
 const MOOV_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// What a song's headers say. Every field is optional: `None` means the
@@ -679,36 +682,15 @@ fn box_header(buf: &[u8], pos: usize) -> Option<(u64, [u8; 4], usize)> {
     }
 }
 
+/// The payload of the first `typ` box of `buf`: what there is of it, where
+/// `buf` is only the start of a file.
 fn find_box<'a>(buf: &'a [u8], typ: &[u8; 4]) -> Option<&'a [u8]> {
     let mut pos = 0usize;
     while pos + 8 <= buf.len() {
         let (size, kind, header) = box_header(buf, pos)?;
         let end = pos.checked_add(usize::try_from(size).ok()?)?;
-        if end > buf.len() {
-            return None;
-        }
         if &kind == typ {
-            return buf.get(pos + header..end);
-        }
-        pos = end;
-    }
-    None
-}
-
-/// The `moov` atom at the start of `bytes`, if it is complete there.
-pub(crate) fn find_moov_in(bytes: &[u8]) -> Option<Vec<u8>> {
-    let mut pos = 0usize;
-    while pos + 8 <= bytes.len() {
-        let (size, kind, header) = box_header(bytes, pos)?;
-        let end = pos.checked_add(usize::try_from(size).ok()?)?;
-        if &kind == b"moov" {
-            if end <= bytes.len() {
-                return bytes.get(pos + header..end).map(|s| s.to_vec());
-            }
-            return None;
-        }
-        if end > bytes.len() || end <= pos {
-            return None;
+            return buf.get(pos + header..end.min(buf.len()));
         }
         pos = end;
     }
@@ -746,11 +728,9 @@ fn find_audio_sample_entry(moov: &[u8]) -> Option<&[u8]> {
     while pos + 8 <= moov.len() {
         let (size, kind, header) = box_header(moov, pos)?;
         let end = pos.checked_add(usize::try_from(size).ok()?)?;
-        if end > moov.len() {
-            return None;
-        }
         if &kind == b"trak" {
-            let trak = &moov[pos + header..end];
+            // What there is of it: its tables may not have been read.
+            let trak = moov.get(pos + header..end.min(moov.len()))?;
             if let Some(mdia) = find_box(trak, b"mdia") {
                 // Only audio handlers (`hdlr` says `soun`).
                 if let Some(hdlr) = find_box(mdia, b"hdlr") {
@@ -1145,9 +1125,9 @@ pub fn parse_mp4_moov(
 
 // ---------- HTTP range probe ----------
 
-struct FetchedRange {
-    bytes: Vec<u8>,
-    start: u64,
+pub(crate) struct FetchedRange {
+    pub bytes: Vec<u8>,
+    pub start: u64,
     total: Option<u64>,
 }
 
@@ -1166,7 +1146,7 @@ fn parse_content_range(value: &str) -> (Option<u64>, Option<u64>) {
     (start, total)
 }
 
-async fn fetch_range(
+pub(crate) async fn fetch_range(
     client: &reqwest::Client,
     url: &str,
     start: u64,
@@ -1227,11 +1207,13 @@ async fn fetch_range(
     })
 }
 
+/// The payload of the file's `moov` atom, its first `limit` bytes at most.
 async fn fetch_mp4_moov(
     client: &reqwest::Client,
     url: &str,
     head: &[u8],
     total: Option<u64>,
+    limit: usize,
 ) -> Option<Vec<u8>> {
     let mut pos = 0u64;
     for _ in 0..64 {
@@ -1255,7 +1237,8 @@ async fn fetch_mp4_moov(
         if &kind == b"moov" {
             let payload_start = pos + atom_header as u64;
             let payload_len = size.saturating_sub(atom_header as u64);
-            if payload_len == 0 || payload_len > MOOV_MAX_BYTES as u64 {
+            let payload_len = payload_len.min(limit as u64);
+            if payload_len == 0 {
                 return None;
             }
             let fetched = fetch_range(
@@ -1283,12 +1266,8 @@ async fn fetch_mp4_moov(
 /// Read a song's quality from its signed URL (first bytes, plus the tail or
 /// the `moov` atom when the container needs them).
 pub async fn fetch_quality(url: &str, duration_hint: Option<f64>) -> Result<TrackQuality, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent(concat!("Cumulo/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let head = fetch_range(&client, url, 0, Some((HEAD_BYTES - 1) as u64), HEAD_BYTES).await?;
+    let client = crate::media_proxy::client();
+    let head = fetch_range(client, url, 0, Some((HEAD_BYTES - 1) as u64), HEAD_BYTES).await?;
     let total = head.total;
     let mut probe = head.bytes;
     let mut from_start = true;
@@ -1297,9 +1276,9 @@ pub async fn fetch_quality(url: &str, duration_hint: Option<f64>) -> Result<Trac
     // the probe: ask again from the end of the tag.
     if kind.is_none() && probe.starts_with(b"ID3") {
         let tag = id3v2_len(&probe) as u64;
-        if tag >= probe.len() as u64 {
+        if tag + MP3_AFTER_TAG_BYTES as u64 > probe.len() as u64 {
             if let Ok(after) = fetch_range(
-                &client,
+                client,
                 url,
                 tag,
                 Some(tag + (MP3_AFTER_TAG_BYTES as u64) - 1),
@@ -1325,9 +1304,13 @@ pub async fn fetch_quality(url: &str, duration_hint: Option<f64>) -> Result<Trac
     match kind {
         Kind::Mp3 => {
             let tag = id3v2_len(bytes) as u64;
-            if tag > 0 && tag >= bytes.len() as u64 && total.is_none_or(|total| tag < total) {
+            // The first frame and its Xing header, whole.
+            if tag > 0
+                && tag + MP3_AFTER_TAG_BYTES as u64 > bytes.len() as u64
+                && total.is_none_or(|total| tag < total && total > bytes.len() as u64)
+            {
                 if let Ok(after) = fetch_range(
-                    &client,
+                    client,
                     url,
                     tag,
                     Some(tag + (MP3_AFTER_TAG_BYTES as u64) - 1),
@@ -1355,7 +1338,7 @@ pub async fn fetch_quality(url: &str, duration_hint: Option<f64>) -> Result<Trac
                     let tail_len = (total as usize).min(OGG_TAIL_BYTES);
                     let start = total - tail_len as u64;
                     if let Ok(fetched) =
-                        fetch_range(&client, url, start, Some(total - 1), OGG_TAIL_BYTES).await
+                        fetch_range(client, url, start, Some(total - 1), OGG_TAIL_BYTES).await
                     {
                         if fetched.start == start {
                             tail = fetched.bytes;
@@ -1366,18 +1349,26 @@ pub async fn fetch_quality(url: &str, duration_hint: Option<f64>) -> Result<Trac
             Ok(parse_ogg(bytes, &tail, total, duration_hint))
         }
         Kind::Mp4 => {
-            let moov = match find_moov_in(bytes) {
-                Some(found) => Some(found),
-                None if from_start => fetch_mp4_moov(&client, url, bytes, total).await,
-                None => None,
+            let read = |moov: &[u8]| {
+                Some(parse_mp4_moov(moov, total, duration_hint)).filter(|q| q.codec.is_some())
             };
-            Ok(match moov {
-                Some(moov) => parse_mp4_moov(&moov, total, duration_hint),
-                None => TrackQuality {
-                    format: Some("MP4/M4A".into()),
-                    ..Default::default()
-                },
-            })
+            // What the first piece has of `moov`; else its start; else all
+            // of it (its sound after something long, a cover say).
+            let mut quality = find_box(bytes, b"moov").and_then(read);
+            if from_start {
+                for limit in [MOOV_HEAD_BYTES, MOOV_MAX_BYTES] {
+                    if quality.is_some() {
+                        break;
+                    }
+                    quality = fetch_mp4_moov(client, url, bytes, total, limit)
+                        .await
+                        .and_then(|moov| read(&moov));
+                }
+            }
+            Ok(quality.unwrap_or_else(|| TrackQuality {
+                format: Some("MP4/M4A".into()),
+                ..Default::default()
+            }))
         }
     }
 }
@@ -1688,12 +1679,74 @@ mod tests {
         assert_eq!(q.bits, None);
         assert_eq!(q.lossless, Some(false));
         assert_eq!(q.bitrate_kbps, Some(128));
-        // find_moov_in accepts an ftyp before moov.
+        // Found after an ftyp.
         let ftyp = atom(b"ftyp", b"M4A \0\0\0\0M4A isom");
         let mut file = ftyp.clone();
         file.extend_from_slice(&moov);
-        let found = find_moov_in(&file).expect("moov");
-        assert_eq!(found, moov[8..]);
+        assert_eq!(find_box(&file, b"moov"), Some(&moov[8..]));
+    }
+
+    async fn quality_of(file: Vec<u8>) -> (TrackQuality, usize) {
+        let (url, sent) = crate::media_proxy::test_server(file).await;
+        let quality = fetch_quality(&url, None).await.unwrap();
+        let sent = sent.lock().unwrap().iter().sum();
+        (quality, sent)
+    }
+
+    #[tokio::test]
+    async fn an_m4as_quality_from_a_few_pieces_of_it() {
+        let ftyp = atom(b"ftyp", b"M4A \0\0\0\0M4A isom");
+        let sound = atom(b"mdat", &vec![9; 3_000_000]);
+        let plain = build_mp4_aac();
+        // Its cover, after its sound's headers or (odd) before them.
+        let with = |parts: &[&[u8]]| atom(b"moov", &parts.concat());
+        let cover = atom(b"udta", &vec![7; 900_000]);
+        let after = with(&[&plain[8..], &cover]);
+        let before = with(&[&cover, &plain[8..]]);
+        for (moov, most) in [(&plain, 70_000), (&after, 100_000), (&before, 1_100_000)] {
+            for file in [
+                [&ftyp[..], moov, &sound].concat(),
+                [&ftyp[..], &sound, moov].concat(),
+            ] {
+                let (quality, sent) = quality_of(file).await;
+                assert_eq!(quality.codec.as_deref(), Some("AAC LC"));
+                assert_eq!(quality.bitrate_kbps, Some(128));
+                assert_eq!(quality.sample_rate, Some(44100));
+                assert!(sent <= most, "{sent} bytes");
+            }
+        }
+        // No `moov` to be found.
+        let (quality, _) = quality_of([ftyp, sound].concat()).await;
+        assert_eq!(quality.format.as_deref(), Some("MP4/M4A"));
+        assert_eq!(quality.codec, None);
+    }
+
+    /// Whatever the length of its tag, its first frame is read with its
+    /// Xing header: the average bitrate, not the first frame's.
+    #[tokio::test]
+    async fn an_mp3s_quality_after_a_tag_of_any_length() {
+        for tag in [0, 200, 24_000, HEAD_BYTES - 60, HEAD_BYTES - 12, 700_000] {
+            let mut file = Vec::new();
+            if tag > 0 {
+                push_id3v2(&mut file, tag);
+            }
+            let mut first = mp3_frame(3, 1, 9, 0, 0, false);
+            first.truncate(417);
+            first[36..40].copy_from_slice(b"Xing");
+            first[40..44].copy_from_slice(&3u32.to_be_bytes());
+            first[44..48].copy_from_slice(&1000u32.to_be_bytes());
+            first[48..52].copy_from_slice(&800_000u32.to_be_bytes());
+            file.extend_from_slice(&first);
+            for _ in 0..500 {
+                let mut frame = mp3_frame(3, 1, 9, 0, 0, false);
+                frame.truncate(417);
+                file.extend(frame);
+            }
+            let (quality, sent) = quality_of(file).await;
+            assert_eq!(quality.codec.as_deref(), Some("MPEG-1 Layer III"), "{tag}");
+            assert_eq!(quality.bitrate_kbps, Some(245), "{tag}");
+            assert!(sent <= 48 * 1024, "{sent} bytes with a tag of {tag}");
+        }
     }
 
     #[test]

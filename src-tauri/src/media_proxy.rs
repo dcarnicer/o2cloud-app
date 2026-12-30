@@ -120,7 +120,7 @@ pub fn parse_content_range(value: &str) -> Option<(u64, u64, Option<u64>)> {
     (end >= start).then_some((start, end, total))
 }
 
-fn client() -> &'static reqwest::Client {
+pub(crate) fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
@@ -300,6 +300,41 @@ pub async fn serve_with(
         // the service says, for the player to ask for fresh links.
         other => plain(other),
     }
+}
+
+/// `file` served over HTTP on 127.0.0.1 with ranges, and how many bytes of
+/// it each answer had.
+#[cfg(test)]
+pub(crate) async fn test_server(file: Vec<u8>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<usize>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let log = sent.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut buffer = vec![0u8; 4096];
+            let n = socket.read(&mut buffer).await.unwrap_or(0);
+            let text = String::from_utf8_lossy(&buffer[..n]).to_ascii_lowercase();
+            let range = text.lines().find_map(|line| line.strip_prefix("range:"));
+            let (start, end) = match parse_range(range) {
+                Some(RangeRequest::From { start, end }) => (start, end.unwrap_or(u64::MAX)),
+                _ => (0, u64::MAX),
+            };
+            let end = end.min(file.len() as u64 - 1);
+            let body = &file[start.min(end + 1) as usize..=end as usize];
+            log.lock().unwrap().push(body.len());
+            let head = format!(
+                "HTTP/1.1 206 X\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{}\r\nConnection: close\r\n\r\n",
+                body.len(),
+                file.len()
+            );
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(body).await;
+        }
+    });
+    (format!("http://{address}/song"), sent)
 }
 
 #[cfg(test)]
