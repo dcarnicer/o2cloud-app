@@ -338,6 +338,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, event| {
+            // Android has taken the window, not the user.
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::ExitRequested { api, code: None, .. } = &event
+                && phone_android::comes_back()
+            {
+                api.prevent_exit();
+            }
             // Quitting stops the CLI's transfers: the queue starts them again
             // on the next launch, and two at once would send a file twice.
             if let tauri::RunEvent::Exit = event {

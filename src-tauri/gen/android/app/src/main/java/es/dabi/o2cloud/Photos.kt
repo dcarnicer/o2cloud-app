@@ -153,13 +153,21 @@ object Photos {
       }
 
   /**
-   * The newest first. Without an album, the camera's (`DCIM`): what other
-   * apps leave around (chats, downloads) isn't the user's photos.
+   * The camera's: in `DCIM`, where Samsung and Xiaomi also leave what is taken
+   * of the screen (`DCIM/Screenshots`, `DCIM/screenrecorder`).
+   */
+  private const val CAMERA =
+    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND " +
+      "${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE 'DCIM/screen%'"
+
+  /**
+   * The newest first. Without an album, the camera's: what other apps leave
+   * around (chats, downloads) isn't the user's photos.
    */
   fun page(asked: JSONObject): String = guarded {
     val album = asked.optString("album")
     val items =
-      if (album.isEmpty()) read("${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", "DCIM/%")
+      if (album.isEmpty()) read(CAMERA, "DCIM/%")
       else read("${MediaStore.MediaColumns.BUCKET_ID} = ?", album)
     val type = asked.optInt("type")
     val start = asked.optLong("start")

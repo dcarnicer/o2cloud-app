@@ -122,6 +122,7 @@ object Phone {
           Uploads.progress(said.getLong("done"), said.getLong("total"), said.getString("text"))
         "uploadsEnd" -> Uploads.end()
         "hasWindow" -> hasWindow.toString()
+        "comesBack" -> comesBack.toString()
         "backupWanted" -> Waking.want(said.getBoolean("wanted"))
         "askToEnter" -> Waking.askToEnter()
         "backupOver" -> Waking.over(said.getBoolean("whole"), said.getBoolean("mobile"))
@@ -157,6 +158,9 @@ object Phone {
   @Volatile
   var hasWindow = false
     private set
+
+  /** The last activity went, but not because the user closed the app. */
+  @Volatile var comesBack = false
 
   fun windowReady() {
     hasWindow = true

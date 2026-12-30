@@ -114,6 +114,12 @@ pub fn has_window() -> bool {
     says_yes(call("hasWindow", Value::Null))
 }
 
+/// Whether the window that has gone will have another: Android took it, not
+/// the user. What the app was doing goes on meanwhile.
+pub fn comes_back() -> bool {
+    says_yes(call("comesBack", Value::Null))
+}
+
 /// As the app starts: its window, now or once there is where
 /// (`Phone.window`). On the main thread both, so only one opens it.
 pub fn prepare(app: &AppHandle) -> tauri::Result<()> {

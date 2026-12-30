@@ -1,12 +1,18 @@
 package es.dabi.o2cloud
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -73,6 +79,7 @@ class MainActivity : TauriActivity() {
     super.onResume()
     Phone.activity = this
     Phone.inSight(true)
+    if (pageGone) recreate()
   }
 
   override fun onPause() {
@@ -82,7 +89,27 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     if (Phone.activity === this) Phone.activity = null
+    // Android's doing, or taken off the recent ones: what goes up goes on, and
+    // the next time there is another. The music went with the page.
+    Phone.comesBack = !isFinishing
+    silence()
     super.onDestroy()
+  }
+
+  private fun silence() = Music.tell(JSONObject().put("state", "none"))
+
+  /** There is nothing left in [page]: another is made, once there is who sees it. */
+  private var pageGone = false
+
+  /** False: the page ends as it starts, and trying again won't do. */
+  private fun remakePage(crashed: Boolean): Boolean {
+    val now = SystemClock.elapsedRealtime()
+    if (crashed && now - lastCrash < 30_000) return false
+    if (crashed) lastCrash = now
+    pageGone = true
+    silence()
+    if (Phone.visible) recreate()
+    return true
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
@@ -107,6 +134,8 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     page = webView
     dress()
+    // Once it has wry's own.
+    webView.post { webView.webViewClient = Careful(webView.webViewClient, ::remakePage) }
     webView.overScrollMode = WebView.OVER_SCROLL_NEVER
     webView.addJavascriptInterface(Page(), "cumuloPhone")
     if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
@@ -134,6 +163,33 @@ class MainActivity : TauriActivity() {
       // Said to the page: the web view isn't to make room for them again.
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  /**
+   * Wry's client, and what wry doesn't see to: Android ends the page's process
+   * when it wants its memory, and the whole app with it unless told not to.
+   */
+  private class Careful(val wry: WebViewClient, val gone: (crashed: Boolean) -> Boolean) : WebViewClient() {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+      wry.shouldInterceptRequest(view, request)
+
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+      wry.shouldOverrideUrlLoading(view, request)
+
+    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) =
+      wry.onPageStarted(view, url, favicon)
+
+    override fun onPageFinished(view: WebView, url: String) = wry.onPageFinished(view, url)
+
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+      wry.onReceivedError(view, request, error)
+
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) = gone(detail.didCrash())
+  }
+
+  private companion object {
+    /** When the page last ended by itself. */
+    var lastCrash = Long.MIN_VALUE / 2
   }
 
   /** What the page asks at once, without a round trip (src-ios/android.ts). */

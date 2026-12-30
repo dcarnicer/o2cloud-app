@@ -12,6 +12,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -80,6 +81,12 @@ object Login {
     /** Only pages: a login doesn't open other apps. */
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
       request.url.scheme !in listOf("https", "http")
+
+    /** Android took the page's memory: as if closed, and not the whole app. */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+      attempt()?.closed = true
+      return true
+    }
   }
 
   /**

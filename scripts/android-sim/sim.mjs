@@ -22,13 +22,26 @@ const AVD = process.env.CUMULO_AVD ?? "cumulo";
 const PORT = Number(process.env.CUMULO_AVD_PORT ?? 5580);
 const SERIAL = `emulator-${PORT}`;
 const APK = join(WORK, "Cumulo.apk");
-const BUILT = join(REPO, "src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk");
+const built = (kind) => join(REPO, `src-tauri/gen/android/app/build/outputs/apk/universal/${kind}/app-universal-${kind}.apk`);
 
 const adb = (...args) => run(join(SDK, "platform-tools", "adb"), ["-s", SERIAL, ...args], { maxBuffer: 1 << 28 });
 const shell = (...args) => adb("shell", ...args).trim();
 const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
-/** En la carpeta de datos de la app: solo la compilación de pruebas deja. */
-const inside = (command) => shell("run-as", APP, "sh", "-c", quoted(command));
+/** En la carpeta de datos de la app. */
+function inside(command) {
+  try {
+    return shell("run-as", APP, "sh", "-c", quoted(command));
+  } catch (error) {
+    if (!String(error.stderr).includes("not debuggable")) throw error;
+  }
+  // La de publicar no deja: como administrador, que en este Android se puede.
+  adb("root");
+  adb("wait-for-device");
+  const uid = /(?:userId|appId)=(\d+)/.exec(shell("dumpsys", "package", APP))[1];
+  const said = shell("su", uid, "sh", "-c", quoted(`cd /data/data/${APP} && ${command}`));
+  shell("restorecon", "-R", `/data/data/${APP}`);
+  return said;
+}
 /** Deja `text` en `path`, dentro de esa carpeta. */
 const leave = (path, text) => {
   const sent = join(WORK, "sent");
@@ -54,19 +67,23 @@ function screen() {
 const orders = {
   ...common,
 
-  /** Compila la app de pruebas (depuración, arm64) y la deja en WORK. */
-  async build() {
+  /** Compila la app de pruebas (arm64) y la deja en WORK. `build release`:
+   * recortada y optimizada como la que se publica, contra el mismo O2 de
+   * mentira. Es donde se ve si se ha recortado algo que hacía falta. */
+  async build(kind = "debug") {
     const config = await makeConfig();
     const log = join(WORK, "build.log");
     // Gradle rellena el de antes, y crece otro tanto cada vez.
-    rmSync(BUILT, { force: true });
+    rmSync(built(kind), { force: true });
     const out = openSync(log, "w");
-    const built = spawnSync("npx", ["tauri", "android", "build", "--debug", "--apk", "--target", "aarch64", "--ci", "--config", config], {
+    const { status } = spawnSync("npx", ["tauri", "android", "build", ...(kind === "debug" ? ["--debug"] : []), "--apk", "--target", "aarch64", "--ci", "--config", config], {
       cwd: REPO,
+      // De la de publicar, lo que hace falta para probarla (build.gradle.kts).
+      env: kind === "debug" ? process.env : { ...process.env, CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true", ORG_GRADLE_PROJECT_cumuloTried: "true" },
       stdio: ["ignore", out, out],
     });
-    if (built.status !== 0) throw new Error(`No ha compilado: ${log}`);
-    copyFileSync(BUILT, APK);
+    if (status !== 0) throw new Error(`No ha compilado: ${log}`);
+    copyFileSync(built(kind), APK);
     console.log(APK);
   },
 

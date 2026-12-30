@@ -17,7 +17,7 @@ class CumuloApp : Application() {
     Os.setenv("TMPDIR", cacheDir.path, true)
     // The made-up O2 of the tests (scripts/android-sim), which writes this
     // file: `NAME=value` in each line.
-    if (BuildConfig.DEBUG) {
+    if (BuildConfig.TRIED) {
       val test = File(home, "test.env")
       if (test.exists()) test.forEachLine { line ->
         val at = line.indexOf('=')

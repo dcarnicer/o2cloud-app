@@ -1,12 +1,12 @@
-# El CLI como biblioteca (solo iOS)
+# El CLI como biblioteca (iOS y Android)
 
-iOS no deja que una app lance otro programa, así que en el iPhone el CLI va
-dentro de la app. `./fetch-cli.sh` baja la versión fijada de
+iOS no deja que una app lance otro programa, y Android casi tampoco, así que en los
+teléfonos el CLI va dentro de la app. `./fetch-cli.sh` baja la versión fijada de
 [o2cloud-cli](https://github.com/danielperez9430/o2cloud-cli) (MIT, de Daniel
 Pérez Fernández), comprueba su commit y le aplica `o2cloud-cli-embed.patch`.
 Lo deja en `o2cloud-cli/`, que no se guarda en git.
 
-Cargo pide la carpeta en **todas** las plataformas, aunque solo iOS la use: sin
+Cargo pide la carpeta en **todas** las plataformas, aunque solo los teléfonos la usen: sin
 ella no compila nada. Por eso lo ejecutan solos `app.sh`, `app.ps1`,
 `release.yml` e `ios.yml`; a mano solo hace falta antes de usar Cargo o
 `npx tauri` directamente. Necesita Git y, si hay algo que bajar, red. En Windows
@@ -29,7 +29,8 @@ Qué cambia el parche:
 - En iOS la sesión se guarda en el llavero del sistema, y se puede leer con el
   iPhone bloqueado (una vez desbloqueado desde que se encendió): la música sigue
   entonces, y el enlace de la siguiente canción puede pedir que se renueve. No
-  pasa a otro dispositivo con una copia de seguridad.
+  pasa a otro dispositivo con una copia de seguridad. En Android va en un archivo
+  de la carpeta de la app.
 
 Para cambiarlo: editar `o2cloud-cli/`, pasar sus pruebas, rehacer el parche con
 un `git diff` contra la etiqueta (sin `.fetch-cli`) y volver a ejecutar el

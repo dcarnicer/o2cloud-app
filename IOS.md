@@ -19,7 +19,8 @@ Falta por saber **cada cuánto pide el SMS** con una cuenta de verdad: ver
 - **Backend:** el mismo de escritorio. En iOS, `cli::run_inner` llama al CLI
   dentro del proceso (`src-tauri/src/embedded.rs`) en vez de lanzarlo; el resto
   de los comandos no se entera. Ver `src-tauri/vendor/README.md`.
-- **Interfaz:** propia, en `src-ios/`. Comparte con `src/` los colores, los
+- **Interfaz:** propia, en `src-ios/`. Es también la de Android, que se cuenta en
+  [ANDROID.md](ANDROID.md): lo que cambia lo dice `phone.ts`. Comparte con `src/` los colores, los
   iconos, la cuadrícula de fotos (`photo-grid.ts`) y la lógica sin pantalla
   (la cola del reproductor, los plurales, la sesión).
 - **Login:** `src-tauri/src/ios_login.rs` y `login_ios.m`. Una vista web que

@@ -363,9 +363,12 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
   - **En la 1.0.0:** la música con sus portadas, su calidad y por carpetas.
   - **Después:** actuar sobre varios archivos a la vez, descargar carpetas, el mapa
     de Lugares, los archivos en partes, Actividad y ListenBrainz.
-- **App para Android** (pedida el 12 dic 2026), sin empezar. Tauri 2 también
-  compila para Android, y la interfaz del iPhone serviría de base. Quedan por ver
-  cómo llevar dentro el CLI, las subidas en segundo plano y la distribución
-  (Google Play o el APK en las releases).
+- **App para Android** (pedida el 12 dic 2026), empezada el 30 dic 2026: la del
+  iPhone, con lo suyo de Android en Kotlin. Funciona en el emulador, también la copia
+  automática con la app cerrada. Sin probar en un teléfono ni con una cuenta de verdad,
+  y sin publicar. Cómo está hecha y qué falta, en [ANDROID.md](ANDROID.md).
+  - **Fuera de Google Play:** un APK en las releases `android-v…`. Falta crear la clave
+    con la que se firma.
+  - **Después:** que suenen las canciones ALAC, y lo mismo que falta en el iPhone.
 - Notarización de macOS y firma de los instaladores de Windows, si el
   proyecto deja de ser personal.
