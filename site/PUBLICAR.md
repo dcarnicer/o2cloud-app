@@ -35,6 +35,11 @@ de las descargas y la pregunta «¿Hay app para el iPhone?». Sus versiones no s
 ficha de la App Store, con la fecha al lado: se mira otra vez al tocar esa fila. La
 imagen la hace `scripts/ui-harness/ios-docs-shots.mjs`, antes que `site-images.mjs`.
 
+**Android.** Lo mismo, en la fila «Cúmulo en Android» (`#android`), en su recuadro y en
+«¿Hay app para Android?». El enlace baja el `.apk` de una versión: hay que cambiarlo en cada
+una, como dice su RELEASING.md. La imagen la hace `scripts/android-sim/docs-shots.mjs` (rama
+`android`), también antes que `site-images.mjs`.
+
 ## 1. Activar GitHub Pages
 
 1. Con `site/` y `.github/workflows/pages.yml` ya en `main`, ve a

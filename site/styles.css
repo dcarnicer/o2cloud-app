@@ -306,6 +306,13 @@ p {
   }
 }
 
+/* En un teléfono, una sola línea: lo que hace está justo debajo. */
+@media (max-width: 449px) {
+  .nav-features {
+    display: none;
+  }
+}
+
 /* Portada */
 
 .hero {
@@ -749,6 +756,10 @@ main > section {
 .callout p {
   margin: 0;
   max-width: 80ch;
+}
+
+.callout .button {
+  margin-top: 0.9rem;
 }
 
 .pill {

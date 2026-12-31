@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>O2 Cloud para Mac, Windows, Linux y iPhone | Cúmulo (no oficial)</title>
-  <meta name="description" content="App gratis y no oficial para O2 Cloud en Mac, Windows, Linux y iPhone: sube archivos de más de 4 GB y copia las fotos del iPhone sin repetirlas.">
+  <title>O2 Cloud para Mac, Windows, Linux, iPhone y Android | Cúmulo (no oficial)</title>
+  <meta name="description" content="App gratis y no oficial para O2 Cloud en Mac, Windows, Linux, iPhone y Android: sube archivos de más de 4 GB y copia las fotos del móvil sin repetirlas.">
   <!--
     La dirección pública de la página es https://dcarnicer.github.io/o2cloud-app/
     y aparece completa aquí (canonical, Open Graph, Twitter, JSON-LD), en
@@ -29,18 +29,18 @@
   <meta property="og:site_name" content="Cúmulo">
   <meta property="og:locale" content="es_ES">
   <meta property="og:url" content="https://dcarnicer.github.io/o2cloud-app/">
-  <meta property="og:title" content="Cúmulo: O2 Cloud en Mac, Windows, Linux y iPhone">
-  <meta property="og:description" content="Gratis, de código abierto y no oficial. Recorre O2 Cloud como una carpeta sube archivos de más de 4 GB y copia las fotos del iPhone sin repetirlas. Movistar Cloud, en pruebas.">
+  <meta property="og:title" content="Cúmulo: O2 Cloud en Mac, Windows, Linux, iPhone y Android">
+  <meta property="og:description" content="Gratis, de código abierto y no oficial. Recorre O2 Cloud como una carpeta, sube archivos de más de 4 GB y copia las fotos del móvil sin repetirlas. Movistar Cloud, en pruebas.">
   <meta property="og:image" content="https://dcarnicer.github.io/o2cloud-app/img/social.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="El icono de Cúmulo, una nube con una puesta de sol, junto al texto «Cúmulo: O2 Cloud en el ordenador y en el iPhone. macOS, Windows, Linux y iPhone. Gratis, código abierto, no oficial» y la ventana de la app con una carpeta de ejemplo">
+  <meta property="og:image:alt" content="El icono de Cúmulo, una nube con una puesta de sol, junto al texto «Cúmulo: O2 Cloud en el ordenador y en el móvil. macOS, Windows, Linux, iPhone y Android. Gratis, código abierto, no oficial» y la ventana de la app con una carpeta de ejemplo">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Cúmulo: O2 Cloud en Mac, Windows, Linux y iPhone">
-  <meta name="twitter:description" content="Gratis, de código abierto y no oficial. Sube archivos de más de 4 GB a O2 Cloud y copia las fotos del iPhone sin repetirlas.">
+  <meta name="twitter:title" content="Cúmulo: O2 Cloud en Mac, Windows, Linux, iPhone y Android">
+  <meta name="twitter:description" content="Gratis, de código abierto y no oficial. Sube archivos de más de 4 GB a O2 Cloud y copia las fotos del móvil sin repetirlas.">
   <meta name="twitter:image" content="https://dcarnicer.github.io/o2cloud-app/img/social.png">
-  <meta name="twitter:image:alt" content="El icono de Cúmulo junto al texto «O2 Cloud en el ordenador y en el iPhone» y la ventana de la app con una carpeta de ejemplo">
+  <meta name="twitter:image:alt" content="El icono de Cúmulo junto al texto «O2 Cloud en el ordenador y en el móvil» y la ventana de la app con una carpeta de ejemplo">
 
   <script type="application/ld+json">
   {
@@ -49,11 +49,11 @@
     "@id": "https://dcarnicer.github.io/o2cloud-app/#app",
     "name": "Cúmulo",
     "alternateName": "Cúmulo para O2 Cloud",
-    "description": "App no oficial para O2 Cloud (y, en pruebas, Movistar Cloud) en macOS, Windows, Linux y iPhone: recorre la cuenta como una carpeta, sube y descarga con una cola que sobrevive a los reinicios y sube en partes verificables los archivos de más de 4 GB. En el iPhone copia solas las fotos nuevas, sin repetir ninguna.",
+    "description": "App no oficial para O2 Cloud (y, en pruebas, Movistar Cloud) en macOS, Windows, Linux, iPhone y Android: recorre la cuenta como una carpeta, sube y descarga con una cola que sobrevive a los reinicios y sube en partes verificables los archivos de más de 4 GB. En el móvil copia solas las fotos nuevas, sin repetir ninguna.",
     "url": "https://dcarnicer.github.io/o2cloud-app/",
     "downloadUrl": "https://github.com/dcarnicer/o2cloud-app/releases/latest",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "macOS 11 o posterior, Windows 10, Windows 11, Linux, iOS 17 o posterior",
+    "operatingSystem": "macOS 11 o posterior, Windows 10, Windows 11, Linux, iOS 17 o posterior, Android 10 o posterior",
     "inLanguage": "es",
     "isAccessibleForFree": true,
     "license": "https://opensource.org/license/mit",
@@ -118,8 +118,9 @@
       </a>
       <nav aria-label="Secciones">
         <ul>
-          <li><a href="#funciones">Funciones</a></li>
+          <li class="nav-features"><a href="#funciones">Funciones</a></li>
           <li><a href="#iphone">iPhone</a></li>
+          <li><a href="#android">Android</a></li>
           <li><a href="#descargar">Descargar</a></li>
           <li><a href="#preguntas">Preguntas</a></li>
           <li class="nav-github"><a href="https://github.com/dcarnicer/o2cloud-app">GitHub</a></li>
@@ -138,13 +139,13 @@
       <div class="wrap hero-grid">
         <div class="hero-text">
           <p class="eyebrow">Gratis y de código abierto</p>
-          <h1 id="titulo">Cúmulo, O2&nbsp;Cloud en tu ordenador y en tu iPhone</h1>
+          <h1 id="titulo">Cúmulo, O2&nbsp;Cloud en tu ordenador y en tu móvil</h1>
           <p class="lead">
             Recorre tu almacenamiento de O2 Cloud (Telefónica España) como una
             carpeta de tu ordenador, sube y descarga con una cola que sobrevive
             a los reinicios, y mira tus fotos, tu música y tus documentos. O2
             Cloud rechaza cualquier archivo de más de 4&nbsp;GB: Cúmulo los sube
-            en partes que se pueden verificar. Y en el iPhone, copia solas tus
+            en partes que se pueden verificar. Y en el móvil, copia solas tus
             fotos nuevas, sin repetir ninguna.
           </p>
           <div class="actions">
@@ -159,6 +160,7 @@
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-monitor"/></svg>Windows</li>
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg>Linux</li>
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg>iPhone</li>
+            <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg>Android</li>
           </ul>
           <p class="notice" id="no-oficial">
             <strong>Proyecto no oficial.</strong> Cúmulo no está afiliado a
@@ -192,7 +194,7 @@
           </li>
           <li>
             <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-images"/></svg></span>
-            <p>Guardas en O2 las <strong>fotos del móvil</strong> y quieres verlas por años, meses o días, y subir las del iPhone o la fototeca del Mac sin repetir lo que ya está.</p>
+            <p>Guardas en O2 las <strong>fotos del móvil</strong> y quieres verlas por años, meses o días, y subir las del teléfono o la fototeca del Mac sin repetir lo que ya está.</p>
           </li>
           <li>
             <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cloud"/></svg></span>
@@ -368,6 +370,27 @@
                    alt="Cúmulo en tres iPhone: Fotos, con una cuadrícula de fotos y vídeos por meses; Ajustes, con la copia automática de las fotos nuevas activada y al día; y un álbum en Música, con su portada, su calidad (MP3, 44,1 kHz, 320 kbps) y sus canciones">
             </figure>
           </article>
+
+          <article class="row" id="android" aria-labelledby="android-titulo">
+            <div class="row-text">
+              <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg></span>
+              <h3 id="android-titulo">Cúmulo en Android</h3>
+              <p>La misma app del iPhone, hecha a Android: tus carpetas, tus fotos y tu música, y una copia de tus fotos nuevas que no hace falta ni abrir.</p>
+              <ul class="ticks">
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Haces una foto y sube sola,</strong> aunque la app esté cerrada. Solo lo de la cámara, sin chats ni capturas de pantalla, y ninguna que ya esté en tu cuenta.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Las subidas siguen</strong> al salir de la app, con un aviso que dice por dónde van.</span></li>
+                <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>Tu música, con sus portadas</strong> y la calidad de cada canción, también con la pantalla apagada. Las ALAC no suenan todavía.</span></li>
+              </ul>
+              <p>Es una primera versión, probada en un emulador y no en un teléfono: si algo falla, <a href="https://github.com/dcarnicer/o2cloud-app/issues">cuéntalo</a>. Pide Android&nbsp;10 o posterior. No está en Google Play: <a href="#android-instalar">cómo se instala</a>.</p>
+            </div>
+            <figure class="row-media stage">
+              <img src="img/android-1392.webp"
+                   srcset="img/android-720.webp 720w, img/android-1392.webp 1392w"
+                   sizes="(min-width: 1180px) 620px, (min-width: 900px) 52vw, 90vw"
+                   width="1392" height="975" loading="lazy" decoding="async"
+                   alt="Cúmulo en tres teléfonos Android: Inicio, con el espacio usado (201 GB de 500 GB), las carpetas y lo último que se ha añadido; Ajustes, con la copia automática de las fotos nuevas activada y al día; y Música, con las canciones, sus portadas y la calidad de cada una">
+            </figure>
+          </article>
         </div>
       </div>
     </section>
@@ -485,6 +508,19 @@
           descarga con el <code>SHA256SUMS.txt</code> de la misma versión. A
           partir de ahí, Cúmulo se actualiza sola.
         </p>
+        <div class="callout" id="descargar-android">
+          <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg></span>
+          <div>
+            <h3>Android</h3>
+            <p>
+              Android&nbsp;10 o posterior, de 64 bits. No está en Google Play:
+              descárgala en el teléfono y ábrela.
+              <a href="#android-instalar">Cómo se instala</a>, y
+              <a href="https://github.com/dcarnicer/o2cloud-app/releases?q=android&amp;expanded=true">todas sus versiones</a>.
+            </p>
+            <a class="button" href="https://github.com/dcarnicer/o2cloud-app/releases/download/android-v0.1.0/Cumulo_0.1.0_android.apk">Descargar para Android</a>
+          </div>
+        </div>
         <div class="callout" id="descargar-iphone">
           <span class="badge"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-smartphone"/></svg></span>
           <div>
@@ -493,7 +529,7 @@
               iOS&nbsp;17 o posterior. No está en la App Store: la instala otra
               app, que la firma y a la que se le añade la dirección de Cúmulo.
               <a href="#iphone-instalar">Cómo se instala</a>, y
-              <a href="https://github.com/dcarnicer/o2cloud-app/releases?q=ios-v&amp;expanded=true">todas sus versiones</a>.
+              <a href="https://github.com/dcarnicer/o2cloud-app/releases?q=ios&amp;expanded=true">todas sus versiones</a>.
             </p>
           </div>
         </div>
@@ -505,7 +541,7 @@
         <h2 id="requisitos-titulo">Requisitos</h2>
         <ul class="ticks ticks-wide">
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Una cuenta de <strong>O2 Cloud</strong> (o de Movistar Cloud, en pruebas) y el móvil de la cuenta, para el código que llega por SMS al iniciar sesión.</span></li>
-          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida). La del iPhone, <strong>iOS 17</strong> o posterior.</span></li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span><strong>macOS 11</strong> o posterior (Apple Silicon o Intel), <strong>Windows 10 u 11</strong> de 64 bits, o <strong>Linux x64</strong> (Ubuntu 22.04 o posterior, o una distribución parecida). En el móvil, <strong>iOS 17</strong> o <strong>Android 10</strong>, o posterior.</span></li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>Nada más: el CLI <code>o2cloud</code> va incluido.</span></li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg><span>En macOS, «Subir › Desde Fotos…» pide la primera vez permiso para leer la fototeca.</span></li>
         </ul>
@@ -541,12 +577,13 @@
           <div class="qa">
             <h3>¿Dónde se guarda mi sesión?</h3>
             <p>
-              En tu ordenador o en tu iPhone. Inicias sesión en una ventana de O2 con tu número de
+              En tu ordenador o en tu móvil. Inicias sesión en una ventana de O2 con tu número de
               teléfono y el código que te llega por SMS, y la app no guarda ninguna
               contraseña. Los secretos de la sesión van al llavero del sistema (el
               Llavero de macOS, el Administrador de credenciales de Windows, o
               GNOME Keyring o KWallet en Linux; en el iPhone, el suyo) y el resto, al
-              <code>auth.json</code> del CLI. En macOS, la primera vez, el sistema puede pedirte la
+              <code>auth.json</code> del CLI. En Android va en la carpeta de la app, que
+              las demás no pueden leer. En macOS, la primera vez, el sistema puede pedirte la
               contraseña de inicio de sesión para que <code>o2cloud</code> use su
               elemento del llavero: elige «Permitir siempre».
             </p>
@@ -572,6 +609,19 @@
               sesión. El autor del CLI lo ha probado con una cuenta real, pero con
               Cúmulo aún no se ha probado: <a href="#movistar">más arriba</a> está
               dónde contarnos cómo va.
+            </p>
+          </div>
+          <div class="qa" id="android-instalar">
+            <h3>¿Hay app para Android?</h3>
+            <p>
+              Sí: <a href="#android">qué hace</a>. No está en Google Play. En el
+              teléfono, <a href="https://github.com/dcarnicer/o2cloud-app/releases/download/android-v0.1.0/Cumulo_0.1.0_android.apk">descarga
+              el <code>.apk</code></a> y ábrelo. La primera vez, Android pide
+              permiso para que el navegador instale apps, y puede avisar de que no
+              conoce a quien la ha hecho. Las versiones nuevas se instalan igual, encima
+              de la anterior: la app avisa en Ajustes cuando hay una. Lo que no hace
+              todavía, en el
+              <a href="https://github.com/dcarnicer/o2cloud-app/blob/main/README.es.md#en-android">README</a>.
             </p>
           </div>
           <div class="qa" id="iphone-instalar">
