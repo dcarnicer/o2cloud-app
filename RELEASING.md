@@ -757,6 +757,14 @@ nobody can update: everyone has to uninstall the app and start again.**
    gh api repos/dcarnicer/o2cloud-app/releases/latest --jq .tag_name     # a v… tag
    ```
 
+7. The READMEs and the website link straight to the APK (GitHub's search of releases
+   doesn't show the files). On `main`, and then on `android`:
+
+   ```bash
+   sed -i '' -E 's#android-v[0-9.]+/Cumulo_[0-9.]+_android#android-v0.1.0/Cumulo_0.1.0_android#' \
+     README.md README.es.md site/index.html
+   ```
+
 The installed Android apps look at the `android-v…` releases and say so in Ajustes.
 
 ## Checklist

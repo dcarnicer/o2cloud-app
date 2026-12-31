@@ -42,6 +42,9 @@ sim originals             # llena la cámara y Descargas; `clear` lo quita
 sim down
 ```
 
+`node scripts/android-sim/docs-shots.mjs`, con el emulador encendido, rehace la imagen de
+la documentación (`docs/screenshots/android.png`).
+
 **`build release` es la que hay que pasar antes de publicar.** Android recorta de ella lo
 que cree que no se usa, y lo que Rust llama por su nombre puede faltar sin que nada avise
 al compilar.

@@ -2,7 +2,7 @@
 // Las imágenes de la página web (site/img/), hechas con Chrome headless a
 // partir de las capturas de la documentación y del icono de la app.
 //
-//   node scripts/ui-harness/site-images.mjs
+//   node scripts/ui-harness/site-images.mjs [otra copia del repositorio]
 //
 // - Cada captura de docs/screenshots/ que usa la página, en WebP a 1392 px (la
 //   ventana a 1×) y a 720 px (móviles).
@@ -16,18 +16,18 @@
 // página que dibuja social.png no sale a la red.
 
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { PNG } from "pngjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = join(HERE, "..", "..");
+const REPO = resolve(process.argv[2] ?? join(HERE, "..", ".."));
 const SHOTS = join(REPO, "docs", "screenshots");
 const DEST = join(REPO, "site", "img");
 
 /** Las capturas que usa site/index.html, y sus anchos. */
-const SCREENSHOTS = ["main-window", "windows", "activity", "camera", "music-dark", "home", "iphone"];
+const SCREENSHOTS = ["main-window", "windows", "activity", "camera", "music-dark", "home", "iphone", "android"];
 const WIDTHS = [1392, 720];
 const WEBP_QUALITY = 0.86;
 
@@ -109,8 +109,8 @@ function socialPage(icon, shot) {
   <div class="text">
     <img class="icon" src="${icon}" alt="">
     <h1>Cúmulo</h1>
-    <p class="lead">O2&nbsp;Cloud en el ordenador y en el iPhone</p>
-    <p class="os">macOS · Windows · Linux · iPhone</p>
+    <p class="lead">O2&nbsp;Cloud en el ordenador<br>y en el móvil</p>
+    <p class="os">macOS · Windows · Linux<br>iPhone · Android</p>
     <span class="tag">Gratis · Código abierto · No oficial</span>
   </div>
   <img class="shot" src="${shot}" alt="">

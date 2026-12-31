@@ -298,9 +298,9 @@ node scripts/ui-harness/site-images.mjs
 Hace con Chrome headless las imágenes de `site/img/` a partir de esas capturas y de
 `app-icon.png`: cada captura que usa `site/index.html` en WebP a 1392 y 720 px, los
 iconos (`icon-32.png`, `icon-96.png`, `apple-touch-icon.png`) y `social.png`, la imagen
-de 1200×630 al compartir un enlace. Se rehace después de `docs-shots.mjs` y de
-`ios-docs-shots.mjs`; la lista de
-capturas está al principio del script. Cómo se publica la página: `site/PUBLICAR.md`.
+de 1200×630 al compartir un enlace. Se rehace después de `docs-shots.mjs`, de
+`ios-docs-shots.mjs` y de `scripts/android-sim/docs-shots.mjs`; la lista de capturas está
+al principio del script. Cómo se publica la página: `site/PUBLICAR.md`.
 
 ## La interfaz del móvil (`ios.mjs`)
 
