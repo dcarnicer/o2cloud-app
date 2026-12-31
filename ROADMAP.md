@@ -365,10 +365,10 @@ migración, en [`V2_PLAN.md`](V2_PLAN.md).
     de Lugares, los archivos en partes, Actividad y ListenBrainz.
 - **App para Android** (pedida el 12 dic 2026), empezada el 30 dic 2026: la del
   iPhone, con lo suyo de Android en Kotlin. Funciona en el emulador, también la copia
-  automática con la app cerrada. Sin probar en un teléfono ni con una cuenta de verdad,
-  y sin publicar. Cómo está hecha y qué falta, en [ANDROID.md](ANDROID.md).
-  - **Fuera de Google Play:** un APK en las releases `android-v…`. Falta crear la clave
-    con la que se firma.
+  automática con la app cerrada, y con una cuenta de verdad. Sin probar en un teléfono.
+  La primera versión es la 0.1.0. Cómo está hecha y qué falta, en
+  [ANDROID.md](ANDROID.md).
+  - **Fuera de Google Play:** un APK en las releases `android-v…`.
   - **Después:** que suenen las canciones ALAC, y lo mismo que falta en el iPhone.
 - Notarización de macOS y firma de los instaladores de Windows, si el
   proyecto deja de ser personal.

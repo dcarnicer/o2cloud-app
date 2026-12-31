@@ -1,0 +1,153 @@
+name: android
+
+# The Android app, as an unsigned APK. It has its own version
+# (tauri.android.conf.json) and its own tags, android-vX.Y.Z: release.yml only
+# runs for tags that start with "v".
+#
+# It publishes nothing and has no secrets. The key an Android app is signed with
+# is for ever, and it never leaves the release Mac: the APK is taken from here,
+# signed there (scripts/android-sign.sh) and published. Steps: RELEASING.md.
+
+on:
+  push:
+    tags:
+      - "android-v*"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  NDK: 28.2.13676358
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check tag and version
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version src-tauri/tauri.android.conf.json)"
+          # Android tells versions apart by a number that Tauri makes of these three.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version in src-tauri/tauri.android.conf.json is $version, not X.Y.Z."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "android-v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the Android app's version, android-v$version."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Before anything that runs Cargo, which wants the folder.
+      - name: Fetch the o2cloud CLI's source
+        run: sh src-tauri/vendor/fetch-cli.sh
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      # The ones the app was checked with; the runner has others too.
+      - name: Install the Android tools
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$NDK" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Rust writes the path of each source file into the program, for its
+      # panic messages, and those of the dependencies are in the user's folder.
+      - name: Build the APK, unsigned
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+          npx tauri android build --ci --apk --target aarch64 -- --locked
+          apk="Cumulo_${VERSION}_android-unsigned.apk"
+          mv src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "$apk"
+          echo "APK=$apk" >> "$GITHUB_ENV"
+
+      # It is public: nothing of the tests nor of the machine that built it, and
+      # no permission that nobody has decided on.
+      - name: Check the APK
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+          aapt2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          badging="$("$aapt2" dump badging "$APK")"
+          has() {
+            grep -qF -- "$1" <<< "$badging" || fail "The APK doesn't say $1."
+          }
+          has "package: name='$(jq -r .identifier src-tauri/tauri.conf.json)'"
+          has "versionName='$VERSION'"
+          has "minSdkVersion:'$(jq -r .bundle.android.minSdkVersion src-tauri/tauri.android.conf.json)'"
+          has "native-code: 'arm64-v8a'"
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            fail "The APK can be debugged."
+          fi
+
+          diff <(sort <<'LIST'
+          android.permission.ACCESS_MEDIA_LOCATION
+          android.permission.ACCESS_NETWORK_STATE
+          android.permission.FOREGROUND_SERVICE
+          android.permission.FOREGROUND_SERVICE_DATA_SYNC
+          android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+          android.permission.INTERNET
+          android.permission.POST_NOTIFICATIONS
+          android.permission.READ_EXTERNAL_STORAGE
+          android.permission.READ_MEDIA_IMAGES
+          android.permission.READ_MEDIA_VIDEO
+          android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+          android.permission.RECEIVE_BOOT_COMPLETED
+          android.permission.WAKE_LOCK
+          es.dabi.o2cloud.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+          LIST
+          ) <(sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" <<< "$badging" | sort -u) \
+            || fail "The APK asks for other permissions."
+
+          work="$RUNNER_TEMP/apk"
+          rm -rf "$work"
+          mkdir -p "$work"
+          unzip -oq "$APK" 'lib/*' 'classes*.dex' 'assets/*' -d "$work"
+          # The made-up O2 of scripts/android-sim (CumuloApp.kt).
+          if grep -rqa 'test\.env' "$work"/classes*.dex; then
+            fail "The APK is one for tests."
+          fi
+          # The interface goes compressed in the program: look at it before.
+          [ -f dist-ios/index.html ] || fail "The built interface isn't in dist-ios."
+          paths="$(LC_ALL=C grep -raoh -e "$HOME/[[:graph:]]*" "$work" dist-ios || true)"
+          if [ -n "$paths" ]; then
+            sort <<< "$paths" | uniq -c | sort -rn | cut -c1-200 | sed -n '1,20p'
+            fail "The APK has paths of the user's folder of the machine that built it."
+          fi
+          sha256sum "$APK"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-unsigned
+          path: ${{ env.APK }}
+          if-no-files-found: error
+          retention-days: 7

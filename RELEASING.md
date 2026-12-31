@@ -3,8 +3,9 @@
 This is the canonical release checklist. Follow it in order so every release is
 built, checked and published the same way.
 
-It is the desktop app's. The iPhone app has its own version, tags and workflow:
-see [Releasing the iPhone app](#releasing-the-iphone-app).
+It is the desktop app's. The phones' apps have their own versions, tags and
+workflows: see [Releasing the iPhone app](#releasing-the-iphone-app) and
+[Releasing the Android app](#releasing-the-android-app).
 
 The pipeline is tag-driven:
 
@@ -675,6 +676,88 @@ in Feather, AltStore or SideStore, under Sources. In Feather, opening
 `feather://source/https://dcarnicer.github.io/o2cloud-app/altstore.json` on the
 iPhone adds it. Neither the address nor the source's `identifier` can change:
 whoever has it added would stop getting versions.
+
+## Releasing the Android app
+
+As the iPhone's, apart from the desktop one and never «latest». CI
+(`.github/workflows/android.yml`) builds an **unsigned** APK and checks it; the
+release Mac signs it, because the key never leaves it, and creates the release.
+
+- **Until the Android app is merged into `main`, release it from the `android`
+  branch.** The run uses the workflow of the tagged commit.
+- Its version lives only in `src-tauri/tauri.android.conf.json`. It is `X.Y.Z` and
+  nothing else. The tag is `android-v` + that version. Android refuses to install a
+  version older than the one it has.
+- Publish only the APK CI built. One built on a Mac has the paths of its user's
+  folder inside.
+
+### The Android signing key
+
+Android only updates an app with another signed with the same key. **If it is lost,
+nobody can update: everyone has to uninstall the app and start again.**
+
+- Private key: `~/.tauri/cumulo-android-signing.p12` on the release Mac, alias
+  `cumulo`. Its password is in the macOS Keychain (service `cumulo android signing
+  key password`).
+- **Keep a backup of both** (a password manager). They aren't in GitHub.
+- What it is known by is in `scripts/android-sign.sh`, which refuses to sign with
+  any other: SHA-256
+  `953ab80801052c756b684df241a1ea1396a60c3bc8183fe28c2b36ae1d3b855f`.
+- Its certificate says `CN=Cumulo` and nothing else: it is public, in every APK.
+
+### Steps
+
+1. On a clean `android`, change `version` in `src-tauri/tauri.android.conf.json`, and
+   try `node scripts/android-sim/sim.mjs build release` in the emulator
+   (`scripts/android-sim/README.md`): what Android cuts from the published build is
+   only seen there. Then:
+
+   ```bash
+   npm run build:ios
+   npm run test:web
+   git commit -am "Release Android 0.1.0"
+   git push origin android
+   ```
+
+2. With `gitleaks` green on that commit:
+
+   ```bash
+   git tag -a android-v0.1.0 -m "Cúmulo para Android 0.1.0"
+   git push origin android-v0.1.0
+   gh run list --workflow android --limit 1
+   gh run watch <run-id> --exit-status
+   ```
+
+3. Take the APK and sign it:
+
+   ```bash
+   mkdir -p /tmp/cumulo-android-v0.1.0
+   gh run download <run-id> --name android-unsigned --dir /tmp/cumulo-android-v0.1.0
+   scripts/android-sign.sh /tmp/cumulo-android-v0.1.0/Cumulo_0.1.0_android-unsigned.apk
+   ```
+
+4. Install it in a phone or an emulator, over the previous version if there is one,
+   and open it.
+
+5. Write the notes and create the draft. A prerelease, which GitHub never takes for
+   the latest:
+
+   ```bash
+   cd /tmp/cumulo-android-v0.1.0
+   gh release create android-v0.1.0 Cumulo_0.1.0_android.apk SHA256SUMS.txt \
+     --repo dcarnicer/o2cloud-app --verify-tag --draft --prerelease --latest=false \
+     --title "Cúmulo para Android 0.1.0" --notes-file notes.md
+   ```
+
+6. Publish it, and check at once that the desktop updater still finds its own, as in
+   the iPhone's [step 4](#4-publish):
+
+   ```bash
+   gh release edit android-v0.1.0 --draft=false --latest=false
+   gh api repos/dcarnicer/o2cloud-app/releases/latest --jq .tag_name     # a v… tag
+   ```
+
+The installed Android apps look at the `android-v…` releases and say so in Ajustes.
 
 ## Checklist
 

@@ -1,8 +1,18 @@
 # Cúmulo en Android
 
 Para Android 10 o posterior, en teléfonos de 64 bits, y solo para cuentas de O2
-Cloud. Hay una primera versión que funciona en el emulador (0.1.0, sin publicar). **No
-se ha probado en ningún teléfono ni con una cuenta de verdad.**
+Cloud. La primera versión es la 0.1.0. Está probada en el emulador, también con una
+cuenta de verdad, pero **no en ningún teléfono**. El código está en la rama `android`.
+
+## Instalarla
+
+1. En el teléfono, descarga `Cumulo_…_android.apk` de la última release
+   [`android-v…`](https://github.com/dcarnicer/o2cloud-app/releases).
+2. Ábrelo. La primera vez, Android pide permiso para instalar apps desde el navegador, y
+   puede avisar de que no conoce a quien la ha hecho: no está en Google Play.
+
+Las versiones nuevas se instalan encima, sin perder nada. La app avisa en Ajustes cuando
+hay una.
 
 Es la app del iPhone: la misma interfaz y el mismo backend, así que lo que hace está en
 [IOS.md](IOS.md). Aquí está lo que cambia. Los nombres `ios_*`, `src-ios` y `build:ios`
@@ -97,7 +107,8 @@ src-tauri/vendor/fetch-cli.sh
 npx tauri android build --apk --target aarch64
 ```
 
-Sale sin firmar, y así no se instala. Ver [Publicarla](#publicarla).
+Sale sin firmar, y así no se instala. Para probarla está el emulador, y para la gente,
+[Publicarla](#publicarla).
 
 ## En el emulador
 
@@ -126,11 +137,14 @@ Comprobado el 30 de diciembre de 2026 (Android 16, WebView 133), con datos inven
 - **Con la app cerrada:** una foto nueva sube sola, también con la sesión caducada. Si O2
   pide el SMS, el aviso lleva a la página de entrar, y al entrar sube lo que faltaba.
 
+Y el 31 de diciembre, en el emulador, la versión de publicar **con una cuenta de verdad**:
+entrar con el SMS y usarla, sin fallos a la vista.
+
 ## Lo que falta por ver
 
-En un teléfono, con una cuenta de verdad:
+En un teléfono:
 
-1. Entrar, y cada cuánto pide el SMS.
+1. Cada cuánto pide el SMS.
 2. Las fotos de una cámara de verdad: HEIC, vídeos HEVC, fotos en movimiento, y su fecha
    en O2.
 3. Que no duplique lo que ya subió la app de O2 de Android.
@@ -144,17 +158,9 @@ carpetas.
 
 ## Publicarla
 
-Sin hacer. La idea es un APK en las releases de GitHub (`android-v…`), fuera de Google
-Play, como el IPA del iPhone. El aviso de versión nueva ya mira ahí.
+Los pasos están en `RELEASING.md`, «Releasing the Android app». Es un APK en las releases
+de GitHub (`android-v…`), fuera de Google Play. Lo compila GitHub sin firmar
+(`.github/workflows/android.yml`) y se firma en el Mac (`scripts/android-sign.sh`).
 
-Hace falta una **clave de firma propia**. Android solo deja actualizar una app con otra
-firmada con la misma clave: si se pierde, hay que desinstalar y empezar de cero. Se crea
-una vez, se guarda fuera del repositorio con una copia, y no se cambia nunca. Con ella,
-`src-tauri/gen/android/keystore.properties` (que git no guarda) hace que `tauri android
-build` firme el APK:
-
-```properties
-storeFile=/ruta/a/la/clave.jks
-keyAlias=cumulo
-password=…
-```
+La **clave de firma** no sale de ese Mac. Android solo deja actualizar una app con otra
+firmada con la misma: si se pierde, todos tienen que desinstalar y empezar de cero.

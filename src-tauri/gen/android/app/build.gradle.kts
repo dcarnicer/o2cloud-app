@@ -27,18 +27,6 @@ android {
         // Whether it may be told to talk to the made-up O2 (CumuloApp.kt).
         buildConfigField("boolean", "TRIED", "false")
     }
-    // The key it is published with, which isn't in the repository (ANDROID.md).
-    // Without it the APK comes out unsigned.
-    val key = rootProject.file("keystore.properties")
-    if (key.exists()) {
-        val said = Properties().apply { key.inputStream().use { load(it) } }
-        signingConfigs.create("published") {
-            storeFile = file(said.getProperty("storeFile"))
-            storePassword = said.getProperty("password")
-            keyAlias = said.getProperty("keyAlias")
-            keyPassword = said.getProperty("password")
-        }
-    }
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -54,7 +42,7 @@ android {
             }
         }
         getByName("release") {
-            signingConfig = signingConfigs.findByName("published")
+            // Unsigned: scripts/android-sign.sh does it.
             // scripts/android-sim tries this very build with an O2 of its own,
             // without https, and signed with the key for tests.
             if (providers.gradleProperty("cumuloTried").isPresent) {
