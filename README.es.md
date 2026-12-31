@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Cliente para O2 Cloud y, en pruebas, Movistar Cloud.</b><br>
-  macOS · Windows · Linux · <a href="#en-el-iphone">iPhone</a><br>
+  macOS · Windows · Linux · <a href="#en-el-iphone">iPhone</a> · <a href="#en-android">Android</a><br>
   <a href="https://dcarnicer.github.io/o2cloud-app/">Web</a> · <a href="README.md">Read in English</a>
 </p>
 
@@ -20,9 +20,10 @@
 <p align="center"><img src="docs/screenshots/main-window.png" alt="Ventana principal de Cúmulo en macOS: la barra lateral con Archivos, Fotos y Biblioteca; la carpeta «Viajes» con miniaturas de las fotos, tamaños y fechas; y a la derecha el panel Actividad, con una subida y una descarga en curso y cinco subidas en cola" width="900"></p>
 
 Cúmulo es una app nativa para tu almacenamiento de **O2 Cloud** (Telefónica
-España), en el ordenador y [en el iPhone](#en-el-iphone): recórrelo como una
-carpeta de tu ordenador, sube y descarga con una cola que sobrevive a los
-reinicios, y mira tus fotos, tu música y tus documentos. O2 Cloud da 10 TB, pero
+España), en el ordenador, [en el iPhone](#en-el-iphone) y [en
+Android](#en-android): recórrelo como una carpeta de tu ordenador, sube y descarga
+con una cola que sobrevive a los reinicios, y mira tus fotos, tu música y tus
+documentos. O2 Cloud da 10 TB, pero
 rechaza cualquier archivo de más de 4 GB; Cúmulo los sube en partes que se pueden
 verificar.
 
@@ -38,9 +39,10 @@ Cúmulo aún no se ha probado. Si lo usas, cuéntanos cómo va en
 [o2cloud-cli#99](https://github.com/danielperez9430/o2cloud-cli/issues/99) o en
 los [issues](https://github.com/dcarnicer/o2cloud-app/issues) de este repositorio.
 
-**También en el iPhone.** Cúmulo para iPhone copia solas tus fotos nuevas a O2, sin
-repetir ninguna, y lleva tus carpetas, tus fotos y tu música. No está en la App
-Store: la firmas y la instalas tú. Mira [En el iPhone](#en-el-iphone).
+**También en el móvil.** Cúmulo para [iPhone](#en-el-iphone) y para
+[Android](#en-android) copia solas tus fotos nuevas a O2, sin repetir ninguna, y lleva
+tus carpetas, tus fotos y tu música. No está en la App Store ni en Google Play: la
+instalas tú.
 
 ## Qué hace
 
@@ -261,6 +263,46 @@ nueva, que se instala igual, encima de la anterior. Si iOS no deja porque la
 anterior se firmó con otro certificado u otra cuenta, bórrala antes; habrá que
 volver a entrar.
 
+## En Android
+
+<p align="center"><img src="docs/screenshots/android.png" alt="Cúmulo en tres teléfonos Android: Inicio, con el espacio usado (201 GB de 500 GB), las carpetas y lo último que se ha añadido; Ajustes, con la copia automática de las fotos nuevas activada y al día; y Música, con las canciones, sus portadas y la calidad de cada una" width="800"></p>
+
+Cúmulo para Android es la app del [iPhone](#en-el-iphone), también para cuentas de O2
+Cloud. Pide Android 10 o posterior y un teléfono de 64 bits. Hace lo mismo que la del
+iPhone, y esto a su manera:
+
+- **Las fotos nuevas suben con la app cerrada**, si lo activas en Ajustes: Android
+  despierta a Cúmulo al poco de hacerlas. Solo sube lo de la carpeta de la cámara, sin
+  chats ni capturas de pantalla, y ninguna que ya esté en tu cuenta.
+- **Las subidas siguen al salir de la app**, con un aviso que dice por dónde van.
+- **Guardar un archivo** lo deja en Descargas. Los documentos y los PDF enteros se abren
+  con la app que tenga tu teléfono.
+- **Las canciones ALAC no suenan todavía:** la vista web de Android no las sabe leer. La
+  app lo dice y pasa a la siguiente.
+
+La sesión se queda en el teléfono, en la carpeta de la app, que las demás no pueden leer
+y que no entra en las copias de seguridad. Aparte de O2, la app solo pregunta a GitHub si
+hay una versión nueva.
+
+**Es una primera versión**, probada en un emulador, también con una cuenta de verdad,
+pero no en un teléfono. Algunos fabricantes (Xiaomi, Huawei, Samsung, OnePlus…) cierran
+apps para ahorrar batería: si las fotos solo suben al abrir Cúmulo, quítale la
+optimización de batería. Si algo falla, cuéntalo en los
+[issues](https://github.com/dcarnicer/o2cloud-app/issues), con lo que da «Copiar
+diagnóstico» en Ajustes (no lleva nombres, rutas ni teléfono).
+
+### Instalarla en Android
+
+No está en Google Play. En el teléfono:
+
+1. [Descarga el `.apk`](https://github.com/dcarnicer/o2cloud-app/releases/download/android-v0.1.0/Cumulo_0.1.0_android.apk).
+   Está en su versión, con etiqueta `android-v…`, junto a su `SHA256SUMS.txt`.
+2. Ábrelo. La primera vez, Android pide permiso para que el navegador instale apps, y
+   puede avisar de que no conoce a quien la ha hecho.
+
+**No se actualiza sola.** Ajustes dice cuándo hay una versión nueva, que se instala igual,
+encima de la anterior, sin perder nada.
+
 ## Si vienes de O2 Cloud 0.5.x
 
 Cúmulo 1.0 es la misma app con otro nombre: actualiza desde la app («Actualizar
@@ -305,7 +347,8 @@ La documentación técnica está en inglés:
 - [Desarrollo](docs/development.md): compilar, ejecutar, probar, el arnés de la
   interfaz, la estructura del proyecto
 - [Lo probado](docs/tested.md): lo comprobado con una cuenta real
-- [La app del iPhone](IOS.md): cómo está hecha y qué le falta (en castellano)
+- La [app del iPhone](IOS.md) y la [de Android](ANDROID.md): cómo están hechas y qué les
+  falta (en castellano)
 - [Hoja de ruta](ROADMAP.md) y [pruebas pendientes](PENDING_TESTS.md)
 - [Publicar una versión](RELEASING.md)
 
